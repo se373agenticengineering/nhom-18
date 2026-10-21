@@ -100,3 +100,8 @@ def test_plugin_emit_is_yielded():
     agent = Agent(AgentConfig(), client=FakeClient([LLMResponse("ok")]), plugins=[P()])
     types = [e.type for e in agent.run_iter("x")]
     assert types[0] == "memory_injected" and types[-1] == "final"
+
+
+def test_unknown_arguments_dropped():
+    reg = make_registry()
+    assert reg.execute("add", {"a": 1, "b": 2, "reason": "vì sao"}) == "3"

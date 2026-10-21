@@ -11,6 +11,7 @@ from .factory import Features, build_agent, find_plugin
 
 def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")  # Windows console
+    sys.stdin.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser(description="Agent CLI (bt-tuan7)")
     ap.add_argument("--base-url")
     ap.add_argument("--api-key")
@@ -52,20 +53,26 @@ def main() -> None:
             continue
         if not user:
             continue
+        streamed = False
         for ev in agent.run_iter(user):
-            if ev.type == "tool_call":
+            if ev.type == "text_delta":
+                print(ev.data["text"], end="", flush=True)
+                streamed = True
+            elif ev.type == "tool_call":
                 print(f"  -> {ev.data['name']}({json.dumps(ev.data['arguments'], ensure_ascii=False)})")
             elif ev.type == "tool_result" and args.verbose:
                 print(f"  <- {ev.data['result'][:300]}")
             elif ev.type == "llm_response" and args.verbose:
                 print(f"  [usage] {ev.data['usage']}")
             elif ev.type == "final":
-                print(ev.data["content"])
+                print() if streamed else print(ev.data["content"])
                 u = ev.data["usage_total"]
                 print(f"  (turns={ev.data['turns']} prompt={u['prompt_tokens']} "
                       f"completion={u['completion_tokens']} cached={u['cached_tokens']})")
             elif ev.type in ("memory_injected", "memory_extracted", "compacted"):
                 print(f"  [{ev.type}] {json.dumps(ev.data, ensure_ascii=False, default=str)[:500]}")
+            elif ev.type == "cancelled":
+                print("  [đã dừng]")
             elif ev.type == "error":
                 print(f"  [error] {ev.data['message']}")
     agent.end_session()

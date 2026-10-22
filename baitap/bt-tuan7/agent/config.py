@@ -19,6 +19,10 @@ def load_dotenv(path: str | Path = ".env") -> None:
         os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
 
 
+def _bool(value: str | None, default: bool) -> bool:
+    return default if value is None else value.strip().lower() in ("1", "true", "yes", "on")
+
+
 @dataclass(frozen=True)
 class AgentConfig:
     base_url: str = "http://localhost:11434/v1"
@@ -28,6 +32,11 @@ class AgentConfig:
     max_turns: int = 20
     context_limit: int = 32000
     temperature: float = 0.2
+    timeout_s: float = 120.0
+    max_retries: int = 3          # SDK tự retry 429/5xx/lỗi kết nối với backoff
+    stream: bool = False          # stream text (Web UI); tool call vẫn gom đủ rồi mới chạy
+    parallel_tools: bool = True   # nhiều tool_calls trong 1 lượt -> chạy song song
+    log_dir: str = ""             # "" = tắt ghi transcript; vd "data/sessions"
 
     @classmethod
     def from_env(cls, env_file: str | Path = ".env") -> "AgentConfig":
@@ -41,6 +50,11 @@ class AgentConfig:
             max_turns=int(os.getenv("AGENT_MAX_TURNS", d.max_turns)),
             context_limit=int(os.getenv("AGENT_CONTEXT_LIMIT", d.context_limit)),
             temperature=float(os.getenv("LLM_TEMPERATURE", d.temperature)),
+            timeout_s=float(os.getenv("LLM_TIMEOUT", d.timeout_s)),
+            max_retries=int(os.getenv("LLM_MAX_RETRIES", d.max_retries)),
+            stream=_bool(os.getenv("LLM_STREAM"), d.stream),
+            parallel_tools=_bool(os.getenv("AGENT_PARALLEL_TOOLS"), d.parallel_tools),
+            log_dir=os.getenv("AGENT_LOG_DIR", "data/sessions"),
         )
 
     def with_(self, **kw) -> "AgentConfig":

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 
 from .builtin_tools import register_builtin_tools
 from .config import AgentConfig
@@ -18,7 +19,9 @@ class Features:
     log_dir: str = "data/logs"
 
 
-def build_agent(config: AgentConfig, features: Features | None = None, session_id: str | None = None) -> Agent:
+def build_agent(config: AgentConfig, features: Features | None = None, session_id: str | None = None,
+                resume: str | None = None) -> Agent:
+    """resume: đường dẫn transcript .jsonl hoặc session_id (tìm trong config.log_dir)."""
     f = features or Features()
     agent = Agent(config, session_id=session_id)
     register_builtin_tools(agent.registry)
@@ -37,7 +40,19 @@ def build_agent(config: AgentConfig, features: Features | None = None, session_i
     if f.native_log_tools:
         from codemode.plugin import NativeLogToolsPlugin
         agent.add_plugin(NativeLogToolsPlugin(f.log_dir))
+    if resume:
+        agent.resume(resolve_transcript(resume, config.log_dir))
     return agent
+
+
+def resolve_transcript(ref: str, log_dir: str = "data/sessions") -> Path:
+    p = Path(ref)
+    if p.suffix == ".jsonl" or p.exists():
+        return p
+    p = Path(log_dir or "data/sessions") / f"{ref}.jsonl"
+    if not p.exists():
+        raise FileNotFoundError(f"không thấy transcript {p}")
+    return p
 
 
 def find_plugin(agent: Agent, cls_name: str):

@@ -31,6 +31,14 @@ def _infer_parameters(fn: Callable[..., Any]) -> dict[str, Any]:
     return {"type": "object", "properties": props, "required": required}
 
 
+def _drop_unknown(fn: Callable[..., Any], arguments: dict[str, Any]) -> dict[str, Any]:
+    """Một số model gửi thừa tham số (vd 'reason'); bỏ đi thay vì làm tool lỗi."""
+    params = inspect.signature(fn).parameters
+    if any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()):
+        return arguments
+    return {k: v for k, v in arguments.items() if k in params}
+
+
 class ToolRegistry:
     def __init__(self) -> None:
         self._tools: dict[str, Tool] = {}
@@ -63,6 +71,7 @@ class ToolRegistry:
         tool = self._tools.get(name)
         if tool is None:
             return f"ERROR: tool '{name}' không tồn tại. Tool hợp lệ: {', '.join(self._tools)}"
+        arguments = _drop_unknown(tool.fn, arguments)
         try:
             result = tool.fn(**arguments)
         except Exception as e:  # noqa: BLE001

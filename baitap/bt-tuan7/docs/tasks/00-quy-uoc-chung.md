@@ -46,14 +46,16 @@ copy .env.example .env     # LLM_BASE_URL, LLM_API_KEY, LLM_MODEL
 python -m pytest -q
 python -m agent.cli -v                      # core
 python -m agent.cli -v --memory --compaction # bật plugin (khi đã cài đặt)
+python -m agent.cli --resume <session_id>    # chạy tiếp session cũ trong data/sessions/
 # trong CLI: /new = kết thúc session (chạy on_session_end) và mở session mới, /compact, /exit
+# Ctrl+C = dừng câu đang chạy (lần 2 thoát hẳn)
 ```
 
 ## Interface core cần biết
 
 | Thứ | Ở đâu | Ghi chú |
 |---|---|---|
-| `Agent` | `agent/loop.py` | `run(text)`, `run_iter(text)` (yield `Event`), `end_session()` (trả list event), `emit(type, data)` |
+| `Agent` | `agent/loop.py` | `run(text)`, `run_iter(text)` (yield `Event`), `end_session()` (trả list event), `emit(type, data)`, `cancel()` (gọi từ thread khác) |
 | `agent.history` | | list message format OpenAI. Plugin compaction được thay cả list. `history[0]` là system. |
 | `agent.state` | | dict tự do cho plugin, đặt khóa có tiền tố rõ ràng (`memory_*`, `checkpoint`, `compactions`) |
 | `agent.last_usage`, `agent.usage_total` | `agent/types.py` | `prompt_tokens`, `completion_tokens`, `cached_tokens`, `estimated` |
@@ -62,11 +64,18 @@ python -m agent.cli -v --memory --compaction # bật plugin (khi đã cài đặ
 | Hooks | `agent/hooks.py` | `tools`, `on_session_start`, `before_llm_call`, `after_llm_call`, `after_tool_call`, `on_turn_end`, `on_session_end` |
 | `build_agent` | `agent/factory.py` | Lắp agent với `Features(memory=, compaction=, codemode=, native_log_tools=)` |
 | `estimate_tokens` | `agent/llm_client.py` | ước lượng ~4 ký tự/token |
+| `as_tool` | `agent/subagent.py` | bọc một Agent con thành tool `name(task)`; chỉ câu trả lời cuối về cha |
+| Transcript | `agent/transcript.py` | `AGENT_LOG_DIR` (mặc định `data/sessions`) → `<session_id>.jsonl`; `read_transcript(path)` để đọc lại |
+| Resume | `agent.resume(path)`, `build_agent(..., resume=id)` | nạp lại history (snapshot mới nhất, kể cả sau compact) để chạy tiếp; CLI `--resume <session_id>` |
+| Cấu hình thêm | `.env` | `LLM_TIMEOUT`, `LLM_MAX_RETRIES` (SDK tự retry 429/5xx), `LLM_STREAM`, `AGENT_PARALLEL_TOOLS` |
 
 Quy tắc cho plugin:
 - `before_llm_call` trả list messages **sẽ gửi**; không sửa `agent.history` trong hook này.
 - Tool **không raise** khi lỗi do input: trả chuỗi `ERROR: ...` để model tự sửa. Registry đã bắt exception, nhưng nên tự trả thông báo rõ ràng.
 - Event cho Web UI phát qua `agent.emit(type, data)`; `data` phải JSON-serializable.
+- Nhiều tool_calls trong một lượt chạy **song song** (thread): tool phải thread-safe, không dùng chung
+  connection SQLite giữa các thread (mở connection trong hàm, hoặc `check_same_thread=False` + lock).
+- `after_tool_call` vẫn chạy tuần tự trên thread chính, theo đúng thứ tự tool_calls.
 
 ## Danh sách event (Web UI dựa vào)
 
@@ -76,6 +85,8 @@ Quy tắc cho plugin:
 | `llm_response` | core | `turn, content, tool_calls, usage` |
 | `tool_call` / `tool_result` | core | `id, name, arguments` / `id, name, result` |
 | `final` / `error` | core | `content, turns, usage_total` / `message` |
+| `text_delta` | core (khi `LLM_STREAM=true`) | `text` — đoạn text đang stream; không ghi vào transcript |
+| `cancelled` | core | `turn` — sau `agent.cancel()`; tool chưa chạy nhận kết quả `CANCELLED: ...` |
 | `memory_injected` | A | `text` |
 | `memory_extracted` | A | `ops` |
 | `compacted` | B1 | `reason, tokens_before, tokens_after, pruned, checkpoint` (Markdown) |

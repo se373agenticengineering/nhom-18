@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import re
 import uuid
-from typing import Any, Protocol
+from typing import Any, Iterator, Protocol
 
 from .config import AgentConfig
 from .types import LLMResponse, Message, ToolCall, Usage
@@ -36,51 +36,86 @@ Kết quả tool sẽ được gửi lại trong tin nhắn kế tiếp. Khi đ�
 _TOOL_BLOCK = re.compile(r"```tool\s*(\{.*?\})\s*```", re.DOTALL)
 
 
+def parse_arguments(raw: str | None) -> dict[str, Any]:
+    """Arguments từ API là chuỗi JSON; một số provider trả rỗng, null hoặc JSON hỏng."""
+    if not raw:
+        return {}
+    try:
+        args = json.loads(raw)
+    except json.JSONDecodeError:
+        return {"_raw": raw}
+    return args if isinstance(args, dict) else {"_raw": raw}
+
+
 class OpenAICompatClient:
     def __init__(self, config: AgentConfig):
         from openai import OpenAI
 
         self.config = config
-        self._client = OpenAI(base_url=config.base_url, api_key=config.api_key or "none")
+        self._client = OpenAI(base_url=config.base_url, api_key=config.api_key or "none",
+                              timeout=config.timeout_s, max_retries=config.max_retries)
+
+    def _request(self, messages: list[Message], tools: list[dict[str, Any]]) -> tuple[list[Message], dict[str, Any]]:
+        msgs, kwargs = list(messages), {}
+        if self.config.tool_mode == "prompt":
+            if tools:
+                schemas = json.dumps([t["function"] for t in tools], ensure_ascii=False, indent=1)
+                msgs.insert(1 if msgs and msgs[0]["role"] == "system" else 0,
+                            {"role": "system", "content": PROMPT_TOOL_INSTRUCTIONS.format(schemas=schemas)})
+        elif tools:
+            kwargs["tools"] = tools
+        return msgs, kwargs
 
     def chat(self, messages: list[Message], tools: list[dict[str, Any]]) -> LLMResponse:
-        if self.config.tool_mode == "prompt":
-            return self._chat_prompt_mode(messages, tools)
-        kwargs: dict[str, Any] = {}
-        if tools:
-            kwargs["tools"] = tools
+        msgs, kwargs = self._request(messages, tools)
         resp = self._client.chat.completions.create(
-            model=self.config.model,
-            messages=messages,
-            temperature=self.config.temperature,
-            **kwargs,
-        )
+            model=self.config.model, messages=msgs, temperature=self.config.temperature, **kwargs)
+        if not getattr(resp, "choices", None):
+            raise RuntimeError(f"Provider trả response không có choices: {resp!r:.300}")
         msg = resp.choices[0].message
-        calls = []
-        for tc in msg.tool_calls or []:
-            try:
-                args = json.loads(tc.function.arguments or "{}")
-            except json.JSONDecodeError:
-                args = {"_raw": tc.function.arguments}
-            calls.append(ToolCall(id=tc.id, name=tc.function.name, arguments=args))
-        return LLMResponse(msg.content or "", calls, self._usage(resp, messages), resp)
+        content = msg.content or ""
+        if self.config.tool_mode == "prompt":
+            calls = parse_prompt_tool_calls(content)
+        else:
+            calls = [ToolCall(tc.id or f"call_{uuid.uuid4().hex[:8]}", tc.function.name,
+                              parse_arguments(tc.function.arguments)) for tc in msg.tool_calls or []]
+        return LLMResponse(content, calls, self._usage(getattr(resp, "usage", None), msgs), resp)
 
-    def _chat_prompt_mode(self, messages: list[Message], tools: list[dict[str, Any]]) -> LLMResponse:
-        msgs = list(messages)
-        if tools:
-            schemas = json.dumps([t["function"] for t in tools], ensure_ascii=False, indent=1)
-            msgs.insert(1 if msgs and msgs[0]["role"] == "system" else 0,
-                        {"role": "system", "content": PROMPT_TOOL_INSTRUCTIONS.format(schemas=schemas)})
-        resp = self._client.chat.completions.create(
-            model=self.config.model, messages=msgs, temperature=self.config.temperature
-        )
-        content = resp.choices[0].message.content or ""
-        return LLMResponse(content, parse_prompt_tool_calls(content), self._usage(resp, msgs), resp)
+    def chat_stream(self, messages: list[Message], tools: list[dict[str, Any]]) -> Iterator[str | LLMResponse]:
+        """Yield từng đoạn text (str), cuối cùng yield LLMResponse đầy đủ (tool call đã gom xong)."""
+        msgs, kwargs = self._request(messages, tools)
+        stream = self._client.chat.completions.create(
+            model=self.config.model, messages=msgs, temperature=self.config.temperature,
+            stream=True, stream_options={"include_usage": True}, **kwargs)
+        parts: list[str] = []
+        acc: dict[int, dict[str, str]] = {}  # index -> {id, name, arguments}
+        usage = None
+        for chunk in stream:
+            if getattr(chunk, "usage", None):
+                usage = chunk.usage
+            if not chunk.choices:
+                continue
+            delta = chunk.choices[0].delta
+            if delta.content:
+                parts.append(delta.content)
+                yield delta.content
+            for tc in delta.tool_calls or []:
+                slot = acc.setdefault(tc.index or 0, {"id": "", "name": "", "arguments": ""})
+                slot["id"] = tc.id or slot["id"]
+                if tc.function:
+                    slot["name"] += tc.function.name or ""
+                    slot["arguments"] += tc.function.arguments or ""
+        content = "".join(parts)
+        if self.config.tool_mode == "prompt":
+            calls = parse_prompt_tool_calls(content)
+        else:
+            calls = [ToolCall(s["id"] or f"call_{uuid.uuid4().hex[:8]}", s["name"], parse_arguments(s["arguments"]))
+                     for _, s in sorted(acc.items())]
+        yield LLMResponse(content, calls, self._usage(usage, msgs))
 
     @staticmethod
-    def _usage(resp: Any, messages: list[Message]) -> Usage:
-        u = getattr(resp, "usage", None)
-        if not u:
+    def _usage(u: Any, messages: list[Message]) -> Usage:
+        if not u or not getattr(u, "prompt_tokens", None):
             return Usage(prompt_tokens=estimate_tokens(messages), estimated=True)
         details = getattr(u, "prompt_tokens_details", None)
         cached = getattr(details, "cached_tokens", 0) if details else 0

@@ -1,0 +1,1 @@
+Đã cập nhật quy ước xác thực: `auth.method` hiện là `session_cookie` (thay thế cho JWT) với lý do để dễ dàng thu hồi phiên đăng nhập.

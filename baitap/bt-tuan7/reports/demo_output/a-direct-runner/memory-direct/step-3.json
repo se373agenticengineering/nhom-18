@@ -1,0 +1,289 @@
+{
+  "step": 3,
+  "session_id": "84e0e142971a",
+  "prompt": "Đổi auth sang session cookie để dễ revoke. Dùng memory_search tìm quy ước auth hiện hành rồi memory_supersede bản JWT, ghi lý do thay đổi.",
+  "events": [
+    {
+      "type": "memory_injected",
+      "data": {
+        "text": "Bạn là trợ lý kỹ thuật. Dùng tool khi cần dữ liệu thật; trả lời ngắn gọn, chính xác.\n\n## Memory dự án\nDưới đây là quy ước đã thống nhất (MEMORY.md). Tuân thủ chúng.\n- Khi user chốt quy ước/quyết định mới: gọi memory_write.\n- Khi quy ước thay đổi: gọi memory_search tìm bản cũ rồi memory_supersede.\n- Cần chi tiết một chủ đề: gọi memory_read(topic).\n- Chỉ coi bản active là quy ước hiện hành; bản superseded chỉ dùng để tra cứu lịch sử.\n- Không tự bịa quy ước, ID hoặc lý do thay đổi.\n\n\n# MEMORY (quy ước dự án đang hiệu lực)\n- api_design: json_format=snake_case; prefix=/v1; style=REST\n- security: auth=JWT\n- tech_stack: database=PostgreSQL; language=TypeScript\n\nChi tiết: gọi memory_read(topic). Tìm kiếm: gọi memory_search(query)."
+      }
+    },
+    {
+      "type": "llm_call",
+      "data": {
+        "turn": 1,
+        "n_messages": 2,
+        "n_tools": 7
+      }
+    },
+    {
+      "type": "llm_response",
+      "data": {
+        "turn": 1,
+        "content": "```tool\n{\"name\": \"memory_search\", \"arguments\": {\"query\": \"auth\"}}\n```",
+        "tool_calls": [
+          {
+            "id": "call_b78cbdda",
+            "name": "memory_search",
+            "arguments": {
+              "query": "auth"
+            }
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 1062,
+          "completion_tokens": 22,
+          "cached_tokens": 0,
+          "estimated": false
+        }
+      }
+    },
+    {
+      "type": "tool_call",
+      "data": {
+        "id": "call_b78cbdda",
+        "name": "memory_search",
+        "arguments": {
+          "query": "auth"
+        }
+      }
+    },
+    {
+      "type": "tool_result",
+      "data": {
+        "id": "call_b78cbdda",
+        "name": "memory_search",
+        "result": "#6 security.auth = JWT"
+      }
+    },
+    {
+      "type": "llm_call",
+      "data": {
+        "turn": 2,
+        "n_messages": 4,
+        "n_tools": 7
+      }
+    },
+    {
+      "type": "llm_response",
+      "data": {
+        "turn": 2,
+        "content": "```tool\n{\"name\": \"memory_supersede\", \"arguments\": {\"old_id\": 6, \"value\": \"session_cookie\", \"reason\": \"Dễ dàng revoke phiên đăng nhập hơn so với JWT\"}}\n```",
+        "tool_calls": [
+          {
+            "id": "call_81e0b40e",
+            "name": "memory_supersede",
+            "arguments": {
+              "old_id": 6,
+              "value": "session_cookie",
+              "reason": "Dễ dàng revoke phiên đăng nhập hơn so với JWT"
+            }
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 1102,
+          "completion_tokens": 49,
+          "cached_tokens": 0,
+          "estimated": false
+        }
+      }
+    },
+    {
+      "type": "tool_call",
+      "data": {
+        "id": "call_81e0b40e",
+        "name": "memory_supersede",
+        "arguments": {
+          "old_id": 6,
+          "value": "session_cookie",
+          "reason": "Dễ dàng revoke phiên đăng nhập hơn so với JWT"
+        }
+      }
+    },
+    {
+      "type": "tool_result",
+      "data": {
+        "id": "call_81e0b40e",
+        "name": "memory_supersede",
+        "result": "superseded #6 -> #7"
+      }
+    },
+    {
+      "type": "llm_call",
+      "data": {
+        "turn": 3,
+        "n_messages": 6,
+        "n_tools": 7
+      }
+    },
+    {
+      "type": "llm_response",
+      "data": {
+        "turn": 3,
+        "content": "Đã cập nhật quy ước bảo mật: `security.auth` hiện là `session_cookie` (thay thế cho `JWT` với lý do dễ dàng revoke phiên đăng nhập).",
+        "tool_calls": [],
+        "usage": {
+          "prompt_tokens": 1170,
+          "completion_tokens": 39,
+          "cached_tokens": 0,
+          "estimated": false
+        }
+      }
+    },
+    {
+      "type": "final",
+      "data": {
+        "content": "Đã cập nhật quy ước bảo mật: `security.auth` hiện là `session_cookie` (thay thế cho `JWT` với lý do dễ dàng revoke phiên đăng nhập).",
+        "turns": 3,
+        "usage_total": {
+          "prompt_tokens": 3334,
+          "completion_tokens": 110,
+          "cached_tokens": 0,
+          "estimated": false
+        }
+      }
+    }
+  ],
+  "state": {
+    "history": [
+      {
+        "role": "system",
+        "content": "Bạn là trợ lý kỹ thuật. Dùng tool khi cần dữ liệu thật; trả lời ngắn gọn, chính xác.\n\n## Memory dự án\nDưới đây là quy ước đã thống nhất (MEMORY.md). Tuân thủ chúng.\n- Khi user chốt quy ước/quyết định mới: gọi memory_write.\n- Khi quy ước thay đổi: gọi memory_search tìm bản cũ rồi memory_supersede.\n- Cần chi tiết một chủ đề: gọi memory_read(topic).\n- Chỉ coi bản active là quy ước hiện hành; bản superseded chỉ dùng để tra cứu lịch sử.\n- Không tự bịa quy ước, ID hoặc lý do thay đổi.\n\n\n# MEMORY (quy ước dự án đang hiệu lực)\n- api_design: json_format=snake_case; prefix=/v1; style=REST\n- security: auth=JWT\n- tech_stack: database=PostgreSQL; language=TypeScript\n\nChi tiết: gọi memory_read(topic). Tìm kiếm: gọi memory_search(query)."
+      },
+      {
+        "role": "user",
+        "content": "Đổi auth sang session cookie để dễ revoke. Dùng memory_search tìm quy ước auth hiện hành rồi memory_supersede bản JWT, ghi lý do thay đổi."
+      },
+      {
+        "role": "assistant",
+        "content": "```tool\n{\"name\": \"memory_search\", \"arguments\": {\"query\": \"auth\"}}\n```"
+      },
+      {
+        "role": "user",
+        "content": "[Kết quả tool memory_search]\n#6 security.auth = JWT"
+      },
+      {
+        "role": "assistant",
+        "content": "```tool\n{\"name\": \"memory_supersede\", \"arguments\": {\"old_id\": 6, \"value\": \"session_cookie\", \"reason\": \"Dễ dàng revoke phiên đăng nhập hơn so với JWT\"}}\n```"
+      },
+      {
+        "role": "user",
+        "content": "[Kết quả tool memory_supersede]\nsuperseded #6 -> #7"
+      },
+      {
+        "role": "assistant",
+        "content": "Đã cập nhật quy ước bảo mật: `security.auth` hiện là `session_cookie` (thay thế cho `JWT` với lý do dễ dàng revoke phiên đăng nhập)."
+      }
+    ],
+    "memory_injected": "Bạn là trợ lý kỹ thuật. Dùng tool khi cần dữ liệu thật; trả lời ngắn gọn, chính xác.\n\n## Memory dự án\nDưới đây là quy ước đã thống nhất (MEMORY.md). Tuân thủ chúng.\n- Khi user chốt quy ước/quyết định mới: gọi memory_write.\n- Khi quy ước thay đổi: gọi memory_search tìm bản cũ rồi memory_supersede.\n- Cần chi tiết một chủ đề: gọi memory_read(topic).\n- Chỉ coi bản active là quy ước hiện hành; bản superseded chỉ dùng để tra cứu lịch sử.\n- Không tự bịa quy ước, ID hoặc lý do thay đổi.\n\n\n# MEMORY (quy ước dự án đang hiệu lực)\n- api_design: json_format=snake_case; prefix=/v1; style=REST\n- security: auth=JWT\n- tech_stack: database=PostgreSQL; language=TypeScript\n\nChi tiết: gọi memory_read(topic). Tìm kiếm: gọi memory_search(query).",
+    "usage_total": {
+      "prompt_tokens": 3334,
+      "completion_tokens": 110,
+      "cached_tokens": 0,
+      "estimated": false
+    },
+    "last_usage": {
+      "prompt_tokens": 1170,
+      "completion_tokens": 39,
+      "cached_tokens": 0,
+      "estimated": false
+    }
+  },
+  "memories": [
+    {
+      "id": 4,
+      "topic": "api_design",
+      "key": "json_format",
+      "value": "snake_case",
+      "status": "active",
+      "superseded_by": null,
+      "reason": null,
+      "source": "agent",
+      "session_id": "d3b9295669da",
+      "created_at": "2026-10-22 14:31:23"
+    },
+    {
+      "id": 5,
+      "topic": "api_design",
+      "key": "prefix",
+      "value": "/v1",
+      "status": "active",
+      "superseded_by": null,
+      "reason": null,
+      "source": "agent",
+      "session_id": "d3b9295669da",
+      "created_at": "2026-10-22 14:31:23"
+    },
+    {
+      "id": 3,
+      "topic": "api_design",
+      "key": "style",
+      "value": "REST",
+      "status": "active",
+      "superseded_by": null,
+      "reason": null,
+      "source": "agent",
+      "session_id": "d3b9295669da",
+      "created_at": "2026-10-22 14:31:23"
+    },
+    {
+      "id": 6,
+      "topic": "security",
+      "key": "auth",
+      "value": "JWT",
+      "status": "superseded",
+      "superseded_by": 7,
+      "reason": "Dễ dàng revoke phiên đăng nhập hơn so với JWT",
+      "source": "agent",
+      "session_id": "d3b9295669da",
+      "created_at": "2026-10-22 14:31:23"
+    },
+    {
+      "id": 7,
+      "topic": "security",
+      "key": "auth",
+      "value": "session_cookie",
+      "status": "active",
+      "superseded_by": null,
+      "reason": null,
+      "source": "agent",
+      "session_id": "84e0e142971a",
+      "created_at": "2026-10-22 14:33:52"
+    },
+    {
+      "id": 1,
+      "topic": "tech_stack",
+      "key": "database",
+      "value": "PostgreSQL",
+      "status": "active",
+      "superseded_by": null,
+      "reason": null,
+      "source": "agent",
+      "session_id": "d3b9295669da",
+      "created_at": "2026-10-22 14:31:23"
+    },
+    {
+      "id": 2,
+      "topic": "tech_stack",
+      "key": "language",
+      "value": "TypeScript",
+      "status": "active",
+      "superseded_by": null,
+      "reason": null,
+      "source": "agent",
+      "session_id": "d3b9295669da",
+      "created_at": "2026-10-22 14:31:23"
+    }
+  ],
+  "end_events": [
+    {
+      "type": "memory_extracted",
+      "data": {
+        "ops": [],
+        "created_ids": [],
+        "session_id": "84e0e142971a"
+      }
+    }
+  ]
+}

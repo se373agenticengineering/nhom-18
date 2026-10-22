@@ -1,0 +1,13 @@
+{
+  "created_at": "2026-10-22T14:36:13.359145+00:00",
+  "exit_code": 0,
+  "results": [
+    {
+      "script": "demo_memory.py",
+      "status": "passed",
+      "returncode": 0,
+      "log": "demo_memory.log"
+    }
+  ],
+  "note": "passed chỉ xác nhận exit code 0 của script, chưa xác nhận chất lượng đáp án."
+}

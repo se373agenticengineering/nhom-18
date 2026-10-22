@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Agent Lab · Nhóm 18</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <main>
+    <header class="masthead"><div><span class="eyebrow">SE373 / NHÓM 18</span><h1>Agent Lab<span>.</span></h1><p>Quan sát agent suy luận, gọi công cụ và quản lý ngữ cảnh.</p></div><span id="status" class="status" role="status">Chưa có session</span></header>
+    <section class="configuration" aria-labelledby="config-title">
+      <div class="section-title"><h2 id="config-title">01 / Cấu hình kết nối</h2><span>Để trống để dùng cấu hình server</span></div>
+      <form id="config-form">
+        <div class="fields">
+          <label class="url">Base URL<input name="base_url" type="url" placeholder="http://localhost:11434/v1" autocomplete="url"></label>
+          <label>API key<input name="api_key" type="password" placeholder="Dùng key trên server" autocomplete="off"></label>
+          <label>Model<input name="model" placeholder="qwen2.5:7b" autocomplete="off"></label>
+          <label>Tool mode<select name="tool_mode"><option value="native">Native</option><option value="prompt">Prompt</option></select></label>
+          <label>Context limit<input name="context_limit" type="number" min="128" max="10000000" step="1" placeholder="32000"></label>
+        </div>
+        <div class="config-bottom"><fieldset><legend>Plugin (cần phần triển khai tương ứng)</legend><label><input type="checkbox" name="memory"> Memory · A</label><label><input type="checkbox" name="compaction"> Compaction · B1</label><label><input type="checkbox" name="codemode"> Code mode · B2</label><label><input type="checkbox" name="native_log_tools"> Native log tools</label></fieldset><button id="create" type="submit" class="primary">Tạo session mới <span aria-hidden="true">↗</span></button></div>
+      </form>
+    </section>
+    <div id="notice" role="alert" hidden></div>
+    <section class="workspace" aria-label="Không gian demo">
+      <div class="conversation"><div class="section-title"><h2>02 / Hội thoại</h2><span id="session-label">Chưa kết nối</span></div><div id="messages" role="log" aria-label="Hội thoại agent" aria-live="polite"><div class="empty" id="welcome"><span class="empty-symbol" aria-hidden="true">⌘</span><h3>Bắt đầu từ một câu hỏi.</h3><p>Tạo session với core để chat ngay. Bật plugin khi phần triển khai đã sẵn sàng.</p></div></div></div>
+      <aside class="inspector"><div class="tabs" role="tablist" aria-label="Quan sát agent"><button id="tab-tools" role="tab" aria-selected="true" aria-controls="tools" tabindex="0">Tool calls <span id="tool-count">0</span></button><button id="tab-memory" role="tab" aria-selected="false" aria-controls="memory" tabindex="-1">Memory</button><button id="tab-context" role="tab" aria-selected="false" aria-controls="context" tabindex="-1">Context</button></div>
+        <div id="tools" role="tabpanel" aria-labelledby="tab-tools" class="panel"><p class="muted" id="tools-empty">Các lời gọi công cụ và kết quả sẽ xuất hiện ở đây theo thời gian thực.</p><div id="tool-list"></div></div>
+        <div id="memory" role="tabpanel" aria-labelledby="tab-memory" class="panel" hidden><div class="panel-heading"><h3>Memory đã inject</h3><button id="refresh-memory" type="button">Làm mới</button></div><pre id="memory-injected">Chưa có memory được inject.</pre><p class="muted">Nội dung trên là context đã nạp cho session hiện tại; bảng dưới là kho dùng chung, có thể đã được cập nhật sau đó.</p><details class="memory-guide"><summary>Kịch bản demo A</summary><ol><li>Bật Memory, tạo session và gửi: “Dự án dùng PostgreSQL, TypeScript. API REST, JSON field snake_case, prefix /v1. Auth dùng JWT.” Xem memory_write trong Tool calls.</li><li>Kết thúc session, tạo session mới vẫn bật Memory. Gửi: “Viết endpoint lấy danh sách user, kèm schema bảng.” Kiểm tra memory đã inject và câu trả lời.</li><li>Gửi: “Đổi auth sang session cookie để dễ revoke.” Kiểm tra JWT mờ, cookie active; mở Nguồn / lịch sử để xem lý do và bản thay thế.</li><li>Kết thúc rồi tạo session mới. Hỏi middleware đăng nhập, sau đó hỏi auth trước đây và lý do đổi.</li></ol><p>Plugin chưa sẵn sàng sẽ báo lỗi khi tạo session. Các bước này cần plugin Người 2 và model thật.</p></details><h3>Kho memory</h3><p id="memory-status" class="muted">Bấm Làm mới để đọc kho memory.</p><div class="table-wrap"><table><caption class="sr-only">Các memory đang hoạt động và đã thay thế</caption><thead><tr><th>Chủ đề / khóa</th><th>Giá trị</th><th>Trạng thái</th></tr></thead><tbody id="memory-rows"></tbody></table></div><h3>Trích xuất cuối session</h3><pre id="memory-extracted">Chưa có sự kiện trích xuất.</pre></div>
+        <div id="context" role="tabpanel" aria-labelledby="tab-context" class="panel" hidden><h3>Checkpoint mới nhất</h3><pre id="checkpoint">Chưa có checkpoint.</pre><h3>Lịch sử compact</h3><div id="compactions"><p class="muted">Chưa compact trong session này.</p></div></div>
+      </aside>
+    </section>
+    <section class="telemetry" aria-label="Thống kê token"><div class="usage"><div class="section-title"><h2>03 / Token &amp; context</h2><span id="estimated" hidden>Ước lượng · estimated</span></div><div class="metrics"><span>Prompt <strong id="prompt">0</strong></span><span>Completion <strong id="completion">0</strong></span><span>Cached <strong id="cached">0</strong></span><span>Context <strong id="context-percent">0%</strong></span></div><div id="context-meter" role="progressbar" aria-label="Mức sử dụng context" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="context-fill"></div></div></div><figure><svg id="token-chart" viewBox="0 0 360 70" role="img" aria-label="Biểu đồ prompt token theo lượt gọi model"><path class="grid" d="M0 59H360 M0 30H360"></path><polyline id="token-line" points=""></polyline></svg><figcaption id="chart-caption">Prompt token qua từng lượt gọi · chưa có dữ liệu</figcaption></figure></section>
+    <form id="chat-form" class="composer"><div class="actions"><button type="button" id="compact" disabled>Compact</button><button type="button" id="end" disabled>Kết thúc session</button></div><label for="message" class="sr-only">Tin nhắn</label><textarea id="message" rows="2" placeholder="Nhập yêu cầu cho agent… (Enter để gửi, Shift + Enter để xuống dòng)" disabled required></textarea><button id="send" type="submit" class="primary" disabled>Gửi <span aria-hidden="true">↑</span></button></form>
+    <footer>Agent loop tự viết · Memory / Compaction / Code execution <span>Không lưu API key trong trình duyệt</span></footer>
+  </main>
+</body>
+</html>

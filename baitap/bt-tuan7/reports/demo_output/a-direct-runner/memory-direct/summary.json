@@ -1,0 +1,34 @@
+{
+  "created_at": "2026-10-22T14:36:12.856736+00:00",
+  "status": "passed",
+  "steps": 5,
+  "checks": {
+    "step_1_final": true,
+    "step_1_extractor": true,
+    "step_2_final": true,
+    "step_2_extractor": true,
+    "step_3_final": true,
+    "step_3_extractor": true,
+    "step_4_final": true,
+    "step_5_final": true,
+    "step_5_extractor": true,
+    "memory_write": true,
+    "session_2_conventions_injected": true,
+    "memory_supersede": true,
+    "jwt_superseded_with_provenance": true,
+    "cookie_active": true,
+    "session_4_cookie_injected": true,
+    "memory_history_read": true
+  },
+  "note": "Checks verify tool/events/store/injection. Review generated endpoint, middleware and historical answer separately.",
+  "model": "gemini-3.1-flash-lite",
+  "tool_mode": "prompt",
+  "path": "direct build_agent + MemoryPlugin",
+  "manual_review": {
+    "endpoint": "PostgreSQL + TypeScript GET /v1/users, snake_case, JWT auth explicitly stated",
+    "middleware": "reads session_id cookie; illustrative session-validation snippet",
+    "history": "JWT -> cookie for easy revoke; verified against memory_read and version table",
+    "final_store": "cookie active, JWT superseded after last extractor"
+  },
+  "manual_review_passed": true
+}

@@ -1,0 +1,7 @@
+status: skipped
+reason: main() vẫn là stub NotImplementedError.
+returncode: None
+
+STDOUT
+
+STDERR

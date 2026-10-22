@@ -46,7 +46,9 @@ copy .env.example .env     # LLM_BASE_URL, LLM_API_KEY, LLM_MODEL
 python -m pytest -q
 python -m agent.cli -v                      # core
 python -m agent.cli -v --memory --compaction # bật plugin (khi đã cài đặt)
+python -m agent.cli --resume <session_id>    # chạy tiếp session cũ trong data/sessions/
 # trong CLI: /new = kết thúc session (chạy on_session_end) và mở session mới, /compact, /exit
+# Ctrl+C = dừng câu đang chạy (lần 2 thoát hẳn)
 ```
 
 ## Interface core cần biết
@@ -64,6 +66,7 @@ python -m agent.cli -v --memory --compaction # bật plugin (khi đã cài đặ
 | `estimate_tokens` | `agent/llm_client.py` | ước lượng ~4 ký tự/token |
 | `as_tool` | `agent/subagent.py` | bọc một Agent con thành tool `name(task)`; chỉ câu trả lời cuối về cha |
 | Transcript | `agent/transcript.py` | `AGENT_LOG_DIR` (mặc định `data/sessions`) → `<session_id>.jsonl`; `read_transcript(path)` để đọc lại |
+| Resume | `agent.resume(path)`, `build_agent(..., resume=id)` | nạp lại history (snapshot mới nhất, kể cả sau compact) để chạy tiếp; CLI `--resume <session_id>` |
 | Cấu hình thêm | `.env` | `LLM_TIMEOUT`, `LLM_MAX_RETRIES` (SDK tự retry 429/5xx), `LLM_STREAM`, `AGENT_PARALLEL_TOOLS` |
 
 Quy tắc cho plugin:

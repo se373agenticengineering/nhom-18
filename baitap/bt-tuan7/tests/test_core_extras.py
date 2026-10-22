@@ -163,3 +163,77 @@ def test_subagent_as_tool_returns_only_final():
     tool_msg = next(m for m in parent.history if m["role"] == "tool")
     assert tool_msg["content"].startswith("Kết quả con: 7") and "[sub-agent delegate" in tool_msg["content"]
     assert not any(m.get("tool_call_id") == "k1" for m in parent.history)  # history con không lọt sang cha
+
+
+# ---- Resume từ transcript ----
+
+def test_resume_continues_session(tmp_path):
+    cfg = AgentConfig(log_dir=str(tmp_path))
+    a1 = Agent(cfg, client=FakeClient([
+        LLMResponse("", [ToolCall("c1", "slow", {"n": 5})], Usage(10, 1)),
+        LLMResponse("Đã ghi nhớ: 5", usage=Usage(20, 2)),
+    ]), registry=slow_registry(0))
+    a1.run("nhớ số 5")
+    path = tmp_path / f"{a1.session_id}.jsonl"
+
+    seen = []
+
+    class Spy(FakeClient):
+        def chat(self, messages, tools):
+            seen.append(messages)
+            return super().chat(messages, tools)
+
+    a2 = Agent(cfg, client=Spy([LLMResponse("Số đó là 5")]), registry=slow_registry(0))
+    n = a2.resume(path)
+    assert n == len(a1.history) and a2.session_id == a1.session_id
+    assert a2.usage_total.prompt_tokens == 30
+    assert a2.run("số nào?") == "Số đó là 5"
+    assert seen[0][:len(a1.history)] == a1.history  # model thấy lại toàn bộ session cũ
+    kinds = [r["kind"] for r in read_transcript(path)]
+    assert "session_resume" in kinds and kinds.count("session_start") == 1
+
+
+def test_resume_uses_latest_snapshot_after_history_replaced(tmp_path):
+    class Compactor:
+        def on_turn_end(self, agent):
+            agent.history = [agent.history[0], {"role": "system", "content": "CHECKPOINT: số là 5"}]
+
+    cfg = AgentConfig(log_dir=str(tmp_path))
+    a1 = Agent(cfg, client=FakeClient([LLMResponse("ok")]), plugins=[Compactor()])
+    a1.run("nhớ số 5")
+    a2 = Agent(cfg, client=FakeClient([]))
+    a2.resume(tmp_path / f"{a1.session_id}.jsonl")
+    assert a2.history == a1.history and "CHECKPOINT" in a2.history[1]["content"]
+
+
+def test_resume_repairs_dangling_tool_calls(tmp_path):
+    from agent.transcript import TranscriptWriter
+
+    w = TranscriptWriter(tmp_path, "s1")
+    w.write("session_start", {"system": {"role": "system", "content": "sys"}})
+    w.write("message", {"message": {"role": "user", "content": "x"}})
+    w.write("message", {"message": {"role": "assistant", "content": None, "tool_calls": [
+        {"id": "c1", "type": "function", "function": {"name": "slow", "arguments": "{}"}},
+        {"id": "c2", "type": "function", "function": {"name": "slow", "arguments": "{}"}}]}})
+    w.write("message", {"message": {"role": "tool", "tool_call_id": "c1", "content": "1"}})
+    a = Agent(AgentConfig(), client=FakeClient([]))
+    a.resume(tmp_path / "s1.jsonl")
+    assert [m.get("tool_call_id") for m in a.history if m["role"] == "tool"] == ["c1", "c2"]
+    assert a.history[-1]["content"].startswith("CANCELLED")
+
+
+def test_build_agent_resume_by_session_id(tmp_path):
+    from agent.factory import build_agent
+
+    cfg = AgentConfig(log_dir=str(tmp_path))
+    a1 = Agent(cfg, client=FakeClient([LLMResponse("ok")]))
+    a1.run("hi")
+    a2 = build_agent(cfg, resume=a1.session_id)
+    assert a2.session_id == a1.session_id and a2.history == a1.history
+
+
+def test_run_cancellable_passes_events_through():
+    from agent.cli import run_cancellable
+
+    agent = Agent(AgentConfig(), client=FakeClient([LLMResponse("ok")]))
+    assert [e.type for e in run_cancellable(agent, "x")][-1] == "final"

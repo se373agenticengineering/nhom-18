@@ -5,13 +5,14 @@ import json
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from typing import Any, Iterator
 
 from .config import AgentConfig
 from .hooks import Hooks
 from .llm_client import LLMClient, OpenAICompatClient
 from .tools import ToolRegistry
-from .transcript import TranscriptWriter
+from .transcript import TranscriptWriter, read_transcript
 from .types import Event, LLMResponse, Message, ToolCall, Usage
 
 DEFAULT_SYSTEM_PROMPT = "Bạn là trợ lý kỹ thuật. Dùng tool khi cần dữ liệu thật; trả lời ngắn gọn, chính xác."
@@ -96,10 +97,42 @@ class Agent:
 
     def run_iter(self, user_input: str) -> Iterator[Event]:
         self._cancel.clear()
-        for ev in self._run(user_input):
-            if self.transcript and ev.type != "text_delta":
-                self.transcript.write("event", {"type": ev.type, "data": ev.data})
-            yield ev
+        try:
+            for ev in self._run(user_input):
+                if self.transcript and ev.type != "text_delta":
+                    self.transcript.write("event", {"type": ev.type, "data": ev.data})
+                yield ev
+        finally:
+            # Snapshot sau mỗi lượt: resume dùng bản này, kể cả khi plugin compaction đã thay history.
+            if self.transcript:
+                self.transcript.write("history", {"messages": self.history,
+                                                  "usage_total": self.usage_total.__dict__})
+
+    def resume(self, path: str | Path) -> int:
+        """Nạp lại history từ transcript JSONL để chạy tiếp session cũ; ghi tiếp vào cùng file.
+
+        Lấy snapshot "history" mới nhất rồi cộng các message ghi sau nó. Không gọi lại on_session_start
+        (memory đã nằm trong system message của snapshot). Trả số message đã nạp.
+        """
+        path = Path(path)
+        rows = read_transcript(path)
+        last = max((i for i, r in enumerate(rows) if r["kind"] == "history"), default=None)
+        if last is not None:
+            history = list(rows[last]["messages"])
+            self.usage_total = Usage(**rows[last].get("usage_total", {}))
+            tail = rows[last + 1:]
+        else:
+            start = next((r for r in rows if r["kind"] == "session_start"), None)
+            history = [start["system"] if start else self.history[0]]
+            tail = rows
+        history += [r["message"] for r in tail if r["kind"] == "message"]
+        self.history = _repair_tool_pairs(history)
+        self.session_id = path.stem
+        if self.config.log_dir or self.transcript:
+            self.transcript = TranscriptWriter(path.parent, self.session_id)
+            self.transcript.write("session_resume", {"n_messages": len(self.history)})
+        self._started = True
+        return len(self.history)
 
     def _run(self, user_input: str) -> Iterator[Event]:
         self.start_session()
@@ -197,3 +230,20 @@ class Agent:
         if self.config.tool_mode == "prompt":
             return {"role": "user", "content": f"[Kết quả tool {call.name}]\n{result}"}
         return {"role": "tool", "tool_call_id": call.id, "content": result}
+
+
+def _repair_tool_pairs(history: list[Message]) -> list[Message]:
+    """Session bị ngắt giữa chừng có thể còn tool_call chưa có kết quả -> thêm kết quả CANCELLED."""
+    out: list[Message] = []
+    pending: list[str] = []
+    for m in history:
+        if pending and m.get("role") != "tool":
+            out += [{"role": "tool", "tool_call_id": cid, "content": CANCELLED_RESULT} for cid in pending]
+            pending = []
+        if m.get("role") == "tool" and m.get("tool_call_id") in pending:
+            pending.remove(m["tool_call_id"])
+        out.append(m)
+        if m.get("role") == "assistant" and m.get("tool_calls"):
+            pending = [tc["id"] for tc in m["tool_calls"]]
+    out += [{"role": "tool", "tool_call_id": cid, "content": CANCELLED_RESULT} for cid in pending]
+    return out

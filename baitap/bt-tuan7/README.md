@@ -58,3 +58,4 @@ for event in agent.run_iter("..."):   # llm_call | llm_response | tool_call | to
 - Đăng ký tool: `@registry.tool()` trên hàm có type hints + docstring; schema tự sinh.
 - Sub-agent: `agent.subagent.as_tool(registry, "delegate", "...", make_agent)` bọc một `Agent` con thành tool.
 - `agent.cancel()` dừng loop; `LLM_STREAM=true` phát event `text_delta`; transcript JSONL ở `data/sessions/`.
+- `python -m agent.cli --resume <session_id>` chạy tiếp session cũ; Ctrl+C trong CLI dừng câu đang chạy.

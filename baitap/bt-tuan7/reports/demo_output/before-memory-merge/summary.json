@@ -1,0 +1,28 @@
+{
+  "created_at": "2026-10-22T11:07:05.243525+00:00",
+  "exit_code": 2,
+  "results": [
+    {
+      "script": "demo_memory.py",
+      "status": "skipped",
+      "returncode": null,
+      "reason": "Script chưa được bàn giao.",
+      "log": "demo_memory.log"
+    },
+    {
+      "script": "demo_compact.py",
+      "status": "skipped",
+      "returncode": null,
+      "reason": "Script chưa được bàn giao.",
+      "log": "demo_compact.log"
+    },
+    {
+      "script": "bench_codemode.py",
+      "status": "skipped",
+      "returncode": null,
+      "reason": "main() vẫn là stub NotImplementedError.",
+      "log": "bench_codemode.log"
+    }
+  ],
+  "note": "passed chỉ xác nhận exit code 0 của script, chưa xác nhận chất lượng đáp án."
+}

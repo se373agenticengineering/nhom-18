@@ -1,0 +1,1 @@
+Đã lưu thành công các quy ước dự án vào bộ nhớ. Tôi đã sẵn sàng hỗ trợ bạn phát triển dự án theo các tiêu chuẩn này.

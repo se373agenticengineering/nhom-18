@@ -1,0 +1,26 @@
+﻿..................................................................       [100%]
+============================== warnings summary ===============================
+..\..\..\..\..\..\..\AppData\Roaming\Python\Python314\site-packages\fastapi\routing.py:211
+..\..\..\..\..\..\..\AppData\Roaming\Python\Python314\site-packages\fastapi\routing.py:211
+..\..\..\..\..\..\..\AppData\Roaming\Python\Python314\site-packages\fastapi\routing.py:211
+..\..\..\..\..\..\..\AppData\Roaming\Python\Python314\site-packages\fastapi\routing.py:211
+..\..\..\..\..\..\..\AppData\Roaming\Python\Python314\site-packages\fastapi\routing.py:211
+..\..\..\..\..\..\..\AppData\Roaming\Python\Python314\site-packages\fastapi\routing.py:211
+..\..\..\..\..\..\..\AppData\Roaming\Python\Python314\site-packages\fastapi\routing.py:211
+  C:\Users\ASUS\AppData\Roaming\Python\Python314\site-packages\fastapi\routing.py:211: DeprecationWarning: 'asyncio.iscoroutinefunction' is deprecated and slated for removal in Python 3.16; use inspect.iscoroutinefunction() instead
+    is_coroutine = asyncio.iscoroutinefunction(dependant.call)
+
+tests/test_web.py: 176 warnings
+  C:\Users\ASUS\AppData\Roaming\Python\Python314\site-packages\starlette\_utils.py:42: DeprecationWarning: 'asyncio.iscoroutinefunction' is deprecated and slated for removal in Python 3.16; use inspect.iscoroutinefunction() instead
+    return asyncio.iscoroutinefunction(obj) or (
+
+tests/test_web.py: 21 warnings
+  C:\Users\ASUS\AppData\Roaming\Python\Python314\site-packages\starlette\_utils.py:43: DeprecationWarning: 'asyncio.iscoroutinefunction' is deprecated and slated for removal in Python 3.16; use inspect.iscoroutinefunction() instead
+    callable(obj) and asyncio.iscoroutinefunction(obj.__call__)
+
+tests/test_web.py: 21 warnings
+  C:\Users\ASUS\AppData\Roaming\Python\Python314\site-packages\httpx\_client.py:680: DeprecationWarning: The 'app' shortcut is now deprecated. Use the explicit style 'transport=WSGITransport(app=...)' instead.
+    warnings.warn(message, DeprecationWarning)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+66 passed, 225 warnings in 11.15s

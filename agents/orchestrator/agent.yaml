@@ -1,0 +1,10 @@
+name: orchestrator
+description: TODO
+department: orchestrator
+model: ${LLM_MODEL}
+prompt_file: prompt.md
+tools: []          # orchestrator KHÔNG có tool ghi vào hệ thống nghiệp vụ
+skills: []
+scope:
+  read: []
+  write: []

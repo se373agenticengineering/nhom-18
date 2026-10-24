@@ -1,0 +1,10 @@
+name: ops
+description: TODO
+department: ops
+model: ${LLM_MODEL}
+prompt_file: prompt.md
+tools: []          # allowlist, kiểm bởi config/policy.yaml
+skills: []
+scope:
+  read: []
+  write: []

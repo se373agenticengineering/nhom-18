@@ -1,0 +1,29 @@
+[project]
+name = "opsagent"
+version = "0.1.0"
+description = "SE373 Nhóm 18 — Business Ops Agent cho SME hư cấu Cà phê Gỗ Mộc"
+requires-python = ">=3.11"
+dependencies = [
+  "langgraph",
+  "langgraph-checkpoint-sqlite",
+  "pydantic>=2",
+  "mcp",
+  "chromadb",
+  "apscheduler",
+  "fastapi",
+  "uvicorn",
+  "python-telegram-bot",
+  "pdfplumber",
+  "pyyaml",
+  "python-dotenv",
+]
+
+[project.optional-dependencies]
+dev = ["pytest", "ruff"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]

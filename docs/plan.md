@@ -39,16 +39,20 @@ Người sở hữu UC thứ 6 (dự phòng) do cả nhóm chia, hoặc giao cho
 | Workflow | LangGraph, checkpointer SQLite (`interrupt` cho duyệt, resume cho UC-06) |
 | LLM | Gọi qua lớp `core/llm.py` (đổi provider bằng `.env`) |
 | Structured output | Pydantic v2 + vòng tự sửa tối đa 2 lần |
-| Hệ thống giả lập | SQLite (`hr`, `ledger`, `inventory`, `crm`) + `scripts/seed.py` |
-| MCP | MCP Python SDK; server tự viết: `hr-mcp`, `ledger-mcp`, `inventory-mcp`, `crm-mcp`, `mail-mcp` |
-| RAG | Chunk theo mục/điều; embedding + Chroma; lọc `access_level` trong truy vấn |
-| OCR (công cụ ngoài) | PaddleOCR hoặc Tesseract, kèm pdfplumber cho PDF có text |
-| Scheduler | APScheduler, chỉ kích hoạt workflow; idempotency key `job_id + kỳ` |
-| Policy | RBAC từ `config/policy.yaml`; kiểm ở 2 tầng (giao việc + gọi tool) |
-| Trace / audit | JSONL tự ghi (`traces/`, `audit/` append-only) |
-| Kênh chat | Telegram bot (nút Duyệt/Từ chối inline) |
-| Web app | FastAPI + SSE (backend), React/Vite (frontend) |
-| Email | Mailpit chạy local |
+| Hệ thống giả lập | SQLite, mỗi hệ thống 1 file trong `var/` (`hr`, `ledger`, `inventory`, `crm`); `scripts/seed.py` tạo lại. Không có lớp REST — MCP server là interface |
+| Lịch ca | Bảng `shifts` trong `hr.db` (không dùng Google Calendar) |
+| MCP | MCP Python SDK (FastMCP), stdio; 4 server: `hr_mcp`, `ledger_mcp`, `inventory_mcp`, `crm_mcp`; mỗi server tự kiểm policy |
+| RAG | Chunk theo mục/điều; embedding + Chroma local; lọc `where={"access_level": ...}` trong truy vấn |
+| OCR (công cụ ngoài) | pdfplumber cho PDF có text; PaddleOCR cho ảnh (dự phòng Tesseract + `vie`) |
+| Scheduler | APScheduler, jobstore SQLite; chỉ kích hoạt workflow; idempotency key `job_id:period` |
+| Policy | RBAC từ `config/policy.yaml` + allowlist trong `agent.yaml`; kiểm ở 2 tầng (giao việc + gọi tool) |
+| Trace / audit | JSONL tự ghi (`traces/`, `audit/` append-only, hash chain) |
+| Kênh chat (công cụ ngoài) | **Telegram** — `python-telegram-bot` v21, long polling, inline keyboard cho Duyệt/Từ chối; bot chỉ là adapter gọi API nội bộ |
+| Web app | FastAPI + SSE (backend); React + Vite (frontend), dự phòng HTMX nếu thiếu người |
+| Email | Mailpit (Docker) — chỉ khi UC-04 nhận hoá đơn qua email; không bắt buộc |
+| Google Sheets / Calendar | Không dùng |
+
+Schema, state, tool và định dạng trace/eval dùng chung: xem [contracts.md](contracts.md). Spec từng UC: [uc/](uc/), viết theo [uc/_template.md](uc/_template.md), mẫu là [UC-01](uc/UC-01.md).
 
 **Cấm:** Hermes Agent, OpenClaw, Manus, AutoGPT, CrewAI Studio và các agent dựng sẵn. Không commit token. Chỉ dùng dữ liệu hư cấu. Không có tool chi tiền.
 

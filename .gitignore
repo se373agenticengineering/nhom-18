@@ -1,0 +1,28 @@
+# secrets
+.env
+*.key
+credentials*.json
+token*.json
+
+# python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+*.egg-info/
+
+# runtime state (tạo lại bằng scripts/seed.py)
+*.sqlite
+*.db
+.chroma/
+traces/*.jsonl
+audit/
+evals/results/
+
+# node
+node_modules/
+web/dist/
+
+# bài tập tuần nằm ở nhánh baitap/*, không đưa vào main
+baitap/

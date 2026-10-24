@@ -1,0 +1,8 @@
+# RBAC: vai trò × tài nguyên × hành động. Kiểm ở 2 tầng (giao việc + gọi tool).
+roles: [staff, manager, director, admin]
+rules:
+  - resource: hr.payroll
+    actions: [read]
+    allow: {roles: [director], departments: [hr], dept_roles: [manager]}
+  # TODO: bổ sung theo bảng mục 4.1 của đề tài
+default: deny

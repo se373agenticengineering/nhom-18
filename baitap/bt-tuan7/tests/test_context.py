@@ -167,7 +167,10 @@ def test_plugin_full_loop_after_tool_call_and_milestone(tmp_path):
     assert compacted and compacted[0]["reason"] == "milestone"
     assert "[milestone]" in client.seen[2][0][-1]["content"]
     aid = tool_results[0].split("[archived ")[1].split(":")[0]
-    assert agent.registry.execute("read_archive", {"id": aid, "max_lines": 0}) == big_log()
+    assert plugin.archive.load(aid, 0, 0) == big_log()           # raw đầy đủ trên đĩa
+    page = agent.registry.execute("read_archive", {"id": aid, "start_line": 95, "max_lines": 500})
+    assert page.splitlines()[5].startswith("FAILED test_refresh_concurrent")
+    assert len(page.splitlines()) == 201 and "start_line=295" in page    # tối đa 200 dòng + gợi ý đọc tiếp
     assert agent.registry.execute("read_archive", {"id": "a_ffffff"}).startswith("ERROR")
     assert check_tool_pairs(agent.history) == []
 
@@ -305,6 +308,23 @@ def test_compact_without_gain_keeps_history(tmp_path):
     assert ev["skipped"] is True and ev["skip_reason"] and ev["tokens_after"] == ev["tokens_before"]
     assert agent.history == before                               # không ghi đè
     assert agent.state["checkpoint"]["goal"] == CP["goal"]       # nhưng vẫn lưu checkpoint
+
+
+def test_read_archive_pattern_returns_failed_blocks(tmp_path):
+    lines = [f"PASS auth.test.ts > case_{i:04d} ({i % 40}ms) debug: request_id=req_{i * 7919:08x}" for i in range(7000)]
+    for i in (1733, 4102, 6550):
+        lines[i] = f"FAILED auth.test.ts > refresh > test_{i}"
+    agent, plugin, _ = make_agent(tmp_path, [])
+    aid = plugin.archive.save("run_tests", "\n".join(lines), "s").id
+    out = agent.registry.execute("read_archive", {"id": aid, "pattern": "FAILED"})
+    assert out.startswith("3 dòng khớp /FAILED/") and len(out) < 2000
+    assert out.count("--") == 3 and all(f">  {i}| FAILED" in out for i in (1733, 4102, 6550))
+    assert "  1731| PASS" in out and "  1735| PASS" in out                # 2 dòng ngữ cảnh mỗi phía
+    assert agent.registry.execute("read_archive", {"id": aid, "pattern": "("}).startswith("ERROR: regex")
+    assert 'pattern="FAILED"' in plugin.archive.placeholder(plugin.archive.save("t", "x", "s"))
+    big = agent.registry.execute("read_archive", {"id": plugin.archive.save("t", ("z" * 300 + "\n") * 200, "s").id,
+                                                  "max_lines": 200})
+    assert len(big) < 8200 and "start_line=26" in big                    # cắt 8000 ký tự + gợi ý đọc tiếp
 
 
 # 6

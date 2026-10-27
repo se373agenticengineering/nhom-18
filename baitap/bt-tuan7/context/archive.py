@@ -80,8 +80,38 @@ class Archive:
         end = len(lines) if max_lines is None or max_lines <= 0 else start + int(max_lines)
         return "".join(lines[start:end])
 
+    def grep(self, id: str, pattern: str, context: int = 2, max_matches: int = 50) -> str:
+        """Các dòng khớp regex kèm `context` dòng ngữ cảnh, có số dòng (0-based, cùng hệ với start_line).
+        Không thấy id -> KeyError; regex sai -> ValueError."""
+        path = self._find(id)
+        if path is None:
+            raise KeyError(f"không có archive '{id}'")
+        try:
+            rx = re.compile(pattern)
+        except re.error as e:
+            raise ValueError(f"regex không hợp lệ: {e}") from e
+        lines = path.read_text(encoding="utf-8").splitlines()
+        hits = [i for i, ln in enumerate(lines) if rx.search(ln)]
+        if not hits:
+            return f"0 dòng khớp /{pattern}/ trong {id} ({len(lines)} dòng)."
+        shown = hits[:max_matches]
+        blocks: list[tuple[int, int]] = []
+        for i in shown:
+            lo, hi = max(0, i - context), min(len(lines) - 1, i + context)
+            if blocks and lo <= blocks[-1][1] + 1:
+                blocks[-1] = (blocks[-1][0], hi)
+            else:
+                blocks.append((lo, hi))
+        hit_set = set(shown)
+        out = [f"{len(hits)} dòng khớp /{pattern}/ trong {id} ({len(lines)} dòng)"
+               + (f", hiển thị {max_matches} đầu" if len(hits) > max_matches else "") + ":"]
+        for lo, hi in blocks:
+            out.append("--")
+            out += [f"{'>' if i in hit_set else ' '}{i:>6}| {lines[i]}" for i in range(lo, hi + 1)]
+        return "\n".join(out)
+
     def placeholder(self, entry: ArchiveEntry) -> str:
         """Chuỗi thay thế trong context, vd:
         [archived a_3f9c1e: run_tests, 7000 dòng ~52k tokens | 3 FAILED: test_refresh... | read_archive("a_3f9c1e")]"""
         return (f"[archived {entry.id}: {entry.tool}, {entry.n_lines} dòng ~{_fmt_tokens(entry.n_tokens)} tokens"
-                f" | {entry.summary} | read_archive(\"{entry.id}\")]")
+                f" | {entry.summary} | read_archive(\"{entry.id}\") hoặc read_archive(\"{entry.id}\", pattern=\"FAILED\")]")

@@ -17,6 +17,8 @@ from .compactor import (Checkpoint, CompactReport, check_tool_pairs, count_token
                         truncate_output)
 
 _SKIP_ARCHIVE_TOOLS = ("read_archive", "checkpoint")  # không archive lại chính output đọc từ archive
+READ_MAX_LINES = 200
+READ_MAX_CHARS = 8000
 
 
 class CompactionPlugin:
@@ -37,19 +39,40 @@ class CompactionPlugin:
         self._last_after: int | None = None           # token (ước lượng) ngay sau lần compact trước
 
     def tools(self, registry: ToolRegistry) -> None:
-        """Đăng ký read_archive(id, start_line=0, max_lines=200) và checkpoint(note) — tool checkpoint
+        """Đăng ký read_archive(id, start_line=0, max_lines=100, pattern="") và checkpoint(note) — tool checkpoint
         cho agent tự báo hết milestone, đặt cờ để on_turn_end compact với reason='milestone'."""
         archive = self.archive
 
         @registry.tool()
-        def read_archive(id: str, start_line: int = 0, max_lines: int = 200) -> str:
+        def read_archive(id: str, start_line: int = 0, max_lines: int = 100, pattern: str = "") -> str:
             """Đọc lại raw tool output đã archive (id dạng a_xxxxxx trong placeholder [archived ...]).
-            start_line/max_lines để đọc từng đoạn."""
+            Nên dùng pattern (regex, vd "FAILED|Error") để lấy đúng dòng cần kèm 2 dòng ngữ cảnh và số dòng;
+            không có pattern thì đọc đoạn start_line..start_line+max_lines (tối đa 200 dòng, 8000 ký tự)."""
             try:
-                text = archive.load(id, start_line, max_lines)
+                if pattern:
+                    text = archive.grep(id, pattern, context=2, max_matches=50)
+                    total = None
+                else:
+                    n = max(1, min(int(max_lines or 100), READ_MAX_LINES))
+                    text = archive.load(id, start_line, n)
+                    total = archive.load(id, 0, 0).count("\n") + 1
             except KeyError:
                 return f"ERROR: không có archive '{id}'. Dùng đúng id trong placeholder [archived a_xxxxxx ...]."
-            return text or f"(hết nội dung: start_line={start_line} vượt quá số dòng)"
+            except ValueError as e:
+                return f"ERROR: {e}"
+            text = text.rstrip("\n")
+            if not text:
+                return f"(hết nội dung: start_line={start_line} vượt quá số dòng)"
+            if len(text) > READ_MAX_CHARS:
+                text = text[:READ_MAX_CHARS].rsplit("\n", 1)[0]
+                if pattern:
+                    return text + "\n... (cắt ở 8000 ký tự; dùng pattern hẹp hơn)"
+                nxt = int(start_line) + text.count("\n") + 1
+                return text + f"\n... (cắt ở 8000 ký tự; đọc tiếp: read_archive(\"{id}\", start_line={nxt}))"
+            if total is not None and int(start_line) + n < total:
+                nxt = int(start_line) + n
+                text += f"\n... (còn đến dòng {total - 1}; đọc tiếp: read_archive(\"{id}\", start_line={nxt}))"
+            return text
 
         @registry.tool()
         def checkpoint(note: str) -> str:

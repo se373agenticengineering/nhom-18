@@ -1,0 +1,50 @@
+{
+  "model": "gemini-3.1-flash-lite",
+  "tool_mode": "prompt",
+  "kind": "real-model-live-ui",
+  "checks": {
+    "core_tool_stream": true,
+    "memory_five_checks": true,
+    "key_absent_server_log": true,
+    "b1_compacted_and_reduced": true,
+    "b1_recall_without_log": true,
+    "b2_codemode_tool": true,
+    "b2_native_log_tools_tool": true,
+    "no_page_errors": true,
+    "b2_codemode_correct": true,
+    "sandbox_security": true
+  },
+  "records": [
+    "core",
+    "b1-turn-1",
+    "b1-turn-2",
+    "b1-turn-3",
+    "b1-compact",
+    "b1-recall",
+    "b2-codemode",
+    "b2-native_log_tools"
+  ],
+  "status": "passed",
+  "page_errors": [],
+  "measurements": {
+    "codemode": {
+      "correct": true,
+      "usage_total": {
+        "prompt_tokens": 1808,
+        "completion_tokens": 173,
+        "cached_tokens": 0,
+        "estimated": false
+      }
+    },
+    "native_log_tools": {
+      "correct": false,
+      "usage_total": {
+        "prompt_tokens": 423832,
+        "completion_tokens": 655,
+        "cached_tokens": 0,
+        "estimated": false
+      }
+    }
+  },
+  "note": "Native baseline correctness is an experimental measurement (false here), separate from successful UI/tool integration. Original classification retained in original-measurement-summary.json. No provider responses changed."
+}

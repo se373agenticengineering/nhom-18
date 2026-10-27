@@ -14,6 +14,8 @@ API key chỉ giữ trong RAM của server, KHÔNG trả lại cho client, KHÔN
 from __future__ import annotations
 
 import json
+import logging
+import re
 import threading
 import uuid
 from dataclasses import asdict, dataclass, field, is_dataclass, replace
@@ -67,6 +69,64 @@ class Session:
 SESSIONS: dict[str, Session] = {}
 
 
+def install_log_redaction():
+    """Sanitize plugin/SDK logs too, including formatted exception tracebacks.
+
+    A record factory runs before handlers (including Uvicorn and test capture),
+    so a plugin's logger.exception cannot expose a Web session credential.
+    """
+    previous = logging.getLogRecordFactory()
+    if getattr(previous, "_web_redaction", False):
+        return
+
+    def factory(*args, **kwargs):
+        record = previous(*args, **kwargs)
+        keys = [s.agent.config.api_key for s in list(SESSIONS.values()) if s.agent.config.api_key]
+        if not keys:
+            return record
+
+        def redact(text):
+            for key in sorted(keys, key=len, reverse=True):
+                for variant in (key, repr(key)[1:-1], json.dumps(key)[1:-1]):
+                    text = text.replace(variant, "[REDACTED]")
+            return text
+
+        def redact_args(value):
+            if isinstance(value, str):
+                return redact(value)
+            if isinstance(value, tuple):
+                return tuple(redact_args(item) for item in value)
+            if isinstance(value, list):
+                return [redact_args(item) for item in value]
+            if isinstance(value, dict):
+                return {name: redact_args(item) for name, item in value.items()}
+            return value
+
+        # Uvicorn's AccessFormatter unpacks the five positional arguments;
+        # preserve structured logging and numeric types instead of flattening.
+        message = str(record.msg)
+        if record.args:
+            parts = re.split(r"(%(?:\([^)]+\))?[-+#0 ]*\d*(?:\.\d+)?[diouxXeEfFgGcrsa%])", message)
+            record.msg = "".join(part if i % 2 else redact(part) for i, part in enumerate(parts))
+        else:
+            record.msg = redact(message)
+        record.args = redact_args(record.args)
+        if record.exc_info:
+            record.exc_text = redact(logging.Formatter().formatException(record.exc_info))
+            record.exc_info = None
+        elif record.exc_text:
+            record.exc_text = redact(record.exc_text)
+        if record.stack_info:
+            record.stack_info = redact(record.stack_info)
+        return record
+
+    factory._web_redaction = True
+    logging.setLogRecordFactory(factory)
+
+
+install_log_redaction()
+
+
 @app.exception_handler(RequestValidationError)
 async def validation_error(request, exc):
     # Default validation errors echo raw input, possibly including credentials.
@@ -79,13 +139,18 @@ def safe(value, key=""):
     value = json.loads(json.dumps(value, ensure_ascii=False,
                        default=lambda obj: asdict(obj) if is_dataclass(obj) else str(obj)))
 
-    def redact(item):
+    def redact(item, free_form=False):
         if isinstance(item, str):
             return item.replace(key, "[REDACTED]") if key else item
         if isinstance(item, list):
-            return [redact(child) for child in item]
+            return [redact(child, free_form) for child in item]
         if isinstance(item, dict):
-            return {name: redact(child) for name, child in item.items()}
+            # Only user/model-defined property names may be changed. Event,
+            # history and usage fields must remain valid even for keys such as
+            # "content" or "prompt_tokens" used by local providers.
+            return {(redact(name) if free_form else name):
+                    redact(child, free_form or name in ("arguments", "result"))
+                    for name, child in item.items()}
         return item
 
     return redact(value)
@@ -161,6 +226,9 @@ async def chat(session_id: str, body: ChatInput):
             for event in session.agent.run_iter(body.message):
                 yield "data: " + json.dumps(record(session, event), ensure_ascii=False, default=str) + "\n\n"
         except Exception:
+            # A hook may fail after an assistant tool_call was appended, before
+            # its result. Such a history cannot safely be reused by the provider.
+            session.ended = True
             yield 'data: {"type":"error","data":{"message":"Không chạy được agent; kiểm tra provider và plugin."}}\n\n'
 
     async def stream():

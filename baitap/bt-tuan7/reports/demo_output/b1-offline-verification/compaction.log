@@ -1,0 +1,71 @@
+=== COMPACTION | keep_recent_turns=1 | model=qwen2.5:7b | context_limit=16000 | session=121e7f81de61
+
+--- BƯỚC 1 ---
+USER: Test refresh token đang fail, điều tra giúp. Ràng buộc: giữ API backward compatible. Hãy chạy run_tests() rồi đọc auth.ts và session.ts.
+  [turn 1] prompt_tokens=115 cached=0 (estimated) | history~115
+  -> tool run_tests({})
+  <- 1253 ký tự [archived]
+  [turn 2] prompt_tokens=483 cached=0 (estimated) | history~483
+AGENT: Đã xem kết quả tool.
+
+--- BƯỚC 2 ---
+USER: Thử tăng TTL token xem (gọi try_fix('increase_ttl')).
+  [turn 1] prompt_tokens=518 cached=0 (estimated) | history~518
+  -> tool try_fix({"strategy": "increase_ttl"})
+  <- 198 ký tự
+  [turn 2] prompt_tokens=623 cached=0 (estimated) | history~623
+AGENT: Đã xem kết quả tool.
+
+--- BƯỚC 3 ---
+USER: Thử retry khi refresh lỗi (gọi try_fix('retry_on_refresh_error')).
+  [turn 1] prompt_tokens=661 cached=0 (estimated) | history~661
+  -> tool try_fix({"strategy": "retry_on_refresh_error"})
+  <- 166 ký tự
+  [turn 2] prompt_tokens=761 cached=0 (estimated) | history~761
+AGENT: Đã xem kết quả tool.
+
+--- BƯỚC 4 ---
+Bước 3 chưa compact -> gọi compact_now (thủ công, như /compact)
+  ** compacted reason=manual tokens 775 -> 372 pruned=0
+--- CHECKPOINT ---
+**Goal:** Sửa test refresh token đang fail
+
+**Current state:** Đã thử 2 cách, test vẫn fail
+
+**Constraints:**
+- giữ API backward compatible
+
+**Findings:**
+- 3 FAILED: test_refresh_concurrent, test_refresh_rotation_parallel, test_rotate_stale_token
+- SessionStore.rotate không kiểm tra token cũ
+
+**Failed attempts:**
+- tăng TTL 900->3600 -> vẫn 401
+- retry khi refresh lỗi -> vẫn fail
+
+**Files:**
+- auth.ts
+- session.ts
+- auth.test.ts
+
+**Next action:** xem locking quanh refresh / rotate trong session.ts
+------------------
+history: 6 message, ~372 tokens; tool pairs hợp lệ: True
+
+--- BƯỚC 5 ---
+USER: Tóm lại đang điều tra lỗi gì, đã thử gì, bước tiếp theo là gì? Trả lời từ những gì bạn đã biết, KHÔNG gọi lại tool đọc log.
+  [turn 1] prompt_tokens=410 cached=0 (estimated) | history~410
+AGENT: (fake) Trả lời dựa trên context: có CHECKPOINT
+
+--- BƯỚC 6 ---
+USER: Làm bước tiếp theo đi.
+  [turn 1] prompt_tokens=444 cached=0 (estimated) | history~444
+  -> tool read_source({"path": "session.ts"})
+  <- 485 ký tự
+  [turn 2] prompt_tokens=624 cached=0 (estimated) | history~624
+AGENT: Đã xem kết quả tool.
+
+=== CÂU TRẢ LỜI BƯỚC 5 ===
+(fake) Trả lời dựa trên context: có CHECKPOINT
+tool gọi ở bước 5: không
+Đã ghi reports\demo_output\b1-offline-verification\compaction.json

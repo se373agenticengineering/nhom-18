@@ -1,0 +1,133 @@
+{
+  "session_id": "d55e5949bfa3442abd91b58dd3cfc969",
+  "state": {
+    "history": [
+      {
+        "role": "system",
+        "content": "Bạn là trợ lý kỹ thuật. Dùng tool khi cần dữ liệu thật; trả lời ngắn gọn, chính xác."
+      },
+      {
+        "role": "user",
+        "content": "Service nào có nhiều dòng ERROR nhất? Bao nhiêu dòng? Hãy đọc tất cả log qua tool, không đoán. Chỉ trả lời service và số dòng ERROR."
+      },
+      {
+        "role": "assistant",
+        "content": "```tool\n{\"name\": \"run_code\", \"arguments\": {\"code\": \"import tools\\nfrom collections import Counter\\n\\nfiles = tools.list_files(\\\"**/*.log\\\")\\nerror_counts = Counter()\\n\\nfor file in files:\\n    service = file.split('/')[0]\\n    content = tools.read_file(file)\\n    for line in content.splitlines():\\n        if \\\" ERROR \\\" in line:\\n            error_counts[service] += 1\\n\\nif error_counts:\\n    service, count = error_counts.most_common(1)[0]\\n    print(f\\\"{service}: {count}\\\")\"}}\n```"
+      },
+      {
+        "role": "user",
+        "content": "[Kết quả tool run_code]\npayments: 152"
+      },
+      {
+        "role": "assistant",
+        "content": "Service có nhiều dòng ERROR nhất là **payments** với **152** dòng."
+      }
+    ],
+    "usage_total": {
+      "prompt_tokens": 1808,
+      "completion_tokens": 173,
+      "cached_tokens": 0,
+      "estimated": false
+    },
+    "last_usage": {
+      "prompt_tokens": 990,
+      "completion_tokens": 18,
+      "cached_tokens": 0,
+      "estimated": false
+    },
+    "context_limit": 32000,
+    "memory_injected": "",
+    "compactions": [],
+    "checkpoint": null,
+    "ended": false
+  },
+  "points": [
+    818,
+    990
+  ],
+  "events": [
+    {
+      "type": "llm_call",
+      "data": {
+        "turn": 1,
+        "n_messages": 2,
+        "n_tools": 4
+      }
+    },
+    {
+      "type": "llm_response",
+      "data": {
+        "turn": 1,
+        "content": "```tool\n{\"name\": \"run_code\", \"arguments\": {\"code\": \"import tools\\nfrom collections import Counter\\n\\nfiles = tools.list_files(\\\"**/*.log\\\")\\nerror_counts = Counter()\\n\\nfor file in files:\\n    service = file.split('/')[0]\\n    content = tools.read_file(file)\\n    for line in content.splitlines():\\n        if \\\" ERROR \\\" in line:\\n            error_counts[service] += 1\\n\\nif error_counts:\\n    service, count = error_counts.most_common(1)[0]\\n    print(f\\\"{service}: {count}\\\")\"}}\n```",
+        "tool_calls": [
+          {
+            "id": "call_5b65563b",
+            "name": "run_code",
+            "arguments": {
+              "code": "import tools\nfrom collections import Counter\n\nfiles = tools.list_files(\"**/*.log\")\nerror_counts = Counter()\n\nfor file in files:\n    service = file.split('/')[0]\n    content = tools.read_file(file)\n    for line in content.splitlines():\n        if \" ERROR \" in line:\n            error_counts[service] += 1\n\nif error_counts:\n    service, count = error_counts.most_common(1)[0]\n    print(f\"{service}: {count}\")"
+            }
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 818,
+          "completion_tokens": 155,
+          "cached_tokens": 0,
+          "estimated": false
+        }
+      }
+    },
+    {
+      "type": "tool_call",
+      "data": {
+        "id": "call_5b65563b",
+        "name": "run_code",
+        "arguments": {
+          "code": "import tools\nfrom collections import Counter\n\nfiles = tools.list_files(\"**/*.log\")\nerror_counts = Counter()\n\nfor file in files:\n    service = file.split('/')[0]\n    content = tools.read_file(file)\n    for line in content.splitlines():\n        if \" ERROR \" in line:\n            error_counts[service] += 1\n\nif error_counts:\n    service, count = error_counts.most_common(1)[0]\n    print(f\"{service}: {count}\")"
+        }
+      }
+    },
+    {
+      "type": "tool_result",
+      "data": {
+        "id": "call_5b65563b",
+        "name": "run_code",
+        "result": "payments: 152"
+      }
+    },
+    {
+      "type": "llm_call",
+      "data": {
+        "turn": 2,
+        "n_messages": 4,
+        "n_tools": 4
+      }
+    },
+    {
+      "type": "llm_response",
+      "data": {
+        "turn": 2,
+        "content": "Service có nhiều dòng ERROR nhất là **payments** với **152** dòng.",
+        "tool_calls": [],
+        "usage": {
+          "prompt_tokens": 990,
+          "completion_tokens": 18,
+          "cached_tokens": 0,
+          "estimated": false
+        }
+      }
+    },
+    {
+      "type": "final",
+      "data": {
+        "content": "Service có nhiều dòng ERROR nhất là **payments** với **152** dòng.",
+        "turns": 2,
+        "usage_total": {
+          "prompt_tokens": 1808,
+          "completion_tokens": 173,
+          "cached_tokens": 0,
+          "estimated": false
+        }
+      }
+    }
+  ]
+}

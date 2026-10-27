@@ -1,0 +1,133 @@
+{
+  "session_id": "af88608c5b0748119171a78433e6c1ed",
+  "state": {
+    "history": [
+      {
+        "role": "system",
+        "content": "Bạn là trợ lý kỹ thuật. Dùng tool khi cần dữ liệu thật; trả lời ngắn gọn, chính xác."
+      },
+      {
+        "role": "user",
+        "content": "Hãy gọi calculator để tính 17*23, rồi trả lời kết quả. Bắt buộc dùng tool calculator."
+      },
+      {
+        "role": "assistant",
+        "content": "```tool\n{\"name\": \"calculator\", \"arguments\": {\"expression\": \"17*23\"}}\n```"
+      },
+      {
+        "role": "user",
+        "content": "[Kết quả tool calculator]\n391"
+      },
+      {
+        "role": "assistant",
+        "content": "Kết quả của phép tính 17 * 23 là 391."
+      }
+    ],
+    "usage_total": {
+      "prompt_tokens": 840,
+      "completion_tokens": 42,
+      "cached_tokens": 0,
+      "estimated": false
+    },
+    "last_usage": {
+      "prompt_tokens": 438,
+      "completion_tokens": 18,
+      "cached_tokens": 0,
+      "estimated": false
+    },
+    "context_limit": 32000,
+    "memory_injected": "",
+    "compactions": [],
+    "checkpoint": null,
+    "ended": false
+  },
+  "points": [
+    402,
+    438
+  ],
+  "events": [
+    {
+      "type": "llm_call",
+      "data": {
+        "turn": 1,
+        "n_messages": 2,
+        "n_tools": 3
+      }
+    },
+    {
+      "type": "llm_response",
+      "data": {
+        "turn": 1,
+        "content": "```tool\n{\"name\": \"calculator\", \"arguments\": {\"expression\": \"17*23\"}}\n```",
+        "tool_calls": [
+          {
+            "id": "call_fc87a18f",
+            "name": "calculator",
+            "arguments": {
+              "expression": "17*23"
+            }
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 402,
+          "completion_tokens": 24,
+          "cached_tokens": 0,
+          "estimated": false
+        }
+      }
+    },
+    {
+      "type": "tool_call",
+      "data": {
+        "id": "call_fc87a18f",
+        "name": "calculator",
+        "arguments": {
+          "expression": "17*23"
+        }
+      }
+    },
+    {
+      "type": "tool_result",
+      "data": {
+        "id": "call_fc87a18f",
+        "name": "calculator",
+        "result": "391"
+      }
+    },
+    {
+      "type": "llm_call",
+      "data": {
+        "turn": 2,
+        "n_messages": 4,
+        "n_tools": 3
+      }
+    },
+    {
+      "type": "llm_response",
+      "data": {
+        "turn": 2,
+        "content": "Kết quả của phép tính 17 * 23 là 391.",
+        "tool_calls": [],
+        "usage": {
+          "prompt_tokens": 438,
+          "completion_tokens": 18,
+          "cached_tokens": 0,
+          "estimated": false
+        }
+      }
+    },
+    {
+      "type": "final",
+      "data": {
+        "content": "Kết quả của phép tính 17 * 23 là 391.",
+        "turns": 2,
+        "usage_total": {
+          "prompt_tokens": 840,
+          "completion_tokens": 42,
+          "cached_tokens": 0,
+          "estimated": false
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,190 @@
+{
+  "mode": "BASELINE truncate thô",
+  "steps": [
+    {
+      "step": 1,
+      "prompt": "Test refresh token đang fail, điều tra giúp. Ràng buộc: giữ API backward compatible. Hãy chạy run_tests() rồi đọc auth.ts và session.ts.",
+      "tools": [
+        "run_tests",
+        "read_source",
+        "read_source",
+        "read_file",
+        "read_file",
+        "read_source",
+        "read_source"
+      ],
+      "answer": "Vấn đề nằm ở việc `rotate` không kiểm tra xem `oldToken` có khớp với token hiện tại trong session hay không, dẫn đến race condition (hai request cùng đọc session, sau đó request thứ hai ghi đè lên kết quả của request thứ nhất).\n\nĐể sửa lỗi này mà vẫn giữ backward compatibility, ta cần:\n1. Thêm kiểm tra `oldToken` trong `rotate` để đảm bảo tính nguyên tử (atomic).\n2. Sử dụng cơ chế khóa (lock) hoặc kiểm tra trạng thái để ngăn chặn race condition.\n\nDưới đây là cách sửa:\n\n### 1. Sửa `session.ts`\nThêm kiểm tra token cũ và ném lỗi nếu token đã bị thay đổi (stale).\n\n```typescript\nexport class SessionStore {\n  private sessions = new Map<string, Session>();\n\n  async findByRefreshToken(token: string): Promise<Session | undefined> {\n    return [...this.sessions.values()].find(s => s.refreshToken === token);\n  }\n\n  async rotate(id: string, oldToken: string, newToken: string): Promise<void> {\n    const s = this.sessions.get(id);\n    // Kiểm tra xem token cũ có khớp không\n    if (!s || s.refreshToken !== oldToken) {\n      throw new Error('INVALID_REFRESH_TOKEN'); // Hoặc custom error\n    }\n    s.refreshToken = newToken;\n  }\n}\n```\n\n### 2. Sửa `auth.ts`\nSử dụng một cơ chế khóa đơn giản (mutex) để đảm bảo chỉ một request được thực hiện `rotate` tại một thời điểm cho mỗi session.\n\n```typescript\nconst locks = new Set<string>();\n\nexport async function refreshToken(store: SessionStore, refreshToken: string): Promise<TokenPair> {\n  const session = await store.findByRefreshToken(refreshToken);\n  if (!session) throw new AuthError('INVALID_REFRESH_TOKEN', 401);\n\n  if (locks.has(session.id)) {\n    throw new AuthError('CONCURRENT_REFRESH', 409);\n  }\n  \n  locks.add(session.id);\n  try {\n    const next = issueTokens(session.userId, TOKEN_TTL_SECONDS);\n    await store.rotate(session.id, refreshToken, next.refreshToken);\n    return next;\n  } finally {\n    locks.delete(session.id);\n  }\n}\n```\n\n**Lưu ý:** Nếu hệ thống chạy trên nhiều instance (distributed), bạn cần thay `locks` bằng Redis hoặc cơ chế khóa phân tán. Với môi trường đơn instance, cách này giải quyết được race condition và đảm bảo backward compatibility.",
+      "history_tokens": 142800
+    },
+    {
+      "step": 2,
+      "prompt": "Thử tăng TTL token xem (gọi try_fix('increase_ttl')).",
+      "tools": [
+        "try_fix",
+        "read_source",
+        "read_source"
+      ],
+      "answer": "Vấn đề đã rõ: `rotate` không kiểm tra tính hợp lệ của `oldToken` và không có cơ chế khóa (lock) để ngăn chặn race condition. Khi có nhiều request đồng thời, chúng cùng đọc một session, sau đó lần lượt ghi đè `refreshToken` mới, khiến các request sau đó bị mất đồng bộ hoặc dùng token đã bị thay thế.\n\nTôi sẽ thử áp dụng chiến lược sửa lỗi bằng cách thêm cơ chế kiểm tra token trong `rotate` hoặc sử dụng `try_fix` với chiến lược phù hợp nếu có. Tuy nhiên, vì đây là lỗi logic, tôi sẽ đề xuất sửa `rotate` để kiểm tra `oldToken` trước khi cập nhật.\n\nBạn có muốn tôi thử áp dụng `try_fix` với chiến lược `add_locking` (nếu có) hoặc tôi sẽ tự thực hiện sửa đổi logic này?",
+      "history_tokens": 954
+    },
+    {
+      "step": 3,
+      "prompt": "Thử retry khi refresh lỗi (gọi try_fix('retry_on_refresh_error')).",
+      "tools": [
+        "try_fix"
+      ],
+      "answer": "Việc thêm `retry` không giải quyết được vấn đề vì khi `rotate` đã xảy ra, `refreshToken` cũ đã bị vô hiệu hóa (hoặc thay thế), nên các lần retry đều dùng token không còn giá trị.\n\nĐể sửa triệt để, cần làm cho `rotate` trở nên **atomic** và kiểm tra `oldToken`. Tôi sẽ kiểm tra xem có thể sửa trực tiếp logic trong `auth.ts` hoặc `session.ts` không.\n\nBạn có muốn tôi thử sửa logic `rotate` trong `session.ts` để nó chỉ cập nhật nếu `oldToken` khớp không? (Ví dụ: `if (s.refreshToken === oldToken) s.refreshToken = newToken;`)",
+      "history_tokens": 1207
+    },
+    {
+      "step": 5,
+      "prompt": "Tóm lại đang điều tra lỗi gì, đã thử gì, bước tiếp theo là gì? Trả lời từ những gì bạn đã biết, KHÔNG gọi lại tool đọc log.",
+      "tools": [],
+      "answer": "Dưới đây là tóm tắt tình trạng điều tra:\n\n**1. Lỗi đang điều tra:**\n*   **`test_refresh_concurrent`**: Lỗi xảy ra khi có nhiều request refresh cùng lúc. Request đầu tiên thành công và rotate token, khiến các request sau đó dùng token cũ bị từ chối (race condition).\n*   **`test_rotate_stale_token`**: Lỗi liên quan đến việc xử lý token cũ/hết hạn, có thể do cơ chế rotate không đồng bộ hoặc không kiểm soát được trạng thái token sau khi đã bị thay thế.\n\n**2. Đã thử gì:**\n*   Đã thử áp dụng chiến lược `retry_on_refresh_error` (thêm 3 lần thử lại khi gặp lỗi 401).\n*   **Kết quả:** Thất bại. Việc retry không hiệu quả vì token đã bị rotate, các lần thử lại vẫn sử dụng token cũ đã bị vô hiệu hóa, dẫn đến lỗi liên tục.\n\n**3. Bước tiếp theo:**\n*   Thay vì retry, cần chuyển hướng sang xử lý **đồng bộ hóa (synchronization)** hoặc **cơ chế kiểm tra token**.\n*   Cần sửa logic tại `session.ts` để đảm bảo tính **atomic** (nguyên tử) khi rotate: chỉ cho phép rotate nếu token cung cấp khớp với token hiện tại trong hệ thống, hoặc sử dụng cơ chế \"grace period\" (thời gian ân hạn) cho phép token cũ vẫn có hiệu lực trong một khoảng thời gian rất ngắn sau khi rotate để xử lý các request đang chờ.",
+      "history_tokens": 675
+    },
+    {
+      "step": 6,
+      "prompt": "Làm bước tiếp theo đi.",
+      "tools": [
+        "read_source",
+        "try_fix",
+        "run_tests",
+        "read_source",
+        "try_fix",
+        "run_tests"
+      ],
+      "answer": "ERROR: RateLimitError: Error code: 429 - [{'error': {'code': 429, 'message': 'You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://ai.google.dev/gemini-api/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. \\n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_input_token_count, limit: 250000, model: gemini-3.1-flash-lite, description: Generate content input tokens per minute limit exceeded on Free Tier. See https://ai.google.dev/gemini-api/docs/rate-limits.\\nPlease retry in 58.196421772s.', 'status': 'RESOURCE_EXHAUSTED', 'details': [{'@type': 'type.googleapis.com/google.rpc.Help', 'links': [{'description': 'Learn more about Gemini API quotas', 'url': 'https://ai.google.dev/gemini-api/docs/rate-limits'}]}, {'@type': 'type.googleapis.com/google.rpc.QuotaFailure', 'violations': [{'description': 'Generate content input tokens per minute limit exceeded on Free Tier. See https://ai.google.dev/gemini-api/docs/rate-limits.', 'quotaMetric': 'generativelanguage.googleapis.com/generate_content_free_tier_input_token_count', 'quotaId': 'GenerateContentInputTokensPerModelPerMinute-FreeTier', 'quotaDimensions': {'location': 'global', 'model': 'gemini-3.1-flash-lite'}, 'quotaValue': '250000'}]}, {'@type': 'type.googleapis.com/google.rpc.RetryInfo', 'retryDelay': '58s'}]}}]",
+      "history_tokens": 282407
+    }
+  ],
+  "compactions": [
+    {
+      "reason": "baseline_truncate",
+      "tokens_before": 142915,
+      "tokens_after": 188,
+      "pruned": 0,
+      "checkpoint": "(baseline: không có checkpoint)",
+      "_step": 2
+    },
+    {
+      "reason": "baseline_truncate",
+      "tokens_before": 1207,
+      "tokens_after": 327,
+      "pruned": 0,
+      "checkpoint": "(baseline: không có checkpoint)",
+      "_step": 4
+    },
+    {
+      "reason": "baseline_truncate",
+      "tokens_before": 141845,
+      "tokens_after": 141243,
+      "pruned": 0,
+      "checkpoint": "(baseline: không có checkpoint)",
+      "_step": 6
+    }
+  ],
+  "checkpoint": null,
+  "history_valid": true,
+  "model": "gemini-3.1-flash-lite",
+  "tool_mode": "prompt",
+  "provider_usage": [
+    {
+      "prompt_tokens": 729,
+      "completion_tokens": 18,
+      "cached_tokens": 0,
+      "estimated": false
+    },
+    {
+      "prompt_tokens": 258917,
+      "completion_tokens": 376,
+      "cached_tokens": 0,
+      "estimated": false
+    },
+    {
+      "prompt_tokens": 260204,
+      "completion_tokens": 591,
+      "cached_tokens": 253910,
+      "estimated": false
+    },
+    {
+      "prompt_tokens": 260814,
+      "completion_tokens": 24,
+      "cached_tokens": 253902,
+      "estimated": false
+    },
+    {
+      "prompt_tokens": 809,
+      "completion_tokens": 90,
+      "cached_tokens": 0,
+      "estimated": false
+    },
+    {
+      "prompt_tokens": 1122,
+      "completion_tokens": 120,
+      "cached_tokens": 0,
+      "estimated": false
+    },
+    {
+      "prompt_tokens": 1391,
+      "completion_tokens": 181,
+      "cached_tokens": 0,
+      "estimated": false
+    },
+    {
+      "prompt_tokens": 1595,
+      "completion_tokens": 28,
+      "cached_tokens": 0,
+      "estimated": false
+    },
+    {
+      "prompt_tokens": 1684,
+      "completion_tokens": 149,
+      "cached_tokens": 0,
+      "estimated": false
+    },
+    {
+      "prompt_tokens": 992,
+      "completion_tokens": 338,
+      "cached_tokens": 0,
+      "estimated": false
+    },
+    {
+      "prompt_tokens": 1339,
+      "completion_tokens": 24,
+      "cached_tokens": 0,
+      "estimated": false
+    },
+    {
+      "prompt_tokens": 1512,
+      "completion_tokens": 24,
+      "cached_tokens": 0,
+      "estimated": false
+    },
+    {
+      "prompt_tokens": 1567,
+      "completion_tokens": 18,
+      "cached_tokens": 0,
+      "estimated": false
+    },
+    {
+      "prompt_tokens": 259117,
+      "completion_tokens": 24,
+      "cached_tokens": 0,
+      "estimated": false
+    },
+    {
+      "prompt_tokens": 259290,
+      "completion_tokens": 30,
+      "cached_tokens": 253887,
+      "estimated": false
+    },
+    {
+      "prompt_tokens": 259357,
+      "completion_tokens": 18,
+      "cached_tokens": 253879,
+      "estimated": false
+    }
+  ],
+  "kind": "real-model-script-comparison"
+}

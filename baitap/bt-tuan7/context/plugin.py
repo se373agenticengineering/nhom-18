@@ -151,14 +151,22 @@ class CompactionPlugin:
         errors = check_tool_pairs(new_history)
         if errors:  # không bao giờ được xảy ra; giữ history cũ thay vì gửi history hỏng lên API
             raise RuntimeError("compact tạo history không hợp lệ: " + "; ".join(errors))
-        agent.history = new_history
         self._milestone = None
         tokens_after = count_tokens(new_history)
+        skipped = tokens_after >= tokens_before
+        if skipped:
+            # compact không giảm được (vd chỉ thêm checkpoint) -> giữ history cũ, vẫn lưu checkpoint
+            tokens_after = tokens_before
+        else:
+            agent.history = new_history
         self._last_after = tokens_after
         # số báo ra quy đổi theo token thật của provider (nếu có) để khớp thanh Context của UI
         report = CompactReport(reason, self._real(tokens_before), self._real(tokens_after), pruned, cp)
         data = {"reason": reason, "tokens_before": report.tokens_before, "tokens_after": report.tokens_after,
-                "pruned": pruned, "checkpoint": cp.to_markdown()}
+                "pruned": pruned if not skipped else 0, "checkpoint": cp.to_markdown()}
+        if skipped:
+            data.update(skipped=True, skip_reason="compact không giảm token (không có gì đủ lớn để prune/bỏ); "
+                                                  "giữ nguyên history")
         agent.state["checkpoint"] = cp.to_dict()
         agent.state.setdefault("compactions", []).append({
             **data, "tokens_after_prune": self._real(tokens_pruned),

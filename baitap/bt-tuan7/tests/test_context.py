@@ -296,6 +296,17 @@ def test_checkpoint_no_growth_no_duplicates_over_3_compactions(tmp_path):
     assert all(len(x) <= 300 for x in cp.findings + cp.failed_attempts)
 
 
+def test_compact_without_gain_keeps_history(tmp_path):
+    agent, plugin, _ = make_agent(tmp_path, [LLMResponse(json.dumps(CP))])
+    agent.history = [{"role": "system", "content": "sys"}] + tool_turn(0, "ok") + tool_turn(1, "ok")
+    before = list(agent.history)
+    plugin.compact_now(agent)                                    # chỉ thêm checkpoint -> token sẽ tăng
+    ev = list(agent._drain())[0].data
+    assert ev["skipped"] is True and ev["skip_reason"] and ev["tokens_after"] == ev["tokens_before"]
+    assert agent.history == before                               # không ghi đè
+    assert agent.state["checkpoint"]["goal"] == CP["goal"]       # nhưng vẫn lưu checkpoint
+
+
 # 6
 def test_history_valid_after_compact_any_keep(tmp_path):
     for mode in ("native", "prompt"):

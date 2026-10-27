@@ -38,6 +38,9 @@ class CompactionPlugin:
         self.min_gain = 0.1                           # compact tự động lần sau phải có thêm >= 10% để bỏ
         self._last_after: int | None = None           # token (ước lượng) ngay sau lần compact trước
         self.ratio = 1.0                              # token thật / ước lượng, cập nhật ở after_llm_call
+        self._user_turns = 0                          # số câu user đã thấy (đếm ở after_llm_call)
+        self._last_user_id: int | None = None
+        self._compact_turn: int | None = None         # _user_turns tại lần compact gần nhất
 
     def tools(self, registry: ToolRegistry) -> None:
         """Đăng ký read_archive(id, start_line=0, max_lines=100, pattern="") và checkpoint(note) — tool checkpoint
@@ -77,8 +80,9 @@ class CompactionPlugin:
 
         @registry.tool()
         def checkpoint(note: str) -> str:
-            """Báo đã xong một milestone (vd: đã tìm ra nguyên nhân). Context sẽ được compact ở cuối lượt này;
-            note là tóm tắt ngắn kết quả milestone."""
+            """CHỈ gọi khi vừa xong một milestone thật (vd: đã xác định nguyên nhân, đã sửa xong và test pass),
+            không gọi sau mỗi bước nhỏ hay chỉ để tóm tắt. Context sẽ được compact ở cuối lượt;
+            note là kết quả milestone (1–2 câu). Bị bỏ qua nếu vừa compact cách đây chưa đến 2 turn."""
             self._milestone = note or "(milestone)"
             return "OK: sẽ compact context ở cuối lượt này."
 
@@ -97,6 +101,7 @@ class CompactionPlugin:
     def after_llm_call(self, agent, response) -> None:
         """Hiệu chỉnh ratio = prompt_tokens thật / count_tokens(history) (làm mượt 0.7/0.3).
         Ước lượng ~4 ký tự/token lệch ~2x với tiếng Việt + JSON trên Gemini; usage ước lượng thì bỏ qua."""
+        self._count_user_turn(agent.history)
         u = getattr(response, "usage", None)
         est = count_tokens(agent.history)
         if u is not None and not u.estimated and u.prompt_tokens and est:
@@ -110,9 +115,22 @@ class CompactionPlugin:
         turns = split_turns(history)
         return self._tool_tokens(turns[-1]) if turns else 0
 
+    def _count_user_turn(self, history) -> None:
+        """Đếm câu user mới (theo identity message, vì history bị thay khi compact nhưng message được giữ)."""
+        last = next((m for m in reversed(history) if m.get("role") == "user" and not is_tool_result(m)), None)
+        if last is not None and id(last) != self._last_user_id:
+            self._last_user_id = id(last)
+            self._user_turns += 1
+
     def on_turn_end(self, agent) -> None:
         """Kiểm tra: count_tokens(history) > threshold*context_limit, tool output > budget, hoặc cờ milestone
         -> self.compact(agent, reason)."""
+        self._count_user_turn(agent.history)
+        if (self._milestone is not None and self._compact_turn is not None
+                and self._user_turns - self._compact_turn < 2):
+            # model hay gọi checkpoint() liên tục; vừa compact chưa đến 2 turn thì bỏ qua cờ
+            agent.state.setdefault("milestones_ignored", []).append(self._milestone)
+            self._milestone = None
         # chưa có turn cũ để bỏ thì compact không giảm được — trừ khi chính turn hiện tại đã quá nhiều tool output
         # (cờ milestone được giữ lại, compact ở lần on_turn_end đầu tiên có thứ để bỏ)
         if (len(split_turns(agent.history)) <= self.keep_recent_turns
@@ -122,8 +140,10 @@ class CompactionPlugin:
             self.compact(agent, "milestone")
             return
         est = count_tokens(agent.history)
-        # vừa compact mà chưa có thêm >= min_gain để bỏ -> không gọi LLM checkpoint lần nữa
-        if self._last_after is not None and est < self._last_after * (1 + self.min_gain):
+        # chỉ còn turn hiện tại, vừa compact mà chưa có thêm >= min_gain để bỏ -> không compact lặp lại;
+        # có turn cũ để thay bằng checkpoint thì luôn được compact
+        if (self._last_after is not None and est < self._last_after * (1 + self.min_gain)
+                and len(split_turns(agent.history)) <= self.keep_recent_turns):
             return
         # mọi trigger so trên token đã hiệu chỉnh: count_tokens * ratio
         if self._real(est) > self.threshold * agent.config.context_limit:
@@ -176,6 +196,8 @@ class CompactionPlugin:
         if errors:  # không bao giờ được xảy ra; giữ history cũ thay vì gửi history hỏng lên API
             raise RuntimeError("compact tạo history không hợp lệ: " + "; ".join(errors))
         self._milestone = None
+        self._count_user_turn(agent.history)
+        self._compact_turn = self._user_turns
         tokens_after = count_tokens(new_history)
         skipped = tokens_after >= tokens_before
         if skipped:

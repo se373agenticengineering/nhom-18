@@ -188,6 +188,33 @@ def test_milestone_deferred_until_old_turns(tmp_path):
     assert agent.state["compactions"][-1]["reason"] == "milestone" and plugin._milestone is None
 
 
+def test_skipped_compact_does_not_block_later_turns(tmp_path):
+    agent, plugin, _ = make_agent(tmp_path, [LLMResponse(json.dumps(CP))] * 2, keep_recent_turns=1)
+    agent.history = [{"role": "system", "content": "sys"}] + tool_turn(0, big_log())[:4]   # 1 turn, log mới nhất
+    plugin.on_turn_end(agent)
+    assert agent.state["compactions"][-1].get("skipped")       # log là kết quả tool mới nhất: chưa bỏ được
+    agent.history += [{"role": "assistant", "content": "xong"}] + tool_turn(1, "ok")
+    plugin.on_turn_end(agent)                                   # turn chứa log giờ là turn cũ -> phải compact
+    last = agent.state["compactions"][-1]
+    assert not last.get("skipped") and last["tokens_after"] < last["tokens_before"] / 5
+
+
+def test_milestone_ignored_within_2_turns_of_last_compact(tmp_path):
+    agent, plugin, _ = make_agent(tmp_path, [LLMResponse(json.dumps(CP))] * 2, keep_recent_turns=1)
+    agent.history = [{"role": "system", "content": "sys"}] + tool_turn(0, "ok") + tool_turn(1, "ok")
+    plugin._milestone = "m1"
+    plugin.on_turn_end(agent)
+    assert len(agent.state["compactions"]) == 1
+    agent.history += tool_turn(2, "ok")                         # mới 1 turn sau lần compact
+    plugin._milestone = "m2"
+    plugin.on_turn_end(agent)
+    assert len(agent.state["compactions"]) == 1 and agent.state["milestones_ignored"] == ["m2"]
+    agent.history += tool_turn(3, "ok")                         # 2 turn sau -> milestone được xử lý
+    plugin._milestone = "m3"
+    plugin.on_turn_end(agent)
+    assert agent.state["compactions"][-1]["reason"] == "milestone" and len(agent.state["compactions"]) == 2
+
+
 def test_manual_and_tool_output_trigger(tmp_path):
     agent, plugin, _ = make_agent(tmp_path, [LLMResponse(json.dumps(CP))] * 2, tool_output_budget=100)
     agent.config = AgentConfig(context_limit=10_000_000)

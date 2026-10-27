@@ -2,7 +2,8 @@
 
     python scripts/demo_compact.py               # compaction (archive + checkpoint)
     python scripts/demo_compact.py --baseline    # đối chứng: truncate thô (bỏ message cũ, không checkpoint)
-    python scripts/demo_compact.py --fake        # chạy offline bằng client giả (kiểm tra luồng, không gọi API)
+    python scripts/demo_compact.py --fake --quiet   # offline, chỉ in bảng token + câu trả lời bước 5
+    python scripts/demo_compact.py --max-tool-output-tokens 100000   # log vào history, tầng 1 prune thật
 
 Tự tạo dữ liệu giả trong data/demo_compact/. Cấu hình LLM_* (hoặc OPENAI_*) qua môi trường/.env.
 """
@@ -90,21 +91,34 @@ FAILS = {
 }
 
 
-def make_data(root: Path = DATA) -> Path:
-    """Log 7000 dòng có 3 test FAILED + vài file .ts nhỏ (deterministic)."""
-    root.mkdir(parents=True, exist_ok=True)
+
+# chiến lược đúng: rotate kiểm tra oldToken + lock quanh refresh; mỗi cái sửa một nhóm test
+FIX_ROTATE = ("old", "stale", "cas", "compare", "check_and_set", "atomic_rotate", "validate")
+FIX_LOCK = ("lock", "mutex", "single_flight", "singleflight", "dedup", "serialize", "in_flight")
+FIXED_BY = {"rotate_check": {6550}, "refresh_lock": {1733, 4102}}
+
+
+def build_log(failing: set[int]) -> str:
+    """Log 7000 dòng (deterministic); `failing` là các vị trí FAILED còn lại."""
     rnd = random.Random(7)
     lines = ["> jest --runInBand", "RUNS auth.test.ts"]
     while len(lines) < 7000 - 3:
         i = len(lines)
-        if i in FAILS:
+        if i in failing:
             lines += FAILS[i]
         else:
             mod = rnd.choice(["auth", "session", "user", "billing", "profile"])
             lines.append(f"PASS {mod}.test.ts > case_{i:04d} ({rnd.randint(1, 40)}ms) "
                          f"debug: request_id=req_{rnd.getrandbits(32):08x} cache=hit")
-    lines += ["Tests: 3 failed, 6994 passed, 6997 total", "Time: 41.2 s", "Ran all test suites."]
-    (root / "auth.test.log").write_text("\n".join(lines[:7000]), encoding="utf-8")
+    n = len(failing)
+    lines += [f"Tests: {n} failed, {6997 - n} passed, 6997 total", "Time: 41.2 s", "Ran all test suites."]
+    return "\n".join(lines[:7000])
+
+
+def make_data(root: Path = DATA) -> Path:
+    """Log 7000 dòng có 3 test FAILED + vài file .ts nhỏ (deterministic)."""
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "auth.test.log").write_text(build_log(set(FAILS)), encoding="utf-8")
     (root / "auth.ts").write_text(AUTH_TS, encoding="utf-8")
     (root / "session.ts").write_text(SESSION_TS, encoding="utf-8")
     (root / "auth.test.ts").write_text("// test_refresh_concurrent: gọi refreshToken() 2 lần song song...\n",
@@ -112,13 +126,18 @@ def make_data(root: Path = DATA) -> Path:
     return root
 
 
-def register_demo_tools(agent, root: Path) -> None:
+def register_demo_tools(agent, root: Path) -> dict:
+    """Trả dict trạng thái các bản sửa đã áp (try_fix ghi vào, run_tests đọc ra)."""
     reg = agent.registry
+    applied: dict[str, str] = {}
 
     @reg.tool()
     def run_tests() -> str:
         """Chạy toàn bộ test suite, trả TOÀN BỘ output (rất dài)."""
-        return (root / "auth.test.log").read_text(encoding="utf-8")
+        failing = set(FAILS)
+        for fix in applied:
+            failing -= FIXED_BY[fix]
+        return build_log(failing)
 
     @reg.tool()
     def read_source(path: str) -> str:
@@ -128,15 +147,28 @@ def register_demo_tools(agent, root: Path) -> None:
 
     @reg.tool()
     def try_fix(strategy: str) -> str:
-        """Thử một cách sửa rồi chạy lại test refresh. strategy: increase_ttl | retry_on_refresh_error | ..."""
-        if strategy == "increase_ttl":
+        """Áp một cách sửa vào code (giữ nguyên chữ ký public API). strategy: tên ngắn của cách sửa,
+        vd increase_ttl, retry_on_refresh_error, ... Kết quả test xem bằng run_tests()."""
+        s = strategy.lower()
+        if "ttl" in s:
             return ("Đã đổi TOKEN_TTL_SECONDS 900 -> 3600. Chạy lại: FAILED test_refresh_concurrent (401 "
                     "INVALID_REFRESH_TOKEN), FAILED test_refresh_rotation_parallel. Không cải thiện: lỗi không "
                     "liên quan hết hạn token.")
-        if strategy == "retry_on_refresh_error":
+        if "retry" in s:
             return ("Đã thêm retry 3 lần khi refresh lỗi 401. Chạy lại: test_refresh_concurrent vẫn FAILED "
                     "(lần retry dùng refresh token đã bị rotate), test_rotate_stale_token vẫn FAILED.")
-        return f"Đã thử '{strategy}'. Cần chạy lại run_tests() để kiểm tra."
+        done = []
+        if any(k in s for k in FIX_ROTATE):
+            applied["rotate_check"] = strategy
+            done.append("SessionStore.rotate() giờ từ chối khi s.refreshToken !== oldToken")
+        if any(k in s for k in FIX_LOCK):
+            applied["refresh_lock"] = strategy
+            done.append("refreshToken() giữ lock theo session quanh find+rotate")
+        if not done:
+            return f"Chiến lược '{strategy}' không áp dụng được trong dự án demo."
+        return "Đã áp: " + "; ".join(done) + ". Chữ ký refreshToken(store, refreshToken) giữ nguyên."
+
+    return applied
 
 
 class TruncatePlugin:
@@ -177,12 +209,15 @@ class FakeDemoClient:
                              "test_rotate_stale_token", "SessionStore.rotate không kiểm tra token cũ"],
                 "failed_attempts": ["tăng TTL 900->3600 -> vẫn 401", "retry khi refresh lỗi -> vẫn fail"],
                 "files": ["auth.ts", "session.ts", "auth.test.ts"],
-                "next_action": "xem locking quanh refresh / rotate trong session.ts"}, ensure_ascii=False), usage=usage)
+                "next_action": "sửa rotate kiểm tra oldToken + lock quanh refresh"}, ensure_ascii=False),
+                usage=usage)
         last = messages[-1]
         user = next(m["content"] for m in reversed(messages) if m["role"] == "user")
-        if last["role"] == "tool":
-            return LLMResponse("Đã xem kết quả tool.", usage=usage)
         call = lambda name, **a: LLMResponse("", [ToolCall(f"f{self.n}", name, a)], usage)  # noqa: E731
+        if last["role"] == "tool":
+            if "Làm bước tiếp" in user and "Đã áp" in str(last["content"]) and "run_tests" not in str(messages[-2]):
+                return call("run_tests")
+            return LLMResponse("Đã xem kết quả tool.", usage=usage)
         if "run_tests" in user:
             return call("run_tests")
         if "increase_ttl" in user:
@@ -190,7 +225,7 @@ class FakeDemoClient:
         if "retry_on" in user:
             return call("try_fix", strategy="retry_on_refresh_error")
         if "Làm bước tiếp" in user:
-            return call("read_source", path="session.ts")
+            return call("try_fix", strategy="check_old_token_in_rotate_and_lock_refresh")
         ctx = "\n".join(str(m.get("content")) for m in messages)
         return LLMResponse("(fake) Trả lời dựa trên context: " + ("có CHECKPOINT" if "## CHECKPOINT" in ctx
                                                                  else "không có checkpoint"), usage=usage)
@@ -215,56 +250,74 @@ def run(args) -> dict:
         agent.client = FakeDemoClient()
     if args.baseline:
         agent.add_plugin(TruncatePlugin(keep_recent_turns=args.keep))
-    register_demo_tools(agent, root)
+    applied = register_demo_tools(agent, root)
     plugin = find_plugin(agent, "TruncatePlugin" if args.baseline else "CompactionPlugin")
     if not args.baseline:
         plugin.keep_recent_turns = args.keep
+        if args.max_tool_output_tokens:
+            plugin.max_tool_output_tokens = args.max_tool_output_tokens
+    say = (lambda *a, **k: None) if args.quiet else print
 
     mode = "BASELINE truncate thô" if args.baseline else "COMPACTION"
-    print(f"=== {mode} | keep_recent_turns={args.keep} | model={config.model} | context_limit={config.context_limit} | session={agent.session_id}")
-    record = {"mode": mode, "steps": [], "compactions": []}
+    print(f"=== {mode} | keep_recent_turns={args.keep} | model={config.model} | "
+          f"context_limit={config.context_limit} | session={agent.session_id}")
+    record = {"mode": mode, "config": {"context_limit": config.context_limit, "keep": args.keep,
+                                       "max_tool_output_tokens": args.max_tool_output_tokens, "fake": args.fake},
+              "steps": [], "llm_calls": [], "compactions": []}
+
+    def on_compacted(data: dict, step: int) -> None:
+        record["compactions"].append({**data, "_step": step})
+        say(f"  ** compacted reason={data['reason']} tokens {data['tokens_before']} -> {data['tokens_after']} "
+            f"(ước lượng) pruned={data['pruned']}" + (" SKIPPED" if data.get("skipped") else ""))
+        say(f"--- CHECKPOINT ---\n{data['checkpoint']}\n------------------")
+
     for i, prompt in enumerate(STEPS, 1):
-        print(f"\n--- BƯỚC {i} ---")
+        say(f"\n--- BƯỚC {i} ---")
         if prompt is None:
             if not any(c.get("_step") == 3 for c in record["compactions"]):
-                print("Bước 3 chưa compact -> gọi compact_now (thủ công, như /compact)")
+                say("Bước 3 chưa compact -> gọi compact_now (thủ công, như /compact)")
                 plugin.compact_now(agent)
                 for ev in agent._drain():
-                    record["compactions"].append({**ev.data, "_step": 4})
-                    print_compacted(ev.data)
+                    on_compacted(ev.data, 4)
             else:
-                print("Đã compact tự động ở bước trước.")
-            print(f"history: {len(agent.history)} message, ~{count_tokens(agent.history)} tokens; "
-                  f"tool pairs hợp lệ: {check_tool_pairs(agent.history) == []}")
+                say("Đã compact tự động ở bước trước.")
+            say(f"history: {len(agent.history)} message, ~{count_tokens(agent.history)} tokens; "
+                f"tool pairs hợp lệ: {check_tool_pairs(agent.history) == []}")
             continue
-        print("USER:", prompt)
+        say("USER:", prompt)
         tools_used, answer = [], ""
         for ev in agent.run_iter(prompt):
             if ev.type == "llm_response":
                 u = ev.data["usage"]
-                print(f"  [turn {ev.data['turn']}] prompt_tokens={u['prompt_tokens']} cached={u['cached_tokens']}"
-                      f"{' (estimated)' if u['estimated'] else ''} | history~{count_tokens(agent.history)}")
+                record["llm_calls"].append({"step": i, "turn": ev.data["turn"], "prompt_tokens": u["prompt_tokens"],
+                                            "cached_tokens": u["cached_tokens"], "estimated": u["estimated"],
+                                            "history_est": count_tokens(agent.history)})
+                say(f"  [turn {ev.data['turn']}] prompt_tokens={u['prompt_tokens']} cached={u['cached_tokens']}"
+                    f"{' (estimated)' if u['estimated'] else ''} | history~{count_tokens(agent.history)}")
             elif ev.type == "tool_call":
                 tools_used.append(ev.data["name"])
-                print(f"  -> tool {ev.data['name']}({json.dumps(ev.data['arguments'], ensure_ascii=False)})")
+                say(f"  -> tool {ev.data['name']}({json.dumps(ev.data['arguments'], ensure_ascii=False)})")
             elif ev.type == "tool_result":
                 r = ev.data["result"]
-                print(f"  <- {len(r)} ký tự" + (" [archived]" if "[archived a_" in r else ""))
+                say(f"  <- {len(r)} ký tự" + (" [archived]" if "[archived a_" in r else ""))
             elif ev.type == "compacted":
-                record["compactions"].append({**ev.data, "_step": i})
-                print_compacted(ev.data)
+                on_compacted(ev.data, i)
             elif ev.type == "final":
                 answer = ev.data["content"]
             elif ev.type == "error":
                 answer = "ERROR: " + ev.data["message"]
-        print("AGENT:", answer)
+        say("AGENT:", answer)
         record["steps"].append({"step": i, "prompt": prompt, "tools": tools_used, "answer": answer,
                                 "history_tokens": count_tokens(agent.history)})
+
+    print_token_table(record)
     s5 = record["steps"][3]
     print("\n=== CÂU TRẢ LỜI BƯỚC 5 ===\n" + s5["answer"])
     print("tool gọi ở bước 5:", s5["tools"] or "không")
+    record["fixes_applied"] = applied
     record["checkpoint"] = agent.state.get("checkpoint")
     record["history_valid"] = check_tool_pairs(agent.history) == []
+    print("history_valid:", record["history_valid"], "| bản sửa đã áp:", sorted(applied) or "không")
     if args.out:
         Path(args.out).parent.mkdir(parents=True, exist_ok=True)
         Path(args.out).write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -272,18 +325,30 @@ def run(args) -> dict:
     return record
 
 
-def print_compacted(d: dict) -> None:
-    print(f"  ** compacted reason={d['reason']} tokens {d['tokens_before']} -> {d['tokens_after']} "
-          f"pruned={d['pruned']}\n--- CHECKPOINT ---\n{d['checkpoint']}\n------------------")
+def print_token_table(record: dict) -> None:
+    print("\n=== TOKEN THEO BƯỚC (prompt_tokens của provider; '~' = ước lượng) ===")
+    print(f"{'bước':>4} | {'lời gọi':>7} | {'prompt đỉnh':>11} | {'prompt cuối':>11} | compact (ước lượng trước -> sau)")
+    for step in [s["step"] for s in record["steps"]]:
+        calls = [c for c in record["llm_calls"] if c["step"] == step]
+        mark = "~" if any(c["estimated"] for c in calls) else ""
+        comp = ", ".join(f"{c['reason']} {c['tokens_before']}->{c['tokens_after']}" + (" skip" if c.get("skipped") else "")
+                         for c in record["compactions"] if c["_step"] in (step, step - 1) and
+                         (c["_step"] == step or step == 5 and c["_step"] == 4))
+        peak = max((c["prompt_tokens"] for c in calls), default=0)
+        last = calls[-1]["prompt_tokens"] if calls else 0
+        print(f"{step:>4} | {len(calls):>7} | {mark}{peak:>10} | {mark}{last:>10} | {comp or '-'}")
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--baseline", action="store_true", help="truncate thô thay cho compaction")
     ap.add_argument("--fake", action="store_true", help="client giả, không gọi API")
+    ap.add_argument("--quiet", action="store_true", help="chỉ in bảng token + câu trả lời bước 5 (đầy đủ ghi vào --out)")
     ap.add_argument("--context-limit", type=int, default=16000)
     ap.add_argument("--keep", type=int, default=1, help="keep_recent_turns (cả compaction và baseline)")
-    ap.add_argument("--out", help="ghi kết quả JSON")
+    ap.add_argument("--max-tool-output-tokens", type=int, default=0,
+                    help="ngưỡng archive ngay ở after_tool_call; đặt lớn (vd 100000) để log vào history và tầng 1 prune")
+    ap.add_argument("--out", help="ghi kết quả JSON (gồm checkpoint đầy đủ, mọi lời gọi LLM)")
     run(ap.parse_args())
 
 

@@ -114,7 +114,7 @@ def test_make_checkpoint_incremental_keeps_old_attempts():
     client = FakeClient([LLMResponse(json.dumps(new, ensure_ascii=False))])
     cp = make_checkpoint(client, make_history(1), prev)
     assert "CHECKPOINT CŨ" in client.seen[0][0][-1]["content"]
-    assert cp.failed_attempts == ["retry khi refresh lỗi -> vẫn fail", "tăng TTL -> không tác dụng"]
+    assert cp.failed_attempts == ["tăng TTL -> không tác dụng", "retry khi refresh lỗi -> vẫn fail"]  # cũ -> mới
     md = cp.to_markdown()
     for key in ("Goal", "Current state", "Constraints", "Findings", "Failed attempts", "Files", "Next action"):
         assert f"**{key}:**" in md
@@ -267,6 +267,33 @@ def test_compact_single_long_turn_10_pairs(tmp_path):
     assert r.pruned >= 7 and r.tokens_after < r.tokens_before
     assert check_tool_pairs(agent.history) == []
     assert [m["content"] for m in agent.history if m["role"] == "tool"][-3:] == [out2k] * 3
+
+
+def test_checkpoint_no_growth_no_duplicates_over_3_compactions(tmp_path):
+    from context.compactor import _similar
+    rounds = [  # model lặp ý cũ với cách viết hơi khác + archive id khác nhau mỗi lần
+        dict(CP, findings=["3 FAILED: test_refresh_concurrent (a_111111)", "rotate() không kiểm tra oldToken"],
+             failed_attempts=["Tăng TTL 900->3600: không tác dụng"]),
+        dict(CP, findings=["3 failed: test_refresh_concurrent (a_222222)", "rotate() KHÔNG kiểm tra oldToken.",
+                           "rotate() không kiểm tra oldToken"],
+             failed_attempts=["tăng TTL 900 -> 3600 không tác dụng", "Retry khi refresh lỗi: vẫn 401"]),
+        dict(CP, findings=["3 FAILED: test_refresh_concurrent (a_333333)", "rotate() không kiểm tra old token"],
+             failed_attempts=["retry khi refresh lỗi -> vẫn 401", "Tăng TTL (900->3600) không tác dụng"]),
+    ]
+    agent, plugin, _ = make_agent(tmp_path, [LLMResponse(json.dumps(r, ensure_ascii=False)) for r in rounds])
+    lengths = []
+    for i in range(3):
+        agent.history = make_history(4)
+        plugin.compact_now(agent)
+        lengths.append(len(agent.state["compactions"][-1]["checkpoint"]))
+    cp = Checkpoint.from_dict(agent.state["checkpoint"])
+    assert lengths[2] <= lengths[1] + 20                         # không phình qua các lần compact
+    for field in ("findings", "failed_attempts", "constraints"):
+        items = getattr(cp, field)
+        assert not any(_similar(a, b) for i, a in enumerate(items) for b in items[i + 1:]), items
+    assert len(cp.findings) == 2 and len(cp.failed_attempts) == 2
+    assert any("TTL" in x for x in cp.failed_attempts) and any("etry" in x for x in cp.failed_attempts)
+    assert all(len(x) <= 300 for x in cp.findings + cp.failed_attempts)
 
 
 # 6

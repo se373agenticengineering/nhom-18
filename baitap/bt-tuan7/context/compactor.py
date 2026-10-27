@@ -7,8 +7,10 @@ Tầng 4 rebuild : system + checkpoint + N turn gần nhất
 """
 from __future__ import annotations
 
+import difflib
 import json
 import re
+import unicodedata
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
@@ -297,10 +299,55 @@ def _missing(d: dict[str, Any] | None) -> list[str]:
     return [k for k in Checkpoint.REQUIRED if not str(d.get(k) or "").strip()]
 
 
-def _merge_lists(old: list[str], new: list[str]) -> list[str]:
-    """Giữ mục cũ mà model bỏ sót (incremental), không trùng lặp."""
-    seen = {x.strip().lower() for x in new}
-    return new + [x for x in old if x.strip().lower() not in seen]
+LIST_LIMITS = {"findings": 8, "constraints": 12, "failed_attempts": 12, "files": 15}
+ITEM_MAX_CHARS = 300
+_ARCHIVE_ID = re.compile(r"a_[0-9a-f]{6}")
+
+
+def _norm(text: str) -> str:
+    """Chuẩn hóa để so trùng: lower, bỏ dấu tiếng Việt, bỏ archive id, bỏ dấu câu, gộp khoảng trắng."""
+    t = unicodedata.normalize("NFD", str(text).lower().replace("đ", "d"))
+    t = "".join(c for c in t if unicodedata.category(c) != "Mn")
+    t = _ARCHIVE_ID.sub(" ", t)
+    t = re.sub(r"[^\w\s]", " ", t)
+    return " ".join(t.split())
+
+
+def _similar(a: str, b: str) -> bool:
+    na, nb = _norm(a), _norm(b)
+    return na == nb or difflib.SequenceMatcher(None, na, nb).ratio() > 0.85
+
+
+def _clip(item: str) -> str:
+    item = " ".join(str(item).split())
+    return item if len(item) <= ITEM_MAX_CHARS else item[:ITEM_MAX_CHARS - 1] + "…"
+
+
+def _dedup(items: list[str]) -> list[str]:
+    """Bỏ mục rỗng và mục _similar với mục đã giữ (giữ mục xuất hiện trước)."""
+    out: list[str] = []
+    for x in items:
+        x = _clip(x)
+        if x and not any(_similar(x, y) for y in out):
+            out.append(x)
+    return out
+
+
+def _cap(items: list[str], limit: int, keep_oldest: bool) -> list[str]:
+    if len(items) <= limit:
+        return items
+    if keep_oldest:  # lịch sử (vd failed_attempts): giữ 3 mục đầu + mục mới nhất
+        head = min(3, limit)
+        return items[:head] + items[len(items) - (limit - head):]
+    return items[:limit]
+
+
+def _merge_lists(old: list[str], new: list[str], field: str = "findings") -> list[str]:
+    """Hợp nhất incremental: constraints/failed_attempts giữ thứ tự cũ -> mới (không mất mục cũ);
+    findings/files ưu tiên mục mới. Mục gần giống nhau (_similar) chỉ giữ 1."""
+    history_like = field in ("constraints", "failed_attempts")
+    merged = _dedup(old + new) if history_like else _dedup(new + old)
+    return _cap(merged, LIST_LIMITS.get(field, 10), keep_oldest=history_like)
 
 
 def make_checkpoint(client: LLMClient, history: list[Message], previous: Checkpoint | None = None) -> Checkpoint:
@@ -326,11 +373,10 @@ def make_checkpoint(client: LLMClient, history: list[Message], previous: Checkpo
             {"role": "user", "content": "JSON không hợp lệ hoặc thiếu trường bắt buộc: " + ", ".join(missing)
                                         + ". Trả lại DUY NHẤT object JSON đầy đủ theo schema."}]
     cp = Checkpoint.from_dict(best or {})
-    if previous is not None:
-        cp.constraints = _merge_lists(previous.constraints, cp.constraints)
-        cp.findings = _merge_lists(previous.findings, cp.findings)
-        cp.failed_attempts = _merge_lists(previous.failed_attempts, cp.failed_attempts)
-        cp.files = _merge_lists(previous.files, cp.files)
+    # dedup + giới hạn cả khi không có checkpoint cũ (model hay lặp 1 ý nhiều lần)
+    for f in LIST_LIMITS:
+        setattr(cp, f, _merge_lists(getattr(previous, f) if previous else [], getattr(cp, f), f))
+    cp.goal, cp.current_state, cp.next_action = (_clip(cp.goal), _clip(cp.current_state), _clip(cp.next_action))
     # vẫn thiếu sau 3 lần: lấy từ checkpoint cũ, cuối cùng mới ghi "chưa rõ"
     for k in Checkpoint.REQUIRED:
         if not getattr(cp, k):

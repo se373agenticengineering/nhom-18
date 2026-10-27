@@ -37,6 +37,7 @@ class CompactionPlugin:
         self.keep_recent_tool_results = keep_recent_tool_results
         self.min_gain = 0.1                           # compact tự động lần sau phải có thêm >= 10% để bỏ
         self._last_after: int | None = None           # token (ước lượng) ngay sau lần compact trước
+        self.ratio = 1.0                              # token thật / ước lượng, cập nhật ở after_llm_call
 
     def tools(self, registry: ToolRegistry) -> None:
         """Đăng ký read_archive(id, start_line=0, max_lines=100, pattern="") và checkpoint(note) — tool checkpoint
@@ -94,14 +95,16 @@ class CompactionPlugin:
         return sum(len(str(m.get("content") or "")) // 4 for m in history if is_tool_result(m))
 
     def after_llm_call(self, agent, response) -> None:
-        """Ghi tỉ lệ token thật / ước lượng để số liệu compact khớp với provider (tiếng Việt, JSON ~2x)."""
-        u = response.usage
+        """Hiệu chỉnh ratio = prompt_tokens thật / count_tokens(history) (làm mượt 0.7/0.3).
+        Ước lượng ~4 ký tự/token lệch ~2x với tiếng Việt + JSON trên Gemini; usage ước lượng thì bỏ qua."""
+        u = getattr(response, "usage", None)
         est = count_tokens(agent.history)
         if u is not None and not u.estimated and u.prompt_tokens and est:
-            self._scale = min(4.0, max(1.0, u.prompt_tokens / est))
+            measured = min(4.0, max(0.5, u.prompt_tokens / est))
+            self.ratio = 0.7 * self.ratio + 0.3 * measured
 
     def _real(self, est: int) -> int:
-        return int(est * getattr(self, "_scale", 1.0))
+        return int(est * self.ratio)
 
     def _current_turn_tool_tokens(self, history) -> int:
         turns = split_turns(history)
@@ -113,7 +116,7 @@ class CompactionPlugin:
         # chưa có turn cũ để bỏ thì compact không giảm được — trừ khi chính turn hiện tại đã quá nhiều tool output
         # (cờ milestone được giữ lại, compact ở lần on_turn_end đầu tiên có thứ để bỏ)
         if (len(split_turns(agent.history)) <= self.keep_recent_turns
-                and self._current_turn_tool_tokens(agent.history) <= self.tool_output_budget):
+                and self._real(self._current_turn_tool_tokens(agent.history)) <= self.tool_output_budget):
             return
         if self._milestone is not None:
             self.compact(agent, "milestone")
@@ -122,13 +125,10 @@ class CompactionPlugin:
         # vừa compact mà chưa có thêm >= min_gain để bỏ -> không gọi LLM checkpoint lần nữa
         if self._last_after is not None and est < self._last_after * (1 + self.min_gain):
             return
-        tokens = self._real(est)
-        last = getattr(agent, "last_usage", None)
-        if last is not None and not last.estimated and last.prompt_tokens:
-            tokens = max(tokens, last.prompt_tokens)  # số thật của provider nếu có
-        if tokens > self.threshold * agent.config.context_limit:
+        # mọi trigger so trên token đã hiệu chỉnh: count_tokens * ratio
+        if self._real(est) > self.threshold * agent.config.context_limit:
             self.compact(agent, "auto_threshold")
-        elif self._tool_tokens(agent.history) > self.tool_output_budget:
+        elif self._real(self._tool_tokens(agent.history)) > self.tool_output_budget:
             self.compact(agent, "auto_tool_output")
 
     def compact_now(self, agent) -> CompactReport:
@@ -183,17 +183,17 @@ class CompactionPlugin:
         else:
             agent.history = new_history
         self._last_after = tokens_after
-        # số báo ra quy đổi theo token thật của provider (nếu có) để khớp thanh Context của UI
-        report = CompactReport(reason, self._real(tokens_before), self._real(tokens_after), pruned, cp)
-        data = {"reason": reason, "tokens_before": report.tokens_before, "tokens_after": report.tokens_after,
-                "pruned": pruned if not skipped else 0, "checkpoint": cp.to_markdown()}
+        report = CompactReport(reason, tokens_before, tokens_after, pruned, cp)
+        # tokens_before/after là ước lượng (~4 ký tự/token); calibrated_* nhân ratio đo từ provider
+        data = {"reason": reason, "tokens_before": tokens_before, "tokens_after": tokens_after,
+                "pruned": pruned if not skipped else 0, "checkpoint": cp.to_markdown(), "estimated": True,
+                "calibrated_before": self._real(tokens_before), "calibrated_after": self._real(tokens_after)}
         if skipped:
             data.update(skipped=True, skip_reason="compact không giảm token (không có gì đủ lớn để prune/bỏ); "
                                                   "giữ nguyên history")
         agent.state["checkpoint"] = cp.to_dict()
         agent.state.setdefault("compactions", []).append({
-            **data, "tokens_after_prune": self._real(tokens_pruned),
-            "estimated": {"before": tokens_before, "after_prune": tokens_pruned, "after": tokens_after},
+            **data, "tokens_after_prune": tokens_pruned, "ratio": round(self.ratio, 3),
             "checkpoint_data": asdict(cp)})
         agent.emit("compacted", data)
         return report

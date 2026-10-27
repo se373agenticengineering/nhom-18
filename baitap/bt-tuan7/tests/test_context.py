@@ -142,7 +142,8 @@ def test_plugin_auto_compacts_and_emits(tmp_path):
     events = list(agent._drain())
     assert [e.type for e in events] == ["compacted"]
     data = events[0].data
-    assert set(data) == {"reason", "tokens_before", "tokens_after", "pruned", "checkpoint"}
+    assert {"reason", "tokens_before", "tokens_after", "pruned", "checkpoint"} <= set(data)   # khóa theo quy ước
+    assert data["estimated"] is True and data["calibrated_before"] == data["tokens_before"]  # ratio chưa đo = 1.0
     assert data["reason"] == "auto_threshold" and data["tokens_before"] > data["tokens_after"]
     # 2 output ở turn cũ + output quá lớn trong 2 turn gần nhất (ngoài 3 vòng tool cuối)
     assert data["pruned"] == 3 and "backward compatible" in data["checkpoint"]
@@ -233,13 +234,32 @@ def test_plugin_long_turn_prune_only_and_cooldown(tmp_path):
     assert len(agent.state["compactions"]) == 1
 
 
-def test_reported_tokens_scaled_to_provider(tmp_path):
+def test_ratio_calibration_used_by_triggers_and_event(tmp_path):
     agent, plugin, _ = make_agent(tmp_path, [LLMResponse(json.dumps(CP))])
     agent.history = make_history(4)
-    plugin.after_llm_call(agent, LLMResponse("", usage=Usage(count_tokens(agent.history) * 2, 1)))
+    est = count_tokens(agent.history)
+    plugin.after_llm_call(agent, LLMResponse("", usage=Usage(est * 9, 1, estimated=True)))   # usage ước lượng: bỏ qua
+    assert plugin.ratio == 1.0
+    plugin.after_llm_call(agent, LLMResponse("", usage=Usage(est * 2, 1)))
+    assert abs(plugin.ratio - 1.3) < 1e-9                                  # 0.7*1.0 + 0.3*2.0
+    plugin.after_llm_call(agent, LLMResponse("", usage=Usage(est * 2, 1)))
+    assert abs(plugin.ratio - 1.51) < 1e-9
     r = plugin.compact_now(agent)
-    est = agent.state["compactions"][-1]["estimated"]
-    assert r.tokens_before == est["before"] * 2 and r.tokens_after == int(est["after"] * 2)
+    ev = agent.state["compactions"][-1]
+    assert r.tokens_before == est == ev["tokens_before"]                    # tokens_* vẫn là ước lượng
+    assert ev["calibrated_before"] == int(est * 1.51) and ev["calibrated_after"] == int(ev["tokens_after"] * 1.51)
+
+
+def test_threshold_trigger_uses_calibrated_tokens(tmp_path):
+    agent, plugin, _ = make_agent(tmp_path, [LLMResponse(json.dumps(CP))], tool_output_budget=10**9)
+    agent.history = [{"role": "system", "content": "sys"}] + [m for i in range(3) for m in tool_turn(i, "x" * 4000)]
+    est = count_tokens(agent.history)
+    agent.config = AgentConfig(context_limit=int(est / 0.7) + 50)          # ước lượng thô: vừa dưới ngưỡng
+    plugin.on_turn_end(agent)
+    assert "compactions" not in agent.state
+    plugin.ratio = 1.5                                                      # đã đo: token thật ~1.5x
+    plugin.on_turn_end(agent)
+    assert agent.state["compactions"][-1]["reason"] == "auto_threshold"
 
 
 def test_checkpoint_llm_error_does_not_crash(tmp_path):

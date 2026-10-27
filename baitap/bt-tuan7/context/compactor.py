@@ -7,8 +7,10 @@ Tầng 4 rebuild : system + checkpoint + N turn gần nhất
 """
 from __future__ import annotations
 
+import difflib
 import json
 import re
+import unicodedata
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
@@ -107,11 +109,6 @@ def check_tool_pairs(history: list[Message]) -> list[str]:
     return errors
 
 
-def _tool_name_map(history: list[Message]) -> dict[str, str]:
-    return {tc["id"]: tc.get("function", {}).get("name", "tool")
-            for m in history if m.get("role") == "assistant" for tc in m.get("tool_calls") or []}
-
-
 def _split_prefix(m: Message) -> tuple[str, str]:
     """Tách prefix '[Kết quả tool x]\\n' của prompt mode khỏi phần output."""
     text = str(m.get("content") or "")
@@ -142,41 +139,77 @@ def split_turns(history: list[Message]) -> list[list[Message]]:
     return turns
 
 
-def _recent_ids(history: list[Message], keep_recent_turns: int) -> set[int]:
+def _recent_ids(history: list[Message], keep_recent_turns: int,
+                keep_recent_tool_results: int | None = None) -> set[int]:
+    """id các message được giữ nguyên. Mặc định: mọi message của keep_recent_turns turn cuối.
+    keep_recent_tool_results=K: trong các turn đó chỉ bảo vệ K kết quả tool cuối; kết quả tool cũ hơn
+    (kể cả trong turn hiện tại) được xử lý như message cũ. User/assistant luôn giữ nên cặp
+    assistant(tool_calls)+tool không bị tách — chỉ content của tool result bị thay."""
     turns = split_turns(history)
-    recent = turns[-keep_recent_turns:] if keep_recent_turns > 0 else []
-    return {id(m) for t in recent for m in t}
+    recent = [m for t in (turns[-keep_recent_turns:] if keep_recent_turns > 0 else []) for m in t]
+    if keep_recent_tool_results is None:
+        return {id(m) for m in recent}
+    results = [m for m in recent if is_tool_result(m)]
+    keep = results[-keep_recent_tool_results:] if keep_recent_tool_results > 0 else []
+    return {id(m) for m in recent if not is_tool_result(m)} | {id(m) for m in keep}
+
+
+def _tool_call_map(history: list[Message]) -> dict[str, tuple[str, str]]:
+    return {tc["id"]: (tc.get("function", {}).get("name", "tool"), tc.get("function", {}).get("arguments", ""))
+            for m in history if m.get("role") == "assistant" for tc in m.get("tool_calls") or []}
 
 
 def prune_tool_outputs(history: list[Message], archive: Archive, session_id: str,
-                       keep_recent_turns: int = 2, min_tokens: int = 500) -> tuple[list[Message], int]:
-    """Tầng 1: tool output > min_tokens nằm ngoài keep_recent_turns -> archive + placeholder."""
-    recent = _recent_ids(history, keep_recent_turns)
-    names = _tool_name_map(history)
+                       keep_recent_turns: int = 2, min_tokens: int = 500,
+                       keep_recent_tool_results: int | None = None,
+                       max_protected_tokens: int | None = None) -> tuple[list[Message], int]:
+    """Tầng 1: tool output > min_tokens nằm ngoài keep_recent_turns -> archive + placeholder.
+    Output cũ của read_archive không archive lại (đã có trên đĩa) mà thay bằng 1 dòng ghi chú.
+    max_protected_tokens: kết quả tool được bảo vệ nhưng lớn hơn mức này vẫn bị archive, chỉ giữ dòng lỗi
+    (truncate_output) + placeholder — nếu không, 1 output khổng lồ vừa trả về sẽ được gửi nguyên lên model."""
+    recent = _recent_ids(history, keep_recent_turns, keep_recent_tool_results)
+    calls = _tool_call_map(history)
     out, pruned = [], 0
     for m in history:
-        if id(m) in recent or not is_tool_result(m):
+        if not is_tool_result(m):
             out.append(m)
             continue
         prefix, body = _split_prefix(m)
+        if m.get("role") == "tool":
+            tool, args = calls.get(m.get("tool_call_id"), ("tool", ""))
+        else:
+            tool, args = (_PROMPT_TOOL_NAME.match(prefix).group(1) if prefix else "tool"), ""
+        if id(m) in recent:
+            if (max_protected_tokens is not None and tool != "read_archive" and not is_archived(body)
+                    and len(body) // 4 > max_protected_tokens):
+                entry = archive.save(tool, body, session_id)
+                out.append({**m, "content": prefix + truncate_output(body, archive_id=entry.id)
+                                            + "\n" + archive.placeholder(entry)})
+                pruned += 1
+            else:
+                out.append(m)
+            continue
+        if tool == "read_archive" and not body.startswith("[đã đọc") and len(body) // 4 > 100:
+            out.append({**m, "content": prefix + f"[đã đọc read_archive({args}): {len(body.splitlines())} dòng"
+                                                  " — gọi lại read_archive nếu cần chi tiết]"})
+            pruned += 1
+            continue
         if is_archived(body) or len(body) // 4 <= min_tokens:
             out.append(m)
             continue
-        if m.get("role") == "tool":
-            tool = names.get(m.get("tool_call_id"), "tool")
-        else:
-            tool = _PROMPT_TOOL_NAME.match(prefix).group(1) if prefix else "tool"
         entry = archive.save(tool, body, session_id)
         out.append({**m, "content": prefix + archive.placeholder(entry)})
         pruned += 1
     return out, pruned
 
 
-def truncate_output(text: str, max_lines: int = 40) -> str:
-    """Tầng 2: giữ dòng chứa ERROR/FAIL/Exception/Traceback + vài dòng đầu/cuối."""
+def truncate_output(text: str, max_lines: int = 40, archive_id: str | None = None) -> str:
+    """Tầng 2: giữ dòng chứa ERROR/FAIL/Exception/Traceback + vài dòng đầu/cuối.
+    archive_id: bản gốc đã lưu -> dòng đánh dấu chỉ đường read_archive để không mất dữ liệu."""
     lines = text.splitlines()
     if len(lines) <= max_lines:
         return text
+    where = f", chỉ giữ dòng ERROR/FAIL — read_archive(\"{archive_id}\")" if archive_id else ""
     head, tail = 5, 5
     budget = max(0, max_lines - head - tail)
     middle = range(head, len(lines) - tail)
@@ -185,25 +218,37 @@ def truncate_output(text: str, max_lines: int = 40) -> str:
     last = head - 1
     for i in keep:
         if i > last + 1:
-            out.append(f"... ({i - last - 1} dòng lược bớt)")
+            out.append(f"... ({i - last - 1} dòng lược bớt{where})")
         out.append(lines[i])
         last = i
     tail_start = len(lines) - tail
     if tail_start > last + 1:
-        out.append(f"... ({tail_start - last - 1} dòng lược bớt)")
+        out.append(f"... ({tail_start - last - 1} dòng lược bớt{where})")
     out += lines[tail_start:]
     return "\n".join(out)
 
 
-def truncate_long_outputs(history: list[Message], keep_recent_turns: int = 2, max_lines: int = 40) -> list[Message]:
-    """Áp tầng 2 cho tool output cũ còn dài (chưa archive) — chỉ ngoài các turn gần nhất."""
-    recent = _recent_ids(history, keep_recent_turns)
+def _is_truncated(text: str) -> bool:
+    return "dòng lược bớt" in text
+
+
+def truncate_long_outputs(history: list[Message], archive: Archive, session_id: str, keep_recent_turns: int = 2,
+                          max_lines: int = 40, keep_recent_tool_results: int | None = None) -> list[Message]:
+    """Áp tầng 2 cho tool output cũ còn dài (chưa archive) — chỉ ngoài phần được bảo vệ.
+    Bản gốc được archive trước khi cắt nên vẫn đọc lại được bằng read_archive."""
+    recent = _recent_ids(history, keep_recent_turns, keep_recent_tool_results)
+    calls = _tool_call_map(history)
     out = []
     for m in history:
         if id(m) not in recent and is_tool_result(m):
             prefix, body = _split_prefix(m)
-            if not is_archived(body) and len(body.splitlines()) > max_lines:
-                m = {**m, "content": prefix + truncate_output(body, max_lines)}
+            if not is_archived(body) and not _is_truncated(body) and len(body.splitlines()) > max_lines:
+                if m.get("role") == "tool":
+                    tool = calls.get(m.get("tool_call_id"), ("tool", ""))[0]
+                else:
+                    tool = _PROMPT_TOOL_NAME.match(prefix).group(1) if prefix else "tool"
+                entry = archive.save(tool, body, session_id)
+                m = {**m, "content": prefix + truncate_output(body, max_lines, archive_id=entry.id)}
         out.append(m)
     return out
 
@@ -280,10 +325,55 @@ def _missing(d: dict[str, Any] | None) -> list[str]:
     return [k for k in Checkpoint.REQUIRED if not str(d.get(k) or "").strip()]
 
 
-def _merge_lists(old: list[str], new: list[str]) -> list[str]:
-    """Giữ mục cũ mà model bỏ sót (incremental), không trùng lặp."""
-    seen = {x.strip().lower() for x in new}
-    return new + [x for x in old if x.strip().lower() not in seen]
+LIST_LIMITS = {"findings": 8, "constraints": 12, "failed_attempts": 12, "files": 15}
+ITEM_MAX_CHARS = 300
+_ARCHIVE_ID = re.compile(r"a_[0-9a-f]{6}")
+
+
+def _norm(text: str) -> str:
+    """Chuẩn hóa để so trùng: lower, bỏ dấu tiếng Việt, bỏ archive id, bỏ dấu câu, gộp khoảng trắng."""
+    t = unicodedata.normalize("NFD", str(text).lower().replace("đ", "d"))
+    t = "".join(c for c in t if unicodedata.category(c) != "Mn")
+    t = _ARCHIVE_ID.sub(" ", t)
+    t = re.sub(r"[^\w\s]", " ", t)
+    return " ".join(t.split())
+
+
+def _similar(a: str, b: str) -> bool:
+    na, nb = _norm(a), _norm(b)
+    return na == nb or difflib.SequenceMatcher(None, na, nb).ratio() > 0.85
+
+
+def _clip(item: str) -> str:
+    item = " ".join(str(item).split())
+    return item if len(item) <= ITEM_MAX_CHARS else item[:ITEM_MAX_CHARS - 1] + "…"
+
+
+def _dedup(items: list[str]) -> list[str]:
+    """Bỏ mục rỗng và mục _similar với mục đã giữ (giữ mục xuất hiện trước)."""
+    out: list[str] = []
+    for x in items:
+        x = _clip(x)
+        if x and not any(_similar(x, y) for y in out):
+            out.append(x)
+    return out
+
+
+def _cap(items: list[str], limit: int, keep_oldest: bool) -> list[str]:
+    if len(items) <= limit:
+        return items
+    if keep_oldest:  # lịch sử (vd failed_attempts): giữ 3 mục đầu + mục mới nhất
+        head = min(3, limit)
+        return items[:head] + items[len(items) - (limit - head):]
+    return items[:limit]
+
+
+def _merge_lists(old: list[str], new: list[str], field: str = "findings") -> list[str]:
+    """Hợp nhất incremental: constraints/failed_attempts giữ thứ tự cũ -> mới (không mất mục cũ);
+    findings/files ưu tiên mục mới. Mục gần giống nhau (_similar) chỉ giữ 1."""
+    history_like = field in ("constraints", "failed_attempts")
+    merged = _dedup(old + new) if history_like else _dedup(new + old)
+    return _cap(merged, LIST_LIMITS.get(field, 10), keep_oldest=history_like)
 
 
 def make_checkpoint(client: LLMClient, history: list[Message], previous: Checkpoint | None = None) -> Checkpoint:
@@ -309,11 +399,10 @@ def make_checkpoint(client: LLMClient, history: list[Message], previous: Checkpo
             {"role": "user", "content": "JSON không hợp lệ hoặc thiếu trường bắt buộc: " + ", ".join(missing)
                                         + ". Trả lại DUY NHẤT object JSON đầy đủ theo schema."}]
     cp = Checkpoint.from_dict(best or {})
-    if previous is not None:
-        cp.constraints = _merge_lists(previous.constraints, cp.constraints)
-        cp.findings = _merge_lists(previous.findings, cp.findings)
-        cp.failed_attempts = _merge_lists(previous.failed_attempts, cp.failed_attempts)
-        cp.files = _merge_lists(previous.files, cp.files)
+    # dedup + giới hạn cả khi không có checkpoint cũ (model hay lặp 1 ý nhiều lần)
+    for f in LIST_LIMITS:
+        setattr(cp, f, _merge_lists(getattr(previous, f) if previous else [], getattr(cp, f), f))
+    cp.goal, cp.current_state, cp.next_action = (_clip(cp.goal), _clip(cp.current_state), _clip(cp.next_action))
     # vẫn thiếu sau 3 lần: lấy từ checkpoint cũ, cuối cùng mới ghi "chưa rõ"
     for k in Checkpoint.REQUIRED:
         if not getattr(cp, k):

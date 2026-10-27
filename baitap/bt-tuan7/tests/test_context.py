@@ -1,0 +1,208 @@
+"""Test Challenge B1 (compaction) bằng FakeClient, không gọi API thật."""
+import json
+
+from agent import Agent, AgentConfig, LLMResponse, ToolCall, ToolRegistry, Usage
+from context.archive import Archive
+from context.compactor import (Checkpoint, check_tool_pairs, make_checkpoint, prune_tool_outputs, rebuild,
+                               split_turns, truncate_output)
+from context.plugin import CompactionPlugin
+
+CP = {"goal": "Fix refresh-token race", "current_state": "test failing",
+      "constraints": ["keep API backward compatible"], "findings": ["fail khi refresh đồng thời"],
+      "failed_attempts": ["tăng TTL -> không tác dụng"], "files": ["auth.ts"],
+      "next_action": "inspect locking around refresh"}
+
+
+class FakeClient:
+    def __init__(self, responses):
+        self.responses = list(responses)
+        self.seen = []
+
+    def chat(self, messages, tools):
+        self.seen.append((list(messages), tools))
+        return self.responses.pop(0)
+
+
+def big_log(n=3000):
+    lines = [f"PASS test_case_{i} ({i % 7}ms)" for i in range(n)]
+    lines[100] = "FAILED test_refresh_concurrent - AssertionError: expected 200 got 401"
+    lines[2000] = "FAILED test_refresh_retry - Error: token reused"
+    return "\n".join(lines)
+
+
+def tool_turn(i, content, mode="native"):
+    if mode == "prompt":
+        return [{"role": "user", "content": f"câu {i}"},
+                {"role": "assistant", "content": '```tool\n{"name": "run_tests", "arguments": {}}\n```'},
+                {"role": "user", "content": f"[Kết quả tool run_tests]\n{content}"},
+                {"role": "assistant", "content": f"trả lời {i}"}]
+    return [{"role": "user", "content": f"câu {i}"},
+            {"role": "assistant", "content": None,
+             "tool_calls": [{"id": f"c{i}a", "type": "function", "function": {"name": "run_tests", "arguments": "{}"}},
+                            {"id": f"c{i}b", "type": "function", "function": {"name": "read_file", "arguments": "{}"}}]},
+            {"role": "tool", "tool_call_id": f"c{i}a", "content": content},
+            {"role": "tool", "tool_call_id": f"c{i}b", "content": "ok"},
+            {"role": "assistant", "content": f"trả lời {i}"}]
+
+
+def make_history(n_turns=4, mode="native"):
+    h = [{"role": "system", "content": "sys"}]
+    for i in range(n_turns):
+        h += tool_turn(i, big_log(), mode)
+    return h
+
+
+# 1
+def test_split_turns_keeps_tool_pairs():
+    for mode in ("native", "prompt"):
+        turns = split_turns(make_history(3, mode))
+        assert len(turns) == 3
+        for t in turns:
+            assert t[0]["role"] == "user" and not t[0]["content"].startswith("[Kết quả")
+            assert check_tool_pairs(t) == []
+
+
+# 2
+def test_prune_archives_old_outputs_keeps_recent(tmp_path):
+    archive = Archive(tmp_path)
+    h = make_history(4)
+    out, n = prune_tool_outputs(h, archive, "s1", keep_recent_turns=2)
+    assert n == 2
+    old = [m for m in out[1:11] if m["role"] == "tool" and m["tool_call_id"].endswith("a")]
+    assert all(m["content"].startswith("[archived a_") and 'read_archive("' in m["content"] for m in old)
+    assert "2 FAILED: FAILED test_refresh_concurrent" in old[0]["content"]
+    assert out[11:] == h[11:]  # 2 turn cuối nguyên vẹn
+    aid = old[0]["content"].split()[1].rstrip(":")
+    assert archive.load(aid, 0, 0) == big_log()
+    assert archive.load(aid, 100, 1).startswith("FAILED test_refresh_concurrent")
+    assert check_tool_pairs(out) == []
+
+
+def test_prune_prompt_mode_keeps_prefix(tmp_path):
+    out, n = prune_tool_outputs(make_history(3, "prompt"), Archive(tmp_path), "s1")
+    assert n == 1
+    assert out[3]["content"].startswith("[Kết quả tool run_tests]\n[archived a_")
+    assert "run_tests, 3000 dòng" in out[3]["content"]
+
+
+# 3
+def test_truncate_keeps_fail_lines():
+    text = truncate_output(big_log(), max_lines=40)
+    assert "FAILED test_refresh_concurrent" in text and "FAILED test_refresh_retry" in text
+    assert text.startswith("PASS test_case_0") and text.rstrip().endswith("PASS test_case_2999 (3ms)")
+    assert len(text.splitlines()) < 40
+    assert truncate_output("ngắn") == "ngắn"
+
+
+# 4
+def test_make_checkpoint_retries_and_parses_fence():
+    client = FakeClient([
+        LLMResponse('{"goal": "x"}'),                                   # thiếu trường
+        LLMResponse("không phải json"),                                 # hỏng
+        LLMResponse("Đây là kết quả:\n```json\n" + json.dumps(CP, ensure_ascii=False) + "\n```\nHết."),
+    ])
+    cp = make_checkpoint(client, make_history(1))
+    assert len(client.seen) == 3 and all(tools == [] for _, tools in client.seen)
+    assert cp.next_action == "inspect locking around refresh"
+    assert cp.constraints == ["keep API backward compatible"]
+    assert "thiếu trường" in client.seen[1][0][-1]["content"]
+
+
+def test_make_checkpoint_incremental_keeps_old_attempts():
+    prev = Checkpoint.from_dict(CP)
+    new = dict(CP, failed_attempts=["retry khi refresh lỗi -> vẫn fail"], current_state="2 cách đã thử")
+    client = FakeClient([LLMResponse(json.dumps(new, ensure_ascii=False))])
+    cp = make_checkpoint(client, make_history(1), prev)
+    assert "CHECKPOINT CŨ" in client.seen[0][0][-1]["content"]
+    assert cp.failed_attempts == ["retry khi refresh lỗi -> vẫn fail", "tăng TTL -> không tác dụng"]
+    md = cp.to_markdown()
+    for key in ("Goal", "Current state", "Constraints", "Findings", "Failed attempts", "Files", "Next action"):
+        assert f"**{key}:**" in md
+
+
+# 5
+def make_agent(tmp_path, responses, **plugin_kw):
+    reg = ToolRegistry()
+
+    @reg.tool()
+    def run_tests() -> str:
+        """Chạy test."""
+        return big_log()
+
+    client = FakeClient(responses)
+    plugin = CompactionPlugin(Archive(tmp_path), **plugin_kw)
+    agent = Agent(AgentConfig(context_limit=16000), client=client, registry=reg, plugins=[plugin])
+    return agent, plugin, client
+
+
+def test_plugin_auto_compacts_and_emits(tmp_path):
+    agent, plugin, client = make_agent(tmp_path, [LLMResponse(json.dumps(CP))])
+    agent.history = make_history(4)  # ~60k token >> 0.7*16000
+    plugin.on_turn_end(agent)
+    events = list(agent._drain())
+    assert [e.type for e in events] == ["compacted"]
+    data = events[0].data
+    assert set(data) == {"reason", "tokens_before", "tokens_after", "pruned", "checkpoint"}
+    assert data["reason"] == "auto_threshold" and data["tokens_before"] > data["tokens_after"]
+    assert data["pruned"] == 2 and "backward compatible" in data["checkpoint"]
+    json.dumps(data)
+    assert agent.state["checkpoint"]["goal"] == CP["goal"] and len(agent.state["compactions"]) == 1
+    assert agent.history[1]["content"].startswith("## CHECKPOINT")
+    assert len(split_turns(agent.history)) == 2
+
+
+def test_plugin_full_loop_after_tool_call_and_milestone(tmp_path):
+    agent, plugin, client = make_agent(tmp_path, [
+        LLMResponse("", [ToolCall("t1", "run_tests", {})]),
+        LLMResponse("", [ToolCall("t2", "checkpoint", {"note": "đã thấy 2 test fail"})]),
+        LLMResponse(json.dumps(CP)),            # lời gọi checkpoint của compactor
+        LLMResponse("Xong."),
+    ], max_tool_output_tokens=4000, keep_recent_turns=1)
+    agent.history = make_history(1)[:1] + [{"role": "user", "content": "chào"}, {"role": "assistant", "content": "hi"}]
+    events = list(agent.run_iter("chạy test"))
+    tool_results = [e.data["result"] for e in events if e.type == "tool_result"]
+    assert "[archived a_" in tool_results[0] and len(tool_results[0]) < 4000
+    compacted = [e.data for e in events if e.type == "compacted"]
+    assert compacted and compacted[0]["reason"] == "milestone"
+    assert "[milestone]" in client.seen[2][0][-1]["content"]
+    aid = tool_results[0].split("[archived ")[1].split(":")[0]
+    assert agent.registry.execute("read_archive", {"id": aid, "max_lines": 0}) == big_log()
+    assert agent.registry.execute("read_archive", {"id": "a_ffffff"}).startswith("ERROR")
+    assert check_tool_pairs(agent.history) == []
+
+
+def test_milestone_deferred_until_old_turns(tmp_path):
+    agent, plugin, client = make_agent(tmp_path, [LLMResponse(json.dumps(CP))], keep_recent_turns=1)
+    agent.history = make_history(1)
+    plugin._milestone = "xong bước 1"
+    plugin.on_turn_end(agent)               # chỉ 1 turn: không có gì để bỏ -> hoãn
+    assert "compactions" not in agent.state and plugin._milestone
+    agent.history += tool_turn(9, "ok")
+    plugin.on_turn_end(agent)
+    assert agent.state["compactions"][-1]["reason"] == "milestone" and plugin._milestone is None
+
+
+def test_manual_and_tool_output_trigger(tmp_path):
+    agent, plugin, _ = make_agent(tmp_path, [LLMResponse(json.dumps(CP))] * 2, tool_output_budget=100)
+    agent.config = AgentConfig(context_limit=10_000_000)
+    agent.history = make_history(3)
+    plugin.on_turn_end(agent)
+    assert agent.state["compactions"][-1]["reason"] == "auto_tool_output"
+    r = plugin.compact_now(agent)
+    assert r.reason == "manual" and r.checkpoint.goal == CP["goal"]
+
+
+# 6
+def test_history_valid_after_compact_any_keep(tmp_path):
+    for mode in ("native", "prompt"):
+        for keep in (0, 1, 2, 3):
+            h = make_history(4, mode)
+            out, _ = prune_tool_outputs(h, Archive(tmp_path), "s", keep_recent_turns=keep)
+            rebuilt = rebuild(out, Checkpoint.from_dict(CP), keep)
+            assert check_tool_pairs(rebuilt) == []
+            assert rebuilt[0]["content"] == "sys" and rebuilt[1]["role"] == "system"
+            assert len(split_turns(rebuilt)) == min(keep, 4)
+            for i, m in enumerate(rebuilt):
+                if m["role"] == "tool":
+                    prev = next(x for x in reversed(rebuilt[:i]) if x["role"] == "assistant")
+                    assert m["tool_call_id"] in {tc["id"] for tc in prev["tool_calls"]}

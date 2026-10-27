@@ -144,10 +144,13 @@ def test_plugin_auto_compacts_and_emits(tmp_path):
     assert [e.type for e in events] == ["compacted"]
     data = events[0].data
     assert {"reason", "tokens_before", "tokens_after", "pruned", "checkpoint"} <= set(data)   # khóa theo quy ước
-    assert data["estimated"] is True and data["calibrated_before"] == data["tokens_before"]  # ratio chưa đo = 1.0
+    # ratio chưa đo = 1.0; calibrated_* = cả request (history + schema tool)
+    assert data["estimated"] is True and data["calibrated_before"] == data["tokens_before"] + plugin._schema_est
+    assert data["ratio"] == 1.0 and "tokens_after_prune" in data
     assert data["reason"] == "auto_threshold" and data["tokens_before"] > data["tokens_after"]
     # 2 output ở turn cũ + output quá lớn trong 2 turn gần nhất (ngoài 3 vòng tool cuối)
-    assert data["pruned"] == 3 and "backward compatible" in data["checkpoint"]
+    # + output quá lớn trong 3 vòng được bảo vệ (vượt max_tool_output_tokens vẫn bị archive)
+    assert data["pruned"] == 4 and "backward compatible" in data["checkpoint"]
     json.dumps(data)
     assert agent.state["checkpoint"]["goal"] == CP["goal"] and len(agent.state["compactions"]) == 1
     assert agent.history[1]["content"].startswith("## CHECKPOINT")
@@ -192,7 +195,9 @@ def test_skipped_compact_does_not_block_later_turns(tmp_path):
     agent, plugin, _ = make_agent(tmp_path, [LLMResponse(json.dumps(CP))] * 2, keep_recent_turns=1)
     agent.history = [{"role": "system", "content": "sys"}] + tool_turn(0, big_log())[:4]   # 1 turn, log mới nhất
     plugin.on_turn_end(agent)
-    assert agent.state["compactions"][-1].get("skipped")       # log là kết quả tool mới nhất: chưa bỏ được
+    first = agent.state["compactions"][-1]                      # log mới nhất vẫn quá lớn -> archive + giữ dòng lỗi
+    log_msg = next(m for m in agent.history if m.get("role") == "tool" and "[archived a_" in m["content"])
+    assert not first.get("skipped") and "FAILED test_refresh_concurrent" in log_msg["content"]
     agent.history += [{"role": "assistant", "content": "xong"}] + tool_turn(1, "ok")
     plugin.on_turn_end(agent)                                   # turn chứa log giờ là turn cũ -> phải compact
     last = agent.state["compactions"][-1]
@@ -256,7 +261,8 @@ def test_plugin_long_turn_prune_only_and_cooldown(tmp_path):
     before = count_tokens(agent.history)
     plugin.on_turn_end(agent)
     data = agent.state["compactions"][-1]
-    assert data["pruned"] == 9 and len(client.seen) == 0       # không gọi LLM
+    # 9 vòng cũ + run_tests quá lớn trong 3 vòng được bảo vệ (read_archive đã bị giới hạn 8000 ký tự)
+    assert data["pruned"] == 10 and len(client.seen) == 0      # không gọi LLM
     assert count_tokens(agent.history) < before / 3 and check_tool_pairs(agent.history) == []
     plugin.on_turn_end(agent)                                   # chưa có thêm gì để bỏ -> không compact lại
     assert len(agent.state["compactions"]) == 1
@@ -268,20 +274,25 @@ def test_ratio_calibration_used_by_triggers_and_event(tmp_path):
     est = count_tokens(agent.history)
     plugin.after_llm_call(agent, LLMResponse("", usage=Usage(est * 9, 1, estimated=True)))   # usage ước lượng: bỏ qua
     assert plugin.ratio == 1.0
-    plugin.after_llm_call(agent, LLMResponse("", usage=Usage(est * 2, 1)))
+    schema = plugin._schema_est
+    assert schema > 0                                                       # schema tool được tính vào request
+    full = est + schema
+    plugin.after_llm_call(agent, LLMResponse("", usage=Usage(full * 2, 1)))
     assert abs(plugin.ratio - 1.3) < 1e-9                                  # 0.7*1.0 + 0.3*2.0
-    plugin.after_llm_call(agent, LLMResponse("", usage=Usage(est * 2, 1)))
+    plugin.after_llm_call(agent, LLMResponse("", usage=Usage(full * 2, 1)))
     assert abs(plugin.ratio - 1.51) < 1e-9
     r = plugin.compact_now(agent)
     ev = agent.state["compactions"][-1]
     assert r.tokens_before == est == ev["tokens_before"]                    # tokens_* vẫn là ước lượng
-    assert ev["calibrated_before"] == int(est * 1.51) and ev["calibrated_after"] == int(ev["tokens_after"] * 1.51)
+    assert ev["calibrated_before"] == int(full * 1.51)
+    assert ev["calibrated_after"] == int((ev["tokens_after"] + schema) * 1.51) and ev["ratio"] == 1.51
 
 
 def test_threshold_trigger_uses_calibrated_tokens(tmp_path):
     agent, plugin, _ = make_agent(tmp_path, [LLMResponse(json.dumps(CP))], tool_output_budget=10**9)
     agent.history = [{"role": "system", "content": "sys"}] + [m for i in range(3) for m in tool_turn(i, "x" * 4000)]
-    est = count_tokens(agent.history)
+    plugin._update_schema_est(agent)
+    est = count_tokens(agent.history) + plugin._schema_est                 # cả request: history + schema tool
     agent.config = AgentConfig(context_limit=int(est / 0.7) + 50)          # ước lượng thô: vừa dưới ngưỡng
     plugin.on_turn_end(agent)
     assert "compactions" not in agent.state
@@ -303,6 +314,7 @@ def test_checkpoint_llm_error_does_not_crash(tmp_path):
     assert "ConnectionError" in agent.state["compaction_errors"][0]
     assert len(split_turns(agent.history)) == 4                 # không bỏ turn khi chưa có checkpoint
     assert count_tokens(agent.history) < before and check_tool_pairs(agent.history) == []
+    assert "checkpoint" not in agent.state                      # checkpoint tạm không thành "checkpoint cũ"
 
 
 def test_compact_single_long_turn_10_pairs(tmp_path):
@@ -404,3 +416,26 @@ def test_history_valid_after_compact_any_keep(tmp_path):
                 if m["role"] == "tool":
                     prev = next(x for x in reversed(rebuilt[:i]) if x["role"] == "assistant")
                     assert m["tool_call_id"] in {tc["id"] for tc in prev["tool_calls"]}
+
+
+def test_huge_protected_output_is_archived_before_next_call(tmp_path):
+    """1 output khổng lồ vừa trả về (trong K kết quả được bảo vệ) không được gửi nguyên lên model."""
+    agent, plugin, client = make_agent(tmp_path, [LLMResponse(json.dumps(CP))], keep_recent_turns=1,
+                                       max_tool_output_tokens=10**9)   # after_tool_call không cắt (như demo)
+    agent.history = [{"role": "system", "content": "sys"}] + tool_turn(0, big_log())[:4]   # vừa trả kết quả tool, chưa có câu trả lời
+    before = count_tokens(agent.history)
+    assert before > 0.7 * agent.config.context_limit
+    plugin.on_turn_end(agent)
+    ev = agent.state["compactions"][-1]
+    assert not ev.get("skipped") and ev["pruned"] == 1
+    assert count_tokens(agent.history) < 0.7 * agent.config.context_limit
+    msg = next(m for m in agent.history if m.get("role") == "tool")
+    assert "[archived a_" in msg["content"] and "FAILED test_refresh_concurrent" in msg["content"]
+    assert check_tool_pairs(agent.history) == []
+
+
+def test_small_protected_outputs_untouched(tmp_path):
+    h = long_turn_history(4)
+    out, n = prune_tool_outputs(h, Archive(tmp_path), "s", keep_recent_turns=1, keep_recent_tool_results=3,
+                                max_protected_tokens=10**9)
+    assert out[-6:] == h[-6:]                                   # dưới ngưỡng: 3 vòng cuối nguyên vẹn

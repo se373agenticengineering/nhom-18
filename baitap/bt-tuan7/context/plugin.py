@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import json
 from dataclasses import asdict
 
 from agent.tools import ToolRegistry
@@ -24,7 +25,8 @@ READ_MAX_CHARS = 8000
 class CompactionPlugin:
     def __init__(self, archive: Archive | None = None, threshold: float = 0.7,
                  tool_output_budget: int = 8000, max_tool_output_tokens: int = 4000,
-                 keep_recent_turns: int = 2, keep_recent_tool_results: int = 3):
+                 keep_recent_turns: int = 2, keep_recent_tool_results: int = 3,
+                 max_protected_tool_tokens: int = 4000):
         self.archive = archive
         self.threshold = threshold                    # tỉ lệ agent.config.context_limit
         self.tool_output_budget = tool_output_budget  # tổng token tool output trong history
@@ -35,9 +37,13 @@ class CompactionPlugin:
         self._milestone: str | None = None            # note từ tool checkpoint(), xử lý ở on_turn_end
         # trong các turn gần nhất chỉ bảo vệ K kết quả tool cuối (1 turn có thể kéo hàng chục tool call)
         self.keep_recent_tool_results = keep_recent_tool_results
+        # kết quả tool được bảo vệ nhưng lớn hơn mức này vẫn bị archive khi compact (độc lập với
+        # max_tool_output_tokens của after_tool_call, vốn có thể bị nâng lên để demo cho log vào history)
+        self.max_protected_tool_tokens = max_protected_tool_tokens
         self.min_gain = 0.1                           # compact tự động lần sau phải có thêm >= 10% để bỏ
         self._last_after: int | None = None           # token (ước lượng) ngay sau lần compact trước
         self.ratio = 1.0                              # token thật / ước lượng, cập nhật ở after_llm_call
+        self._schema_est = 0                          # ước lượng token của schema tool (gửi kèm mọi request)
         self._user_turns = 0                          # số câu user đã thấy (đếm ở after_llm_call)
         self._last_user_id: int | None = None
         self._compact_turn: int | None = None         # _user_turns tại lần compact gần nhất
@@ -98,18 +104,30 @@ class CompactionPlugin:
     def _tool_tokens(self, history) -> int:
         return sum(len(str(m.get("content") or "")) // 4 for m in history if is_tool_result(m))
 
+    def _update_schema_est(self, agent) -> None:
+        registry = getattr(agent, "registry", None)
+        if registry is not None:
+            self._schema_est = len(json.dumps(registry.schemas(), ensure_ascii=False)) // 4
+
     def after_llm_call(self, agent, response) -> None:
-        """Hiệu chỉnh ratio = prompt_tokens thật / count_tokens(history) (làm mượt 0.7/0.3).
-        Ước lượng ~4 ký tự/token lệch ~2x với tiếng Việt + JSON trên Gemini; usage ước lượng thì bỏ qua."""
+        """Hiệu chỉnh ratio = prompt_tokens thật / (count_tokens(history) + schema tool) (làm mượt 0.7/0.3).
+        Schema tool gửi kèm mọi request (native: tools, prompt mode: ghép vào system) nhưng không nằm trong
+        history; bỏ qua nó thì history nhỏ sẽ bị đánh giá thấp vài lần. Usage ước lượng thì bỏ qua."""
         self._count_user_turn(agent.history)
+        self._update_schema_est(agent)
         u = getattr(response, "usage", None)
-        est = count_tokens(agent.history)
+        est = count_tokens(agent.history) + self._schema_est
         if u is not None and not u.estimated and u.prompt_tokens and est:
             measured = min(4.0, max(0.5, u.prompt_tokens / est))
             self.ratio = 0.7 * self.ratio + 0.3 * measured
 
     def _real(self, est: int) -> int:
+        """Một phần context (vd token tool output) quy ra token thật."""
         return int(est * self.ratio)
+
+    def _real_prompt(self, est_history: int) -> int:
+        """Cả request (history + schema tool) quy ra token thật — dùng để so với context_limit."""
+        return int((est_history + self._schema_est) * self.ratio)
 
     def _current_turn_tool_tokens(self, history) -> int:
         turns = split_turns(history)
@@ -146,7 +164,8 @@ class CompactionPlugin:
                 and len(split_turns(agent.history)) <= self.keep_recent_turns):
             return
         # mọi trigger so trên token đã hiệu chỉnh: count_tokens * ratio
-        if self._real(est) > self.threshold * agent.config.context_limit:
+        self._update_schema_est(agent)
+        if self._real_prompt(est) > self.threshold * agent.config.context_limit:
             self.compact(agent, "auto_threshold")
         elif self._real(self._tool_tokens(agent.history)) > self.tool_output_budget:
             self.compact(agent, "auto_tool_output")
@@ -164,7 +183,8 @@ class CompactionPlugin:
         # tầng 1 + 2
         pruned_history, pruned = prune_tool_outputs(history, self.archive, agent.session_id,
                                                     keep_recent_turns=self.keep_recent_turns,
-                                                    keep_recent_tool_results=k)
+                                                    keep_recent_tool_results=k,
+                                                    max_protected_tokens=self.max_protected_tool_tokens)
         pruned_history = truncate_long_outputs(pruned_history, self.archive, agent.session_id,
                                                self.keep_recent_turns, keep_recent_tool_results=k)
         tokens_pruned = count_tokens(pruned_history)
@@ -186,12 +206,14 @@ class CompactionPlugin:
             cp = previous or Checkpoint(goal="(chưa tạo được checkpoint: lỗi gọi LLM)",
                                         current_state="(xem các turn trong history)",
                                         next_action="(xem các turn trong history)")
-            return self._finish(agent, reason, tokens_before, tokens_pruned, pruned_history, pruned, cp)
+            return self._finish(agent, reason, tokens_before, tokens_pruned, pruned_history, pruned, cp,
+                                save_checkpoint=previous is not None)
         # tầng 4
         new_history = rebuild(pruned_history, cp, self.keep_recent_turns)
         return self._finish(agent, reason, tokens_before, tokens_pruned, new_history, pruned, cp)
 
-    def _finish(self, agent, reason, tokens_before, tokens_pruned, new_history, pruned, cp) -> CompactReport:
+    def _finish(self, agent, reason, tokens_before, tokens_pruned, new_history, pruned, cp,
+                save_checkpoint: bool = True) -> CompactReport:
         errors = check_tool_pairs(new_history)
         if errors:  # không bao giờ được xảy ra; giữ history cũ thay vì gửi history hỏng lên API
             raise RuntimeError("compact tạo history không hợp lệ: " + "; ".join(errors))
@@ -210,13 +232,14 @@ class CompactionPlugin:
         # tokens_before/after là ước lượng (~4 ký tự/token); calibrated_* nhân ratio đo từ provider
         data = {"reason": reason, "tokens_before": tokens_before, "tokens_after": tokens_after,
                 "pruned": pruned if not skipped else 0, "checkpoint": cp.to_markdown(), "estimated": True,
-                "calibrated_before": self._real(tokens_before), "calibrated_after": self._real(tokens_after)}
+                "calibrated_before": self._real_prompt(tokens_before),
+                "calibrated_after": self._real_prompt(tokens_after),
+                "tokens_after_prune": tokens_pruned, "ratio": round(self.ratio, 3)}
         if skipped:
             data.update(skipped=True, skip_reason="compact không giảm token (không có gì đủ lớn để prune/bỏ); "
                                                   "giữ nguyên history")
-        agent.state["checkpoint"] = cp.to_dict()
-        agent.state.setdefault("compactions", []).append({
-            **data, "tokens_after_prune": tokens_pruned, "ratio": round(self.ratio, 3),
-            "checkpoint_data": asdict(cp)})
+        if save_checkpoint:  # checkpoint tạm khi gọi LLM lỗi không được làm "checkpoint cũ" cho lần sau
+            agent.state["checkpoint"] = cp.to_dict()
+        agent.state.setdefault("compactions", []).append({**data, "checkpoint_data": asdict(cp)})
         agent.emit("compacted", data)
         return report

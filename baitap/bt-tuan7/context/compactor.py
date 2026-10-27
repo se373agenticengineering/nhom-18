@@ -161,14 +161,17 @@ def _tool_call_map(history: list[Message]) -> dict[str, tuple[str, str]]:
 
 def prune_tool_outputs(history: list[Message], archive: Archive, session_id: str,
                        keep_recent_turns: int = 2, min_tokens: int = 500,
-                       keep_recent_tool_results: int | None = None) -> tuple[list[Message], int]:
+                       keep_recent_tool_results: int | None = None,
+                       max_protected_tokens: int | None = None) -> tuple[list[Message], int]:
     """Tầng 1: tool output > min_tokens nằm ngoài keep_recent_turns -> archive + placeholder.
-    Output cũ của read_archive không archive lại (đã có trên đĩa) mà thay bằng 1 dòng ghi chú."""
+    Output cũ của read_archive không archive lại (đã có trên đĩa) mà thay bằng 1 dòng ghi chú.
+    max_protected_tokens: kết quả tool được bảo vệ nhưng lớn hơn mức này vẫn bị archive, chỉ giữ dòng lỗi
+    (truncate_output) + placeholder — nếu không, 1 output khổng lồ vừa trả về sẽ được gửi nguyên lên model."""
     recent = _recent_ids(history, keep_recent_turns, keep_recent_tool_results)
     calls = _tool_call_map(history)
     out, pruned = [], 0
     for m in history:
-        if id(m) in recent or not is_tool_result(m):
+        if not is_tool_result(m):
             out.append(m)
             continue
         prefix, body = _split_prefix(m)
@@ -176,6 +179,16 @@ def prune_tool_outputs(history: list[Message], archive: Archive, session_id: str
             tool, args = calls.get(m.get("tool_call_id"), ("tool", ""))
         else:
             tool, args = (_PROMPT_TOOL_NAME.match(prefix).group(1) if prefix else "tool"), ""
+        if id(m) in recent:
+            if (max_protected_tokens is not None and tool != "read_archive" and not is_archived(body)
+                    and len(body) // 4 > max_protected_tokens):
+                entry = archive.save(tool, body, session_id)
+                out.append({**m, "content": prefix + truncate_output(body, archive_id=entry.id)
+                                            + "\n" + archive.placeholder(entry)})
+                pruned += 1
+            else:
+                out.append(m)
+            continue
         if tool == "read_archive" and not body.startswith("[đã đọc") and len(body) // 4 > 100:
             out.append({**m, "content": prefix + f"[đã đọc read_archive({args}): {len(body.splitlines())} dòng"
                                                   " — gọi lại read_archive nếu cần chi tiết]"})

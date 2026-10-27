@@ -1,0 +1,24 @@
+{
+  "created_at": "2026-10-27T13:14:08.414421+00:00",
+  "status": "passed",
+  "steps": 5,
+  "checks": {
+    "step_1_final": true,
+    "step_1_extractor": true,
+    "step_2_final": true,
+    "step_2_extractor": true,
+    "step_3_final": true,
+    "step_3_extractor": true,
+    "step_4_final": true,
+    "step_5_final": true,
+    "step_5_extractor": true,
+    "memory_write": true,
+    "session_2_conventions_injected": true,
+    "memory_supersede": true,
+    "jwt_superseded_with_provenance": true,
+    "cookie_active": true,
+    "session_4_cookie_injected": true,
+    "memory_history_read": true
+  },
+  "note": "Checks verify tool/events/store/injection. Review generated endpoint, middleware and historical answer separately."
+}

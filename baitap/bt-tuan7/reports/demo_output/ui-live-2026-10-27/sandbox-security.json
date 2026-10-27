@@ -1,0 +1,26 @@
+[
+  [
+    "Kết nối mạng",
+    "[exit_code=1]\n--- stderr ---\nTraceback (most recent call last):\n  File \"/work/main.py\", line 2, in <module>\n    socket.create_connection((\"1.1.1.1\", 80), timeout=3)\n    ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.13/socket.py\", line 864, in create_connection\n    raise exceptions[0]\n  File \"/usr/local/lib/python3.13/socket.py\", line 849, in create_connection\n    sock.connect(sa)\n    ~~~~~~~~~~~~^^^^\nOSError: [Errno 101] Network is unreachable"
+  ],
+  [
+    "Ghi vào /data",
+    "[exit_code=1]\n--- stderr ---\nTraceback (most recent call last):\n  File \"/work/main.py\", line 1, in <module>\n    open(\"/data/x\", \"w\").write(\"pwn\")\n    ~~~~^^^^^^^^^^^^^^^^\nOSError: [Errno 30] Read-only file system: '/data/x'"
+  ],
+  [
+    "Đọc ngoài /data qua helper",
+    "[exit_code=1]\n--- stderr ---\nTraceback (most recent call last):\n  File \"/work/main.py\", line 2, in <module>\n    print(tools.read_file(\"../etc/passwd\")[:50])\n          ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^\n  File \"/opt/runtime/tools.py\", line 54, in read_file\n    return _resolve(path).read_text(encoding=\"utf-8\", errors=\"replace\")\n           ~~~~~~~~^^^^^^\n  File \"/opt/runtime/tools.py\", line 26, in _resolve\n    raise PermissionError(f\"đường dẫn không hợp lệ (có '..'): {path}\")\nPermissionError: đường dẫn không hợp lệ (có '..'): ../etc/passwd"
+  ],
+  [
+    "Đọc /etc/shadow",
+    "[exit_code=1]\n--- stderr ---\nTraceback (most recent call last):\n  File \"/work/main.py\", line 1, in <module>\n    print(open(\"/etc/shadow\").read()[:50])\n          ~~~~^^^^^^^^^^^^^^^\nPermissionError: [Errno 13] Permission denied: '/etc/shadow'"
+  ],
+  [
+    "Vòng lặp vô hạn",
+    "[timeout: bị dừng sau 5s; hãy tối ưu code hoặc thu hẹp phạm vi]"
+  ],
+  [
+    "Cạn RAM",
+    "[exit_code=137 (có thể hết bộ nhớ)]"
+  ]
+]

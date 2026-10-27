@@ -1,0 +1,49 @@
+{
+  "top_error_service": {
+    "service": "payments",
+    "count": 152
+  },
+  "top_error_codes": {
+    "codes": [
+      "E1003",
+      "E1001",
+      "E6001"
+    ],
+    "counts": {
+      "E1003": 103,
+      "E1001": 43,
+      "E6001": 26
+    }
+  },
+  "pool_exhausted_first": {
+    "timestamp": "2026-10-19T13:03:21.289Z",
+    "service": "payments"
+  },
+  "timeout_gateway_and_auth": {
+    "request_ids": [
+      "req-1c412175",
+      "req-655ca3d1",
+      "req-bff7e290",
+      "req-edc94ff9"
+    ]
+  },
+  "_meta": {
+    "seed": 42,
+    "services": [
+      "gateway",
+      "auth",
+      "orders",
+      "payments",
+      "inventory"
+    ],
+    "lines_per_service": 1500,
+    "total_lines": 7660
+  },
+  "test_log": {
+    "failed": [
+      "tests/test_auth.py::test_refresh_token_race",
+      "tests/test_auth.py::test_session_cookie_expiry",
+      "tests/test_auth.py::test_concurrent_login_lock"
+    ]
+  }
+}

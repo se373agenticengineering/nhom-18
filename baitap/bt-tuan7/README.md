@@ -2,7 +2,7 @@
 
 Agent Python tự viết loop gọi model → tool → kết quả → model. Nhánh Web dựa trên `baitap/main` commit `e921d6a` (đã merge plugin memory Người 2), phát triển trên `baitap/bt-tuan7-web`.
 
-Phần nộp Người 5 cho Challenge A: [báo cáo và nghiệm thu](reports/phan-A-nguoi-5.md). Backend/UI dùng plugin memory thật; không triển khai lại logic memory. B1/B2 vẫn là phạm vi tích hợp sau.
+Các plugin A/B1/B2 và script demo đã có trong cây mã. Ngày 27/10 đã chạy toàn bộ kịch bản UI bằng Gemini thật và Docker, có ảnh/raw events tại [nghiệm thu live](reports/ui-live-acceptance.md). Xem [đối chiếu nhiệm vụ](reports/ui-task-verification.md) và [báo cáo](reports/bao-cao.md); bằng chứng A lịch sử vẫn giữ ở [bàn giao A](reports/phan-A-nguoi-5.md).
 
 ## Cài đặt và kiểm thử
 
@@ -19,7 +19,7 @@ Bộ test không gọi API thật, dùng database tạm. Xem thêm `tests/test_w
 
 ## Chạy Web với Gemini
 
-Core hỗ trợ endpoint OpenAI-compatible. Đã kiểm tra phần A với `gemini-3.1-flash-lite`, tool mode `prompt`. [Tài liệu Gemini OpenAI compatibility](https://ai.google.dev/gemini-api/docs/openai/) mô tả endpoint và API key.
+Core hỗ trợ endpoint OpenAI-compatible. Đã kiểm tra core và A/B1/B2 với `gemini-3.1-flash-lite`, tool mode `prompt`. File `.env` cục bộ đã được tạo theo yêu cầu người dùng; key chỉ nằm trong file này, được ignore và không đưa vào báo cáo. Có thể chạy lệnh Uvicorn trực tiếp để dùng cấu hình đó. Cấu hình bằng môi trường tương đương:
 
 ```powershell
 $env:LLM_BASE_URL='https://generativelanguage.googleapis.com/v1beta/openai/'
@@ -33,6 +33,10 @@ python -m uvicorn web.app:app --host 127.0.0.1 --port 8000
 ```
 
 Mở `http://127.0.0.1:8000`, chọn **Prompt** ở Tool mode, bật **Memory · A** và tạo session. Để trống URL/key/model trong form để dùng cấu hình server. Với provider khác, thay URL/model và chọn native/prompt phù hợp. Có thể cấu hình qua `.env` theo `.env.example`; không đưa credential vào source hoặc báo cáo.
+
+Server demo của phiên làm việc hiện mở riêng tại **http://127.0.0.1:8771**; chọn **Prompt**, để trống URL/key/model để dùng `.env`. Tiến trình có sẵn trên cổng 8000 được giữ nguyên. Nếu cần khởi động lại server demo: `python -m uvicorn web.app:app --host 127.0.0.1 --port 8771`.
+
+Log demo đã sẵn trong `data/logs` (chỉ tạo khi chưa có): seed 42, 7.660 dòng, đáp án payments = 152 ERROR; không ghi đè memory hiện có. Bộ này khác benchmark bàn giao 101.958 dòng, nên không trộn số liệu hai lần chạy.
 
 Gemini prompt mode được lớp `web/provider.py` gộp system prompt, memory và schema tool thành một system message trước khi gửi. Native Gemini mới yêu cầu thought signature mà core hiện chưa bảo toàn; dùng prompt mode cho kịch bản đã nghiệm thu. Web tắt transcript của core dù `AGENT_LOG_DIR` được cấu hình, giữ session trong RAM. Memory và Markdown vẫn được plugin lưu theo thiết kế.
 
@@ -54,7 +58,7 @@ python scripts/demo_memory.py --db data/demo_memory.db --reset --out reports/dem
 python scripts/demo_all.py --only memory --memory-db data/demo_memory.db --reset-memory --out reports/demo_output/a-direct-runner --timeout 1800
 ```
 
-`--reset` chỉ xóa database được chỉ định, không xóa kho mặc định `data/memory.db`. Bỏ cờ này để giữ các bản ghi cũ. Script tạo 4 Agent cho 4 session, chạy 5 bước (câu hỏi lịch sử cùng session 4), in injected/tool calls/kết quả/bảng memory và lưu JSON/summary. Markdown sinh cạnh database trong `<db_stem>_md/`. `demo_all.py --only memory` hiện chạy script thật thay vì skipped; chế độ mặc định toàn bộ vẫn có thể skipped B1/B2 nếu chưa bàn giao.
+`--reset` chỉ xóa database được chỉ định, không xóa kho mặc định `data/memory.db`. Bỏ cờ này để giữ các bản ghi cũ. Script tạo 4 Agent cho 4 session, chạy 5 bước (câu hỏi lịch sử cùng session 4), in injected/tool calls/kết quả/bảng memory và lưu JSON/summary. Markdown sinh cạnh database trong `<db_stem>_md/`. `demo_all.py --only memory` chạy script thật; chế độ mặc định chạy cả A → B1 → B2 theo thứ tự.
 
 ## Demo qua Web API và thu log
 
@@ -68,6 +72,24 @@ python scripts/demo_all.py --only memory --web-url http://127.0.0.1:8000 --model
 `demo_web_memory.py` là phần ghép Người 5: gọi API/SSE thật, mỗi session mới một Agent qua backend; lưu event, state, bảng memory, end events và summary. Script độc lập `demo_memory.py` theo nhiệm vụ Người 2 đã được bổ sung; hai đường chạy dùng cùng kịch bản và tiêu chí kiểm tra. Script kiểm tra tool/injection/store; cần đọc câu trả lời để đánh giá đúng endpoint/middleware. Exit 0 khi kiểm tra cấu trúc đạt, exit 1 khi không đạt hoặc lỗi chạy.
 
 Không có `--web-url`, `demo_all.py` giữ hành vi chạy các script Người 2/3/4 khi đã có; exit 2 nếu còn thiếu/stub, exit 1 nếu lỗi/timeout. Không coi skipped là kết quả thực nghiệm.
+
+## Demo B1/B2 và chạy tổng hợp
+
+Cấu hình `LLM_*` bằng môi trường hoặc `.env.example`; nếu chưa có provider, dùng `--fake` để kiểm tra luồng B1.
+
+```powershell
+python scripts/demo_compact.py --fake --out reports/demo_output/b1-offline.json
+python scripts/demo_compact.py --out reports/demo_output/b1-live.json
+python scripts/demo_compact.py --baseline --out reports/demo_output/b1-baseline-live.json
+python scripts/gen_logs.py --out data/logs --seed 42 --test-log
+docker build -t bt-tuan7-sandbox:latest codemode
+python scripts/bench_codemode.py --logs data/logs --out reports/demo_output/b2-rerun.md
+python scripts/demo_all.py --timeout 1800 --out reports/demo_output/all-rerun
+```
+
+`--fake` dùng phản hồi soạn trước, không chứng minh model nhớ sau compact. B2 cần Docker kể cả khi dùng `--offline`. Generator tạo lại log trong thư mục được chỉ định; dùng thư mục riêng khi cần giữ dữ liệu cũ. Bảng benchmark bàn giao nằm ở [bench_codemode.md](reports/bench_codemode.md); lệnh trên ghi sang file khác để giữ bằng chứng cũ.
+
+Trên UI, kết thúc session A rồi bật **Compaction · B1** và **Native log tools**, đặt context limit thấp (ví dụ 16000), yêu cầu đọc log và điều tra. Theo dõi biểu đồ, bấm **Compact**, mở tab **Context**, rồi hỏi lỗi/cách đã thử/bước tiếp. Tạo hai session mới lần lượt bật **Code mode · B2** và **Native log tools** để hỏi cùng câu: “Service nào có nhiều dòng ERROR nhất? Bao nhiêu dòng?”. Mở Tool calls để xem `run_code`/code/output so với `read_log`. Không bật Code mode và Native log tools đồng thời. Các bước đã được chạy và chụp ảnh trong [lần nghiệm thu live](reports/ui-live-acceptance.md); lần đó native trả sai số đếm, nên không dùng tỷ lệ token làm so sánh cùng chất lượng.
 
 ## CLI, API và cấu trúc
 
@@ -90,4 +112,4 @@ CLI `/new`, `/compact`, `/exit` theo core. Web API: `POST /api/sessions`, `POST 
 
 Báo cáo chung: [bao-cao.md](reports/bao-cao.md). Phạm vi nhiệm vụ: [UI-demo-baocao.md](docs/tasks/UI-demo-baocao.md).
 
-Bản nộp đã bổ sung và chạy thành công `scripts/demo_memory.py` qua runner trực tiếp (Gemini thật, 5 bước); xem [kết quả](reports/demo_output/a-direct-runner/summary.json). Bộ kiểm thử hiện tại **68 passed**. Gói [submission-A-nguoi-5.zip](reports/submission-A-nguoi-5.zip) chứa script/test mới, báo cáo và cả bằng chứng Web lẫn trực tiếp.
+Kiểm thử cuối với Docker: **120 passed, 1 skipped, 271 warnings**, 119,51 giây, exit 0; Web riêng **33 passed**, browser fixture **33 checks**. Skip duy nhất do Windows thiếu quyền tạo symlink. Người dùng đã cho phép sửa timeout riêng test (output/lỗi 15 giây, vòng lặp vô hạn 3 giây), production không đổi. [Log pytest cuối](reports/demo_output/ui-live-2026-10-27/pytest-final.txt) và [nghiệm thu UI/model thật](reports/ui-task-verification.md). Bản A trực tiếp vẫn có [kết quả lịch sử ngày 22/10](reports/demo_output/a-direct-runner/summary.json); gói [submission-A-nguoi-5.zip](reports/submission-A-nguoi-5.zip) là bàn giao A lịch sử, chưa chứa đầy đủ thay đổi tích hợp mới.

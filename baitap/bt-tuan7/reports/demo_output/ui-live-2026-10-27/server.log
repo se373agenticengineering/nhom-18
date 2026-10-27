@@ -1,0 +1,42 @@
+INFO:     Started server process [97624]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8770 (Press CTRL+C to quit)
+INFO:     127.0.0.1:44823 - "GET / HTTP/1.1" 200 OK
+INFO:     127.0.0.1:47145 - "GET / HTTP/1.1" 200 OK
+INFO:     127.0.0.1:47145 - "GET /static/style.css HTTP/1.1" 200 OK
+INFO:     127.0.0.1:1495 - "GET /static/app.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:1495 - "GET /favicon.ico HTTP/1.1" 404 Not Found
+INFO:     127.0.0.1:1495 - "POST /api/sessions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:1495 - "GET /api/sessions/43d14a9fb7f342aabc85c5d2064a5df9/state HTTP/1.1" 200 OK
+INFO:     127.0.0.1:1495 - "POST /api/sessions/43d14a9fb7f342aabc85c5d2064a5df9/chat HTTP/1.1" 200 OK
+INFO:     127.0.0.1:1495 - "GET /api/sessions/43d14a9fb7f342aabc85c5d2064a5df9/state HTTP/1.1" 200 OK
+INFO:     127.0.0.1:1495 - "GET /api/sessions/43d14a9fb7f342aabc85c5d2064a5df9/state HTTP/1.1" 200 OK
+INFO:     127.0.0.1:1495 - "POST /api/sessions/43d14a9fb7f342aabc85c5d2064a5df9/chat HTTP/1.1" 200 OK
+INFO:     127.0.0.1:1495 - "GET /api/sessions/43d14a9fb7f342aabc85c5d2064a5df9/state HTTP/1.1" 200 OK
+INFO:     127.0.0.1:1495 - "GET /api/sessions/43d14a9fb7f342aabc85c5d2064a5df9/state HTTP/1.1" 200 OK
+INFO:     127.0.0.1:1495 - "POST /api/sessions/43d14a9fb7f342aabc85c5d2064a5df9/chat HTTP/1.1" 200 OK
+INFO:     127.0.0.1:1495 - "GET /api/sessions/43d14a9fb7f342aabc85c5d2064a5df9/state HTTP/1.1" 200 OK
+INFO:     127.0.0.1:1495 - "GET /api/sessions/43d14a9fb7f342aabc85c5d2064a5df9/state HTTP/1.1" 200 OK
+INFO:     127.0.0.1:1495 - "POST /api/sessions/43d14a9fb7f342aabc85c5d2064a5df9/compact HTTP/1.1" 200 OK
+INFO:     127.0.0.1:1495 - "GET /api/sessions/43d14a9fb7f342aabc85c5d2064a5df9/state HTTP/1.1" 200 OK
+INFO:     127.0.0.1:1495 - "GET /api/sessions/43d14a9fb7f342aabc85c5d2064a5df9/state HTTP/1.1" 200 OK
+INFO:     127.0.0.1:1495 - "POST /api/sessions/43d14a9fb7f342aabc85c5d2064a5df9/chat HTTP/1.1" 200 OK
+INFO:     127.0.0.1:1495 - "GET /api/sessions/43d14a9fb7f342aabc85c5d2064a5df9/state HTTP/1.1" 200 OK
+INFO:     127.0.0.1:1495 - "GET /api/sessions/43d14a9fb7f342aabc85c5d2064a5df9/state HTTP/1.1" 200 OK
+INFO:     127.0.0.1:1495 - "POST /api/sessions/43d14a9fb7f342aabc85c5d2064a5df9/end HTTP/1.1" 200 OK
+INFO:     127.0.0.1:1495 - "GET /api/sessions/43d14a9fb7f342aabc85c5d2064a5df9/state HTTP/1.1" 200 OK
+INFO:     127.0.0.1:1495 - "POST /api/sessions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:1495 - "GET /api/sessions/d55e5949bfa3442abd91b58dd3cfc969/state HTTP/1.1" 200 OK
+INFO:     127.0.0.1:1495 - "POST /api/sessions/d55e5949bfa3442abd91b58dd3cfc969/chat HTTP/1.1" 200 OK
+INFO:     127.0.0.1:1495 - "GET /api/sessions/d55e5949bfa3442abd91b58dd3cfc969/state HTTP/1.1" 200 OK
+INFO:     127.0.0.1:1495 - "GET /api/sessions/d55e5949bfa3442abd91b58dd3cfc969/state HTTP/1.1" 200 OK
+INFO:     127.0.0.1:1495 - "POST /api/sessions/d55e5949bfa3442abd91b58dd3cfc969/end HTTP/1.1" 200 OK
+INFO:     127.0.0.1:1495 - "GET /api/sessions/d55e5949bfa3442abd91b58dd3cfc969/state HTTP/1.1" 200 OK
+INFO:     127.0.0.1:1495 - "POST /api/sessions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:1495 - "GET /api/sessions/68b4b5f652474c6597bada682786c9ab/state HTTP/1.1" 200 OK
+INFO:     127.0.0.1:1495 - "POST /api/sessions/68b4b5f652474c6597bada682786c9ab/chat HTTP/1.1" 200 OK
+INFO:     127.0.0.1:1495 - "GET /api/sessions/68b4b5f652474c6597bada682786c9ab/state HTTP/1.1" 200 OK
+INFO:     127.0.0.1:1495 - "GET /api/sessions/68b4b5f652474c6597bada682786c9ab/state HTTP/1.1" 200 OK
+INFO:     127.0.0.1:1495 - "POST /api/sessions/68b4b5f652474c6597bada682786c9ab/end HTTP/1.1" 200 OK
+INFO:     127.0.0.1:1495 - "GET /api/sessions/68b4b5f652474c6597bada682786c9ab/state HTTP/1.1" 200 OK

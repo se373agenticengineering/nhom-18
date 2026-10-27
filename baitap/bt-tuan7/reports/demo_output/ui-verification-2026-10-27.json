@@ -1,0 +1,65 @@
+{
+  "date": "2026-10-27",
+  "kind": "browser-fixture",
+  "notice": "FIXTURE ONLY: mocked SSE/API; no real model, persistent memory or Docker execution claimed.",
+  "pytest": {
+    "passed": 105,
+    "skipped": 13,
+    "warnings": 271,
+    "seconds": 17.41,
+    "command": "python -m pytest -q"
+  },
+  "checks": [
+    "prefers-color-scheme light supported",
+    "prefers-color-scheme dark supported",
+    "390px viewport has no horizontal page overflow"
+  ],
+  "memory_ui": {
+    "passed": 17,
+    "checks": [
+      "request completed",
+      "request completed",
+      "memory tool streamed",
+      "model output rendered as text",
+      "extraction shown on end",
+      "request completed",
+      "request completed",
+      "new session injection shown",
+      "request completed",
+      "memory refreshed after chat",
+      "JWT row marked superseded",
+      "replacement metadata shown",
+      "injected context remains distinct from updated store",
+      "request completed",
+      "request completed",
+      "next session cookie injection shown",
+      "error clears stale memory rows"
+    ]
+  },
+  "core_context_stream": {
+    "passed": 13,
+    "checks": [
+      "core session created without plugins",
+      "chat completed through fragmented POST SSE",
+      "tool name arguments and result displayed",
+      "inline tool is collapsible",
+      "text_delta llm_response and final share one assistant bubble",
+      "final assistant answer displayed",
+      "context above 70 percent changes color",
+      "every llm_response updates token chart",
+      "compact visibly reduces token chart and meter",
+      "compacted token estimate is labeled estimated",
+      "checkpoint and compaction history shown",
+      "text_delta visible before final",
+      "cancelled event adds system notice and resets streaming bubble"
+    ],
+    "token_points": [
+      600,
+      800,
+      200
+    ]
+  },
+  "page_errors": [],
+  "status": "passed",
+  "screenshot": "reports/ui-verification-2026-10-27.png"
+}

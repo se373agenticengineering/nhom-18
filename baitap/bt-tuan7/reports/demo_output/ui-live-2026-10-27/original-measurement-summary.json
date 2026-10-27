@@ -1,0 +1,31 @@
+{
+  "model": "gemini-3.1-flash-lite",
+  "tool_mode": "prompt",
+  "kind": "real-model-live-ui",
+  "checks": {
+    "core_tool_stream": true,
+    "memory_five_checks": true,
+    "key_absent_server_log": true,
+    "b1_compacted_and_reduced": true,
+    "b1_recall_without_log": true,
+    "b2_codemode_correct": true,
+    "b2_codemode_tool": true,
+    "b2_native_log_tools_correct": false,
+    "b2_native_log_tools_tool": true,
+    "no_page_errors": true
+  },
+  "records": [
+    "core",
+    "b1-turn-1",
+    "b1-turn-2",
+    "b1-turn-1",
+    "b1-turn-2",
+    "b1-turn-3",
+    "b1-compact",
+    "b1-recall",
+    "b2-codemode",
+    "b2-native_log_tools"
+  ],
+  "status": "failed",
+  "page_errors": []
+}

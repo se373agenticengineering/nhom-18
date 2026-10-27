@@ -190,11 +190,13 @@ def prune_tool_outputs(history: list[Message], archive: Archive, session_id: str
     return out, pruned
 
 
-def truncate_output(text: str, max_lines: int = 40) -> str:
-    """Tầng 2: giữ dòng chứa ERROR/FAIL/Exception/Traceback + vài dòng đầu/cuối."""
+def truncate_output(text: str, max_lines: int = 40, archive_id: str | None = None) -> str:
+    """Tầng 2: giữ dòng chứa ERROR/FAIL/Exception/Traceback + vài dòng đầu/cuối.
+    archive_id: bản gốc đã lưu -> dòng đánh dấu chỉ đường read_archive để không mất dữ liệu."""
     lines = text.splitlines()
     if len(lines) <= max_lines:
         return text
+    where = f", chỉ giữ dòng ERROR/FAIL — read_archive(\"{archive_id}\")" if archive_id else ""
     head, tail = 5, 5
     budget = max(0, max_lines - head - tail)
     middle = range(head, len(lines) - tail)
@@ -203,26 +205,37 @@ def truncate_output(text: str, max_lines: int = 40) -> str:
     last = head - 1
     for i in keep:
         if i > last + 1:
-            out.append(f"... ({i - last - 1} dòng lược bớt)")
+            out.append(f"... ({i - last - 1} dòng lược bớt{where})")
         out.append(lines[i])
         last = i
     tail_start = len(lines) - tail
     if tail_start > last + 1:
-        out.append(f"... ({tail_start - last - 1} dòng lược bớt)")
+        out.append(f"... ({tail_start - last - 1} dòng lược bớt{where})")
     out += lines[tail_start:]
     return "\n".join(out)
 
 
-def truncate_long_outputs(history: list[Message], keep_recent_turns: int = 2, max_lines: int = 40,
-                          keep_recent_tool_results: int | None = None) -> list[Message]:
-    """Áp tầng 2 cho tool output cũ còn dài (chưa archive) — chỉ ngoài các turn gần nhất."""
+def _is_truncated(text: str) -> bool:
+    return "dòng lược bớt" in text
+
+
+def truncate_long_outputs(history: list[Message], archive: Archive, session_id: str, keep_recent_turns: int = 2,
+                          max_lines: int = 40, keep_recent_tool_results: int | None = None) -> list[Message]:
+    """Áp tầng 2 cho tool output cũ còn dài (chưa archive) — chỉ ngoài phần được bảo vệ.
+    Bản gốc được archive trước khi cắt nên vẫn đọc lại được bằng read_archive."""
     recent = _recent_ids(history, keep_recent_turns, keep_recent_tool_results)
+    calls = _tool_call_map(history)
     out = []
     for m in history:
         if id(m) not in recent and is_tool_result(m):
             prefix, body = _split_prefix(m)
-            if not is_archived(body) and len(body.splitlines()) > max_lines:
-                m = {**m, "content": prefix + truncate_output(body, max_lines)}
+            if not is_archived(body) and not _is_truncated(body) and len(body.splitlines()) > max_lines:
+                if m.get("role") == "tool":
+                    tool = calls.get(m.get("tool_call_id"), ("tool", ""))[0]
+                else:
+                    tool = _PROMPT_TOOL_NAME.match(prefix).group(1) if prefix else "tool"
+                entry = archive.save(tool, body, session_id)
+                m = {**m, "content": prefix + truncate_output(body, max_lines, archive_id=entry.id)}
         out.append(m)
     return out
 

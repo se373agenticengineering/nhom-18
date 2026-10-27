@@ -1,5 +1,6 @@
 """Test Challenge B1 (compaction) bằng FakeClient, không gọi API thật."""
 import json
+import re
 
 from agent import Agent, AgentConfig, LLMResponse, ToolCall, ToolRegistry, Usage
 from context.archive import Archive
@@ -345,6 +346,21 @@ def test_read_archive_pattern_returns_failed_blocks(tmp_path):
     big = agent.registry.execute("read_archive", {"id": plugin.archive.save("t", ("z" * 300 + "\n") * 200, "s").id,
                                                   "max_lines": 200})
     assert len(big) < 8200 and "start_line=26" in big                    # cắt 8000 ký tự + gợi ý đọc tiếp
+
+
+def test_truncate_tier_archives_original(tmp_path):
+    from context.compactor import truncate_long_outputs
+    body = "\n".join(["ERROR boom at line 50" if i == 50 else f"ok {i}" for i in range(100)])  # 100 dòng, ~200 token
+    archive = Archive(tmp_path)
+    h = [{"role": "system", "content": "sys"}] + tool_turn(0, body) + tool_turn(1, "ok") + tool_turn(2, "ok")
+    out = truncate_long_outputs(h, archive, "s", keep_recent_turns=2)
+    text = out[3]["content"]
+    aid = re.search(r'read_archive\("(a_[0-9a-f]{6})"\)', text).group(1)
+    assert "ERROR boom at line 50" in text and "dòng lược bớt, chỉ giữ dòng ERROR/FAIL — read_archive" in text
+    assert archive.load(aid, 0, 0) == body                       # bản gốc không mất
+    again = truncate_long_outputs(out, archive, "s", keep_recent_turns=2)
+    assert again[3]["content"] == text and len(list(tmp_path.glob("s/*.txt"))) == 1   # không cắt/archive lặp
+    assert check_tool_pairs(out) == []
 
 
 # 6

@@ -89,7 +89,7 @@ class CompactionPlugin:
         if len(result) // 4 <= self.max_tool_output_tokens:
             return result
         entry = self.archive.save(call.name, result, agent.session_id)
-        return truncate_output(result) + "\n" + self.archive.placeholder(entry)
+        return truncate_output(result, archive_id=entry.id) + "\n" + self.archive.placeholder(entry)
 
     def _tool_tokens(self, history) -> int:
         return sum(len(str(m.get("content") or "")) // 4 for m in history if is_tool_result(m))
@@ -145,7 +145,8 @@ class CompactionPlugin:
         pruned_history, pruned = prune_tool_outputs(history, self.archive, agent.session_id,
                                                     keep_recent_turns=self.keep_recent_turns,
                                                     keep_recent_tool_results=k)
-        pruned_history = truncate_long_outputs(pruned_history, self.keep_recent_turns, keep_recent_tool_results=k)
+        pruned_history = truncate_long_outputs(pruned_history, self.archive, agent.session_id,
+                                               self.keep_recent_turns, keep_recent_tool_results=k)
         tokens_pruned = count_tokens(pruned_history)
         prev = agent.state.get("checkpoint")
         previous = Checkpoint.from_dict(prev) if isinstance(prev, dict) else prev

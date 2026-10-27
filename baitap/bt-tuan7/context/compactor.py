@@ -107,11 +107,6 @@ def check_tool_pairs(history: list[Message]) -> list[str]:
     return errors
 
 
-def _tool_name_map(history: list[Message]) -> dict[str, str]:
-    return {tc["id"]: tc.get("function", {}).get("name", "tool")
-            for m in history if m.get("role") == "assistant" for tc in m.get("tool_calls") or []}
-
-
 def _split_prefix(m: Message) -> tuple[str, str]:
     """Tách prefix '[Kết quả tool x]\\n' của prompt mode khỏi phần output."""
     text = str(m.get("content") or "")
@@ -142,30 +137,51 @@ def split_turns(history: list[Message]) -> list[list[Message]]:
     return turns
 
 
-def _recent_ids(history: list[Message], keep_recent_turns: int) -> set[int]:
+def _recent_ids(history: list[Message], keep_recent_turns: int,
+                keep_recent_tool_results: int | None = None) -> set[int]:
+    """id các message được giữ nguyên. Mặc định: mọi message của keep_recent_turns turn cuối.
+    keep_recent_tool_results=K: trong các turn đó chỉ bảo vệ K kết quả tool cuối; kết quả tool cũ hơn
+    (kể cả trong turn hiện tại) được xử lý như message cũ. User/assistant luôn giữ nên cặp
+    assistant(tool_calls)+tool không bị tách — chỉ content của tool result bị thay."""
     turns = split_turns(history)
-    recent = turns[-keep_recent_turns:] if keep_recent_turns > 0 else []
-    return {id(m) for t in recent for m in t}
+    recent = [m for t in (turns[-keep_recent_turns:] if keep_recent_turns > 0 else []) for m in t]
+    if keep_recent_tool_results is None:
+        return {id(m) for m in recent}
+    results = [m for m in recent if is_tool_result(m)]
+    keep = results[-keep_recent_tool_results:] if keep_recent_tool_results > 0 else []
+    return {id(m) for m in recent if not is_tool_result(m)} | {id(m) for m in keep}
+
+
+def _tool_call_map(history: list[Message]) -> dict[str, tuple[str, str]]:
+    return {tc["id"]: (tc.get("function", {}).get("name", "tool"), tc.get("function", {}).get("arguments", ""))
+            for m in history if m.get("role") == "assistant" for tc in m.get("tool_calls") or []}
 
 
 def prune_tool_outputs(history: list[Message], archive: Archive, session_id: str,
-                       keep_recent_turns: int = 2, min_tokens: int = 500) -> tuple[list[Message], int]:
-    """Tầng 1: tool output > min_tokens nằm ngoài keep_recent_turns -> archive + placeholder."""
-    recent = _recent_ids(history, keep_recent_turns)
-    names = _tool_name_map(history)
+                       keep_recent_turns: int = 2, min_tokens: int = 500,
+                       keep_recent_tool_results: int | None = None) -> tuple[list[Message], int]:
+    """Tầng 1: tool output > min_tokens nằm ngoài keep_recent_turns -> archive + placeholder.
+    Output cũ của read_archive không archive lại (đã có trên đĩa) mà thay bằng 1 dòng ghi chú."""
+    recent = _recent_ids(history, keep_recent_turns, keep_recent_tool_results)
+    calls = _tool_call_map(history)
     out, pruned = [], 0
     for m in history:
         if id(m) in recent or not is_tool_result(m):
             out.append(m)
             continue
         prefix, body = _split_prefix(m)
+        if m.get("role") == "tool":
+            tool, args = calls.get(m.get("tool_call_id"), ("tool", ""))
+        else:
+            tool, args = (_PROMPT_TOOL_NAME.match(prefix).group(1) if prefix else "tool"), ""
+        if tool == "read_archive" and not body.startswith("[đã đọc") and len(body) // 4 > 100:
+            out.append({**m, "content": prefix + f"[đã đọc read_archive({args}): {len(body.splitlines())} dòng"
+                                                  " — gọi lại read_archive nếu cần chi tiết]"})
+            pruned += 1
+            continue
         if is_archived(body) or len(body) // 4 <= min_tokens:
             out.append(m)
             continue
-        if m.get("role") == "tool":
-            tool = names.get(m.get("tool_call_id"), "tool")
-        else:
-            tool = _PROMPT_TOOL_NAME.match(prefix).group(1) if prefix else "tool"
         entry = archive.save(tool, body, session_id)
         out.append({**m, "content": prefix + archive.placeholder(entry)})
         pruned += 1
@@ -195,9 +211,10 @@ def truncate_output(text: str, max_lines: int = 40) -> str:
     return "\n".join(out)
 
 
-def truncate_long_outputs(history: list[Message], keep_recent_turns: int = 2, max_lines: int = 40) -> list[Message]:
+def truncate_long_outputs(history: list[Message], keep_recent_turns: int = 2, max_lines: int = 40,
+                          keep_recent_tool_results: int | None = None) -> list[Message]:
     """Áp tầng 2 cho tool output cũ còn dài (chưa archive) — chỉ ngoài các turn gần nhất."""
-    recent = _recent_ids(history, keep_recent_turns)
+    recent = _recent_ids(history, keep_recent_turns, keep_recent_tool_results)
     out = []
     for m in history:
         if id(m) not in recent and is_tool_result(m):

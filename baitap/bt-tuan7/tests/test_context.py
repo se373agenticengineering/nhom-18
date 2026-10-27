@@ -3,7 +3,7 @@ import json
 
 from agent import Agent, AgentConfig, LLMResponse, ToolCall, ToolRegistry, Usage
 from context.archive import Archive
-from context.compactor import (Checkpoint, check_tool_pairs, make_checkpoint, prune_tool_outputs, rebuild,
+from context.compactor import (Checkpoint, check_tool_pairs, count_tokens, make_checkpoint, prune_tool_outputs, rebuild,
                                split_turns, truncate_output)
 from context.plugin import CompactionPlugin
 
@@ -144,7 +144,8 @@ def test_plugin_auto_compacts_and_emits(tmp_path):
     data = events[0].data
     assert set(data) == {"reason", "tokens_before", "tokens_after", "pruned", "checkpoint"}
     assert data["reason"] == "auto_threshold" and data["tokens_before"] > data["tokens_after"]
-    assert data["pruned"] == 2 and "backward compatible" in data["checkpoint"]
+    # 2 output ở turn cũ + output quá lớn trong 2 turn gần nhất (ngoài 3 vòng tool cuối)
+    assert data["pruned"] == 3 and "backward compatible" in data["checkpoint"]
     json.dumps(data)
     assert agent.state["checkpoint"]["goal"] == CP["goal"] and len(agent.state["compactions"]) == 1
     assert agent.history[1]["content"].startswith("## CHECKPOINT")
@@ -173,7 +174,7 @@ def test_plugin_full_loop_after_tool_call_and_milestone(tmp_path):
 
 def test_milestone_deferred_until_old_turns(tmp_path):
     agent, plugin, client = make_agent(tmp_path, [LLMResponse(json.dumps(CP))], keep_recent_turns=1)
-    agent.history = make_history(1)
+    agent.history = [{"role": "system", "content": "sys"}] + tool_turn(0, "ok")
     plugin._milestone = "xong bước 1"
     plugin.on_turn_end(agent)               # chỉ 1 turn: không có gì để bỏ -> hoãn
     assert "compactions" not in agent.state and plugin._milestone
@@ -190,6 +191,82 @@ def test_manual_and_tool_output_trigger(tmp_path):
     assert agent.state["compactions"][-1]["reason"] == "auto_tool_output"
     r = plugin.compact_now(agent)
     assert r.reason == "manual" and r.checkpoint.goal == CP["goal"]
+
+
+def long_turn_history(n_rounds=12):
+    """1 câu user, agent tự gọi n_rounds vòng tool (run_tests rồi read_archive lặp lại)."""
+    h = [{"role": "system", "content": "sys"}, {"role": "user", "content": "điều tra giúp"}]
+    for r in range(n_rounds):
+        name = "run_tests" if r % 2 == 0 else "read_archive"
+        h += [{"role": "assistant", "content": None,
+               "tool_calls": [{"id": f"r{r}", "type": "function",
+                               "function": {"name": name, "arguments": '{"id": "a_000000"}'}}]},
+              {"role": "tool", "tool_call_id": f"r{r}", "content": big_log(2500)}]
+    return h
+
+
+def test_prune_inside_long_turn_keeps_recent_rounds(tmp_path):
+    h = long_turn_history()
+    out, n = prune_tool_outputs(h, Archive(tmp_path), "s", keep_recent_turns=2, keep_recent_tool_results=3)
+    assert n == 9 and check_tool_pairs(out) == []
+    assert out[-6:] == h[-6:]                                   # 3 vòng tool cuối nguyên vẹn
+    assert "[archived a_" in out[3]["content"]                  # run_tests cũ -> archive
+    assert out[5]["content"].startswith("[đã đọc read_archive(")  # read_archive cũ -> 1 dòng, không archive lại
+    assert len(list(tmp_path.glob("s/*.txt"))) == 5
+    same, n0 = prune_tool_outputs(h, Archive(tmp_path), "s", keep_recent_turns=2)
+    assert n0 == 0 and same == h                                # mặc định: giữ nguyên turn gần nhất như spec
+
+
+def test_plugin_long_turn_prune_only_and_cooldown(tmp_path):
+    agent, plugin, client = make_agent(tmp_path, [LLMResponse(json.dumps(CP))])
+    agent.history = make_history(2)[:1] + long_turn_history()[1:]
+    agent.state["checkpoint"] = CP                              # đã có checkpoint từ lần compact trước
+    before = count_tokens(agent.history)
+    plugin.on_turn_end(agent)
+    data = agent.state["compactions"][-1]
+    assert data["pruned"] == 9 and len(client.seen) == 0       # không gọi LLM
+    assert count_tokens(agent.history) < before / 3 and check_tool_pairs(agent.history) == []
+    plugin.on_turn_end(agent)                                   # chưa có thêm gì để bỏ -> không compact lại
+    assert len(agent.state["compactions"]) == 1
+
+
+def test_reported_tokens_scaled_to_provider(tmp_path):
+    agent, plugin, _ = make_agent(tmp_path, [LLMResponse(json.dumps(CP))])
+    agent.history = make_history(4)
+    plugin.after_llm_call(agent, LLMResponse("", usage=Usage(count_tokens(agent.history) * 2, 1)))
+    r = plugin.compact_now(agent)
+    est = agent.state["compactions"][-1]["estimated"]
+    assert r.tokens_before == est["before"] * 2 and r.tokens_after == int(est["after"] * 2)
+
+
+def test_checkpoint_llm_error_does_not_crash(tmp_path):
+    class Down:
+        def chat(self, messages, tools):
+            raise ConnectionError("Connection error.")
+
+    agent, plugin, _ = make_agent(tmp_path, [])
+    agent.client = Down()
+    agent.history = make_history(4)
+    before = count_tokens(agent.history)
+    plugin.on_turn_end(agent)                                   # không raise
+    assert "ConnectionError" in agent.state["compaction_errors"][0]
+    assert len(split_turns(agent.history)) == 4                 # không bỏ turn khi chưa có checkpoint
+    assert count_tokens(agent.history) < before and check_tool_pairs(agent.history) == []
+
+
+def test_compact_single_long_turn_10_pairs(tmp_path):
+    out2k = "\n".join(f"line {i} " + "y" * 70 for i in range(100))   # ~2k token mỗi output
+    h = [{"role": "system", "content": "sys"}, {"role": "user", "content": "Tiếp tục"}]
+    for r in range(10):
+        h += [{"role": "assistant", "content": None,
+               "tool_calls": [{"id": f"p{r}", "type": "function", "function": {"name": "run_code", "arguments": "{}"}}]},
+              {"role": "tool", "tool_call_id": f"p{r}", "content": out2k}]
+    agent, plugin, _ = make_agent(tmp_path, [LLMResponse(json.dumps(CP))])
+    agent.history = h
+    r = plugin.compact(agent, "auto_tool_output")
+    assert r.pruned >= 7 and r.tokens_after < r.tokens_before
+    assert check_tool_pairs(agent.history) == []
+    assert [m["content"] for m in agent.history if m["role"] == "tool"][-3:] == [out2k] * 3
 
 
 # 6

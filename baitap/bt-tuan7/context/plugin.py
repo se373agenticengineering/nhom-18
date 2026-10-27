@@ -22,7 +22,7 @@ _SKIP_ARCHIVE_TOOLS = ("read_archive", "checkpoint")  # không archive lại ch�
 class CompactionPlugin:
     def __init__(self, archive: Archive | None = None, threshold: float = 0.7,
                  tool_output_budget: int = 8000, max_tool_output_tokens: int = 4000,
-                 keep_recent_turns: int = 2):
+                 keep_recent_turns: int = 2, keep_recent_tool_results: int = 3):
         self.archive = archive
         self.threshold = threshold                    # tỉ lệ agent.config.context_limit
         self.tool_output_budget = tool_output_budget  # tổng token tool output trong history
@@ -31,6 +31,10 @@ class CompactionPlugin:
         if self.archive is None:
             self.archive = Archive()
         self._milestone: str | None = None            # note từ tool checkpoint(), xử lý ở on_turn_end
+        # trong các turn gần nhất chỉ bảo vệ K kết quả tool cuối (1 turn có thể kéo hàng chục tool call)
+        self.keep_recent_tool_results = keep_recent_tool_results
+        self.min_gain = 0.1                           # compact tự động lần sau phải có thêm >= 10% để bỏ
+        self._last_after: int | None = None           # token (ước lượng) ngay sau lần compact trước
 
     def tools(self, registry: ToolRegistry) -> None:
         """Đăng ký read_archive(id, start_line=0, max_lines=200) và checkpoint(note) — tool checkpoint
@@ -66,17 +70,36 @@ class CompactionPlugin:
     def _tool_tokens(self, history) -> int:
         return sum(len(str(m.get("content") or "")) // 4 for m in history if is_tool_result(m))
 
+    def after_llm_call(self, agent, response) -> None:
+        """Ghi tỉ lệ token thật / ước lượng để số liệu compact khớp với provider (tiếng Việt, JSON ~2x)."""
+        u = response.usage
+        est = count_tokens(agent.history)
+        if u is not None and not u.estimated and u.prompt_tokens and est:
+            self._scale = min(4.0, max(1.0, u.prompt_tokens / est))
+
+    def _real(self, est: int) -> int:
+        return int(est * getattr(self, "_scale", 1.0))
+
+    def _current_turn_tool_tokens(self, history) -> int:
+        turns = split_turns(history)
+        return self._tool_tokens(turns[-1]) if turns else 0
+
     def on_turn_end(self, agent) -> None:
         """Kiểm tra: count_tokens(history) > threshold*context_limit, tool output > budget, hoặc cờ milestone
         -> self.compact(agent, reason)."""
-        # chưa có gì ngoài các turn gần nhất thì compact cũng không giảm được -> bỏ qua
-        # (cờ milestone được giữ lại, compact ở lần on_turn_end đầu tiên có turn cũ)
-        if len(split_turns(agent.history)) <= self.keep_recent_turns:
+        # chưa có turn cũ để bỏ thì compact không giảm được — trừ khi chính turn hiện tại đã quá nhiều tool output
+        # (cờ milestone được giữ lại, compact ở lần on_turn_end đầu tiên có thứ để bỏ)
+        if (len(split_turns(agent.history)) <= self.keep_recent_turns
+                and self._current_turn_tool_tokens(agent.history) <= self.tool_output_budget):
             return
         if self._milestone is not None:
             self.compact(agent, "milestone")
             return
-        tokens = count_tokens(agent.history)
+        est = count_tokens(agent.history)
+        # vừa compact mà chưa có thêm >= min_gain để bỏ -> không gọi LLM checkpoint lần nữa
+        if self._last_after is not None and est < self._last_after * (1 + self.min_gain):
+            return
+        tokens = self._real(est)
         last = getattr(agent, "last_usage", None)
         if last is not None and not last.estimated and last.prompt_tokens:
             tokens = max(tokens, last.prompt_tokens)  # số thật của provider nếu có
@@ -94,31 +117,52 @@ class CompactionPlugin:
         agent.emit('compacted', {...report, 'checkpoint': checkpoint.to_markdown()})."""
         history = agent.history
         tokens_before = count_tokens(history)
+        k = self.keep_recent_tool_results
         # tầng 1 + 2
         pruned_history, pruned = prune_tool_outputs(history, self.archive, agent.session_id,
-                                                    keep_recent_turns=self.keep_recent_turns)
-        pruned_history = truncate_long_outputs(pruned_history, self.keep_recent_turns)
+                                                    keep_recent_turns=self.keep_recent_turns,
+                                                    keep_recent_tool_results=k)
+        pruned_history = truncate_long_outputs(pruned_history, self.keep_recent_turns, keep_recent_tool_results=k)
         tokens_pruned = count_tokens(pruned_history)
+        prev = agent.state.get("checkpoint")
+        previous = Checkpoint.from_dict(prev) if isinstance(prev, dict) else prev
+        if (reason not in ("manual", "milestone") and previous is not None
+                and len(split_turns(history)) <= self.keep_recent_turns):
+            # không còn turn cũ nào để thay bằng checkpoint: tầng 1–2 (không LLM) là đủ, giữ checkpoint cũ
+            return self._finish(agent, reason, tokens_before, tokens_pruned, pruned_history, pruned, previous)
         # tầng 3
         source = list(pruned_history)
         if self._milestone is not None:
             source.append({"role": "user", "content": f"[milestone] Agent báo xong milestone: {self._milestone}"})
-        prev = agent.state.get("checkpoint")
-        previous = Checkpoint.from_dict(prev) if isinstance(prev, dict) else prev
-        cp = make_checkpoint(agent.client, source, previous)
+        try:
+            cp = make_checkpoint(agent.client, source, previous)
+        except Exception as e:  # noqa: BLE001 — lỗi mạng/provider không được làm sập lượt chat
+            agent.state.setdefault("compaction_errors", []).append(f"{type(e).__name__}: {e}")
+            # không có checkpoint thì không được bỏ turn cũ; chỉ giữ kết quả tầng 1–2
+            cp = previous or Checkpoint(goal="(chưa tạo được checkpoint: lỗi gọi LLM)",
+                                        current_state="(xem các turn trong history)",
+                                        next_action="(xem các turn trong history)")
+            return self._finish(agent, reason, tokens_before, tokens_pruned, pruned_history, pruned, cp)
         # tầng 4
         new_history = rebuild(pruned_history, cp, self.keep_recent_turns)
+        return self._finish(agent, reason, tokens_before, tokens_pruned, new_history, pruned, cp)
+
+    def _finish(self, agent, reason, tokens_before, tokens_pruned, new_history, pruned, cp) -> CompactReport:
         errors = check_tool_pairs(new_history)
         if errors:  # không bao giờ được xảy ra; giữ history cũ thay vì gửi history hỏng lên API
-            raise RuntimeError("rebuild tạo history không hợp lệ: " + "; ".join(errors))
+            raise RuntimeError("compact tạo history không hợp lệ: " + "; ".join(errors))
         agent.history = new_history
         self._milestone = None
         tokens_after = count_tokens(new_history)
-        report = CompactReport(reason, tokens_before, tokens_after, pruned, cp)
-        data = {"reason": reason, "tokens_before": tokens_before, "tokens_after": tokens_after,
+        self._last_after = tokens_after
+        # số báo ra quy đổi theo token thật của provider (nếu có) để khớp thanh Context của UI
+        report = CompactReport(reason, self._real(tokens_before), self._real(tokens_after), pruned, cp)
+        data = {"reason": reason, "tokens_before": report.tokens_before, "tokens_after": report.tokens_after,
                 "pruned": pruned, "checkpoint": cp.to_markdown()}
         agent.state["checkpoint"] = cp.to_dict()
-        agent.state.setdefault("compactions", []).append({**data, "tokens_after_prune": tokens_pruned,
-                                                          "checkpoint_data": asdict(cp)})
+        agent.state.setdefault("compactions", []).append({
+            **data, "tokens_after_prune": self._real(tokens_pruned),
+            "estimated": {"before": tokens_before, "after_prune": tokens_pruned, "after": tokens_after},
+            "checkpoint_data": asdict(cp)})
         agent.emit("compacted", data)
         return report

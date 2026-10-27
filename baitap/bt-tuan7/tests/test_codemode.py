@@ -261,10 +261,13 @@ def test_codemode_plugin_result_is_only_stdout(logs, image):
 
 @needs_docker
 def test_codemode_plugin_reports_errors_and_notes(logs, image):
-    p = CodeModePlugin(logs, SandboxConfig(timeout_s=3, max_output_chars=100))
+    # Functional output checks must allow Docker Desktop startup overhead.
+    # Keep the deliberately short deadline on a separate timeout-only plugin.
+    p = CodeModePlugin(logs, SandboxConfig(timeout_s=15, max_output_chars=100))
+    timeout_plugin = CodeModePlugin(logs, SandboxConfig(timeout_s=3, max_output_chars=100))
     out = p.run("raise KeyError('k')")
     assert "[exit_code=1]" in out and "KeyError" in out
-    assert "[timeout" in p.run("while True: pass")
+    assert "[timeout" in timeout_plugin.run("while True: pass")
     assert "[output bị cắt" in p.run("print('z' * 1000)")
     assert p.run("pass").startswith("(chương trình chạy xong")
 

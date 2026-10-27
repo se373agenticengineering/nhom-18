@@ -186,6 +186,10 @@ def test_plugin_and_stream_failures_release_lock_and_hide_details(client, monkey
     events = frames(client.post(f"/api/sessions/{sid}/chat", json={"message": "hello"}))
     assert events[-1]["type"] == "error"
     assert "private-key" not in str(events)
+    assert web.SESSIONS[sid].ended
+    assert not web.SESSIONS[sid].lock.locked()
+    sid = create(client, api_key="private-key")
+    agent = web.SESSIONS[sid].agent
     monkeypatch.setattr(agent, "end_session", fail)
     assert client.post(f"/api/sessions/{sid}/end").status_code == 400
     assert not web.SESSIONS[sid].ended
@@ -220,7 +224,7 @@ def test_memory_stub_returns_recoverable_error(client, monkeypatch):
     assert client.get("/api/memory").status_code == 400
 
 
-@pytest.mark.parametrize("secret", ["n", "t"])
+@pytest.mark.parametrize("secret", ["n", "t", "content", "prompt_tokens"])
 def test_short_keys_preserve_json_types_and_sse_protocol(client, secret):
     sid = create(client, api_key=secret)
     agent = web.SESSIONS[sid].agent
@@ -413,3 +417,116 @@ def test_gemini_prompt_transport_preserves_memory_and_tool_instructions():
     assert 'lookup' in messages[0]['content'] and 'arguments' in messages[0]['content']
     assert messages[1:] == history[1:] and 'tools' not in kwargs
     assert history[0]['content'] == 'MEMORY: database=PostgreSQL'
+
+
+def test_credentials_used_as_tool_argument_names_are_redacted(client):
+    secret = "private-property-key"
+    sid = create(client, api_key=secret)
+    web.SESSIONS[sid].agent.client = FakeClient([
+        LLMResponse("", [ToolCall("call", "missing", {secret: "value"})]),
+        LLMResponse("done"),
+    ])
+    response = client.post(f"/api/sessions/{sid}/chat", json={"message": "hello"})
+    assert secret not in response.text
+    assert frames(response)[2]["data"]["arguments"] == {"[REDACTED]": "value"}
+    assert secret not in client.get(f"/api/sessions/{sid}/state").text
+
+
+def test_hook_failure_with_unmatched_tool_call_closes_session(client):
+    sid = create(client)
+    agent = web.SESSIONS[sid].agent
+
+    class FailingHook:
+        def after_tool_call(self, agent, call, result):
+            raise RuntimeError("provider detail")
+
+    agent.add_plugin(FailingHook())
+    agent.client = FakeClient([LLMResponse("", [ToolCall("call", "missing", {})])])
+    events = frames(client.post(f"/api/sessions/{sid}/chat", json={"message": "hello"}))
+    assert events[-1]["type"] == "error"
+    assert web.SESSIONS[sid].ended
+    assert not web.SESSIONS[sid].lock.locked()
+    assert client.post(f"/api/sessions/{sid}/chat", json={"message": "continue"}).status_code == 400
+
+
+def test_memory_extractor_exception_does_not_log_credentials(client, caplog):
+    secret = "private-logged-credential"
+    sid = create(client, api_key=secret, features={"memory": True})
+
+    class FailingClient:
+        def chat(self, messages, tools):
+            raise RuntimeError("invalid credential " + secret)
+
+    web.SESSIONS[sid].agent.client = FailingClient()
+    response = client.post(f"/api/sessions/{sid}/end")
+    assert response.status_code == 200
+    assert "[REDACTED]" in caplog.text
+    assert secret not in caplog.text
+    assert secret not in response.text
+
+
+@pytest.mark.parametrize("secret", ["private-access-key", "s"])
+def test_log_redaction_preserves_uvicorn_access_formatter(client, secret):
+    import logging
+    from uvicorn.logging import AccessFormatter
+
+    create(client, api_key=secret)
+    record = logging.getLogRecordFactory()(
+        "uvicorn.access", logging.INFO, __file__, 1,
+        '%s - "%s %s HTTP/%s" %d',
+        ("127.0.0.1:1234", "GET", "/test?credential=" + secret, "1.1", 200), None)
+    assert len(record.args) == 5
+    assert record.args[-1] == 200
+    formatted = AccessFormatter(fmt="%(message)s", use_colors=False).format(record)
+    assert "[REDACTED]" in formatted
+    if len(secret) > 1:
+        assert secret not in formatted
+
+
+def test_real_compaction_plugin_checkpoint_and_resume_via_web(client):
+    """Merged B1 plugin via HTTP; only the checkpoint provider is fake."""
+    from context.compactor import check_tool_pairs
+
+    sid = create(client, features={"compaction": True})
+    agent = web.SESSIONS[sid].agent
+    for _ in range(4):
+        agent.history.extend([{"role": "user", "content": "investigate " * 1000},
+                              {"role": "assistant", "content": "working " * 1000}])
+    agent.client = FakeClient([LLMResponse(json.dumps({
+        "goal": "fix refresh race", "current_state": "TTL failed",
+        "next_action": "serialize refresh", "constraints": ["keep API compatible"],
+    })), LLMResponse("continue with serialize refresh", usage=Usage(400, 10))])
+    compacted = client.post(f"/api/sessions/{sid}/compact")
+    assert compacted.status_code == 200
+    event = compacted.json()["events"][0]
+    assert event["type"] == "compacted"
+    assert event["data"]["tokens_after"] < event["data"]["tokens_before"]
+    state = client.get(f"/api/sessions/{sid}/state").json()
+    assert "fix refresh race" in state["checkpoint"]
+    assert state["compactions"] == [event["data"]]
+    assert check_tool_pairs(state["history"]) == []
+    events = frames(client.post(f"/api/sessions/{sid}/chat", json={"message": "continue"}))
+    assert events[-1]["type"] == "final"
+    assert "serialize refresh" in events[-1]["data"]["content"]
+
+
+@pytest.mark.parametrize("hint,expected_calls", [("Please retry in 2.5s.", 3),
+                                                ("Daily quota exhausted", 1),
+                                                ("Please retry in 600s.", 1)])
+def test_gemini_rate_limit_retry_is_bounded_and_offline(monkeypatch, hint, expected_calls):
+    import httpx
+    from openai import RateLimitError
+    from web import provider
+
+    calls, sleeps = [], []
+
+    def limited(self, messages, tools):
+        calls.append(1)
+        raise RateLimitError(hint, response=httpx.Response(429, request=httpx.Request("POST", "https://example.test")), body={})
+
+    monkeypatch.setattr(provider.OpenAICompatClient, "chat", limited)
+    monkeypatch.setattr(provider.time, "sleep", sleeps.append)
+    with pytest.raises(RateLimitError):
+        provider.GeminiWebClient(AgentConfig()).chat([{"role": "user", "content": "hi"}], [])
+    assert len(calls) == expected_calls
+    assert sleeps == ([3.5, 3.5] if expected_calls == 3 else [])

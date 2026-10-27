@@ -101,11 +101,19 @@ function renderCompactions() {
 function eventReceived(event) {
   const data = event.data || {};
   switch (event.type) {
-    case "llm_call": controls(`Đang gọi model · lượt ${data.turn}`); break;
+    case "llm_call":
+      state.response = null;
+      controls(`Đang gọi model · lượt ${data.turn}`); break;
+    case "text_delta":
+      if (!state.response) state.response = message("assistant", "");
+      state.response.textContent += data.text || "";
+      scrollChat(); break;
     case "llm_response":
       usage(data.usage || {}, true);
-      if (data.content) state.response = message("assistant", data.content);
-      else state.response = null;
+      if (data.content) {
+        if (state.response) state.response.textContent = data.content;
+        else state.response = message("assistant", data.content);
+      }
       break;
     case "tool_call": {
       $("tools-empty").hidden = true;
@@ -124,6 +132,8 @@ function eventReceived(event) {
       else message("assistant", data.content || "(Phản hồi trống)");
       state.response = null; break;
     case "error": notice(data.message || "Agent gặp lỗi."); message("system", data.message || "Agent gặp lỗi.", "error"); break;
+    case "cancelled":
+      message("system", "Đã dừng lượt chạy."); state.response = null; break;
     case "memory_injected":
       $("memory-injected").textContent = data.text || "Không có memory được inject.";
       $("memory-injected").scrollTop = $("memory-injected").scrollHeight;

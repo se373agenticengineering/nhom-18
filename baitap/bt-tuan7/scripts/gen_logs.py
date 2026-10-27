@@ -8,6 +8,9 @@ Mặc định 5 x 20000 = 100k dòng (> 50k, đủ lớn để native tool calli
 Ghi kèm <out>/_answers.json: đáp án đúng cho bộ câu hỏi benchmark, tính LẠI từ chính các dòng đã sinh
 (không lấy từ tham số sự cố) nên luôn khớp với dữ liệu.
 
+`--subset` sinh tập NHỎ (~1.7k dòng, SUBSET_LINES dòng nền/service) với `_answers.json` riêng: đủ nhỏ để native tool
+calling đọc hết và trả lời được, dùng đo % tiết kiệm token thật (scripts/bench_codemode.py --scope subset).
+
 `--test-log` thêm <out>/../auth.test.log (~7000 dòng, 3 test FAILED) cho B1. File này nằm NGOÀI thư mục log
 để không lẫn vào dữ liệu benchmark B2.
 """
@@ -58,6 +61,9 @@ ERROR_MSGS = {
     "inventory": [("E6001", "out of stock", 22), ("E6002", "inventory sync failed", 8), ("E1001", "db timeout", 6)],
 }
 POOL_CODE = "E1003"
+
+SUBSET_LINES = 330   # với seed 42 cho đáp án duy nhất (mã hạng 3 > hạng 4); đổi thì chạy lại test
+SUBSET_SEED = 42
 
 # Ba mã lỗi phải áp đảo mã thứ 4 (kiểm trong _compute_answers).
 TOP_CODES_N = 3
@@ -262,9 +268,15 @@ def main() -> None:
     ap.add_argument("--services", type=int, default=5)
     ap.add_argument("--lines", type=int, default=20000, help="số dòng nền mỗi service (chia đều 3 ngày)")
     ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--subset", action="store_true",
+                    help=f"tập nhỏ: --lines {SUBSET_LINES} --seed {SUBSET_SEED}; --out mặc định data/logs_small")
     ap.add_argument("--test-log", action="store_true", help="sinh thêm <out>/../auth.test.log cho B1")
     a = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # console Windows mặc định cp1252
+    if a.subset:
+        a.lines, a.seed = SUBSET_LINES, SUBSET_SEED
+        if a.out == "data/logs":
+            a.out = "data/logs_small"
     ans = generate(Path(a.out), a.services, a.lines, a.seed, a.test_log)
     print(f"Đã sinh {ans['_meta']['total_lines']} dòng vào {a.out} (seed={a.seed})")
     print(json.dumps({k: v for k, v in ans.items() if not k.startswith('_')}, ensure_ascii=False, indent=2))

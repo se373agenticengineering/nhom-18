@@ -34,6 +34,7 @@ class SandboxResult:
     timed_out: bool
     duration_s: float
     truncated: bool
+    flooded: bool = False    # bị kill vì in quá nhiều (khác OOM, dù cũng có thể exit 137)
 
 
 def _run_cli(args: list[str], timeout: float) -> subprocess.CompletedProcess:
@@ -41,22 +42,40 @@ def _run_cli(args: list[str], timeout: float) -> subprocess.CompletedProcess:
                           timeout=timeout)
 
 
-def docker_available() -> bool:
-    """`docker info` chạy được -> True."""
+_OK_TTL_S = 30.0
+_ok_until: dict[str, float] = {}    # khóa -> thời điểm hết hạn của kết quả THÀNH CÔNG (thất bại không cache)
+
+
+def _cached_ok(key: str, probe) -> bool:
+    if _ok_until.get(key, 0.0) > time.monotonic():
+        return True
     try:
-        return _run_cli(["docker", "info"], timeout=15).returncode == 0
+        ok = probe()
     except (OSError, subprocess.SubprocessError):
-        return False
+        ok = False
+    if ok:
+        _ok_until[key] = time.monotonic() + _OK_TTL_S
+    else:
+        _ok_until.pop(key, None)
+    return ok
+
+
+def reset_cache() -> None:
+    _ok_until.clear()
+
+
+def docker_available() -> bool:
+    """`docker info` chạy được -> True (kết quả thành công được nhớ ~30s để khỏi gọi `docker info` mỗi lần run)."""
+    return _cached_ok("docker", lambda: _run_cli(["docker", "info"], timeout=15).returncode == 0)
 
 
 def image_exists(image: str = IMAGE) -> bool:
-    try:
-        return _run_cli(["docker", "image", "inspect", image], timeout=15).returncode == 0
-    except (OSError, subprocess.SubprocessError):
-        return False
+    return _cached_ok(f"image:{image}",
+                      lambda: _run_cli(["docker", "image", "inspect", image], timeout=15).returncode == 0)
 
 
 def build_image(context_dir: str | Path = Path(__file__).parent, image: str = IMAGE) -> None:
+    reset_cache()
     try:
         r = _run_cli(["docker", "build", "-t", image, str(context_dir)], timeout=900)
     except (OSError, subprocess.SubprocessError) as e:
@@ -75,7 +94,11 @@ def ensure_image(image: str = IMAGE) -> None:
 
 def _bind(host: str | Path, target: str) -> list[str]:
     # --mount thay vì -v: không bị nhầm dấu ':' trong đường dẫn Windows (C:\...), và lỗi nếu source không tồn tại.
-    return ["--mount", f"type=bind,source={Path(host).resolve()},target={target},readonly"]
+    # Nhưng giá trị --mount tách theo dấu phẩy nên đường dẫn có ',' không mount được.
+    src = Path(host).resolve()
+    if "," in str(src):
+        raise RuntimeError(f"đường dẫn có dấu phẩy, docker --mount không hỗ trợ: {src} (hãy chuyển thư mục log)")
+    return ["--mount", f"type=bind,source={src},target={target},readonly"]
 
 
 def _drain(stream, sink: bytearray, state: dict, on_flood) -> None:
@@ -154,4 +177,5 @@ def run_python(code: str, config: SandboxConfig) -> SandboxResult:
         timed_out=timed_out,
         duration_s=duration,
         truncated=cut_out or cut_err or state["flood"],
+        flooded=state["flood"],
     )

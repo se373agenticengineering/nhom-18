@@ -10,28 +10,33 @@ from pathlib import Path
 
 from agent.tools import ToolRegistry
 
-from .sandbox import SandboxConfig, docker_available, ensure_image, run_python
+from .sandbox import IMAGE, SandboxConfig, docker_available, image_exists, run_python
 
 RUN_CODE_DESCRIPTION = """Chạy chương trình Python trong sandbox (không mạng, chỉ đọc /data chứa log).
-Dùng `import tools`: tools.list_files(pattern), tools.read_file(path), tools.grep(pattern, path_glob).
+Chỉ có thư viện chuẩn Python (không pandas/numpy, không pip install). Dùng `import tools`.
 Xử lý/tổng hợp dữ liệu trong code và CHỈ print kết quả cuối ngắn gọn (không print raw log).
 
 API (đường dẫn tương đối dưới /data):
 - tools.list_files(pattern="**/*") -> list[str]   vd tools.list_files("**/*.log")
 - tools.read_file(path) -> str                    toàn bộ nội dung một file
-- tools.grep(pattern, path_glob="**/*.log", max_hits=1000) -> list[{"file","line_no","line"}]   pattern là regex
+- tools.grep(pattern, path_glob="**/*.log", max_hits=1000) -> list[{"file","line_no","line"}]   pattern là regex.
+  grep DỪNG ở max_hits; kết quả có thuộc tính `.truncated` (True nếu còn dòng khớp chưa trả về).
+- tools.count(pattern, path_glob="**/*.log") -> int   số dòng khớp ĐẦY ĐỦ.
+Muốn ĐẾM thì dùng tools.count hoặc đọc file + collections.Counter, KHÔNG dùng len(tools.grep(...)) (bị cắt ở
+max_hits). Cần duyệt mọi dòng thì tools.grep(..., max_hits=10**9) hoặc tools.read_file + splitlines().
 
 Dữ liệu: /data/<service>/<YYYY-MM-DD>.log, service gồm gateway, auth, orders, payments, inventory. Mỗi dòng:
   2026-10-20T09:15:02.123Z LEVEL service request_id=req-xxxxxxxx code=E1234 msg="..." latency_ms=123
 LEVEL là INFO|WARN|ERROR; dòng INFO có code=-. Chỉ stdout được trả về (tối đa vài nghìn ký tự), nên hãy tổng hợp
 bằng collections.Counter/regex rồi print kết quả. Biến không giữ lại giữa các lần gọi."""
 
-_FENCE = re.compile(r"^\s*```(?:python|py)?\s*\n(.*?)\n?```\s*$", re.DOTALL)
+# Khối ```python / ```py / ``` đầu tiên ở bất kỳ đâu trong câu trả lời (model hay kèm lời dẫn trước/sau khối code).
+_FENCE = re.compile(r"```(?:python|py)?[ \t]*\r?\n(.*?)\r?\n?```", re.DOTALL)
 
 
 def _strip_fences(code: str) -> str:
-    """Model hay bọc code trong ```python ...```; bỏ rào để khỏi SyntaxError vô nghĩa."""
-    m = _FENCE.match(code)
+    """Lấy nội dung khối ```python đầu tiên; không có khối nào thì giữ nguyên."""
+    m = _FENCE.search(code)
     return m.group(1) if m else code
 
 
@@ -53,8 +58,10 @@ class CodeModePlugin:
         if not self.log_dir.is_dir():
             return f"ERROR: thư mục log '{self.log_dir}' không tồn tại (chạy scripts/gen_logs.py trước)."
         cfg = self._config()
+        if not image_exists(cfg.image):
+            hint = "docker build -t bt-tuan7-sandbox:latest codemode" if cfg.image == IMAGE else f"build/pull {cfg.image}"
+            return f"ERROR: chưa có image sandbox '{cfg.image}'; chạy: {hint}"
         try:
-            ensure_image(cfg.image)
             res = run_python(_strip_fences(code), cfg)
         except RuntimeError as e:
             return f"ERROR: sandbox lỗi: {e}"
@@ -65,8 +72,13 @@ class CodeModePlugin:
             notes.append(f"[output bị cắt ở {cfg.max_output_chars} ký tự; hãy print kết quả ngắn gọn hơn]")
         if res.exit_code != 0 and not res.timed_out:
             tail = f"\n--- stderr ---\n{res.stderr}" if res.stderr else ""
-            oom = " (có thể hết bộ nhớ)" if res.exit_code == 137 else ""
-            notes.insert(0, f"[exit_code={res.exit_code}{oom}]{tail}")
+            if res.flooded:
+                why = " (bị dừng vì in quá nhiều dữ liệu, không phải hết bộ nhớ)"
+            elif res.exit_code == 137:
+                why = " (bị SIGKILL, có thể hết bộ nhớ)"
+            else:
+                why = ""
+            notes.insert(0, f"[exit_code={res.exit_code}{why}]{tail}")
         if not res.stdout and not notes:
             return "(chương trình chạy xong nhưng không in gì; hãy print kết quả cuối)"
         return "\n".join(p for p in [res.stdout, *notes] if p)

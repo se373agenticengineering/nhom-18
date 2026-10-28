@@ -160,6 +160,17 @@ features:
         ac:
           - Hàm kiểm tra tự động bản checkpoint đủ 5 mục
           - Sau compaction agent vẫn tiếp tục đúng việc trên hội thoại dài mẫu
+      - title: Backlog GitHub Project và script đồng bộ
+        phase: 1
+        week: 8
+        area: docs
+        estimate: 5
+        scope:
+          - "`docs/backlog.yaml`: toàn bộ ticket theo 3 phase của môn (milestone, tuần học, estimate, owner / assignee)"
+          - "`scripts/gh_backlog.py`: tạo / cập nhật label, milestone, field Project, issue cha và sub-issue, thứ tự sub-issue, assignee; chạy lại được"
+        ac:
+          - "`python scripts/gh_backlog.py --dry-run` chạy được và không tạo trùng ticket"
+          - Project #18 có đủ field Feature, Area, Iteration, Estimate, Start date, Target date
 
   - feature: Data
     owner: truongto1110

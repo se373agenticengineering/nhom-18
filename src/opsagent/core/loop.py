@@ -258,27 +258,40 @@ class AgentLoop:
             return blocked("denied", f"Tool '{call.name}' is not in the allowlist. Allowed tools: {allowed}")
         if "identity" in call.args:
             return blocked("invalid_param", "Do not pass 'identity'; the harness attaches the caller identity.")
+        args = call.args
         if spec.args_model is not None:
             try:
-                spec.args_model.model_validate(call.args)
+                # tool nhận args đã validate: có giá trị mặc định và đúng kiểu ("5" → 5)
+                args = spec.args_model.model_validate(call.args).model_dump()
             except ValidationError as e:
                 errs = "; ".join(f"{'.'.join(map(str, x['loc']))}: {x['msg']}" for x in e.errors())
                 return blocked("invalid_param", f"Invalid arguments: {errs}")
-        # check 0: quyền / cần người duyệt — chạy TRƯỚC khi thực thi
-        reason = "tool yêu cầu người duyệt" if spec.requires_approval else None
-        if reason is None and self.needs_approval is not None:
-            reason = self.needs_approval(call, state)
-        if reason:
-            raise _Stop(
-                StopReason.NEEDS_HUMAN,
-                f"Anh/chị có duyệt cho gọi {call.name}({call.args}) không? Lý do cần duyệt: {reason}.",
-                PendingAction(tool=call.name, args=call.args, reason=reason),
-            )
         try:
-            result = self.registry.call(call.name, call.args, ctx)
+            result = self.registry.call(call.name, args, ctx)
         except Exception as e:  # tool không được ném lỗi thô vào context
             result = ToolResult(status="error", hint=f"{type(e).__name__}: {e}")
         return Observation(step=state.step, call=call, result=result, executed=True)
+
+    def _check_approvals(self, calls: list[ToolCall], state: LoopState) -> None:
+        """Check 0: quyền / cần người duyệt, xét cho CẢ lượt trước khi chạy tool nào.
+
+        Nếu một call trong lượt cần duyệt thì không call nào được chạy, để lúc dừng không có
+        tool nào đã có tác dụng phụ còn lịch sử thì thiếu ToolMessage của các call sau.
+        Call bị chặn vì allowlist hay args sai thì để `_execute` trả lỗi cho model như thường.
+        """
+        for call in calls:
+            spec = self.registry.get(call.name) if call.name in self.cfg.allowed_tools else None
+            if spec is None:
+                continue
+            reason = "tool yêu cầu người duyệt" if spec.requires_approval else None
+            if reason is None and self.needs_approval is not None:
+                reason = self.needs_approval(call, state)
+            if reason:
+                raise _Stop(
+                    StopReason.NEEDS_HUMAN,
+                    f"Anh/chị có duyệt cho gọi {call.name}({call.args}) không? Lý do cần duyệt: {reason}.",
+                    PendingAction(tool=call.name, args=call.args, reason=reason),
+                )
 
     # -- validator câu trả lời -----------------------------------------------
 
@@ -323,7 +336,14 @@ class AgentLoop:
             answer: str | None = None
             try:
                 # 01 + 02: dựng context, model đề xuất
-                turn = self.llm.chat(self._context(state), self._tool_schemas())
+                try:
+                    turn = self.llm.chat(self._context(state), self._tool_schemas())
+                except Exception as e:  # lỗi API (timeout, 429…) vẫn phải kết thúc có trace và bàn giao
+                    span["error"] = f"{type(e).__name__}: {e}"
+                    raise _Stop(
+                        StopReason.NEEDS_HUMAN,
+                        f"Không gọi được model ({type(e).__name__}: {e}). Anh/chị cho thử lại, hay dừng yêu cầu này?",
+                    ) from e
                 state.usage.add(turn.usage)
                 span.update(turn.usage.model_dump())
                 state.messages.append(Message(role="assistant", content=turn.content or "", tool_calls=turn.tool_calls))
@@ -331,6 +351,7 @@ class AgentLoop:
                 if turn.tool_calls:
                     # 03 + 04: harness chạy tool, ghi ToolMessage theo tool_call_id
                     span["input"] = {"tool_calls": [c.model_dump() for c in turn.tool_calls]}
+                    self._check_approvals(turn.tool_calls, state)
                     new_obs: list[Observation] = []
                     try:
                         for call in turn.tool_calls:
@@ -377,7 +398,7 @@ class AgentLoop:
                     state.messages.append(
                         Message(
                             role="user",
-                            content=f"[harness] Answer rejected:{'; '.join(issues)}. {_FIX_HINT}",
+                            content=f"[harness] Answer rejected: {'; '.join(issues)}. {_FIX_HINT}",
                         )
                     )
 

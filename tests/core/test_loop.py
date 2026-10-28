@@ -462,3 +462,52 @@ def test_grounding_normalises_formats():
     ans = "Chuyến VN122 ngày 07/10/2026, giá 1.850.000đ, đánh giá 4,2, năm 2026."
     assert unsourced_claims(ans, sources) == []
     assert [c.text for c in unsourced_claims("Chuyến VN134 ngày 08/10", sources)] == ["08/10", "VN134"]
+
+
+# ---------------------------------------------------------------------------
+# Sửa sau review
+# ---------------------------------------------------------------------------
+
+
+def test_llm_error_ends_run_with_handoff_and_trace():
+    class BrokenLLM:
+        def chat(self, messages: list[Message], tools: list[dict[str, Any]]) -> AssistantTurn:
+            raise TimeoutError("read timeout")
+
+    tracer = ListTracer()
+    res = AgentLoop(BrokenLLM(), hr_registry(), LoopConfig(allowed_tools=ALL), tracer=tracer).run("Còn mấy ngày phép?")
+    assert res.stop_reason is StopReason.NEEDS_HUMAN
+    assert res.handoff is not None and "TimeoutError" in res.handoff.question
+    assert tracer.spans[0]["error"] == "TimeoutError: read timeout"
+    assert tracer.spans[-1]["name"] == "agent_loop.end"
+
+
+def test_tool_receives_validated_and_coerced_args():
+    reg = hr_registry()
+    llm = FakeLLM([tool_turn(("get_leave_balance", {"employee_id": "emp_017", "year": "2026"})), answer("Còn 7 ngày.")])
+    AgentLoop(llm, reg, LoopConfig(allowed_tools=ALL)).run("emp_017 còn mấy ngày phép năm 2026?")
+    assert reg.calls[0][1] == {"employee_id": "emp_017", "year": 2026}
+
+
+def test_approval_is_checked_for_whole_turn_before_any_tool_runs():
+    reg = hr_registry()
+    llm = FakeLLM(
+        [
+            tool_turn(
+                ("create_leave_draft", {"employee_id": "emp_017"}),
+                ("approve_leave", {"employee_id": "emp_017", "days": 2}),
+            )
+        ]
+    )
+    res = AgentLoop(llm, reg, LoopConfig(allowed_tools=ALL)).run("Tạo và duyệt đơn nghỉ 2 ngày cho emp_017")
+    assert res.stop_reason is StopReason.NEEDS_HUMAN
+    assert res.handoff is not None and res.handoff.pending_action is not None
+    assert res.handoff.pending_action.tool == "approve_leave"
+    assert reg.calls == []
+    assert res.handoff.side_effects == []
+
+
+def test_rejected_answer_hint_is_readable():
+    llm = FakeLLM([answer("Còn 9 ngày."), answer("Không có dữ liệu.")])
+    AgentLoop(llm, hr_registry(), LoopConfig(allowed_tools=ALL)).run("Còn mấy ngày phép?")
+    assert "Answer rejected: not found" in llm.calls[1][-1].content

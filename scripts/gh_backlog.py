@@ -49,9 +49,7 @@ def gh(*args: str, input_: str | None = None, retry: bool = False) -> str:
     """
     retries = RETRIES if retry else 0
     for attempt in range(retries + 1):
-        res = subprocess.run(
-            ["gh", *args], input=input_, capture_output=True, text=True, encoding="utf-8"
-        )
+        res = subprocess.run(["gh", *args], input=input_, capture_output=True, text=True, encoding="utf-8")
         if res.returncode == 0:
             return res.stdout
         err = res.stderr.strip()
@@ -75,9 +73,7 @@ def graphql(query: str, retry: bool = False, **variables) -> dict:
 
 def load_backlog() -> dict:
     cfg = yaml.safe_load(BACKLOG.read_text(encoding="utf-8"))
-    cfg["weeks"] = {
-        int(k): (date.fromisoformat(v["start"]), int(v["days"])) for k, v in cfg["weeks"].items()
-    }
+    cfg["weeks"] = {int(k): (date.fromisoformat(v["start"]), int(v["days"])) for k, v in cfg["weeks"].items()}
     cfg["milestones"] = {int(k): v for k, v in cfg["milestones"].items()}
     return cfg
 
@@ -184,8 +180,18 @@ def ensure_milestones(repo: str, cfg: dict, dry: bool) -> None:
             continue
         print(f"milestone  + {m['title']} (hạn {m['due']})")
         if not dry:
-            gh("api", "-X", "POST", f"repos/{repo}/milestones", "-f", f"title={m['title']}",
-               "-f", f"due_on={m['due']}T12:00:00Z", "-f", f"description={m['description']}")
+            gh(
+                "api",
+                "-X",
+                "POST",
+                f"repos/{repo}/milestones",
+                "-f",
+                f"title={m['title']}",
+                "-f",
+                f"due_on={m['due']}T12:00:00Z",
+                "-f",
+                f"description={m['description']}",
+            )
 
 
 PROJECT_Q = """
@@ -212,9 +218,7 @@ def iteration_config(cfg: dict) -> dict:
     return {
         "startDate": weeks[0][1][0].isoformat(),
         "duration": 7,
-        "iterations": [
-            {"title": f"Tuần {n}", "startDate": d.isoformat(), "duration": days} for n, (d, days) in weeks
-        ],
+        "iterations": [{"title": f"Tuần {n}", "startDate": d.isoformat(), "duration": days} for n, (d, days) in weeks],
     }
 
 
@@ -235,8 +239,19 @@ def ensure_fields(cfg: dict, dry: bool) -> tuple[str, dict]:
         if name not in fields:
             print(f"field      + {name} ({', '.join(opts)})")
             if not dry:
-                gh("project", "field-create", str(number), "--owner", owner, "--name", name,
-                   "--data-type", "SINGLE_SELECT", "--single-select-options", ",".join(opts))
+                gh(
+                    "project",
+                    "field-create",
+                    str(number),
+                    "--owner",
+                    owner,
+                    "--name",
+                    name,
+                    "--data-type",
+                    "SINGLE_SELECT",
+                    "--single-select-options",
+                    ",".join(opts),
+                )
             continue
         current = fields[name]["options"]
         missing = [o for o in opts if o not in {c["name"] for c in current}]
@@ -244,29 +259,37 @@ def ensure_fields(cfg: dict, dry: bool) -> tuple[str, dict]:
             print(f"field      ~ {name} thêm option {', '.join(missing)}")
             if not dry:
                 keep = [
-                    {"name": c["name"], "color": c["color"], "description": c["description"] or ""}
-                    for c in current
+                    {"name": c["name"], "color": c["color"], "description": c["description"] or ""} for c in current
                 ]
-                graphql(UPDATE_FIELD, f=fields[name]["id"],
-                        o=keep + [{"name": o, "color": "GRAY", "description": ""} for o in missing])
+                graphql(
+                    UPDATE_FIELD,
+                    f=fields[name]["id"],
+                    o=keep + [{"name": o, "color": "GRAY", "description": ""} for o in missing],
+                )
 
     conf = iteration_config(cfg)
     want = [(i["title"], i["startDate"], i["duration"]) for i in conf["iterations"]]
     if "Iteration" not in fields:
         print(f"field      + Iteration ({want[0][0]} → {want[-1][0]})")
         if not dry:
-            graphql("""mutation($p:ID!,$c:ProjectV2IterationFieldConfigurationInput!){
+            graphql(
+                """mutation($p:ID!,$c:ProjectV2IterationFieldConfigurationInput!){
                       createProjectV2Field(input:{projectId:$p,dataType:ITERATION,name:"Iteration",
-                        iterationConfiguration:$c}){ clientMutationId } }""", p=pid, c=conf)
+                        iterationConfiguration:$c}){ clientMutationId } }""",
+                p=pid,
+                c=conf,
+            )
     else:
-        have = [(i["title"], i["startDate"], i["duration"])
-                for i in fields["Iteration"]["configuration"]["iterations"]]
+        have = [(i["title"], i["startDate"], i["duration"]) for i in fields["Iteration"]["configuration"]["iterations"]]
         if have != want:
             print(f"field      ~ Iteration → {want[0][0]} ({want[0][1]}) … {want[-1][0]} ({want[-1][1]})")
             if not dry:
-                graphql("""mutation($f:ID!,$c:ProjectV2IterationFieldConfigurationInput!){
+                graphql(
+                    """mutation($f:ID!,$c:ProjectV2IterationFieldConfigurationInput!){
                           updateProjectV2Field(input:{fieldId:$f,iterationConfiguration:$c}){ clientMutationId } }""",
-                        f=fields["Iteration"]["id"], c=conf)
+                    f=fields["Iteration"]["id"],
+                    c=conf,
+                )
     return load_project(owner, number) if not dry else (pid, fields)
 
 
@@ -307,8 +330,9 @@ def create_issue(repo: str, title: str, body: str, labels: list[str], assignees:
     except RuntimeError:
         # Lỗi mạng có thể xảy ra sau khi server đã tạo issue: kiểm lại theo tiêu đề trước khi thử lại.
         time.sleep(5)
-        out = json.loads(gh("issue", "list", "-R", repo, "--state", "all", "--limit", "500", "--json", "number,title",
-                             retry=True))
+        out = json.loads(
+            gh("issue", "list", "-R", repo, "--state", "all", "--limit", "500", "--json", "number,title", retry=True)
+        )
         for i in out:
             if i["title"] == title:
                 return i["number"]
@@ -316,8 +340,17 @@ def create_issue(repo: str, title: str, body: str, labels: list[str], assignees:
     return int(url.rsplit("/", 1)[1])
 
 
-def sync_issue(repo: str, meta: dict, title: str, body: str, labels: list[str], managed_labels: set[str],
-               assignees: list[str], milestone: str, dry: bool) -> list[str]:
+def sync_issue(
+    repo: str,
+    meta: dict,
+    title: str,
+    body: str,
+    labels: list[str],
+    managed_labels: set[str],
+    assignees: list[str],
+    milestone: str,
+    dry: bool,
+) -> list[str]:
     """Sửa những gì khác so với backlog; trả về danh sách thay đổi.
 
     Label: chỉ quản lý label do backlog sinh ra (`managed_labels`); label nhóm tự gắn (bug, question…)
@@ -356,8 +389,16 @@ def sync_issue(repo: str, meta: dict, title: str, body: str, labels: list[str], 
         changes.append("assignees")
     if args and not dry:
         # edit chỉ đặt giá trị cố định (title, body, milestone, thêm/bớt label, assignee): chạy lại an toàn
-        gh("issue", "edit", str(meta["number"]), "-R", repo, *args,
-           input_=body if "body" in changes else None, retry=True)
+        gh(
+            "issue",
+            "edit",
+            str(meta["number"]),
+            "-R",
+            repo,
+            *args,
+            input_=body if "body" in changes else None,
+            retry=True,
+        )
     return changes
 
 
@@ -373,8 +414,17 @@ def ensure_sub_issues(repo: str, parent: int, children: list[dict]) -> None:
     if [c["number"] for c in current] == [c["number"] for c in children]:
         return
     for prev, c in zip(children, children[1:], strict=False):
-        gh("api", "-X", "PATCH", f"{url}/priority", "-F", f"sub_issue_id={c['id']}", "-F", f"after_id={prev['id']}",
-           retry=True)
+        gh(
+            "api",
+            "-X",
+            "PATCH",
+            f"{url}/priority",
+            "-F",
+            f"sub_issue_id={c['id']}",
+            "-F",
+            f"after_id={prev['id']}",
+            retry=True,
+        )
 
 
 ADD_ITEM = """mutation($p:ID!,$c:ID!){ addProjectV2ItemById(input:{projectId:$p,contentId:$c}){ item{ id } } }"""
@@ -448,18 +498,37 @@ def main() -> int:
         weeks = [s["week"] for s in f["subs"]]
         start, target = week_span(cfg, weeks)
         parent = upsert(
-            f, None, feature_title(f), feature_body(f), milestone[max(s["phase"] for s in f["subs"])],
-            {"Feature": f["feature"], "Estimate": sum(s["estimate"] for s in f["subs"]),
-             "Start date": start, "Target date": target, "Iteration": f"Tuần {min(weeks)}"},
+            f,
+            None,
+            feature_title(f),
+            feature_body(f),
+            milestone[max(s["phase"] for s in f["subs"])],
+            {
+                "Feature": f["feature"],
+                "Estimate": sum(s["estimate"] for s in f["subs"]),
+                "Start date": start,
+                "Target date": target,
+                "Iteration": f"Tuần {min(weeks)}",
+            },
         )
         parent_no = parent["number"] if parent else find_issue(index, f, None)
         children = []
         for i, s in enumerate(f["subs"]):
             s_start, s_target = week_span(cfg, [s["week"]])
             child = upsert(
-                f, s, sub_title(f, i, s), sub_body(f, s, parent_no), milestone[s["phase"]],
-                {"Feature": f["feature"], "Area": s["area"], "Estimate": s["estimate"],
-                 "Start date": s_start, "Target date": s_target, "Iteration": f"Tuần {s['week']}"},
+                f,
+                s,
+                sub_title(f, i, s),
+                sub_body(f, s, parent_no),
+                milestone[s["phase"]],
+                {
+                    "Feature": f["feature"],
+                    "Area": s["area"],
+                    "Estimate": s["estimate"],
+                    "Start date": s_start,
+                    "Target date": s_target,
+                    "Iteration": f"Tuần {s['week']}",
+                },
             )
             if child:
                 children.append(child)
@@ -468,8 +537,10 @@ def main() -> int:
 
     total = sum(counts.values())
     verb = "sẽ" if dry else "đã"
-    print(f"\n{total} issue: {counts['new']} {verb} tạo mới, {counts['updated']} {verb} cập nhật, "
-          f"{counts['same']} không đổi nội dung (field Project {verb} được đồng bộ lại).")
+    print(
+        f"\n{total} issue: {counts['new']} {verb} tạo mới, {counts['updated']} {verb} cập nhật, "
+        f"{counts['same']} không đổi nội dung (field Project {verb} được đồng bộ lại)."
+    )
     return 0
 
 

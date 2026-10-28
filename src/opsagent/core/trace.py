@@ -73,15 +73,37 @@ class Tracer:
     def user_id(self) -> str | None:
         return self._ctx["user_id"]
 
+    def path_for(self, run_id: str | None = None, ts: str | None = None) -> Path:
+        day = (ts or datetime.now(timezone.utc).isoformat())[:10]
+        return self.root / day / f"{run_id or self.run_id}.jsonl"
+
     @property
     def path(self) -> Path:
         if self._path is None:
-            day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-            self._path = self.root / day / f"{self.run_id}.jsonl"
+            self._path = self.path_for()
         return self._path
 
+    def span(self, **record: Any) -> None:
+        """Ghi ngay một span (khớp `Tracer` Protocol trong core/loop.py).
+
+        Trường theo contracts §7; thiếu thì điền mặc định (`ts`, `span_id`, `run_id` của
+        tracer, danh tính). Trường thêm như `step`, `stop_reason` được giữ nguyên.
+        """
+        kind = record.get("kind")
+        if kind is not None and kind not in KINDS:
+            raise ValueError(f"kind không hợp lệ: {kind!r}, chọn một trong {KINDS}")
+        full: dict[str, Any] = {
+            "ts": datetime.now(timezone.utc).isoformat(),
+            "run_id": self.run_id,
+            "span_id": new_id(),
+            "parent_span_id": None,
+            **self._ctx,
+            **record,
+        }
+        self._write(full)
+
     @contextmanager
-    def span(
+    def timed(
         self,
         kind: str,
         name: str,
@@ -90,17 +112,14 @@ class Tracer:
         input: Any = None,
         skill: dict[str, str] | None = None,
     ) -> Iterator[Span]:
-        if kind not in KINDS:
-            raise ValueError(f"kind không hợp lệ: {kind!r}, chọn một trong {KINDS}")
+        """Span đo thời gian: tự gắn `parent_span_id` khi lồng nhau, ghi khi thoát `with`."""
         record: dict[str, Any] = {
             "ts": datetime.now(timezone.utc).isoformat(),
-            "run_id": self.run_id,
             "span_id": new_id(),
             "parent_span_id": self._stack[-1] if self._stack else None,
             "kind": kind,
             "name": name,
             "agent": agent,
-            **self._ctx,
             "input": input,
             "output": None,
             "duration_ms": 0,
@@ -120,12 +139,13 @@ class Tracer:
         finally:
             self._stack.pop()
             record["duration_ms"] = round((time.perf_counter() - start) * 1000)
-            self._write(record)
+            self.span(**record)
 
     def _write(self, record: dict[str, Any]) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        path = self.path_for(record["run_id"], record["ts"])
+        path.parent.mkdir(parents=True, exist_ok=True)
         line = json.dumps(record, ensure_ascii=False, default=str) + "\n"
-        with self.path.open("a", encoding="utf-8") as f:
+        with path.open("a", encoding="utf-8") as f:
             f.write(line)
 
 

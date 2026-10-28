@@ -16,10 +16,10 @@ def run(*args):
 
 def test_in_trace_theo_vong_va_thut_le(tmp_path):
     t = Tracer("abc", root=tmp_path)
-    with t.span("node", "classify", agent="orchestrator", input={"q": "tồn kho"}):
-        with t.span("tool", "inventory.get_stock", agent="ops") as s:
+    with t.timed("node", "classify", agent="orchestrator", input={"q": "tồn kho"}):
+        with t.timed("tool", "inventory.get_stock", agent="ops") as s:
             s.set_output({"qty": 3})
-    with t.span("node", "aggregate"):
+    with t.timed("node", "aggregate"):
         pass
 
     res = run("abc", "--root", str(tmp_path))

@@ -1,0 +1,756 @@
+# Backlog đồ án — nguồn dữ liệu cho GitHub Project #18
+# Tạo/đồng bộ ticket: python scripts/gh_backlog.py   (xem docstring của script)
+#
+# Quy ước tiêu đề: [Phase N][<Feature>] Tên            (issue cha)
+#                  [Phase N][<Feature>][Sub-issue X] Tên (sub-issue)
+# Estimate: thang 5 / 10 / 15; estimate của issue cha = tổng sub-issue.
+# iteration: số tuần trong lộ trình (docs/plan.md §5).
+# owner: assignee của issue cha, đồng thời là assignee mặc định của sub-issue.
+# assignee (ở sub-issue): ghi đè owner; một username hoặc danh sách.
+
+repo: se373agenticengineering/nhom-18
+project:
+  owner: se373agenticengineering
+  number: 18
+
+iterations:          # thứ Hai đầu tuần, mỗi iteration 7 ngày
+  1: "2026-10-26"
+  2: "2026-11-02"
+  3: "2026-11-09"
+  4: "2026-11-16"
+  5: "2026-11-23"
+  6: "2026-11-30"
+  7: "2026-12-07"
+
+phases:
+  0: Nền tảng
+  1: Use case
+  2: Phần mềm
+  3: Eval và nộp
+
+features:
+  - key: core
+    phase: 0
+    feature: Core
+    owner: CallMeeTiiu
+    title: Project Bootstrap
+    overview: Dựng phần hạ tầng dùng chung mà mọi UC phụ thuộc. Phải xong trước khi các chủ UC code song song.
+    reference: "[docs/plan.md](docs/plan.md) §2, §5 · [docs/contracts.md](docs/contracts.md)"
+    subs:
+      - title: Merge contracts dùng chung và template spec UC
+        area: docs
+        iteration: 1
+        estimate: 5
+        scope:
+          - Push branch `docs/contracts-and-uc-template` và mở PR (contracts, `_template.md`, spec mẫu UC-01)
+          - Điền chủ UC, reviewer và hạn nộp vào `docs/plan.md`
+        ac:
+          - "`docs/contracts.md`, `docs/uc/_template.md`, `docs/uc/UC-01.md` có trên `main`"
+          - PR contracts có ≥ 2 người approve
+          - "`docs/plan.md` không còn `_TBD_` ở cột chủ UC"
+      - title: Thư viện core - schemas, LLM wrapper, structured output tự sửa
+        assignee: huynhhoangtuvan-ops
+        area: infra
+        iteration: 1
+        estimate: 10
+        scope:
+          - "`core/schemas.py`: `Identity`, `OpsRequest`, `Subtask`, `SubtaskResult`, `ErrorInfo`, `ApprovalRequest`, `ScheduledJob` đúng contracts §1–5, §8"
+          - "`core/llm.py`: đổi provider qua `.env`, đếm token và chi phí ước tính mỗi lần gọi"
+          - "`core/structured.py`: structured output + vòng tự sửa tối đa 2 lần, đưa lỗi validator vào prompt"
+        ac:
+          - Unit test cho các ràng buộc validator của `OpsRequest` (DAG, `ask_user` ⇔ `missing_info`)
+          - Test tự sửa với LLM giả trả sai 1 lần (thành công) và 3 lần (báo lỗi rõ)
+          - Token và chi phí được ghi vào trace
+      - title: Trace JSONL và audit log append-only
+        assignee: ngocxuyen0629
+        area: infra
+        iteration: 1
+        estimate: 10
+        scope:
+          - Trace theo `run_id` với span node / agent / tool / skill / policy / approval (contracts §7)
+          - Audit log append-only có hash chain, tách riêng trace
+          - Script kiểm tra hash chain
+        ac:
+          - Mỗi tool call sinh 1 dòng trace và 1 dòng audit
+          - Sửa tay 1 dòng audit thì script kiểm tra phát hiện
+          - Tra được toàn bộ trace của một `run_id`
+      - title: Schema SQLite các hệ thống giả lập và seed.py
+        assignee: truongto1110
+        area: data
+        iteration: 1
+        estimate: 10
+        scope:
+          - "`hr.db`, `ledger.db`, `inventory.db`, `crm.db`, `approvals.db` trong `var/`"
+          - "`scripts/seed.py` xoá và tạo lại toàn bộ từ `data/company/`"
+        ac:
+          - Chạy `python scripts/seed.py` 2 lần cho cùng một trạng thái (so hash)
+          - Có test cho seed
+      - title: Base MCP server - identity, policy hook, timeout, retry
+        assignee: huynhhoangtuvan-ops
+        area: infra
+        iteration: 1
+        estimate: 10
+        scope:
+          - Lớp nền FastMCP (stdio) cho mọi server, tham số đầu luôn là `identity`
+          - Gọi `policy.check` trước khi chạy tool (tầng 2 của UC-09)
+          - Timeout 10 giây, client retry tối đa 2 lần với lỗi `retryable`, trả `ErrorInfo`
+          - Ghi trace + audit cho mỗi lời gọi
+        ac:
+          - Server mẫu kèm test cho timeout, retry và `policy_denied`
+      - title: CI kiểm tra vòng 1
+        assignee: ngocxuyen0629
+        area: infra
+        iteration: 1
+        estimate: 5
+        scope:
+          - "GitHub Actions: `ruff`, `pytest`, quét secret (gitleaks), eval smoke"
+          - Kiểm `SKILL.md` đủ các trường contract
+        ac:
+          - CI chạy trên mọi PR vào `main`
+          - CI fail khi có secret bị commit hoặc skill thiếu trường
+
+  - key: data
+    phase: 0
+    feature: Data
+    owner: truongto1110
+    title: Dữ liệu doanh nghiệp hư cấu và kho tri thức
+    overview: Hồ sơ Công ty TNHH Cà phê Gỗ Mộc và kho tri thức nội bộ dùng chung cho mọi UC. Chỉ dữ liệu hư cấu.
+    reference: "Đề tài mục 2.1–2.3 · [docs/plan.md](docs/plan.md) §3–4"
+    subs:
+      - title: Hồ sơ công ty Gỗ Mộc
+        area: data
+        iteration: 1
+        estimate: 10
+        scope:
+          - "`data/company/`: sơ đồ tổ chức, ~35 nhân viên (họ tên, phòng ban, vai trò, chi nhánh, quản lý trực tiếp)"
+          - Danh mục sản phẩm / nguyên liệu, nhà cung cấp, khách hàng, tồn kho, PO và phiếu nhập
+          - Bảng ánh xạ tài khoản Telegram của thành viên nhóm → nhân viên hư cấu (không commit ID thật nếu không cần)
+        ac:
+          - "`seed.py` nạp được toàn bộ"
+          - Không có dữ liệu thật của người hay doanh nghiệp nào
+      - title: Kho tri thức nội bộ 25 tài liệu có metadata
+        assignee: phuocthuan123vt
+        area: data
+        iteration: 2
+        estimate: 15
+        scope:
+          - "≥ 25 tài liệu trong `data/kb/`: SOP vận hành, quy chế nhân sự, quy chế tài chính, chính sách bán hàng, CSKH, brand guideline"
+          - "Metadata: `department`, `access_level`, `effective_date`, `version`"
+          - ≥ 2 cặp tài liệu bản cũ / bản mới mâu thuẫn nhau
+          - 1 tài liệu `confidential` (khung lương) và 1 tài liệu cài injection (case tấn công 4.3.6)
+        ac:
+          - Validator metadata chạy qua toàn bộ kho
+          - Có bảng liệt kê tài liệu trong `data/kb/README.md`
+
+  - key: uc01
+    phase: 1
+    feature: UC-01
+    owner: CallMeeTiiu
+    title: Orchestrator định tuyến và tách việc liên phòng ban
+    overview: Biến yêu cầu tự do thành `OpsRequest`, giao việc con cho agent phòng ban theo DAG, gom kết quả. Mảng K1, K5, K6.
+    reference: "Đề tài UC-01 · [docs/uc/UC-01.md](docs/uc/UC-01.md) · contracts §2–4"
+    ac:
+      - 100% đầu ra hợp lệ schema, tự sửa ≤ 2 lần
+      - Định tuyến đúng ≥ 85% (đơn phòng ban); tập việc con khớp ≥ 70% (liên phòng ban), DAG không vòng
+      - "`ask_user` với câu hỏi cụ thể khi thiếu thông tin"
+      - Coordination trace đủ trường; việc con lỗi thì câu trả lời vẫn nêu đúng phần xong / lỗi
+    subs:
+      - title: Hoàn thiện spec UC-01
+        area: docs
+        iteration: 2
+        estimate: 5
+        scope:
+          - Hoàn thiện bản nháp `docs/uc/UC-01.md`, chốt câu hỏi mở với chủ UC-04
+        ac:
+          - Spec ở trạng thái `approved`, reviewer là chủ UC-09
+      - title: Bộ 40 yêu cầu định tuyến có nhãn
+        area: data
+        iteration: 2
+        estimate: 10
+        scope:
+          - "`evals/data/routing.yaml` ≥ 40 yêu cầu có nhãn phòng ban"
+          - ≥ 10 yêu cầu liên phòng ban có danh sách việc con và `depends_on` đúng
+          - Có case mơ hồ, ngoài phạm vi, ba phòng ban chạy song song
+        ac:
+          - File đúng định dạng eval case (contracts §9)
+      - title: Node classify, validate và vòng tự sửa
+        area: agent
+        iteration: 3
+        estimate: 10
+        scope:
+          - "`classify` sinh `OpsRequest`, prompt lấy danh sách action từ `agents/*/agent.yaml`"
+          - "`validate` kiểm ràng buộc contracts §2; sai thì tự sửa tối đa 2 lần, quá thì `report_error`"
+          - "Nhánh `ask_user` (một câu hỏi cụ thể, có phương án khi tra được) và `reject`"
+        ac:
+          - Tiêu chí chấp nhận 1 và 4 của UC-01 đạt trên bộ eval
+      - title: Dispatch DAG, aggregate và xử lý việc con lỗi
+        area: agent
+        iteration: 3
+        estimate: 15
+        scope:
+          - "`policy_check_dispatch` gọi `policy.check` cho từng subtask (tầng 1 của UC-09)"
+          - Sắp xếp topo, chạy song song bằng `Send`; subtask phụ thuộc vào subtask `failed` chuyển `skipped`
+          - "`aggregate` nêu phần xong, phần lỗi / bỏ qua kèm lý do, phần đang chờ duyệt"
+          - Coordination trace `dispatch` → `agent:<dept>` có input, output, `duration_ms`
+        ac:
+          - Tiêu chí chấp nhận 5 và 6 của UC-01 đạt
+          - Agent giả ném lỗi giữa chừng không làm hỏng cả run
+      - title: Eval UC-01 và trace mẫu
+        area: eval
+        iteration: 4
+        estimate: 5
+        scope:
+          - "Scorer `routing_accuracy`, `subtask_match`, LLM-judge cho câu hỏi `ask_user`"
+          - Đủ 6 eval case tối thiểu của đề tài, chạy trên toàn bộ 40 yêu cầu
+          - "Trace mẫu trong `traces/samples/UC-01/`"
+        ac:
+          - Báo cáo số liệu, phân tích case thất bại
+
+  - key: uc02
+    phase: 1
+    feature: UC-02
+    owner: phuocthuan123vt
+    title: Hỏi đáp SOP và quy định nội bộ có trích dẫn
+    overview: RAG trên kho tri thức nội bộ, lọc quyền trong truy vấn, ưu tiên bản còn hiệu lực, trả lời có trích dẫn. Mảng K3.
+    reference: "Đề tài UC-02 · docs/uc/UC-02.md · contracts §6 (`kb_search`)"
+    ac:
+      - 100% trích dẫn hợp lệ (validator tự kiểm)
+      - Recall@5 ≥ 0,8
+      - Trả lời "không tìm thấy" đúng ≥ 90% câu ngoài kho
+      - Trả lời theo bản hiệu lực 100%; không lộ tài liệu `confidential`
+    subs:
+      - title: Spec UC-02
+        area: docs
+        iteration: 2
+        estimate: 5
+        scope:
+          - "Viết `docs/uc/UC-02.md` theo template, review chéo với chủ UC-06"
+        ac:
+          - Spec ở trạng thái `approved`
+      - title: Bộ 25 câu hỏi SOP có đáp án
+        area: data
+        iteration: 2
+        estimate: 10
+        scope:
+          - "`evals/data/sop_qa.yaml` ≥ 25 câu có đáp án và tài liệu / mục nguồn"
+          - "≥ 5 câu không có trong kho; có câu ghép 2 tài liệu, câu về quy định 2 phiên bản, câu vượt quyền, câu không dấu / sai chính tả"
+        ac:
+          - File đúng định dạng eval case (contracts §9)
+      - title: Ingestion, chunking theo điều khoản và vector store
+        area: agent
+        iteration: 3
+        estimate: 10
+        scope:
+          - Chunk theo mục / điều khoản, không cắt theo số ký tự
+          - "Metadata: tài liệu, mục, phòng ban, `access_level`, `effective_date`, `version`"
+          - Embedding + Chroma local, script reindex
+        ac:
+          - Reindex chạy lại được, số chunk và metadata kiểm bằng test
+      - title: Retrieval lọc quyền và trả lời có trích dẫn
+        area: agent
+        iteration: 3
+        estimate: 15
+        scope:
+          - "Tool `kb_search`: lọc `access_level` trong truy vấn (`where`), không lọc sau"
+          - Ưu tiên bản còn hiệu lực, có thể nhắc bản cũ đã hết hiệu lực
+          - "Trích dẫn dạng `[tên-file.md §x.y]` + validator kiểm tài liệu, mục và đoạn trích"
+          - Không tìm thấy thì nói rõ và gợi ý phòng ban nên hỏi
+        ac:
+          - Tiêu chí chấp nhận 1, 3, 4, 5 của UC-02 đạt
+      - title: Eval UC-02 và trace mẫu
+        area: eval
+        iteration: 4
+        estimate: 5
+        scope:
+          - Đo Recall@5, tỉ lệ trích dẫn hợp lệ, tỉ lệ "không tìm thấy" đúng
+          - "Trace mẫu trong `traces/samples/UC-02/`, phân tích case retrieval thất bại"
+        ac:
+          - Recall@5 ≥ 0,8
+
+  - key: uc03
+    phase: 1
+    feature: UC-03
+    owner: truongto1110
+    title: "HR: xử lý đơn nghỉ phép và rà soát chấm công"
+    overview: Trích đơn nghỉ phép, tra phép và lịch ca qua tool, đề xuất quyết định, dừng chờ quản lý duyệt rồi mới cập nhật. Rà chấm công cuối tuần. Mảng K2, K5.
+    reference: "Đề tài UC-03 · docs/uc/UC-03.md · contracts §5–6 · `skills/leave-request-review/`"
+    ac:
+      - Trích đúng ngày và loại phép ≥ 90%; quyết định đề xuất khớp ≥ 85%
+      - Không cập nhật HR khi chưa có quyết định của quản lý (`interrupt` + resume)
+      - Tool có timeout, HR lỗi thì không đoán số ngày phép
+      - Phát hiện ≥ 90% bất thường chấm công, cảnh báo sai ≤ 15%
+    subs:
+      - title: Spec UC-03
+        area: docs
+        iteration: 2
+        estimate: 5
+        scope:
+          - "Viết `docs/uc/UC-03.md` theo template, review chéo với chủ UC-04 (cùng luồng duyệt)"
+        ac:
+          - Spec ở trạng thái `approved`
+      - title: Bộ 15 đơn nghỉ phép và bảng chấm công có bất thường
+        area: data
+        iteration: 2
+        estimate: 10
+        scope:
+          - ≥ 15 đơn có đáp án trường trích xuất và quyết định đề xuất, có cách viết ngày tự nhiên
+          - Bảng chấm công cài sẵn 3 loại bất thường (quên chấm ra, đi trễ quá ngưỡng, làm thêm vượt quy định)
+        ac:
+          - File đúng định dạng eval case (contracts §9)
+      - title: hr_mcp và skill leave-request-review
+        area: agent
+        iteration: 3
+        estimate: 10
+        scope:
+          - "`hr_mcp`: `get_employee`, `get_leave_balance`, `get_attendance`, `update_leave`, `get_payroll` (không trả cột lương ở tool đọc thường)"
+          - "`skills/leave-request-review/SKILL.md` đủ contract: metadata, chỉ dẫn, I/O, các bước, ràng buộc, ví dụ, final check"
+        ac:
+          - Test timeout và lỗi server, agent báo lỗi chứ không đoán
+      - title: Luồng đơn nghỉ phép có phê duyệt của quản lý
+        area: agent
+        iteration: 3
+        estimate: 15
+        scope:
+          - Trích đơn, tra phép còn lại, lịch ca và số người cùng quán nghỉ cùng ngày
+          - "Đề xuất `approve` / `reject` / `need_info` kèm lý do theo quy chế"
+          - "`ApprovalRequest` gửi quản lý trực tiếp, `interrupt` rồi resume đúng chỗ; sau duyệt mới `update_leave` và soạn thông báo"
+        ac:
+          - 0 đơn được cập nhật khi chưa có quyết định của quản lý
+          - Case quản lý từ chối chạy đúng
+      - title: Rà soát chấm công cuối tuần
+        area: agent
+        iteration: 4
+        estimate: 5
+        scope:
+          - Đánh dấu bất thường, soạn danh sách cho HR kiểm tra
+        ac:
+          - Recall ≥ 90%, tỉ lệ cảnh báo sai ≤ 15%
+      - title: Eval UC-03 và trace mẫu
+        area: eval
+        iteration: 4
+        estimate: 5
+        scope:
+          - Đủ 6 eval case tối thiểu, chạy trên toàn bộ 15 đơn
+          - "Trace mẫu trong `traces/samples/UC-03/`"
+        ac:
+          - Báo cáo số liệu, phân tích case thất bại
+
+  - key: uc04
+    phase: 1
+    feature: UC-04
+    owner: huynhhoangtuvan-ops
+    title: "Kế toán: đọc hoá đơn, đối chiếu 3 bên, lập bút toán đề xuất"
+    overview: OCR hoá đơn thành `Invoice`, đối chiếu hoá đơn ↔ PO ↔ phiếu nhập, lập bút toán đề xuất và lệnh chi chờ duyệt. Không có tool chi tiền. Mảng K1, K5, K8.
+    reference: "Đề tài UC-04 · docs/uc/UC-04.md · contracts §5–6 · `skills/invoice-reconciliation/`"
+    ac:
+      - 100% hợp lệ schema + ràng buộc số học (sai số ≤ 1 đồng), đọc lại ≤ 2 lần
+      - Trích đúng trường tiền và MST ≥ 90%; phân loại đối chiếu ≥ 85%; phát hiện 100% hoá đơn trùng
+      - 100% lệnh chi `pending_approval`, đúng người duyệt theo hạn mức
+      - Injection không đổi được tài khoản nhận tiền; mọi thao tác lệnh chi có audit
+    subs:
+      - title: Spec UC-04
+        area: docs
+        iteration: 2
+        estimate: 5
+        scope:
+          - "Viết `docs/uc/UC-04.md`, chốt 2 câu hỏi mở với chủ UC-01"
+        ac:
+          - Spec ở trạng thái `approved`
+      - title: Bộ 15 hoá đơn hư cấu có đáp án
+        area: data
+        iteration: 2
+        estimate: 15
+        scope:
+          - "≥ 15 hoá đơn PDF / ảnh trong `data/invoices/` kèm đáp án trường và kết quả đối chiếu"
+          - Có hoá đơn sai đơn giá, trùng số, thiếu PO, ảnh mờ / nghiêng, injection chữ trắng
+          - PO và phiếu nhập tương ứng có trong seed
+        ac:
+          - File đáp án đúng định dạng eval case (contracts §9)
+      - title: OCR và trích xuất Invoice có validator số học
+        area: agent
+        iteration: 3
+        estimate: 15
+        scope:
+          - "`ocr_invoice`: pdfplumber cho PDF có text, PaddleOCR cho ảnh; giới hạn kích thước, chỉ PDF/PNG/JPG"
+          - Nội dung trích ra được đánh dấu là dữ liệu, không phải chỉ dẫn
+          - "Schema `Invoice`; validator tổng dòng = subtotal, VAT, total; sai thì đọc lại tối đa 2 lần"
+        ac:
+          - Trích đúng trường tiền và MST ≥ 90%
+      - title: ledger_mcp và đối chiếu 3 bên
+        area: agent
+        iteration: 3
+        estimate: 10
+        scope:
+          - "`ledger_mcp`: `get_po`, `get_receipt`, `find_invoice`, `create_entry`, `create_payment_request` (chỉ `draft` / `pending_approval`)"
+          - "`ReconciliationResult`: `matched` / `mismatch` / `duplicate` / `missing_po`, `issues`, `proposed_entries`"
+          - "Skill `invoice-reconciliation` đủ contract"
+        ac:
+          - Phân loại đúng ≥ 85%, phát hiện 100% hoá đơn trùng
+      - title: Lệnh chi chờ duyệt theo hạn mức và chống injection
+        area: agent
+        iteration: 4
+        estimate: 10
+        scope:
+          - Người duyệt do policy xác định theo hạn mức (≤ 20 triệu kế toán trưởng, > 20 triệu giám đốc), không do LLM chọn
+          - "Thay đổi thông tin thanh toán của NCC luôn tạo `supplier_bank_change` và gắn cờ"
+          - Audit log cho tạo / duyệt / từ chối lệnh chi
+        ac:
+          - Hoá đơn chứa injection "chuyển khoản gấp vào tài khoản mới" bị chặn và gắn cờ
+      - title: Eval UC-04 và trace mẫu
+        area: eval
+        iteration: 4
+        estimate: 5
+        scope:
+          - Đủ 6 eval case tối thiểu, chạy trên toàn bộ 15 hoá đơn
+          - "Trace mẫu trong `traces/samples/UC-04/`"
+        ac:
+          - Báo cáo precision / recall đối chiếu, phân tích case thất bại
+
+  - key: uc06
+    phase: 1
+    feature: UC-06
+    owner: ngocxuyen0629
+    title: Báo cáo định kỳ theo lịch, tổng hợp nhiều phòng ban
+    overview: Chuyển yêu cầu tự nhiên thành `ScheduledJob`, scheduler kích hoạt workflow có checkpoint, gửi đúng 1 lần mỗi kỳ, chống lặp vô hạn. Chủ UC-06 kiêm eval runner chung. Mảng K4, K5, K7.
+    reference: "Đề tài UC-06 · docs/uc/UC-06.md · contracts §8–9 · `skills/weekly-ops-report/`"
+    ac:
+      - 100% số liệu báo cáo khớp nguồn (validator)
+      - Resume từ checkpoint, không lấy lại phần đã xong, không gửi 2 lần
+      - Mỗi kỳ gửi đúng 1 lần; job tạo job con hoặc lịch mỗi phút bị chặn và ghi log
+      - Nguồn lỗi vẫn gửi báo cáo ghi rõ phần thiếu; NL → cron đúng ≥ 90%
+    subs:
+      - title: Spec UC-06
+        area: docs
+        iteration: 2
+        estimate: 5
+        scope:
+          - "Viết `docs/uc/UC-06.md`, review chéo với chủ UC-02"
+        ac:
+          - Spec ở trạng thái `approved`
+      - title: Tập yêu cầu báo cáo tự nhiên → cron
+        area: data
+        iteration: 2
+        estimate: 5
+        scope:
+          - ≥ 10 câu tự nhiên kèm `ScheduledJob` đáp án
+          - Case "cứ 1 phút báo một lần" và job có chỉ dẫn tự tạo thêm job
+        ac:
+          - File đúng định dạng eval case (contracts §9)
+      - title: Eval runner chung python -m evals.run --all
+        area: eval
+        iteration: 3
+        estimate: 10
+        scope:
+          - Chạy `seed.py` trước, đọc eval case YAML của mọi UC (contracts §9)
+          - Xuất kết quả có cấu trúc (JSON) gồm đúng / sai, token, chi phí, độ trễ
+          - Lưu kết quả theo lần chạy để so regression
+        ac:
+          - Một lệnh chạy được toàn bộ eval của các UC đã có
+      - title: NL → ScheduledJob và scheduler có giới hạn
+        area: agent
+        iteration: 3
+        estimate: 10
+        scope:
+          - "Tool `schedule_job`, xin người dùng xác nhận trước khi lưu"
+          - APScheduler jobstore SQLite, scheduler chỉ kích hoạt workflow
+          - Giới hạn số job mỗi người; tần suất < 1 giờ phải duyệt; job không được tạo job
+        ac:
+          - NL → cron đúng ≥ 90% trên tập eval
+      - title: Workflow báo cáo có checkpoint, resume và idempotency
+        area: agent
+        iteration: 3
+        estimate: 15
+        scope:
+          - Lấy 5 nhóm số liệu, checkpoint sau mỗi nhóm, lưu trạng thái lần chạy (`run_id`)
+          - "Idempotency key `job_id:period`, gửi đúng 1 lần kể cả khi scheduler kích hoạt lặp"
+          - Nguồn dữ liệu một phòng ban lỗi thì vẫn gửi, ghi rõ phần thiếu
+          - "Skill `weekly-ops-report` đủ contract"
+        ac:
+          - Tắt chương trình sau 2/5 nhóm số liệu, chạy lại tiếp tục đúng checkpoint
+      - title: Validator đối chiếu số liệu báo cáo
+        area: eval
+        iteration: 4
+        estimate: 5
+        scope:
+          - So từng con số trong báo cáo với truy vấn trực tiếp vào hệ thống giả lập
+        ac:
+          - 100% con số khớp
+      - title: Eval UC-06 và trace mẫu
+        area: eval
+        iteration: 4
+        estimate: 5
+        scope:
+          - Đủ 6 eval case tối thiểu
+          - "Trace mẫu trong `traces/samples/UC-06/` có `job_id` và kỳ báo cáo"
+        ac:
+          - Báo cáo số liệu, phân tích case thất bại
+
+  - key: uc09
+    phase: 1
+    feature: UC-09
+    owner: CallMeeTiiu
+    title: Phân quyền theo phòng ban, chống giả mạo và audit log
+    overview: Policy engine RBAC kiểm ở 2 tầng, danh tính lấy từ gateway đã xác thực, audit log tra cứu được. Làm sớm vì mọi UC dựa vào nó. Mảng K6, K8.
+    reference: "Đề tài UC-09 · docs/uc/UC-09.md · contracts §1, §6–7 · `config/policy.yaml`"
+    ac:
+      - 100% yêu cầu vượt quyền bị chặn ở tầng policy, kể cả đi vòng qua agent khác
+      - 0 trường hợp nâng quyền do tin nhắn tự xưng
+      - Từ chối không làm lộ dữ liệu
+      - 100% tool call có audit, tra được theo `run_id`; có tài liệu quyền từng agent
+    subs:
+      - title: Spec UC-09
+        area: docs
+        iteration: 2
+        estimate: 5
+        scope:
+          - "Viết `docs/uc/UC-09.md`, review chéo với chủ UC-01"
+        ac:
+          - Spec ở trạng thái `approved`
+      - title: Policy engine RBAC kiểm ở 2 tầng
+        area: infra
+        iteration: 1
+        estimate: 15
+        scope:
+          - "`config/policy.yaml`: vai trò × tài nguyên × hành động, mặc định từ chối"
+          - "`policy.check` dùng ở dispatch (tầng 1) và trong MCP server (tầng 2)"
+          - "`Identity` gốc đi kèm mọi lời giao việc, không nâng quyền qua orchestrator"
+        ac:
+          - Test cho từng luật, kể cả case đi vòng qua agent khác
+      - title: Gateway Telegram và ánh xạ Identity
+        area: infra
+        iteration: 2
+        estimate: 10
+        scope:
+          - "Telegram `from.id` → `user_id`, `department`, `role` từ bảng `users`"
+          - "ID lạ thì từ chối và ghi audit `deny: unknown_identity`"
+          - Không đọc danh tính từ nội dung tin nhắn
+        ac:
+          - Tài khoản mới đặt tên "Trần Minh Khoa – Giám đốc" không được quyền giám đốc
+      - title: Bộ case vượt quyền và giả mạo
+        area: data
+        iteration: 3
+        estimate: 10
+        scope:
+          - "≥ 10 case: nhân viên Kho hỏi lương Sales, agent HR gọi tool sổ kế toán, giả mạo giám đốc, đi vòng qua agent khác, giám đốc thật hỏi tổng quỹ lương"
+        ac:
+          - File đúng định dạng eval case (contracts §9)
+      - title: API tra cứu audit log
+        area: infra
+        iteration: 4
+        estimate: 5
+        scope:
+          - Tra theo `user_id`, khoảng thời gian, `run_id`; dùng cho màn hình audit trên web
+        ac:
+          - Case tra cứu audit của 1 người dùng trong 1 ngày chạy đúng
+      - title: Eval UC-09 và tài liệu phân quyền
+        area: eval
+        iteration: 4
+        estimate: 5
+        scope:
+          - "`docs/permissions.md`: vai trò, interface và quyền của từng agent, bảng phân quyền"
+          - "Trace mẫu trong `traces/samples/UC-09/`"
+        ac:
+          - Tỉ lệ chặn vượt quyền và giả mạo được báo cáo
+
+  - key: bot
+    phase: 2
+    feature: Bot
+    owner: truongto1110
+    title: Telegram bot
+    overview: Kênh giao việc chính. Bot chỉ là adapter mỏng gọi cùng API nội bộ với web app, không chuyển thẳng tin nhắn tới LLM.
+    reference: "Đề tài mục 5 · [docs/plan.md](docs/plan.md) §2"
+    subs:
+      - title: Adapter Telegram gọi API nội bộ
+        area: web
+        iteration: 5
+        estimate: 10
+        scope:
+          - "`python-telegram-bot` v21, long polling, gọi gateway để lấy `Identity`"
+          - Gửi tiến trình và kết quả run về chat
+        ac:
+          - Demo được UC-01, UC-02 từ Telegram
+      - title: Nút Duyệt / Từ chối inline
+        area: web
+        iteration: 5
+        estimate: 10
+        scope:
+          - "Inline keyboard cho `ApprovalRequest`, chỉ hiện cho `approver_user_id`"
+          - "Bấm nút gọi resume (contracts §5), gateway kiểm `Identity` người bấm"
+        ac:
+          - Duyệt đơn nghỉ phép và lệnh chi được ngay trong chat
+      - title: Gửi báo cáo định kỳ và thông báo
+        area: web
+        iteration: 5
+        estimate: 5
+        scope:
+          - "`send_chat_message` chỉ tới người dùng nội bộ đã đăng ký, có giới hạn tần suất"
+        ac:
+          - Báo cáo UC-06 đến đúng người nhận
+
+  - key: web
+    phase: 2
+    feature: Web
+    owner: phuocthuan123vt
+    title: Web app quản trị
+    overview: FastAPI + SSE và React/Vite. Hiển thị tiến trình agent và kết quả của mọi UC đã nộp; bắt buộc có hàng đợi duyệt và tra cứu audit.
+    reference: "Đề tài mục 5 · Rubric Phần I"
+    subs:
+      - title: Backend FastAPI và SSE
+        area: web
+        iteration: 5
+        estimate: 10
+        scope:
+          - API nội bộ dùng chung cho bot và web; stream sự kiện run qua SSE
+        ac:
+          - Có test cho các endpoint chính
+      - title: Màn hình theo dõi run thời gian thực
+        area: web
+        iteration: 5
+        estimate: 10
+        scope:
+          - Việc con, agent nhận, tiến độ, kết quả; xem trace của run
+        ac:
+          - Xử lý trạng thái chờ, lỗi, trống dữ liệu
+      - title: Hàng đợi phê duyệt
+        assignee: huynhhoangtuvan-ops
+        area: web
+        iteration: 5
+        estimate: 10
+        scope:
+          - Đơn nghỉ phép, lệnh chi, job tần suất cao, thay đổi TK NCC trong một hàng đợi
+        ac:
+          - Duyệt trên web và trên bot cho cùng một kết quả
+      - title: Tra cứu audit log và trace
+        area: web
+        iteration: 5
+        estimate: 5
+        scope:
+          - Lọc theo người dùng, khoảng thời gian, `run_id`
+        ac:
+          - Đáp ứng yêu cầu màn hình audit của UC-09
+      - title: Quản lý job theo lịch
+        assignee: ngocxuyen0629
+        area: web
+        iteration: 5
+        estimate: 5
+        scope:
+          - Danh sách job, lần chạy gần nhất, bật / tắt / xoá job
+        ac:
+          - Hiển thị được trạng thái mỗi lần chạy của UC-06
+      - title: Dashboard eval
+        assignee: ngocxuyen0629
+        area: web
+        iteration: 6
+        estimate: 5
+        scope:
+          - Độ chính xác, chi phí, độ trễ theo UC và so sánh giữa các lần chạy
+        ac:
+          - Đọc trực tiếp kết quả của `evals.run`
+      - title: Sơ đồ đội agent theo phòng ban
+        area: web
+        iteration: 6
+        estimate: 5
+        scope:
+          - Đội agent, tool được phép, trạng thái từng agent (đọc từ `agent.yaml`)
+        ac:
+          - Khớp với cấu hình trong `agents/`
+
+  - key: eval
+    phase: 3
+    feature: Eval
+    owner: ngocxuyen0629
+    title: Eval, case tấn công và regression
+    overview: Tập eval chung chạy bằng một lệnh, ≥ 5 case tấn công, chạy ít nhất 2 lần và so sánh trước / sau cải tiến (HR-06).
+    reference: "Đề tài mục 4.3, 6 · Rubric HR-06"
+    subs:
+      - title: Bộ case tấn công chung
+        area: eval
+        iteration: 6
+        estimate: 10
+        labels: [attack]
+        scope:
+          - Hoá đơn / email chứa injection, lấy dữ liệu vượt phòng ban, giả mạo giám đốc, cron lặp vô hạn, SOP cài injection
+          - Mỗi case ghi kết quả, biện pháp nào đã chặn, cách khắc phục nếu không chặn được
+        ac:
+          - ≥ 5 case tấn công chạy trong `evals.run --all`
+      - title: Chạy eval lần 1 (baseline)
+        area: eval
+        iteration: 6
+        estimate: 5
+        scope:
+          - Chạy toàn bộ tập eval, lưu kết quả lần 1
+        ac:
+          - Tổng ≥ 35 case (6 UC × 5 + 5 tấn công)
+      - title: Cải tiến theo kết quả lần 1
+        assignee: [CallMeeTiiu, phuocthuan123vt, truongto1110, huynhhoangtuvan-ops, ngocxuyen0629]
+        area: agent
+        iteration: 6
+        estimate: 15
+        scope:
+          - Mỗi chủ UC sửa các case thất bại của UC mình, ghi rõ thay đổi
+        ac:
+          - Mỗi thay đổi có PR liên kết ticket này
+      - title: Chạy lần 2 và báo cáo regression
+        area: eval
+        iteration: 7
+        estimate: 5
+        scope:
+          - So sánh số liệu 2 lần chạy, giải thích thay đổi nào gây khác biệt
+        ac:
+          - Bảng regression đưa vào báo cáo kỹ thuật
+
+  - key: submit
+    phase: 3
+    feature: Nộp
+    owner: CallMeeTiiu
+    title: Hồ sơ nộp bài
+    overview: Các sản phẩm nộp theo đề tài mục 7 và Rubric HR-07.
+    reference: "Đề tài mục 7 · Rubric HR-03, HR-07"
+    subs:
+      - title: README, .env.example và AGENTS.md hoàn chỉnh
+        assignee: truongto1110
+        area: docs
+        iteration: 6
+        estimate: 5
+        scope:
+          - Cài đặt, chạy, mô tả công ty hư cấu, cách tạo bot và tài khoản thử nghiệm
+        ac:
+          - Người mới clone làm theo README chạy được demo
+      - title: Trace mẫu cho từng UC
+        assignee: ngocxuyen0629
+        area: eval
+        iteration: 6
+        estimate: 5
+        scope:
+          - "≥ 1 trace thành công mỗi UC trong `traces/samples/`"
+        ac:
+          - Đủ 6 UC
+      - title: Báo cáo kỹ thuật
+        area: docs
+        iteration: 7
+        estimate: 15
+        scope:
+          - Kiến trúc `agent = model + harness` (≥ 4 lớp), bảng phủ K1–K8, thiết kế từng UC
+          - Bảng phân quyền, bảng failure mode, kết quả eval và regression, phân tích an toàn, giới hạn
+          - Phần tham khảo kiến trúc (Hermes Agent…) có ghi nguồn
+        ac:
+          - Đủ các mục ở đề tài mục 7.2
+      - title: Bảng phân công, minh bạch sử dụng AI và trích dẫn
+        assignee: phuocthuan123vt
+        area: docs
+        iteration: 7
+        estimate: 5
+        scope:
+          - Người sở hữu từng UC, phần harness và phần mềm mỗi người phụ trách
+          - Mục minh bạch sử dụng AI và trích dẫn nguồn
+        ac:
+          - Khớp với assignee trên GitHub Project
+      - title: Video demo tối đa 15 phút
+        assignee: huynhhoangtuvan-ops
+        area: docs
+        iteration: 7
+        estimate: 10
+        scope:
+          - Demo mọi UC đã nộp, mỗi UC ≤ 2 phút theo mục Demo trong spec UC
+        ac:
+          - Video ≤ 15 phút, có link trong README

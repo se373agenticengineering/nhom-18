@@ -70,6 +70,10 @@ class Tracer:
         self._path: Path | None = None
 
     @property
+    def user_id(self) -> str | None:
+        return self._ctx["user_id"]
+
+    @property
     def path(self) -> Path:
         if self._path is None:
             day = datetime.now(timezone.utc).strftime("%Y-%m-%d")

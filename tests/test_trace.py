@@ -7,7 +7,7 @@ from opsagent.core.trace import Tracer, read_trace
 
 def test_span_ghi_mot_dong_va_tra_theo_run_id(tmp_path):
     t = Tracer("run1", root=tmp_path, user_id="emp_017", role="staff", department="ops")
-    with t.span("tool", "inventory.get_stock", agent="ops", input={"sku": "A1"}) as s:
+    with t.timed("tool", "inventory.get_stock", agent="ops", input={"sku": "A1"}) as s:
         s.set_output({"qty": 3})
         s.set_usage(10, 5, 0.001)
 
@@ -23,8 +23,8 @@ def test_span_ghi_mot_dong_va_tra_theo_run_id(tmp_path):
 
 def test_span_long_nhau_co_parent_va_sap_theo_thoi_gian(tmp_path):
     t = Tracer("run2", root=tmp_path)
-    with t.span("node", "classify") as outer:
-        with t.span("llm", "call") as inner:
+    with t.timed("node", "classify") as outer:
+        with t.timed("llm", "call") as inner:
             pass
     spans = read_trace("run2", tmp_path)
     assert [s["name"] for s in spans] == ["classify", "call"]
@@ -36,7 +36,7 @@ def test_span_long_nhau_co_parent_va_sap_theo_thoi_gian(tmp_path):
 def test_loi_van_duoc_ghi_roi_nem_lai(tmp_path):
     t = Tracer("run3", root=tmp_path)
     with pytest.raises(RuntimeError):
-        with t.span("tool", "boom"):
+        with t.timed("tool", "boom"):
             raise RuntimeError("hỏng")
     (r,) = read_trace("run3", tmp_path)
     assert "RuntimeError: hỏng" in r["output"]["error"]
@@ -44,5 +44,16 @@ def test_loi_van_duoc_ghi_roi_nem_lai(tmp_path):
 
 def test_kind_la_phai_hop_le(tmp_path):
     with pytest.raises(ValueError):
-        with Tracer("run4", root=tmp_path).span("bat-ky", "x"):
+        with Tracer("run4", root=tmp_path).timed("bat-ky", "x"):
             pass
+
+
+def test_span_goi_thuong_khop_protocol_cua_agent_loop(tmp_path):
+    t = Tracer(root=tmp_path)
+    t.span(run_id="loop1", span_id="s1", agent="hr", kind="node", name="step",
+           step=2, stop_reason="done", input={"q": 1}, output={"a": 2}, duration_ms=5)
+    t.span(run_id="loop1", kind="tool", name="hr.get")
+    a, b = read_trace("loop1", tmp_path)
+    assert a["span_id"] == "s1" and a["step"] == 2 and a["stop_reason"] == "done"
+    assert b["span_id"] and b["parent_span_id"] is None and "ts" in b
+    assert read_trace(t.run_id, tmp_path) == []  # run_id trong record thắng run_id của tracer

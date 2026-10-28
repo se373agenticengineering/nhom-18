@@ -44,7 +44,7 @@ def traced_tool_call(
         reason=reason,
         path=audit_path,
     )
-    with tracer.span(kind, tool, agent=agent, input=input) as span:
+    with tracer.timed(kind, tool, agent=agent, input=input) as span:
         if decision != "allow":
             span.set_output({"denied": reason})
             raise ToolDenied(reason or f"{tool} bị từ chối")

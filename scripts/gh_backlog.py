@@ -166,13 +166,15 @@ def managed_labels(features: list[dict]) -> dict[str, tuple[str, str]]:
 
 
 def ensure_labels(repo: str, features: list[dict], dry: bool) -> None:
-    have = {lb["name"] for lb in json.loads(gh("label", "list", "-R", repo, "--limit", "200", "--json", "name", retry=True))}
+    listed = gh("label", "list", "-R", repo, "--limit", "200", "--json", "name", retry=True)
+    have = {lb["name"] for lb in json.loads(listed)}
     for name, (color, desc) in managed_labels(features).items():
         if name in have:
             continue
         print(f"label      + {name}")
         if not dry:
-            gh("label", "create", name, "-R", repo, "--color", color, "--description", desc, "--force", retry=True)  # --force: ghi đè, chạy lại an toàn
+            # --force: ghi đè, chạy lại an toàn
+            gh("label", "create", name, "-R", repo, "--color", color, "--description", desc, "--force", retry=True)
 
 
 def ensure_milestones(repo: str, cfg: dict, dry: bool) -> None:
@@ -241,7 +243,10 @@ def ensure_fields(cfg: dict, dry: bool) -> tuple[str, dict]:
         if missing:
             print(f"field      ~ {name} thêm option {', '.join(missing)}")
             if not dry:
-                keep = [{"name": c["name"], "color": c["color"], "description": c["description"] or ""} for c in current]
+                keep = [
+                    {"name": c["name"], "color": c["color"], "description": c["description"] or ""}
+                    for c in current
+                ]
                 graphql(UPDATE_FIELD, f=fields[name]["id"],
                         o=keep + [{"name": o, "color": "GRAY", "description": ""} for o in missing])
 
@@ -367,7 +372,7 @@ def ensure_sub_issues(repo: str, parent: int, children: list[dict]) -> None:
             current.append(c)
     if [c["number"] for c in current] == [c["number"] for c in children]:
         return
-    for prev, c in zip(children, children[1:]):
+    for prev, c in zip(children, children[1:], strict=False):
         gh("api", "-X", "PATCH", f"{url}/priority", "-F", f"sub_issue_id={c['id']}", "-F", f"after_id={prev['id']}",
            retry=True)
 

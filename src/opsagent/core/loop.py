@@ -197,7 +197,8 @@ class LoopConfig(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-_FIX_HINT = "Chỉ dùng số liệu có trong kết quả tool; thiếu dữ liệu thì gọi tool hoặc nói rõ là chưa có."
+# Chuỗi gửi cho model viết tiếng Anh để tiết kiệm token; chuỗi gửi cho người dùng (handoff) giữ tiếng Việt.
+_FIX_HINT = "Only use figures that appear in tool results; if data is missing, call a tool or say it is not available."
 
 
 class _Stop(Exception):
@@ -238,7 +239,7 @@ class AgentLoop:
         """Ràng buộc đặt ở chỗ cố định ngay sau system prompt, không trôi theo lịch sử."""
         head = self.cfg.system_prompt
         if state.constraints:
-            head += f"\n\nRàng buộc của yêu cầu (phải thoả trước khi trả lời): {state.constraints}"
+            head += f"\n\nRequest constraints (must hold before answering): {state.constraints}"
         return [Message(role="system", content=head.strip()), *state.messages]
 
     def _tool_schemas(self) -> list[dict[str, Any]]:
@@ -254,15 +255,15 @@ class AgentLoop:
         spec = self.registry.get(call.name) if call.name in self.cfg.allowed_tools else None
         if spec is None:
             allowed = ", ".join(sorted(self.cfg.allowed_tools))
-            return blocked("denied", f"Tool '{call.name}' không có trong allowlist. Chỉ được gọi: {allowed}")
+            return blocked("denied", f"Tool '{call.name}' is not in the allowlist. Allowed tools: {allowed}")
         if "identity" in call.args:
-            return blocked("invalid_param", "Không truyền 'identity'; harness tự gắn danh tính người gọi.")
+            return blocked("invalid_param", "Do not pass 'identity'; the harness attaches the caller identity.")
         if spec.args_model is not None:
             try:
                 spec.args_model.model_validate(call.args)
             except ValidationError as e:
                 errs = "; ".join(f"{'.'.join(map(str, x['loc']))}: {x['msg']}" for x in e.errors())
-                return blocked("invalid_param", f"Tham số sai: {errs}")
+                return blocked("invalid_param", f"Invalid arguments: {errs}")
         # check 0: quyền / cần người duyệt — chạy TRƯỚC khi thực thi
         reason = "tool yêu cầu người duyệt" if spec.requires_approval else None
         if reason is None and self.needs_approval is not None:
@@ -283,18 +284,18 @@ class AgentLoop:
 
     def _check_answer(self, answer: str, state: LoopState) -> list[str]:
         if not answer.strip():
-            return ["câu trả lời rỗng"]
+            return ["empty answer"]
         issues: list[str] = []
         sources = [state.task, state.constraints, *state.results(status=None)]
         bad = unsourced_claims(answer, sources)
         if bad:
-            issues.append("không có nguồn trong kết quả tool: " + ", ".join(f"'{c.text}'" for c in bad))
+            issues.append("not found in any tool result: " + ", ".join(f"'{c.text}'" for c in bad))
         if self.check_constraints is not None:
-            issues += [f"vi phạm ràng buộc: {v}" for v in self.check_constraints(answer, state)]
+            issues += [f"constraint violated: {v}" for v in self.check_constraints(answer, state)]
         if not issues and self.done is not None:
             verdict = self.done(state, answer)
             if verdict is not True:
-                issues.append(f"chưa đạt tiêu chí hoàn thành: {verdict or 'predicate trả False'}")
+                issues.append(f"completion criteria not met: {verdict or 'predicate returned False'}")
         return issues
 
     # -- vòng lặp chính -------------------------------------------------------
@@ -376,7 +377,7 @@ class AgentLoop:
                     state.messages.append(
                         Message(
                             role="user",
-                            content=f"[harness] Câu trả lời bị chặn: {'; '.join(issues)}. {_FIX_HINT}",
+                            content=f"[harness] Answer rejected:{'; '.join(issues)}. {_FIX_HINT}",
                         )
                     )
 

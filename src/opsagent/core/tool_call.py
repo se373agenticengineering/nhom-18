@@ -3,13 +3,16 @@
 Tool registry bọc lời gọi tool bằng `traced_tool_call`; quyết định allow / deny do policy
 đưa ra trước đó. Dòng audit ghi ngay lúc vào (quyết định đã có, kể cả khi tool sau đó lỗi);
 dòng trace ghi lúc kết thúc để có thời gian chạy và kết quả.
+Audit đi trước có chủ ý: quyết định phải có dấu vết ngay cả khi tiến trình chết giữa chừng;
+ngược lại, trace ghi lỗi vẫn nằm trong `finally` nên không mất khi tool ném exception.
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 
 from opsagent.core.trace import Span, Tracer
 from opsagent.policy import audit

@@ -3,6 +3,11 @@
 Chỉ module này được ghi `audit/audit.jsonl`; agent không có đường ghi trực tiếp.
 `hash = sha256(prev_hash + dòng hiện tại)`, dòng hiện tại là JSON chuẩn hoá (khoá sắp xếp)
 của bản ghi không gồm `hash`. Thư mục đổi được qua `OPSAGENT_AUDIT_DIR`.
+
+Ghi an toàn giữa nhiều tiến trình nhờ khoá file `audit.jsonl.lock`. File `audit.jsonl.head` lưu
+số dòng và hash cuối để `verify` phát hiện việc cắt bớt dòng ở cuối (chuỗi hash một mình không
+thấy được). Người sửa cả hai file cùng lúc thì vẫn qua mặt được; muốn chặn hẳn cần lưu head
+ở nơi agent không ghi tới.
 """
 
 from __future__ import annotations
@@ -11,8 +16,11 @@ import hashlib
 import json
 import os
 import threading
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -35,15 +43,76 @@ def compute_hash(record: dict[str, Any]) -> str:
     return hashlib.sha256((record["prev_hash"] + _canonical(record)).encode("utf-8")).hexdigest()
 
 
+_TAIL_BYTES = 64 * 1024
+
+
+def _head_path(path: Path) -> Path:
+    return path.with_name(path.name + ".head")
+
+
+@contextmanager
+def _file_lock(path: Path) -> Iterator[None]:
+    """Khoá loại trừ giữa các luồng và các tiến trình."""
+    with _lock:
+        with path.with_name(path.name + ".lock").open("a+b") as f:
+            if os.name == "nt":
+                import msvcrt
+
+                while True:
+                    try:
+                        f.seek(0)
+                        msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+                        break
+                    except OSError:
+                        time.sleep(0.01)
+            else:
+                import fcntl
+
+                fcntl.flock(f, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                if os.name == "nt":
+                    f.seek(0)
+                    msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+                else:
+                    fcntl.flock(f, fcntl.LOCK_UN)
+
+
+def _last_line(path: Path) -> str:
+    """Dòng cuối không rỗng; chỉ đọc đuôi file, quét cả file khi dòng dài hơn đuôi."""
+    size = path.stat().st_size
+    with path.open("rb") as f:
+        f.seek(max(0, size - _TAIL_BYTES))
+        lines = [x for x in f.read().splitlines() if x.strip()]
+        if len(lines) < 2 and size > _TAIL_BYTES:
+            f.seek(0)
+            lines = [x for x in f.read().splitlines() if x.strip()]
+    return lines[-1].decode("utf-8") if lines else ""
+
+
 def _last_hash(path: Path) -> str:
     if not path.exists():
         return GENESIS_HASH
-    last = ""
-    with path.open(encoding="utf-8") as f:
-        for line in f:
-            if line.strip():
-                last = line
+    last = _last_line(path)
     return json.loads(last)["hash"] if last else GENESIS_HASH
+
+
+def _count_lines(path: Path) -> int:
+    if not path.exists():
+        return 0
+    with path.open(encoding="utf-8") as f:
+        return sum(1 for line in f if line.strip())
+
+
+def _read_head(path: Path) -> dict[str, Any] | None:
+    head = _head_path(path)
+    if not head.exists():
+        return None
+    try:
+        return json.loads(head.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return {"lines": -1, "hash": ""}
 
 
 def append(
@@ -63,9 +132,11 @@ def append(
         raise ValueError(f"decision không hợp lệ: {decision!r}, chọn một trong {DECISIONS}")
     target = Path(path) if path is not None else audit_path()
     target.parent.mkdir(parents=True, exist_ok=True)
-    with _lock:
+    with _file_lock(target):
+        head = _read_head(target)
+        count = head["lines"] if head and head["lines"] >= 0 else _count_lines(target)
         record: dict[str, Any] = {
-            "ts": datetime.now(timezone.utc).isoformat(),
+            "ts": datetime.now(UTC).isoformat(),
             "run_id": run_id,
             "user_id": user_id,
             "agent": agent,
@@ -79,6 +150,9 @@ def append(
         record["hash"] = compute_hash(record)
         with target.open("a", encoding="utf-8") as f:
             f.write(json.dumps(record, ensure_ascii=False) + "\n")
+        _head_path(target).write_text(
+            json.dumps({"lines": count + 1, "hash": record["hash"]}), encoding="utf-8"
+        )
     return record
 
 
@@ -93,7 +167,10 @@ class VerifyResult:
 def verify(path: Path | str | None = None) -> VerifyResult:
     """Duyệt cả chuỗi; dừng ở dòng đầu tiên sai hash hoặc không nối với dòng trước."""
     target = Path(path) if path is not None else audit_path()
+    head = _read_head(target)
     if not target.exists():
+        if head and head["lines"] > 0:
+            return VerifyResult(False, 0, 1, "audit.jsonl bị xoá nhưng audit.jsonl.head còn ghi nhận dòng")
         return VerifyResult(ok=True, lines=0)
     prev = GENESIS_HASH
     count = 0
@@ -112,4 +189,8 @@ def verify(path: Path | str | None = None) -> VerifyResult:
             if compute_hash(record) != stored:
                 return VerifyResult(False, count, n, "hash không khớp nội dung (dòng bị sửa)")
             prev = stored
+    if head and (head["lines"] != count or head["hash"] != (prev if count else "")):
+        if head["lines"] > count:
+            return VerifyResult(False, count, count + 1, "file bị cắt bớt dòng ở cuối (ngắn hơn audit.jsonl.head)")
+        return VerifyResult(False, count, count, "audit.jsonl.head không khớp dòng cuối")
     return VerifyResult(ok=True, lines=count)

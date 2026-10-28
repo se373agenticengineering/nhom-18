@@ -21,26 +21,38 @@ def _short(value, limit: int = 100) -> str:
 
 
 def format_trace(records: list[dict]) -> str:
-    """Mỗi span một dòng, thụt lề theo cấp cha-con; span cấp 1 đánh số vòng."""
-    by_id = {r["span_id"] for r in records}
+    """Mỗi span một dòng, thụt lề theo cấp cha-con.
+
+    Nhóm theo vòng: dùng trường `step` do agent loop ghi; trace không có `step` thì mỗi span
+    gốc (không có cha) mở một vòng mới.
+    """
+    has_step = any(r.get("step") is not None for r in records)
+    ids = {r["span_id"] for r in records}
     depth: dict[str, int] = {}
     lines: list[str] = []
-    turn = 0
+    turn, last_step = 0, object()
     for r in records:
         parent = r["parent_span_id"]
         d = depth[parent] + 1 if parent in depth else 0
         depth[r["span_id"]] = d
-        if d == 0 and parent not in by_id:
+        if has_step:
+            step = r.get("step")
+            if step is not None and step != last_step:
+                last_step = step
+                lines.append(f"── vòng {step} " + "─" * 40)
+        elif d == 0 and parent not in ids:
             turn += 1
             lines.append(f"── vòng {turn} " + "─" * 40)
-        head = f"{'  ' * d}[{r['kind']}] {r['name']}"
-        meta = [f"{r['duration_ms']}ms"]
+        head = f"{'  ' * d}[{r.get('kind')}] {r.get('name')}"
+        meta = [f"{r.get('duration_ms', 0)}ms"]
         if r.get("agent"):
             meta.append(f"agent={r['agent']}")
         if r.get("tokens_in") is not None:
-            meta.append(f"tok={r['tokens_in']}/{r['tokens_out']}")
+            meta.append(f"tok={r['tokens_in']}/{r.get('tokens_out')}")
         if r.get("cost_usd") is not None:
             meta.append(f"${r['cost_usd']}")
+        if r.get("stop_reason"):
+            meta.append(f"stop={r['stop_reason']}")
         lines.append(f"{head}  ({', '.join(meta)})")
         pad = "  " * d + "    "
         if r.get("input") is not None:

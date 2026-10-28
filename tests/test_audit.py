@@ -69,3 +69,54 @@ def test_duong_dan_mac_dinh_theo_bien_moi_truong(tmp_path, monkeypatch):
                  action="read", decision="deny", reason="unknown_identity")
     assert (tmp_path / "d" / "audit.jsonl").exists()
     assert audit.verify().ok
+
+
+def test_cat_bot_dong_cuoi_bi_phat_hien(tmp_path):
+    p = tmp_path / "audit.jsonl"
+    _write(p)
+    lines = p.read_text(encoding="utf-8").splitlines()
+    p.write_text("\n".join(lines[:2]) + "\n", encoding="utf-8")  # chuỗi hash còn nối đúng
+    res = audit.verify(p)
+    assert not res.ok and "cắt bớt" in res.error and res.bad_line == 3
+
+
+def test_xoa_ca_file_bi_phat_hien(tmp_path):
+    p = tmp_path / "audit.jsonl"
+    _write(p)
+    p.unlink()
+    assert not audit.verify(p).ok
+
+
+def test_ghi_tiep_sau_khi_verify_va_file_dai(tmp_path):
+    p = tmp_path / "audit.jsonl"
+    audit.append(run_id="r", user_id="u", agent="a", tool="t", resource="x", action="read",
+                 decision="allow", reason="x" * 200_000, path=p)  # dòng dài hơn đuôi đọc
+    audit.append(run_id="r", user_id="u", agent="a", tool="t", resource="x", action="read",
+                 decision="allow", path=p)
+    assert audit.verify(p) == audit.VerifyResult(ok=True, lines=2)
+
+
+def test_nhieu_tien_trinh_ghi_cung_luc_khong_dut_chuoi(tmp_path):
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    src = str(Path(audit.__file__).resolve().parents[2])
+    code = (
+        "import sys; sys.path.insert(0, sys.argv[1]);"
+        "from opsagent.policy import audit;"
+        "[audit.append(run_id='r', user_id='u', agent='a', tool='t', resource='x',"
+        " action='read', decision='allow', path=sys.argv[2]) for _ in range(25)]"
+    )
+    p = tmp_path / "audit.jsonl"
+    procs = [
+        subprocess.Popen(
+            [sys.executable, "-c", code, src, str(p)],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+        )
+        for _ in range(4)
+    ]
+    assert all(pr.wait() == 0 for pr in procs)
+    assert audit.verify(p) == audit.VerifyResult(ok=True, lines=100)

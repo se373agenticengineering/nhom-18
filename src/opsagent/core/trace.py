@@ -10,10 +10,11 @@ import json
 import os
 import time
 import uuid
+from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 
 KINDS = ("node", "llm", "tool", "mcp", "skill", "policy", "approval", "error")
 
@@ -74,7 +75,7 @@ class Tracer:
         return self._ctx["user_id"]
 
     def path_for(self, run_id: str | None = None, ts: str | None = None) -> Path:
-        day = (ts or datetime.now(timezone.utc).isoformat())[:10]
+        day = (ts or datetime.now(UTC).isoformat())[:10]
         return self.root / day / f"{run_id or self.run_id}.jsonl"
 
     @property
@@ -93,7 +94,7 @@ class Tracer:
         if kind is not None and kind not in KINDS:
             raise ValueError(f"kind không hợp lệ: {kind!r}, chọn một trong {KINDS}")
         full: dict[str, Any] = {
-            "ts": datetime.now(timezone.utc).isoformat(),
+            "ts": datetime.now(UTC).isoformat(),
             "run_id": self.run_id,
             "span_id": new_id(),
             "parent_span_id": None,
@@ -114,7 +115,7 @@ class Tracer:
     ) -> Iterator[Span]:
         """Span đo thời gian: tự gắn `parent_span_id` khi lồng nhau, ghi khi thoát `with`."""
         record: dict[str, Any] = {
-            "ts": datetime.now(timezone.utc).isoformat(),
+            "ts": datetime.now(UTC).isoformat(),
             "span_id": new_id(),
             "parent_span_id": self._stack[-1] if self._stack else None,
             "kind": kind,

@@ -1,20 +1,23 @@
-"""Tạo backlog trên GitHub từ docs/backlog.yaml.
+"""Đồng bộ backlog trên GitHub từ docs/backlog.yaml.
 
-Script tạo label, field của Project, issue cha và sub-issue, gắn quan hệ
-sub-issue, thêm vào Project và điền field (Feature, Area, Iteration,
-Estimate, Start date, Target date). Chạy lại được: issue nào đã có (khớp
-tiêu đề) thì bỏ qua bước tạo, chỉ đồng bộ quan hệ và field.
+Script tạo / cập nhật label, milestone (theo phase của môn), field của Project,
+issue cha và sub-issue, gắn quan hệ và thứ tự sub-issue, thêm vào Project và
+điền field (Feature, Area, Iteration, Estimate, Start date, Target date),
+gán assignee. Chạy lại được: ticket được nhận diện theo (feature, tiêu đề)
+— tiêu đề cũ ghi trong `aka` — nên chỉ cập nhật phần khác đi.
 
-    python scripts/gh_backlog.py --dry-run   # in ra những gì sẽ tạo
-    python scripts/gh_backlog.py             # tạo thật
+    python scripts/gh_backlog.py --dry-run   # in ra những gì sẽ tạo / sửa
+    python scripts/gh_backlog.py             # đồng bộ thật
 
 Cần `gh` đã đăng nhập với scope `repo` và `project`.
+Field Status của Project không bị đụng tới.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 import time
@@ -38,8 +41,7 @@ STATUS_OPTIONS = [
     ("In review", "PURPLE", "Đã mở PR, chờ review"),
     ("Done", "GREEN", "Đã merge / hoàn thành"),
 ]
-
-
+TITLE_RE = re.compile(r"^\[Phase [\d-]+\]\[(?P<feature>[^\]]+)\](?P<sub>\[Sub-issue [A-Z]\])? (?P<title>.+)$")
 TRANSIENT = ("dial tcp", "timeout", "connection", "502", "503", "504")
 
 
@@ -72,7 +74,10 @@ def graphql(query: str, **variables) -> dict:
 
 def load_backlog() -> dict:
     cfg = yaml.safe_load(BACKLOG.read_text(encoding="utf-8"))
-    cfg["iterations"] = {int(k): date.fromisoformat(v) for k, v in cfg["iterations"].items()}
+    cfg["weeks"] = {
+        int(k): (date.fromisoformat(v["start"]), int(v["days"])) for k, v in cfg["weeks"].items()
+    }
+    cfg["milestones"] = {int(k): v for k, v in cfg["milestones"].items()}
     return cfg
 
 
@@ -80,12 +85,17 @@ def sub_letter(i: int) -> str:
     return chr(ord("A") + i)
 
 
+def phase_label(phases: list[int]) -> str:
+    lo, hi = min(phases), max(phases)
+    return f"Phase {lo}" if lo == hi else f"Phase {lo}-{hi}"
+
+
 def feature_title(f: dict) -> str:
-    return f"[Phase {f['phase']}][{f['feature']}] {f['title']}"
+    return f"[{phase_label([s['phase'] for s in f['subs']])}][{f['feature']}] {f['title']}"
 
 
 def sub_title(f: dict, i: int, s: dict) -> str:
-    return f"[Phase {f['phase']}][{f['feature']}][Sub-issue {sub_letter(i)}] {s['title']}"
+    return f"[Phase {s['phase']}][{f['feature']}][Sub-issue {sub_letter(i)}] {s['title']}"
 
 
 def bullet(items: list[str], check: bool = False) -> str:
@@ -93,11 +103,16 @@ def bullet(items: list[str], check: bool = False) -> str:
     return "\n".join(prefix + x for x in items)
 
 
+def marker(f: dict, s: dict | None) -> str:
+    return f"<!-- backlog: {f['feature']} / {s['title'] if s else '(feature)'} -->"
+
+
 def feature_body(f: dict) -> str:
     parts = [f"## Overview\n{f['overview']}", f"## Reference\n- {f['reference']}"]
     if f.get("ac"):
         parts.append(f"## Acceptance Criteria\n{bullet(f['ac'], check=True)}")
     parts.append("## Notes\nTiến độ theo dõi qua sub-issue. Backlog sinh từ `docs/backlog.yaml`.")
+    parts.append(marker(f, None))
     return "\n\n".join(parts) + "\n"
 
 
@@ -108,6 +123,7 @@ def sub_body(f: dict, s: dict, parent_no: int | None) -> str:
         f"## Reference\n{bullet(ref)}",
         f"## Scope\n{bullet(s['scope'])}",
         f"## Acceptance Criteria\n{bullet(s['ac'], check=True)}",
+        marker(f, s),
     ]
     return "\n\n".join(parts) + "\n"
 
@@ -123,18 +139,45 @@ def labels_for(f: dict, s: dict | None) -> list[str]:
     return out
 
 
+def assignees_for(f: dict, s: dict | None) -> list[str]:
+    who = (s or {}).get("assignee") or f.get("owner")
+    if not who:
+        return []
+    return who if isinstance(who, list) else [who]
+
+
+def week_span(cfg: dict, weeks: list[int]) -> tuple[str, str]:
+    start = cfg["weeks"][min(weeks)][0]
+    last_start, last_days = cfg["weeks"][max(weeks)]
+    return start.isoformat(), (last_start + timedelta(days=last_days - 1)).isoformat()
+
+
 # ---------------------------------------------------------------- setup
 
 
 def ensure_labels(repo: str, features: list[dict], dry: bool) -> None:
+    have = {lb["name"] for lb in json.loads(gh("label", "list", "-R", repo, "--limit", "200", "--json", "name"))}
     wanted = dict(LABELS)
     for f in features:
         if f["feature"].startswith("UC-"):
             wanted[f["feature"]] = (UC_LABEL_COLOR, f"Use case {f['feature']}")
     for name, (color, desc) in wanted.items():
-        print(f"label  {name}")
+        if name in have:
+            continue
+        print(f"label      + {name}")
         if not dry:
             gh("label", "create", name, "-R", repo, "--color", color, "--description", desc, "--force")
+
+
+def ensure_milestones(repo: str, cfg: dict, dry: bool) -> None:
+    have = {m["title"] for m in json.loads(gh("api", f"repos/{repo}/milestones?state=all&per_page=100"))}
+    for m in cfg["milestones"].values():
+        if m["title"] in have:
+            continue
+        print(f"milestone  + {m['title']} (hạn {m['due']})")
+        if not dry:
+            gh("api", "-X", "POST", f"repos/{repo}/milestones", "-f", f"title={m['title']}",
+               "-f", f"due_on={m['due']}T12:00:00Z", "-f", f"description={m['description']}")
 
 
 PROJECT_Q = """
@@ -142,15 +185,29 @@ query($org:String!,$num:Int!){ organization(login:$org){ projectV2(number:$num){
   id
   fields(first:50){ nodes{
     ... on ProjectV2FieldCommon { id name dataType }
-    ... on ProjectV2SingleSelectField { options { id name } }
-    ... on ProjectV2IterationField { configuration { iterations { id title startDate } } }
+    ... on ProjectV2SingleSelectField { options { id name color description } }
+    ... on ProjectV2IterationField { configuration { iterations { id title startDate duration } } }
   } }
 } } }"""
+
+UPDATE_FIELD = """mutation($f:ID!,$o:[ProjectV2SingleSelectFieldOptionInput!]){
+  updateProjectV2Field(input:{fieldId:$f,singleSelectOptions:$o}){ clientMutationId } }"""
 
 
 def load_project(owner: str, number: int) -> tuple[str, dict]:
     p = graphql(PROJECT_Q, org=owner, num=number)["organization"]["projectV2"]
     return p["id"], {n["name"]: n for n in p["fields"]["nodes"] if n}
+
+
+def iteration_config(cfg: dict) -> dict:
+    weeks = sorted(cfg["weeks"].items())
+    return {
+        "startDate": weeks[0][1][0].isoformat(),
+        "duration": 7,
+        "iterations": [
+            {"title": f"Tuần {n}", "startDate": d.isoformat(), "duration": days} for n, (d, days) in weeks
+        ],
+    }
 
 
 def ensure_fields(cfg: dict, dry: bool) -> tuple[str, dict]:
@@ -160,59 +217,81 @@ def ensure_fields(cfg: dict, dry: bool) -> tuple[str, dict]:
 
     status = fields["Status"]
     if [o["name"] for o in status["options"]] != [s[0] for s in STATUS_OPTIONS]:
-        print("field  Status → " + ", ".join(s[0] for s in STATUS_OPTIONS))
+        print("field      ~ Status → " + ", ".join(s[0] for s in STATUS_OPTIONS))
         if not dry:
-            graphql(
-                """mutation($f:ID!,$o:[ProjectV2SingleSelectFieldOptionInput!]){
-                  updateProjectV2Field(input:{fieldId:$f,singleSelectOptions:$o}){ clientMutationId } }""",
-                f=status["id"],
-                o=[{"name": n, "color": c, "description": d} for n, c, d in STATUS_OPTIONS],
-            )
+            graphql(UPDATE_FIELD, f=status["id"],
+                    o=[{"name": n, "color": c, "description": d} for n, c, d in STATUS_OPTIONS])
 
-    simple = {"Estimate": "NUMBER", "Start date": "DATE", "Target date": "DATE"}
-    selects = {"Feature": features, "Area": AREAS}
-    for name, dtype in simple.items():
+    for name, dtype in {"Estimate": "NUMBER", "Start date": "DATE", "Target date": "DATE"}.items():
         if name not in fields:
-            print(f"field  {name} ({dtype})")
+            print(f"field      + {name} ({dtype})")
             if not dry:
                 gh("project", "field-create", str(number), "--owner", owner, "--name", name, "--data-type", dtype)
-    for name, opts in selects.items():
+
+    for name, opts in {"Feature": features, "Area": AREAS}.items():
         if name not in fields:
-            print(f"field  {name} ({', '.join(opts)})")
+            print(f"field      + {name} ({', '.join(opts)})")
             if not dry:
                 gh("project", "field-create", str(number), "--owner", owner, "--name", name,
                    "--data-type", "SINGLE_SELECT", "--single-select-options", ",".join(opts))
+            continue
+        current = fields[name]["options"]
+        missing = [o for o in opts if o not in {c["name"] for c in current}]
+        if missing:
+            print(f"field      ~ {name} thêm option {', '.join(missing)}")
+            if not dry:
+                keep = [{"name": c["name"], "color": c["color"], "description": c["description"] or ""} for c in current]
+                graphql(UPDATE_FIELD, f=fields[name]["id"],
+                        o=keep + [{"name": o, "color": "GRAY", "description": ""} for o in missing])
 
+    conf = iteration_config(cfg)
+    want = [(i["title"], i["startDate"], i["duration"]) for i in conf["iterations"]]
     if "Iteration" not in fields:
-        its = sorted(cfg["iterations"].items())
-        print(f"field  Iteration ({len(its)} tuần từ {its[0][1]})")
+        print(f"field      + Iteration ({want[0][0]} → {want[-1][0]})")
         if not dry:
-            graphql(
-                """mutation($p:ID!,$c:ProjectV2IterationFieldConfigurationInput!){
-                  createProjectV2Field(input:{projectId:$p,dataType:ITERATION,name:"Iteration",
-                    iterationConfiguration:$c}){ clientMutationId } }""",
-                p=pid,
-                c={
-                    "startDate": its[0][1].isoformat(),
-                    "duration": 7,
-                    "iterations": [
-                        {"title": f"Tuần {n}", "startDate": d.isoformat(), "duration": 7} for n, d in its
-                    ],
-                },
-            )
+            graphql("""mutation($p:ID!,$c:ProjectV2IterationFieldConfigurationInput!){
+                      createProjectV2Field(input:{projectId:$p,dataType:ITERATION,name:"Iteration",
+                        iterationConfiguration:$c}){ clientMutationId } }""", p=pid, c=conf)
+    else:
+        have = [(i["title"], i["startDate"], i["duration"])
+                for i in fields["Iteration"]["configuration"]["iterations"]]
+        if have != want:
+            print(f"field      ~ Iteration → {want[0][0]} ({want[0][1]}) … {want[-1][0]} ({want[-1][1]})")
+            if not dry:
+                graphql("""mutation($f:ID!,$c:ProjectV2IterationFieldConfigurationInput!){
+                          updateProjectV2Field(input:{fieldId:$f,iterationConfiguration:$c}){ clientMutationId } }""",
+                        f=fields["Iteration"]["id"], c=conf)
     return load_project(owner, number) if not dry else (pid, fields)
 
 
 # ---------------------------------------------------------------- issues
 
 
-def existing_issues(repo: str) -> dict[str, int]:
+def existing_issues(repo: str) -> dict[tuple[str, str | None], int]:
     out = gh("issue", "list", "-R", repo, "--state", "all", "--limit", "500", "--json", "number,title")
-    return {i["title"]: i["number"] for i in json.loads(out)}
+    index = {}
+    for i in json.loads(out):
+        m = TITLE_RE.match(i["title"])
+        if m:
+            index[(m["feature"], m["title"] if m["sub"] else None)] = i["number"]
+    return index
 
 
-def create_issue(repo: str, title: str, body: str, labels: list[str], assignees: list[str]) -> int:
-    args = ["issue", "create", "-R", repo, "--title", title, "--body-file", "-"]
+def find_issue(index: dict, f: dict, s: dict | None) -> int | None:
+    if s is None:
+        return index.get((f["feature"], None))
+    for t in [s["title"], *s.get("aka", [])]:
+        if (f["feature"], t) in index:
+            return index[(f["feature"], t)]
+    return None
+
+
+def issue_meta(repo: str, number: int) -> dict:
+    return json.loads(gh("api", f"repos/{repo}/issues/{number}"))
+
+
+def create_issue(repo: str, title: str, body: str, labels: list[str], assignees: list[str], milestone: str) -> int:
+    args = ["issue", "create", "-R", repo, "--title", title, "--body-file", "-", "--milestone", milestone]
     for lb in labels:
         args += ["--label", lb]
     for a in assignees:
@@ -222,37 +301,62 @@ def create_issue(repo: str, title: str, body: str, labels: list[str], assignees:
     except RuntimeError:
         # Lỗi mạng có thể xảy ra sau khi server đã tạo issue: kiểm lại theo tiêu đề trước khi thử lại.
         time.sleep(5)
-        no = existing_issues(repo).get(title)
-        if no:
-            return no
+        out = json.loads(gh("issue", "list", "-R", repo, "--state", "all", "--limit", "500", "--json", "number,title"))
+        for i in out:
+            if i["title"] == title:
+                return i["number"]
         url = gh(*args, input_=body).strip().splitlines()[-1]
     return int(url.rsplit("/", 1)[1])
 
 
-def issue_meta(repo: str, number: int) -> dict:
-    return json.loads(gh("api", f"repos/{repo}/issues/{number}"))
+def sync_issue(repo: str, meta: dict, title: str, body: str, labels: list[str],
+               assignees: list[str], milestone: str, dry: bool) -> list[str]:
+    """Sửa những gì khác so với backlog; trả về danh sách thay đổi."""
+    args, changes = [], []
+    if meta["title"] != title:
+        args += ["--title", title]
+        changes.append("title")
+    if (meta.get("body") or "").strip() != body.strip():
+        args += ["--body-file", "-"]
+        changes.append("body")
+    if (meta.get("milestone") or {}).get("title") != milestone:
+        args += ["--milestone", milestone]
+        changes.append("milestone")
+    have_labels = {lb["name"] for lb in meta.get("labels", [])}
+    missing_labels = [lb for lb in labels if lb not in have_labels]
+    if missing_labels:
+        args += ["--add-label", ",".join(missing_labels)]
+        changes.append("labels")
+    # backlog là nguồn sự thật cho assignee: thêm người thiếu, gỡ người không còn được giao
+    have_people = {a["login"] for a in meta.get("assignees") or []}
+    wanted = {a.lower() for a in assignees}
+    missing_people = [a for a in assignees if a.lower() not in {h.lower() for h in have_people}]
+    extra_people = [h for h in have_people if h.lower() not in wanted]
+    if missing_people:
+        args += ["--add-assignee", ",".join(missing_people)]
+    if extra_people:
+        args += ["--remove-assignee", ",".join(extra_people)]
+    if missing_people or extra_people:
+        changes.append("assignees")
+    if args and not dry:
+        gh("issue", "edit", str(meta["number"]), "-R", repo, *args,
+           input_=body if "body" in changes else None)
+    return changes
 
 
-def assignees_for(f: dict, s: dict | None) -> list[str]:
-    who = (s or {}).get("assignee") or f.get("owner")
-    if not who:
-        return []
-    return who if isinstance(who, list) else [who]
-
-
-def ensure_assignees(repo: str, meta: dict, wanted: list[str]) -> None:
-    current = {a["login"].lower() for a in meta.get("assignees") or []}
-    missing = [a for a in wanted if a.lower() not in current]
-    if missing:
-        gh("issue", "edit", str(meta["number"]), "-R", repo, "--add-assignee", ",".join(missing))
-
-
-def ensure_sub_issue(repo: str, parent: int, child: int) -> None:
-    subs = json.loads(gh("api", f"repos/{repo}/issues/{parent}/sub_issues", "--paginate"))
-    if any(s["number"] == child for s in subs):
+def ensure_sub_issues(repo: str, parent: int, children: list[dict]) -> None:
+    """Gắn các sub-issue còn thiếu rồi sắp đúng thứ tự trong backlog."""
+    url = f"repos/{repo}/issues/{parent}/sub_issues"
+    current = json.loads(gh("api", url, "--paginate"))
+    linked = {c["number"] for c in current}
+    for c in children:
+        if c["number"] not in linked:
+            gh("api", "-X", "POST", url, "-F", f"sub_issue_id={c['id']}")
+            current.append(c)
+    if [c["number"] for c in current] == [c["number"] for c in children]:
         return
-    child_id = issue_meta(repo, child)["id"]
-    gh("api", "-X", "POST", f"repos/{repo}/issues/{parent}/sub_issues", "-F", f"sub_issue_id={child_id}")
+    for prev, c in zip(children, children[1:]):
+        gh("api", "-X", "PATCH", f"{url}/priority", "-F", f"sub_issue_id={c['id']}", "-F", f"after_id={prev['id']}")
 
 
 ADD_ITEM = """mutation($p:ID!,$c:ID!){ addProjectV2ItemById(input:{projectId:$p,contentId:$c}){ item{ id } } }"""
@@ -284,12 +388,6 @@ def set_fields(pid: str, item: str, fields: dict, values: dict) -> None:
         graphql("mutation{ " + " ".join(parts) + " }")
 
 
-def span(cfg: dict, iters: list[int]) -> tuple[str, str]:
-    start = cfg["iterations"][min(iters)]
-    end = cfg["iterations"][max(iters)] + timedelta(days=6)
-    return start.isoformat(), end.isoformat()
-
-
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true")
@@ -298,46 +396,60 @@ def main() -> int:
 
     cfg = load_backlog()
     repo = cfg["repo"]
+    milestone = {k: v["title"] for k, v in cfg["milestones"].items()}
     ensure_labels(repo, cfg["features"], dry)
+    ensure_milestones(repo, cfg, dry)
     pid, fields = ensure_fields(cfg, dry)
-    have = existing_issues(repo)
+    index = existing_issues(repo)
+    counts = {"new": 0, "updated": 0, "same": 0}
 
-    def upsert(title: str, body: str, labels: list[str], assignees: list[str], values: dict) -> int | None:
-        no = have.get(title)
-        print(f"{'sync ' if no else 'issue'}  {title}  → {', '.join(assignees) or '-'}")
-        if dry:
-            return no
-        if not no:
-            no = create_issue(repo, title, body, labels, assignees)
-            have[title] = no
-        meta = issue_meta(repo, no)
-        ensure_assignees(repo, meta, assignees)
-        item = graphql(ADD_ITEM, p=pid, c=meta["node_id"])["addProjectV2ItemById"]["item"]["id"]
-        set_fields(pid, item, fields, values)
-        return no
+    def upsert(f: dict, s: dict | None, title: str, body: str, ms: str, values: dict) -> dict | None:
+        labels, people = labels_for(f, s), assignees_for(f, s)
+        no = find_issue(index, f, s)
+        if no is None:
+            counts["new"] += 1
+            print(f"+ {title}  → {', '.join(people)}")
+            if dry:
+                return None
+            no = create_issue(repo, title, body, labels, people, ms)
+            meta = issue_meta(repo, no)
+        else:
+            meta = issue_meta(repo, no)
+            changes = sync_issue(repo, meta, title, body, labels, people, ms, dry)
+            counts["updated" if changes else "same"] += 1
+            if changes:
+                print(f"~ #{no} {title}  ({', '.join(changes)})")
+        if not dry:
+            item = graphql(ADD_ITEM, p=pid, c=meta["node_id"])["addProjectV2ItemById"]["item"]["id"]
+            set_fields(pid, item, fields, values)
+        return {"number": meta["number"], "id": meta["id"]}
 
-    total = 0
     for f in cfg["features"]:
-        iters = [s["iteration"] for s in f["subs"]]
-        start, target = span(cfg, iters)
+        weeks = [s["week"] for s in f["subs"]]
+        start, target = week_span(cfg, weeks)
         parent = upsert(
-            feature_title(f), feature_body(f), labels_for(f, None), assignees_for(f, None),
+            f, None, feature_title(f), feature_body(f), milestone[max(s["phase"] for s in f["subs"])],
             {"Feature": f["feature"], "Estimate": sum(s["estimate"] for s in f["subs"]),
-             "Start date": start, "Target date": target, "Iteration": f"Tuần {min(iters)}"},
+             "Start date": start, "Target date": target, "Iteration": f"Tuần {min(weeks)}"},
         )
-        total += 1
+        parent_no = parent["number"] if parent else find_issue(index, f, None)
+        children = []
         for i, s in enumerate(f["subs"]):
-            s_start, s_target = span(cfg, [s["iteration"]])
+            s_start, s_target = week_span(cfg, [s["week"]])
             child = upsert(
-                sub_title(f, i, s), sub_body(f, s, parent), labels_for(f, s), assignees_for(f, s),
+                f, s, sub_title(f, i, s), sub_body(f, s, parent_no), milestone[s["phase"]],
                 {"Feature": f["feature"], "Area": s["area"], "Estimate": s["estimate"],
-                 "Start date": s_start, "Target date": s_target, "Iteration": f"Tuần {s['iteration']}"},
+                 "Start date": s_start, "Target date": s_target, "Iteration": f"Tuần {s['week']}"},
             )
-            total += 1
-            if not dry:
-                ensure_sub_issue(repo, parent, child)
+            if child:
+                children.append(child)
+        if not dry and parent:
+            ensure_sub_issues(repo, parent["number"], children)
 
-    print(f"\n{total} issue {'sẽ được xử lý' if dry else 'đã đồng bộ'}.")
+    total = sum(counts.values())
+    verb = "sẽ" if dry else "đã"
+    print(f"\n{total} issue: {counts['new']} {verb} tạo mới, {counts['updated']} {verb} cập nhật, "
+          f"{counts['same']} không đổi nội dung (field Project {verb} được đồng bộ lại).")
     return 0
 
 

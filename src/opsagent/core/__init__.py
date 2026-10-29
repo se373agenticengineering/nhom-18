@@ -41,6 +41,15 @@ from opsagent.core.structured import (
     extract_json_str,
     generate_structured,
 )
+from opsagent.core.tools import (
+    RetryableToolError,
+    Tool,
+    ToolRegistry,
+    ToolResult,
+    ToolStatus,
+    default_registry,
+    tool,
+)
 
 # Alias cho tính tương thích ngược
 LLMUsage = Usage
@@ -85,4 +94,12 @@ __all__ = [
     "StructuredResult",
     "generate_structured",
     "extract_json_str",
+    # Tools
+    "ToolStatus",
+    "ToolResult",
+    "RetryableToolError",
+    "Tool",
+    "ToolRegistry",
+    "default_registry",
+    "tool",
 ]

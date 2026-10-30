@@ -45,8 +45,10 @@ MIN_STEPS, MAX_STEPS = 5, 8
 
 VERSION_RE = re.compile(r"^\d+\.\d+\.\d+$")
 FRONT_MATTER_RE = re.compile(r"\A---\r?\n(.*?)\r?\n---\r?\n?(.*)\Z", re.DOTALL)
-TODO_RE = re.compile(r"^\W*todo", re.IGNORECASE)  # "TODO", "todo: viết sau", "[TODO]"
-STEP_RE = re.compile(r"^\s*\d+\.\s+\S")
+TODO_RE = re.compile(r"^\W*todo\b", re.IGNORECASE)  # "TODO", "todo: viết sau", "[TODO]"
+STEP_RE = re.compile(r"^\d+\.\s+\S")  # chỉ bước ở cột 0, bỏ qua bước con thụt đầu dòng
+HEADING_RE = re.compile(r"^##[ \t]+(.+?)[ \t]*$")
+FENCE_RE = re.compile(r"^\s*(```|~~~)")
 
 
 def is_placeholder(value) -> bool:
@@ -56,10 +58,23 @@ def is_placeholder(value) -> bool:
     return isinstance(value, list) and not value
 
 
-def sections(body: str) -> dict[str, str]:
-    """Nội dung từng mục `##`, theo tên mục."""
-    parts = re.split(r"^##[ \t]+(.+?)[ \t]*$", body, flags=re.MULTILINE)
-    return {parts[i].strip(): parts[i + 1] for i in range(1, len(parts) - 1, 2)}
+def sections(body: str) -> tuple[list[str], dict[str, str]]:
+    """(tên các mục `##` theo thứ tự, nội dung từng mục); `##` trong khối code không tính."""
+    order: list[str] = []
+    content: dict[str, list[str]] = {}
+    current: str | None = None
+    in_fence = False
+    for line in body.splitlines():
+        if FENCE_RE.match(line):
+            in_fence = not in_fence
+        elif not in_fence and (m := HEADING_RE.match(line)):
+            current = m.group(1).strip()
+            order.append(current)
+            content.setdefault(current, [])
+            continue
+        if current is not None:
+            content[current].append(line)
+    return order, {k: "\n".join(v) for k, v in content.items()}
 
 
 def check_skill(path: Path, *, strict: bool = False) -> tuple[list[str], list[str]]:
@@ -126,21 +141,21 @@ def check_skill(path: Path, *, strict: bool = False) -> tuple[list[str], list[st
         )
 
     body = match.group(2)
-    headings = [h.strip() for h in re.findall(r"^##[ \t]+(.+?)[ \t]*$", body, re.MULTILINE)]
+    headings, by_name = sections(body)
     missing = [s for s in REQUIRED_SECTIONS if s not in headings]
     if missing:
         errors.append("thiếu mục: " + ", ".join(f"## {s}" for s in missing))
     elif [h for h in headings if h in REQUIRED_SECTIONS] != list(REQUIRED_SECTIONS):
         errors.append("các mục phải theo thứ tự: " + " → ".join(REQUIRED_SECTIONS))
 
-    steps_body = sections(body).get("Steps")
+    steps_body = by_name.get("Steps")
     if steps_body is not None:
         steps = [ln for ln in steps_body.splitlines() if STEP_RE.match(ln)]
         if not steps_body.strip() or is_placeholder(steps_body.strip()):
             placeholder("mục `## Steps` chưa viết")
         elif not MIN_STEPS <= len(steps) <= MAX_STEPS:
             errors.append(f"`## Steps` có {len(steps)} bước đánh số, phải {MIN_STEPS}–{MAX_STEPS}")
-        elif "Final check" not in steps[-1]:
+        elif "final check" not in steps[-1].lower():
             errors.append("bước cuối của `## Steps` phải nhắc tới `Final check`")
 
     for dirname in REQUIRED_DIRS:

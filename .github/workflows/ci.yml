@@ -19,23 +19,27 @@ env:
   RUFF_VERSION: "0.17.3"
 
 jobs:
-  lint:
-    name: ruff
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+  # Repo chỉ có 1 runner nên các job nhẹ gộp chung để checkout và cài Python một lần.
+  checks:
+    name: ruff, SKILL.md, eval smoke
+    runs-on: [self-hosted, Linux, X64, nhom-18]
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: pip install "ruff==${RUFF_VERSION}"
+      - run: pip install "ruff==${RUFF_VERSION}" pyyaml
       - run: ruff check .
       - run: ruff format --check .
+      - run: python scripts/check_skills.py
+      # Runner chung chưa viết xong: chỉ kiểm module import được và CLI nhận đúng tham số.
+      - run: python -m evals.run --help
 
   test:
     name: pytest
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    runs-on: [self-hosted, Linux, X64, nhom-18]
+    timeout-minutes: 25 # lần đầu cài chromadb, langgraph trên máy 1 GiB RAM khá chậm
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -46,33 +50,9 @@ jobs:
       - run: pip install -e ".[dev]"
       - run: pytest -q
 
-  skills:
-    name: SKILL.md contract
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-      - run: pip install pyyaml
-      - run: python scripts/check_skills.py
-
-  eval-smoke:
-    name: eval smoke
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-      # Runner chung chưa viết xong: chỉ kiểm module import được và CLI nhận đúng tham số.
-      - run: python -m evals.run --help
-
   secrets:
     name: gitleaks
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, nhom-18]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -86,7 +66,7 @@ jobs:
         if: github.event_name == 'pull_request'
         run: ./gitleaks git --redact --verbose --log-opts="${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
       # Chỉ quét các commit vừa push; quét toàn lịch sử chạy theo lịch ở gitleaks-full.yml.
-      # Push nhánh mới (before = 40 số 0) thì quét từ commit cha của commit đầu tiên trong lần push.
+      # Push nhánh mới (before = 40 số 0) thì chỉ quét commit mới nhất (không biết điểm bắt đầu của lần push).
       - name: Quét các commit vừa push
         if: github.event_name == 'push'
         env:

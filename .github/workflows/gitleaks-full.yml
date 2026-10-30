@@ -14,7 +14,7 @@ env:
 jobs:
   full-history:
     name: gitleaks (toàn lịch sử)
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, nhom-18]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4

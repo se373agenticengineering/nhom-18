@@ -182,3 +182,28 @@ def test_skill_khung_trong_repo_qua_thuong_nhung_hong_khi_strict():
     assert res.returncode == 0, res.stdout
     assert "cảnh báo" in res.stdout
     assert run("--strict", str(ROOT / "skills")).returncode == 1
+
+
+def test_heading_trong_khoi_code_khong_tinh(tmp_path):
+    text = GOOD.replace("## Examples\nx\n", "## Examples\n```markdown\n## Outputs\nfoo\n```\n")
+    errors, _ = check(tmp_path, text)
+    assert errors == []
+
+
+def test_todo_chi_bat_tu_nguyen_ban(tmp_path):
+    _, warnings = check(tmp_path, GOOD.replace("Review a leave", "Todoist-style leave"))
+    assert not any("description" in w for w in warnings)
+    text = GOOD.replace("Review a leave request against the balance and the policy", "TODO viet sau")
+    _, warnings = check(tmp_path, text, name="other")
+    assert any("description" in w for w in warnings)
+
+
+def test_final_check_khong_phan_biet_hoa_thuong(tmp_path):
+    errors, _ = check(tmp_path, GOOD.replace("Run the Final check", "Run the final check"))
+    assert errors == []
+
+
+def test_buoc_con_thut_dau_dong_khong_dem(tmp_path):
+    sub = "\n   1. sub a\n   2. sub b\n   3. sub c"
+    errors, _ = check(tmp_path, GOOD.replace("3. Do step 3", "3. Do step 3" + sub))
+    assert errors == []

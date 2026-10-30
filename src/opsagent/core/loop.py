@@ -159,6 +159,8 @@ class Handoff(BaseModel):
     reason: StopReason
     progress: str  # đã làm tới đâu
     side_effects: list[str]  # hành động đã có tác dụng phụ
+    # tool ghi trả `error` (timeout, exception): không chắc đã ghi hay chưa, người nhận phải kiểm lại
+    uncertain_side_effects: list[str] = Field(default_factory=list)
     attempts: list[str]  # đã thử gì, vì sao hỏng
     question: str  # MỘT câu hỏi cụ thể
     pending_action: PendingAction | None = None  # needs_human: hành động đang chờ duyệt
@@ -336,14 +338,7 @@ class AgentLoop:
             answer: str | None = None
             try:
                 # 01 + 02: dựng context, model đề xuất
-                try:
-                    turn = self.llm.chat(self._context(state), self._tool_schemas())
-                except Exception as e:  # lỗi API (timeout, 429…) vẫn phải kết thúc có trace và bàn giao
-                    span["error"] = f"{type(e).__name__}: {e}"
-                    raise _Stop(
-                        StopReason.NEEDS_HUMAN,
-                        f"Không gọi được model ({type(e).__name__}: {e}). Anh/chị cho thử lại, hay dừng yêu cầu này?",
-                    ) from e
+                turn = self.llm.chat(self._context(state), self._tool_schemas())
                 state.usage.add(turn.usage)
                 span.update(turn.usage.model_dump())
                 state.messages.append(Message(role="assistant", content=turn.content or "", tool_calls=turn.tool_calls))
@@ -352,6 +347,11 @@ class AgentLoop:
                     # 03 + 04: harness chạy tool, ghi ToolMessage theo tool_call_id
                     span["input"] = {"tool_calls": [c.model_dump() for c in turn.tool_calls]}
                     self._check_approvals(turn.tool_calls, state)
+                    # 05 — check 2: lặp theo (tool, args), kiểm TRƯỚC khi chạy để lời gọi trùng
+                    # (có thể là tool ghi) không thực thi lần nữa
+                    for call in turn.tool_calls:
+                        if loops.check(call.name, call.args):
+                            raise _Stop(StopReason.LOOP, self._loop_question(call, state))
                     new_obs: list[Observation] = []
                     try:
                         for call in turn.tool_calls:
@@ -379,10 +379,6 @@ class AgentLoop:
                                 for o in new_obs
                             ]
                         }
-                    # 05 — check 2: lặp theo (tool, args)
-                    for call in turn.tool_calls:
-                        if loops.check(call.name, call.args):
-                            raise _Stop(StopReason.LOOP, self._loop_question(call, state))
                 else:
                     # 05 — check 1: tiêu chí hoàn thành, không tin model tự tuyên bố
                     candidate = turn.content or ""
@@ -394,7 +390,8 @@ class AgentLoop:
                     state.rejected_answers.append((candidate, issues))
                     span["output"]["rejected"] = issues
                     if len(state.rejected_answers) > self.cfg.max_answer_fixes:
-                        raise _Stop(StopReason.NEEDS_HUMAN, self._answer_question(issues))
+                        # sửa mãi không qua validator là bế tắc, không phải dừng bình thường
+                        raise _Stop(StopReason.STALLED, self._answer_question(issues))
                     state.messages.append(
                         Message(
                             role="user",
@@ -415,6 +412,13 @@ class AgentLoop:
             except _Stop as s:
                 stop = s
                 span["stop_reason"] = s.reason.value
+            except Exception as e:  # lỗi LLM (timeout, 429…) hay callback của caller: vẫn kết thúc có trace và bàn giao
+                span["error"] = f"{type(e).__name__}: {e}"
+                stop = _Stop(
+                    StopReason.ERROR,
+                    f"Agent gặp lỗi ({type(e).__name__}: {e}). Anh/chị cho thử lại, hay dừng yêu cầu này?",
+                )
+                span["stop_reason"] = stop.reason.value
 
             span["duration_ms"] = int((self.clock() - t0) * 1000)
             self._trace(state, span)
@@ -455,10 +459,12 @@ class AgentLoop:
         progress = f"Đã chạy {state.step} vòng, gọi {len(executed)} tool ({len(ok)} thành công)."
         if ok:
             progress += " Đã có dữ liệu từ: " + ", ".join(dict.fromkeys(o.call.name for o in ok)) + "."
-        side_effects = [
-            f"{o.call.name}({o.call.args}) → {o.result.status}"
-            for o in executed
-            if (spec := self.registry.get(o.call.name)) is not None and spec.side_effect and o.result.status == "ok"
+        writes = [o for o in executed if (spec := self.registry.get(o.call.name)) is not None and spec.side_effect]
+        side_effects = [f"{o.call.name}({o.call.args}) → {o.result.status}" for o in writes if o.result.status == "ok"]
+        uncertain = [
+            f"{o.call.name}({o.call.args}) → error, có thể đã ghi" + (f": {o.result.hint}" if o.result.hint else "")
+            for o in writes
+            if o.result.status == "error"
         ]
         attempts = [
             f"V{o.step} {o.call.name}({o.call.args}) → {o.result.status}"
@@ -471,6 +477,7 @@ class AgentLoop:
             reason=stop.reason,
             progress=progress,
             side_effects=side_effects,
+            uncertain_side_effects=uncertain,
             attempts=attempts,
             question=stop.question,
             pending_action=stop.pending,

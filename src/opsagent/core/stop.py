@@ -9,7 +9,13 @@ Checklist harness chạy mỗi vòng, đúng thứ tự:
     3 | sau khi có observation   | đại lượng tiến triển đứng yên   | stalled         | bất thường
     4 | sau khi có observation   | vòng · token · thời gian · tiền | budget_exhausted| bất thường
 
+Kiểm lặp (2) chạy trước khi thực thi tool của lượt, để lời gọi trùng không kịp có tác dụng phụ.
+Câu trả lời bị validator chặn quá số lần sửa cũng tính là `stalled`.
+Lỗi ngoài dự kiến (LLM, callback của caller) dừng với `error`.
+
 Ngân sách kiểm CUỐI: đặt lên đầu thì lỗi nào cũng báo về "hết ngân sách" và mất chẩn đoán.
+Ngân sách chỉ kiểm sau mỗi vòng: một lời gọi model hay tool chạy lâu không bị cắt giữa chừng
+(timeout của từng tool do tool registry lo).
 """
 
 from __future__ import annotations
@@ -29,6 +35,7 @@ class StopReason(StrEnum):
     LOOP = "loop"
     STALLED = "stalled"
     BUDGET_EXHAUSTED = "budget_exhausted"
+    ERROR = "error"
 
     @property
     def is_normal(self) -> bool:

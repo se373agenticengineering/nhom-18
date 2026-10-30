@@ -383,7 +383,7 @@ def test_fabricated_number_is_blocked_then_fixed():
 def test_fabricated_number_persisting_hands_off_to_human():
     llm = FakeLLM([tool_turn(BALANCE), answer("emp_017 còn 9 ngày phép.")])
     res = make_loop(llm, max_answer_fixes=2).run("emp_017 còn bao nhiêu phép?")
-    assert res.stop_reason is StopReason.NEEDS_HUMAN
+    assert res.stop_reason is StopReason.STALLED  # sửa mãi không qua là bế tắc, dừng bất thường
     assert res.answer is None
     assert res.steps == 4  # 1 vòng tool + 3 câu trả lời bị chặn
     assert sum("câu trả lời bị chặn" in a for a in res.handoff.attempts) == 3
@@ -434,7 +434,7 @@ def test_trace_has_one_span_per_step_and_stop_reason(turns, expected):
     assert all("stop_reason" not in s for s in steps[:-1])
 
 
-@pytest.mark.parametrize("reason", [StopReason.LOOP, StopReason.STALLED, StopReason.BUDGET_EXHAUSTED])
+@pytest.mark.parametrize("reason", [StopReason.LOOP, StopReason.STALLED, StopReason.BUDGET_EXHAUSTED, StopReason.ERROR])
 def test_abnormal_stops_are_never_silent(reason):
     assert not reason.is_normal
 
@@ -476,7 +476,7 @@ def test_llm_error_ends_run_with_handoff_and_trace():
 
     tracer = ListTracer()
     res = AgentLoop(BrokenLLM(), hr_registry(), LoopConfig(allowed_tools=ALL), tracer=tracer).run("Còn mấy ngày phép?")
-    assert res.stop_reason is StopReason.NEEDS_HUMAN
+    assert res.stop_reason is StopReason.ERROR
     assert res.handoff is not None and "TimeoutError" in res.handoff.question
     assert tracer.spans[0]["error"] == "TimeoutError: read timeout"
     assert tracer.spans[-1]["name"] == "agent_loop.end"
@@ -511,3 +511,63 @@ def test_rejected_answer_hint_is_readable():
     llm = FakeLLM([answer("Còn 9 ngày."), answer("Không có dữ liệu.")])
     AgentLoop(llm, hr_registry(), LoopConfig(allowed_tools=ALL)).run("Còn mấy ngày phép?")
     assert "Answer rejected: not found" in llm.calls[1][-1].content
+
+
+# ---------------------------------------------------------------------------
+# Self-review đợt 1
+# ---------------------------------------------------------------------------
+
+
+def test_repeated_write_is_stopped_before_it_runs_again():
+    reg = hr_registry()
+    draft = ("create_leave_draft", {"employee_id": "emp_017", "days": 2})
+    res = make_loop(FakeLLM([tool_turn(draft)]), reg).run("Tạo đơn nghỉ 2 ngày cho emp_017")
+    assert res.stop_reason is StopReason.LOOP
+    assert [c[0] for c in reg.calls] == ["create_leave_draft"]  # lần trùng thứ 2 không chạy
+
+
+def test_caller_callback_error_ends_run_with_error_handoff():
+    def progress(state: LoopState) -> int:
+        raise KeyError("missing_field")
+
+    tracer = ListTracer()
+    res = make_loop(FakeLLM([tool_turn(BALANCE)]), tracer=tracer, progress=progress).run("x")
+    assert res.stop_reason is StopReason.ERROR and not res.stop_reason.is_normal
+    assert res.handoff is not None and "KeyError" in res.handoff.question
+    assert "KeyError" in tracer.spans[0]["error"] and tracer.spans[-1]["name"] == "agent_loop.end"
+
+
+def test_failed_write_is_listed_as_uncertain_side_effect():
+    reg = hr_registry()
+    reg.tools["create_leave_draft"] = (
+        ToolSpec(name="create_leave_draft", side_effect=True),
+        lambda a: ToolResult(status="error", hint="tool_timeout"),
+    )
+    llm = FakeLLM([tool_turn(("create_leave_draft", {"employee_id": "emp_017"})), answer("Đã tạo LV-9999.")])
+    res = make_loop(llm, reg, max_answer_fixes=0).run("Tạo đơn nghỉ cho emp_017")
+    assert res.handoff is not None
+    assert res.handoff.side_effects == []
+    assert len(res.handoff.uncertain_side_effects) == 1
+    assert "create_leave_draft" in res.handoff.uncertain_side_effects[0]
+    assert "tool_timeout" in res.handoff.uncertain_side_effects[0]
+
+
+def test_grounding_allows_counts_and_totals_from_tool_results():
+    stock = {
+        "short_items": [
+            {"branch": "Bình Thạnh", "item": "sữa tươi", "missing": 16},
+            {"branch": "Quận 1", "item": "sữa tươi", "missing": 4},
+            {"branch": "Thủ Đức", "item": "đá viên", "missing": 10},
+        ]
+    }
+    ans = "Có 3 chi nhánh thiếu hàng, tổng cộng thiếu 30 đơn vị."
+    assert unsourced_claims(ans, [stock]) == []
+    assert [c.text for c in unsourced_claims("Có 4 chi nhánh thiếu, tổng 31 đơn vị.", [stock])] == ["31"]
+
+
+def test_grounding_ignores_list_ordinals_and_letter_digit_codes():
+    sources = [{"employee_id": "emp_017", "remaining_days": 7}]
+    ans = "1. emp_017 còn 7 ngày phép.\n2) Áp dụng cho Q3, kênh B2B, theo UC01."
+    assert unsourced_claims(ans, sources) == []
+    # số tiền dính đơn vị vẫn bị bắt
+    assert [c.text for c in unsourced_claims("Phụ cấp 500.000đ.", sources)] == ["500.000"]

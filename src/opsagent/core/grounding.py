@@ -18,9 +18,12 @@ from pydantic import BaseModel
 _ISO_DATE = re.compile(r"\b(\d{4})-(\d{1,2})-(\d{1,2})\b")
 _DMY_DATE = re.compile(r"(?<![\d.,])(\d{1,2})/(\d{1,2})(?:/(\d{4}))?\b")
 _TIME = re.compile(r"\b(\d{1,2}):(\d{2})\b")
-# ID: có cả chữ lẫn số, bắt đầu bằng chữ — ORD-88123, INV-2026-001, emp_017, VN122
-_ID = re.compile(r"\b[A-Za-z][A-Za-z0-9_-]*\d[A-Za-z0-9_-]*\b")
-_NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
+# ID: chữ + dấu nối + số (ORD-88123, INV-2026-001, emp_017) hoặc ≥2 chữ liền ≥3 số (VN122).
+# Không coi là ID: Q3, B2B, UC01 — chữ số dính chữ kiểu này cũng không đếm là số (xem _NUMBER).
+_ID = re.compile(r"\b(?=[A-Za-z0-9_-]*\d)(?:[A-Za-z]+[-_][A-Za-z0-9_-]+|[A-Za-z]{2,}\d{3,})\b")
+_NUMBER = re.compile(r"(?<![A-Za-z\d])\d+(?:[.,]\d+)*")
+# Số thứ tự đầu dòng của danh sách: "1. ...", "2) ..."
+_ORDINAL = re.compile(r"(?m)^\s*\d{1,2}[.)](?=\s)")
 
 
 class Claim(BaseModel):
@@ -62,6 +65,7 @@ _PATTERNS: list[tuple[re.Pattern[str], str, Callable[[re.Match[str]], set[str]]]
 
 def extract_claims(text: str) -> list[Claim]:
     claims: list[Claim] = []
+    text = _ORDINAL.sub(" ", text)
     for pattern, kind, to_keys in _PATTERNS:
         for m in pattern.finditer(text):
             keys = to_keys(m)
@@ -96,7 +100,41 @@ def source_keys(sources: Iterable[Any]) -> set[str]:
     return keys
 
 
+def _number(value: Any) -> bool:
+    return isinstance(value, (int, float, Decimal)) and not isinstance(value, bool)
+
+
+def derived_keys(sources: Iterable[Any]) -> set[str]:
+    """Số tính được từ nguồn mà không cần model tự cộng nhẩm: số phần tử của mỗi danh sách
+    ("3 chi nhánh thiếu") và tổng từng trường số trong danh sách bản ghi (tổng tiền hoá đơn).
+    Phép tính khác (hiệu, tỉ lệ, trung bình) thì tool phải trả sẵn."""
+    keys: set[str] = set()
+
+    def walk(value: Any) -> None:
+        if isinstance(value, BaseModel):
+            value = value.model_dump(mode="json")
+        if isinstance(value, dict):
+            for v in value.values():
+                walk(v)
+        elif isinstance(value, (list, tuple, set)):
+            items = list(value)
+            keys.add(str(len(items)))
+            if items and all(isinstance(x, dict) for x in items):
+                for field in set().union(*(x.keys() for x in items)):
+                    vals = [x.get(field) for x in items]
+                    if all(_number(v) for v in vals):
+                        total = sum(Decimal(str(v)) for v in vals)
+                        keys.update(_number_keys(str(total.normalize()) if total % 1 else str(int(total))))
+            for v in items:
+                walk(v)
+
+    for source in sources:  # không đếm chính danh sách nguồn
+        walk(source)
+    return keys
+
+
 def unsourced_claims(answer: str, sources: Iterable[Any]) -> list[Claim]:
     """Các mảnh số / ngày / giờ / ID trong `answer` không tìm thấy trong `sources`."""
-    known = source_keys(sources)
+    sources = list(sources)
+    known = source_keys(sources) | derived_keys(sources)
     return [c for c in extract_claims(answer) if not c.keys & known]

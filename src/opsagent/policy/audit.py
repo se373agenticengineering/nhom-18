@@ -91,11 +91,22 @@ def _last_line(path: Path) -> str:
     return lines[-1].decode("utf-8") if lines else ""
 
 
+class AuditCorrupt(RuntimeError):
+    """Audit log hỏng hoặc lệch `.head`; dừng ghi (fail-closed) cho tới khi người vận hành xử lý."""
+
+
 def _last_hash(path: Path) -> str:
     if not path.exists():
         return GENESIS_HASH
     last = _last_line(path)
-    return json.loads(last)["hash"] if last else GENESIS_HASH
+    if not last:
+        return GENESIS_HASH
+    try:
+        return json.loads(last)["hash"]
+    except (json.JSONDecodeError, KeyError) as exc:
+        raise AuditCorrupt(
+            f"dòng cuối của {path.name} không đọc được (ghi dở?); dừng ghi audit, cần kiểm tra thủ công"
+        ) from exc
 
 
 def _count_lines(path: Path) -> int:
@@ -127,13 +138,22 @@ def append(
     reason: str = "",
     path: Path | str | None = None,
 ) -> dict[str, Any]:
-    """Ghi thêm 1 dòng audit, trả về bản ghi đã ghi (kèm `prev_hash`, `hash`)."""
+    """Ghi thêm 1 dòng audit, trả về bản ghi đã ghi (kèm `prev_hash`, `hash`).
+
+    `path` chỉ để test; chạy thật dùng đường dẫn mặc định (một đường ghi duy nhất).
+    """
     if decision not in DECISIONS:
         raise ValueError(f"decision không hợp lệ: {decision!r}, chọn một trong {DECISIONS}")
     target = Path(path) if path is not None else audit_path()
     target.parent.mkdir(parents=True, exist_ok=True)
     with _file_lock(target):
         head = _read_head(target)
+        prev_hash = _last_hash(target)
+        if head and head["hash"] != (prev_hash if _count_lines(target) else ""):
+            raise AuditCorrupt(
+                f"{_head_path(target).name} không khớp dòng cuối của {target.name} "
+                "(tiến trình chết giữa chừng hoặc file bị sửa); dừng ghi audit, cần kiểm tra thủ công"
+            )
         count = head["lines"] if head and head["lines"] >= 0 else _count_lines(target)
         record: dict[str, Any] = {
             "ts": datetime.now(UTC).isoformat(),
@@ -145,14 +165,15 @@ def append(
             "action": action,
             "decision": decision,
             "reason": reason,
-            "prev_hash": _last_hash(target),
+            "prev_hash": prev_hash,
         }
         record["hash"] = compute_hash(record)
         with target.open("a", encoding="utf-8") as f:
             f.write(json.dumps(record, ensure_ascii=False) + "\n")
-        _head_path(target).write_text(
-            json.dumps({"lines": count + 1, "hash": record["hash"]}), encoding="utf-8"
-        )
+        head_path = _head_path(target)
+        tmp = head_path.with_name(head_path.name + ".tmp")
+        tmp.write_text(json.dumps({"lines": count + 1, "hash": record["hash"]}), encoding="utf-8")
+        os.replace(tmp, head_path)
     return record
 
 

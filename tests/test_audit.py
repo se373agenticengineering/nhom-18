@@ -120,3 +120,27 @@ def test_nhieu_tien_trinh_ghi_cung_luc_khong_dut_chuoi(tmp_path):
     ]
     assert all(pr.wait() == 0 for pr in procs)
     assert audit.verify(p) == audit.VerifyResult(ok=True, lines=100)
+
+
+def test_head_lech_thi_tu_choi_ghi_tiep(tmp_path):
+    import pytest
+
+    p = tmp_path / "audit.jsonl"
+    kw = dict(run_id="r", user_id="u", agent="a", tool="t", resource="x", action="read", decision="allow")
+    audit.append(path=p, **kw)
+    stale = p.with_name(p.name + ".head").read_text(encoding="utf-8")
+    audit.append(path=p, **kw)
+    p.with_name(p.name + ".head").write_text(stale, encoding="utf-8")  # chết trước khi cập nhật head
+    with pytest.raises(audit.AuditCorrupt):
+        audit.append(path=p, **kw)
+
+
+def test_dong_cuoi_ghi_do_bao_loi_de_hieu(tmp_path):
+    import pytest
+
+    p = tmp_path / "audit.jsonl"
+    p.write_text('{"hash": "ab', encoding="utf-8")
+    with pytest.raises(audit.AuditCorrupt):
+        audit.append(
+            path=p, run_id="r", user_id="u", agent="a", tool="t", resource="x", action="read", decision="allow"
+        )

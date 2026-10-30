@@ -57,3 +57,48 @@ def test_span_goi_thuong_khop_protocol_cua_agent_loop(tmp_path):
     assert a["span_id"] == "s1" and a["step"] == 2 and a["stop_reason"] == "done"
     assert b["span_id"] and b["parent_span_id"] is None and "ts" in b
     assert read_trace(t.run_id, tmp_path) == []  # run_id trong record thắng run_id của tracer
+
+
+def test_kind_sai_bi_chan_truoc_khi_chay_than_with(tmp_path):
+    ran = False
+    with pytest.raises(ValueError):
+        with Tracer("k1", root=tmp_path).timed("bad", "x"):
+            ran = True
+    assert not ran
+
+
+def test_run_id_khong_hop_le(tmp_path):
+    for bad in ("../x", "a/b", "a*"):
+        with pytest.raises(ValueError):
+            Tracer(bad, root=tmp_path)
+        with pytest.raises(ValueError):
+            read_trace(bad, tmp_path)
+
+
+def test_redact_khoa_nhay_cam(tmp_path):
+    t = Tracer("rd", root=tmp_path)
+    with t.timed("tool", "x", input={"token": "abc", "n": 1}) as s:
+        s.set_output({"rows": [{"salary": 5, "name": "A"}]})
+    (sp,) = read_trace("rd", tmp_path)
+    assert sp["input"] == {"token": "***", "n": 1}
+    assert sp["output"] == {"rows": [{"salary": "***", "name": "A"}]}
+
+
+def test_parent_span_id_khong_lan_giua_cac_task(tmp_path):
+    import asyncio
+
+    t = Tracer("par", root=tmp_path)
+
+    async def child(name):
+        with t.timed("node", name):
+            await asyncio.sleep(0.01)
+            with t.timed("tool", name + "-tool"):
+                pass
+
+    async def main():
+        await asyncio.gather(child("a"), child("b"))
+
+    asyncio.run(main())
+    spans = {s["name"]: s for s in read_trace("par", tmp_path)}
+    assert spans["a-tool"]["parent_span_id"] == spans["a"]["span_id"]
+    assert spans["b-tool"]["parent_span_id"] == spans["b"]["span_id"]

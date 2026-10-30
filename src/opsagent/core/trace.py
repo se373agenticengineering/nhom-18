@@ -8,15 +8,44 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 KINDS = ("node", "llm", "tool", "mcp", "skill", "policy", "approval", "error")
+RUN_ID_RE = re.compile(r"^[A-Za-z0-9_-]+$")
+# Khoá bị che trong input/output: trace nằm trên đĩa, không được vượt phân quyền (UC-09).
+# `str(exc)` của lỗi không lọc được theo khoá; tool không nên đưa dữ liệu nhạy cảm vào message lỗi.
+REDACT_KEYS = ("password", "token", "api_key", "secret", "salary")
+REDACTED = "***"
+
+
+def check_run_id(run_id: str) -> str:
+    if not RUN_ID_RE.fullmatch(run_id):
+        raise ValueError(f"run_id không hợp lệ: {run_id!r}, chỉ gồm chữ, số, '_' và '-'")
+    return run_id
+
+
+def check_kind(kind: str | None) -> None:
+    if kind is not None and kind not in KINDS:
+        raise ValueError(f"kind không hợp lệ: {kind!r}, chọn một trong {KINDS}")
+
+
+def redact(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {
+            k: REDACTED if isinstance(k, str) and k.lower() in REDACT_KEYS else redact(v)
+            for k, v in value.items()
+        }
+    if isinstance(value, (list, tuple)):
+        return [redact(v) for v in value]
+    return value
 
 
 def trace_root() -> Path:
@@ -58,7 +87,7 @@ class Tracer:
         job_id: str | None = None,
         period: str | None = None,
     ):
-        self.run_id = run_id or new_id()
+        self.run_id = check_run_id(run_id) if run_id else new_id()
         self.root = Path(root) if root is not None else trace_root()
         self._ctx = {
             "user_id": user_id,
@@ -67,7 +96,8 @@ class Tracer:
             "job_id": job_id,
             "period": period,
         }
-        self._stack: list[str] = []
+        # theo ngữ cảnh (task / luồng), để việc con chạy song song không lẫn parent_span_id
+        self._stack: ContextVar[tuple[str, ...]] = ContextVar("trace_stack", default=())
         self._path: Path | None = None
 
     @property
@@ -89,10 +119,9 @@ class Tracer:
 
         Trường theo contracts §7; thiếu thì điền mặc định (`ts`, `span_id`, `run_id` của
         tracer, danh tính). Trường thêm như `step`, `stop_reason` được giữ nguyên.
+        `ts` mặc định là lúc ghi (cuối bước), khác `timed()` dùng lúc bắt đầu.
         """
-        kind = record.get("kind")
-        if kind is not None and kind not in KINDS:
-            raise ValueError(f"kind không hợp lệ: {kind!r}, chọn một trong {KINDS}")
+        check_kind(record.get("kind"))
         full: dict[str, Any] = {
             "ts": datetime.now(UTC).isoformat(),
             "run_id": self.run_id,
@@ -101,6 +130,10 @@ class Tracer:
             **self._ctx,
             **record,
         }
+        check_run_id(full["run_id"])
+        for key in ("input", "output"):
+            if key in full:
+                full[key] = redact(full[key])
         self._write(full)
 
     @contextmanager
@@ -112,12 +145,21 @@ class Tracer:
         agent: str | None = None,
         input: Any = None,
         skill: dict[str, str] | None = None,
+        run_id: str | None = None,
+        user_id: str | None = None,
     ) -> Iterator[Span]:
-        """Span đo thời gian: tự gắn `parent_span_id` khi lồng nhau, ghi khi thoát `with`."""
+        """Span đo thời gian: tự gắn `parent_span_id` khi lồng nhau, ghi khi thoát `with`.
+
+        `ts` là lúc bắt đầu (`span()` gọi thẳng dùng lúc ghi), nên `read_trace` sắp theo thời
+        điểm bắt đầu với span đo giờ và theo thời điểm ghi với span ghi thẳng.
+        `run_id` / `user_id` ghi đè giá trị của tracer khi nhiều run dùng chung một tracer.
+        """
+        check_kind(kind)
+        stack = self._stack.get()
         record: dict[str, Any] = {
             "ts": datetime.now(UTC).isoformat(),
             "span_id": new_id(),
-            "parent_span_id": self._stack[-1] if self._stack else None,
+            "parent_span_id": stack[-1] if stack else None,
             "kind": kind,
             "name": name,
             "agent": agent,
@@ -129,8 +171,12 @@ class Tracer:
             "cost_usd": None,
             "skill": skill,
         }
+        if run_id is not None:
+            record["run_id"] = check_run_id(run_id)
+        if user_id is not None:
+            record["user_id"] = user_id
         span = Span(record)
-        self._stack.append(record["span_id"])
+        token = self._stack.set((*stack, record["span_id"]))
         start = time.perf_counter()
         try:
             yield span
@@ -138,7 +184,7 @@ class Tracer:
             record["output"] = {"error": f"{type(exc).__name__}: {exc}"}
             raise
         finally:
-            self._stack.pop()
+            self._stack.reset(token)
             record["duration_ms"] = round((time.perf_counter() - start) * 1000)
             self.span(**record)
 
@@ -152,6 +198,7 @@ class Tracer:
 
 def read_trace(run_id: str, root: Path | str | None = None) -> list[dict[str, Any]]:
     """Toàn bộ span của một run_id, theo thứ tự thời gian bắt đầu."""
+    check_run_id(run_id)
     base = Path(root) if root is not None else trace_root()
     records: list[dict[str, Any]] = []
     for path in sorted(base.glob(f"*/{run_id}.jsonl")):

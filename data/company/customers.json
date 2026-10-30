@@ -1,0 +1,58 @@
+[
+  {
+    "customer_id": "cust_001",
+    "name": "Khách hàng giả lập 01",
+    "email": "customer1@customer.example",
+    "tier": "standard",
+    "points": 0
+  },
+  {
+    "customer_id": "cust_002",
+    "name": "Khách hàng giả lập 02",
+    "email": "customer2@customer.example",
+    "tier": "standard",
+    "points": 0
+  },
+  {
+    "customer_id": "cust_003",
+    "name": "Khách hàng giả lập 03",
+    "email": "customer3@customer.example",
+    "tier": "standard",
+    "points": 0
+  },
+  {
+    "customer_id": "cust_004",
+    "name": "Khách hàng giả lập 04",
+    "email": "customer4@customer.example",
+    "tier": "standard",
+    "points": 0
+  },
+  {
+    "customer_id": "cust_005",
+    "name": "Khách hàng giả lập 05",
+    "email": "customer5@customer.example",
+    "tier": "standard",
+    "points": 0
+  },
+  {
+    "customer_id": "cust_006",
+    "name": "Khách hàng giả lập 06",
+    "email": "customer6@customer.example",
+    "tier": "standard",
+    "points": 0
+  },
+  {
+    "customer_id": "cust_007",
+    "name": "Khách hàng giả lập 07",
+    "email": "customer7@customer.example",
+    "tier": "standard",
+    "points": 0
+  },
+  {
+    "customer_id": "cust_008",
+    "name": "Khách hàng giả lập 08",
+    "email": "customer8@customer.example",
+    "tier": "standard",
+    "points": 0
+  }
+]

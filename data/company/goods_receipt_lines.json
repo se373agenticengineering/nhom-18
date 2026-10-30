@@ -1,0 +1,32 @@
+[
+  {
+    "receipt_no": "GR-DEMO-001",
+    "sku": "coffee_beans_robusta",
+    "quantity": 20
+  },
+  {
+    "receipt_no": "GR-DEMO-002",
+    "sku": "coffee_beans_arabica",
+    "quantity": 20
+  },
+  {
+    "receipt_no": "GR-DEMO-003",
+    "sku": "milk_fresh",
+    "quantity": 20
+  },
+  {
+    "receipt_no": "GR-DEMO-004",
+    "sku": "milk_condensed",
+    "quantity": 20
+  },
+  {
+    "receipt_no": "GR-DEMO-005",
+    "sku": "sugar",
+    "quantity": 20
+  },
+  {
+    "receipt_no": "GR-DEMO-006",
+    "sku": "cups",
+    "quantity": 20
+  }
+]

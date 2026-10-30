@@ -1,0 +1,50 @@
+[
+  {
+    "po_no": "PO-DEMO-001",
+    "supplier_id": "sup_001",
+    "branch": "kho_go_vap",
+    "order_date": "2026-10-26",
+    "status": "received",
+    "total_amount": 2400000
+  },
+  {
+    "po_no": "PO-DEMO-002",
+    "supplier_id": "sup_001",
+    "branch": "kho_go_vap",
+    "order_date": "2026-10-26",
+    "status": "received",
+    "total_amount": 3600000
+  },
+  {
+    "po_no": "PO-DEMO-003",
+    "supplier_id": "sup_002",
+    "branch": "kho_go_vap",
+    "order_date": "2026-10-26",
+    "status": "received",
+    "total_amount": 640000
+  },
+  {
+    "po_no": "PO-DEMO-004",
+    "supplier_id": "sup_002",
+    "branch": "kho_go_vap",
+    "order_date": "2026-10-26",
+    "status": "received",
+    "total_amount": 500000
+  },
+  {
+    "po_no": "PO-DEMO-005",
+    "supplier_id": "sup_002",
+    "branch": "kho_go_vap",
+    "order_date": "2026-10-26",
+    "status": "received",
+    "total_amount": 400000
+  },
+  {
+    "po_no": "PO-DEMO-006",
+    "supplier_id": "sup_003",
+    "branch": "kho_go_vap",
+    "order_date": "2026-10-26",
+    "status": "received",
+    "total_amount": 20000
+  }
+]

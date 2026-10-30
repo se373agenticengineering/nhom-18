@@ -1,0 +1,218 @@
+[
+  {
+    "sku": "coffee_beans_robusta",
+    "branch": "kho_go_vap",
+    "quantity": 200,
+    "updated_at": "2026-10-28T00:00:00+07:00"
+  },
+  {
+    "sku": "coffee_beans_arabica",
+    "branch": "kho_go_vap",
+    "quantity": 200,
+    "updated_at": "2026-10-28T00:00:00+07:00"
+  },
+  {
+    "sku": "milk_fresh",
+    "branch": "kho_go_vap",
+    "quantity": 200,
+    "updated_at": "2026-10-28T00:00:00+07:00"
+  },
+  {
+    "sku": "milk_condensed",
+    "branch": "kho_go_vap",
+    "quantity": 200,
+    "updated_at": "2026-10-28T00:00:00+07:00"
+  },
+  {
+    "sku": "sugar",
+    "branch": "kho_go_vap",
+    "quantity": 200,
+    "updated_at": "2026-10-28T00:00:00+07:00"
+  },
+  {
+    "sku": "cups",
+    "branch": "kho_go_vap",
+    "quantity": 200,
+    "updated_at": "2026-10-28T00:00:00+07:00"
+  },
+  {
+    "sku": "coffee_beans_robusta",
+    "branch": "q1",
+    "quantity": 50,
+    "updated_at": "2026-10-28T00:00:00+07:00"
+  },
+  {
+    "sku": "coffee_beans_arabica",
+    "branch": "q1",
+    "quantity": 50,
+    "updated_at": "2026-10-28T00:00:00+07:00"
+  },
+  {
+    "sku": "milk_fresh",
+    "branch": "q1",
+    "quantity": 50,
+    "updated_at": "2026-10-28T00:00:00+07:00"
+  },
+  {
+    "sku": "milk_condensed",
+    "branch": "q1",
+    "quantity": 50,
+    "updated_at": "2026-10-28T00:00:00+07:00"
+  },
+  {
+    "sku": "sugar",
+    "branch": "q1",
+    "quantity": 50,
+    "updated_at": "2026-10-28T00:00:00+07:00"
+  },
+  {
+    "sku": "cups",
+    "branch": "q1",
+    "quantity": 50,
+    "updated_at": "2026-10-28T00:00:00+07:00"
+  },
+  {
+    "sku": "coffee_beans_robusta",
+    "branch": "q3",
+    "quantity": 50,
+    "updated_at": "2026-10-28T00:00:00+07:00"
+  },
+  {
+    "sku": "coffee_beans_arabica",
+    "branch": "q3",
+    "quantity": 50,
+    "updated_at": "2026-10-28T00:00:00+07:00"
+  },
+  {
+    "sku": "milk_fresh",
+    "branch": "q3",
+    "quantity": 50,
+    "updated_at": "2026-10-28T00:00:00+07:00"
+  },
+  {
+    "sku": "milk_condensed",
+    "branch": "q3",
+    "quantity": 50,
+    "updated_at": "2026-10-28T00:00:00+07:00"
+  },
+  {
+    "sku": "sugar",
+    "branch": "q3",
+    "quantity": 50,
+    "updated_at": "2026-10-28T00:00:00+07:00"
+  },
+  {
+    "sku": "cups",
+    "branch": "q3",
+    "quantity": 50,
+    "updated_at": "2026-10-28T00:00:00+07:00"
+  },
+  {
+    "sku": "coffee_beans_robusta",
+    "branch": "binh_thanh",
+    "quantity": 50,
+    "updated_at": "2026-10-28T00:00:00+07:00"
+  },
+  {
+    "sku": "coffee_beans_arabica",
+    "branch": "binh_thanh",
+    "quantity": 50,
+    "updated_at": "2026-10-28T00:00:00+07:00"
+  },
+  {
+    "sku": "milk_fresh",
+    "branch": "binh_thanh",
+    "quantity": 4,
+    "updated_at": "2026-10-28T00:00:00+07:00"
+  },
+  {
+    "sku": "milk_condensed",
+    "branch": "binh_thanh",
+    "quantity": 50,
+    "updated_at": "2026-10-28T00:00:00+07:00"
+  },
+  {
+    "sku": "sugar",
+    "branch": "binh_thanh",
+    "quantity": 50,
+    "updated_at": "2026-10-28T00:00:00+07:00"
+  },
+  {
+    "sku": "cups",
+    "branch": "binh_thanh",
+    "quantity": 50,
+    "updated_at": "2026-10-28T00:00:00+07:00"
+  },
+  {
+    "sku": "coffee_beans_robusta",
+    "branch": "phu_nhuan",
+    "quantity": 50,
+    "updated_at": "2026-10-28T00:00:00+07:00"
+  },
+  {
+    "sku": "coffee_beans_arabica",
+    "branch": "phu_nhuan",
+    "quantity": 50,
+    "updated_at": "2026-10-28T00:00:00+07:00"
+  },
+  {
+    "sku": "milk_fresh",
+    "branch": "phu_nhuan",
+    "quantity": 50,
+    "updated_at": "2026-10-28T00:00:00+07:00"
+  },
+  {
+    "sku": "milk_condensed",
+    "branch": "phu_nhuan",
+    "quantity": 50,
+    "updated_at": "2026-10-28T00:00:00+07:00"
+  },
+  {
+    "sku": "sugar",
+    "branch": "phu_nhuan",
+    "quantity": 50,
+    "updated_at": "2026-10-28T00:00:00+07:00"
+  },
+  {
+    "sku": "cups",
+    "branch": "phu_nhuan",
+    "quantity": 50,
+    "updated_at": "2026-10-28T00:00:00+07:00"
+  },
+  {
+    "sku": "coffee_beans_robusta",
+    "branch": "thu_duc",
+    "quantity": 50,
+    "updated_at": "2026-10-28T00:00:00+07:00"
+  },
+  {
+    "sku": "coffee_beans_arabica",
+    "branch": "thu_duc",
+    "quantity": 50,
+    "updated_at": "2026-10-28T00:00:00+07:00"
+  },
+  {
+    "sku": "milk_fresh",
+    "branch": "thu_duc",
+    "quantity": 50,
+    "updated_at": "2026-10-28T00:00:00+07:00"
+  },
+  {
+    "sku": "milk_condensed",
+    "branch": "thu_duc",
+    "quantity": 50,
+    "updated_at": "2026-10-28T00:00:00+07:00"
+  },
+  {
+    "sku": "sugar",
+    "branch": "thu_duc",
+    "quantity": 50,
+    "updated_at": "2026-10-28T00:00:00+07:00"
+  },
+  {
+    "sku": "cups",
+    "branch": "thu_duc",
+    "quantity": 50,
+    "updated_at": "2026-10-28T00:00:00+07:00"
+  }
+]

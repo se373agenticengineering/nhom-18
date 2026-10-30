@@ -1,0 +1,17 @@
+[
+  {
+    "supplier_id": "sup_001",
+    "name": "Nhà cung cấp giả lập Hạt Mây",
+    "email": "supplier1@supply.example"
+  },
+  {
+    "supplier_id": "sup_002",
+    "name": "Nhà cung cấp giả lập Sữa Sương",
+    "email": "supplier2@supply.example"
+  },
+  {
+    "supplier_id": "sup_003",
+    "name": "Nhà cung cấp giả lập Bao bì Lá",
+    "email": "supplier3@supply.example"
+  }
+]

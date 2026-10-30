@@ -1,0 +1,44 @@
+[
+  {
+    "sku": "coffee_beans_robusta",
+    "name": "Hạt cà phê Robusta",
+    "unit": "kg",
+    "unit_cost": 120000,
+    "min_stock": 10
+  },
+  {
+    "sku": "coffee_beans_arabica",
+    "name": "Hạt cà phê Arabica",
+    "unit": "kg",
+    "unit_cost": 180000,
+    "min_stock": 10
+  },
+  {
+    "sku": "milk_fresh",
+    "name": "Sữa tươi",
+    "unit": "litre",
+    "unit_cost": 32000,
+    "min_stock": 20
+  },
+  {
+    "sku": "milk_condensed",
+    "name": "Sữa đặc",
+    "unit": "can",
+    "unit_cost": 25000,
+    "min_stock": 10
+  },
+  {
+    "sku": "sugar",
+    "name": "Đường",
+    "unit": "kg",
+    "unit_cost": 20000,
+    "min_stock": 10
+  },
+  {
+    "sku": "cups",
+    "name": "Ly giấy",
+    "unit": "piece",
+    "unit_cost": 1000,
+    "min_stock": 100
+  }
+]

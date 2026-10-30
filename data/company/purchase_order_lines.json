@@ -1,0 +1,38 @@
+[
+  {
+    "po_no": "PO-DEMO-001",
+    "sku": "coffee_beans_robusta",
+    "quantity": 20,
+    "unit_price": 120000
+  },
+  {
+    "po_no": "PO-DEMO-002",
+    "sku": "coffee_beans_arabica",
+    "quantity": 20,
+    "unit_price": 180000
+  },
+  {
+    "po_no": "PO-DEMO-003",
+    "sku": "milk_fresh",
+    "quantity": 20,
+    "unit_price": 32000
+  },
+  {
+    "po_no": "PO-DEMO-004",
+    "sku": "milk_condensed",
+    "quantity": 20,
+    "unit_price": 25000
+  },
+  {
+    "po_no": "PO-DEMO-005",
+    "sku": "sugar",
+    "quantity": 20,
+    "unit_price": 20000
+  },
+  {
+    "po_no": "PO-DEMO-006",
+    "sku": "cups",
+    "quantity": 20,
+    "unit_price": 1000
+  }
+]

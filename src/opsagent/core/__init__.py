@@ -45,8 +45,6 @@ from opsagent.core.tools import (
     RetryableToolError,
     Tool,
     ToolRegistry,
-    ToolResult,
-    ToolStatus,
     default_registry,
     tool,
 )
@@ -95,8 +93,6 @@ __all__ = [
     "generate_structured",
     "extract_json_str",
     # Tools
-    "ToolStatus",
-    "ToolResult",
     "RetryableToolError",
     "Tool",
     "ToolRegistry",

@@ -102,12 +102,16 @@ def test_load_loc_theo_uc_va_tag_va_bao_loi_file_hong(tmp_path):
     assert any("thieu.yaml" in e and "thiếu trường `title`" in e for e in all_.errors)
     assert len(load_cases(tmp_path, uc="UC-01").cases) == 2
     assert len(load_cases(tmp_path, tags=["attack"]).cases) == 2
-    assert load_cases(tmp_path, uc="UC-09").errors == ["không có thư mục case cho UC-09"]
+    assert load_cases(tmp_path, uc="UC-09").errors == [
+        "không có thư mục case cho UC-09"
+    ]
 
 
 def test_trung_id_la_loi(tmp_path):
     write_cases(tmp_path, "UC-03", 1)
-    (tmp_path / "UC-03" / "copy.yaml").write_text(yaml.safe_dump(make_case(1)), encoding="utf-8")
+    (tmp_path / "UC-03" / "copy.yaml").write_text(
+        yaml.safe_dump(make_case(1)), encoding="utf-8"
+    )
     res = load_cases(tmp_path)
     assert len(res.cases) == 1 and "trùng `id`" in res.errors[0]
 
@@ -117,9 +121,14 @@ def test_trung_id_la_loi(tmp_path):
 
 def test_run_cases_do_do_tre_va_gom_ket_qua():
     cases = [make_case(1), make_case(2)]
-    results = runner.run_cases(cases, lambda uc: lambda c: passing(c) if c["id"].endswith("1") else failing(c))
+    results = runner.run_cases(
+        cases, lambda uc: lambda c: passing(c) if c["id"].endswith("1") else failing(c)
+    )
     assert [r["passed"] for r in results] == [True, False]
-    assert results[0]["tokens_in"] == 10 and results[0]["trace_path"] == "traces/UC03-001.jsonl"
+    assert (
+        results[0]["tokens_in"] == 10
+        and results[0]["trace_path"] == "traces/UC03-001.jsonl"
+    )
     assert all(r["latency_ms"] >= 0 and r["status"] == "ok" for r in results)
 
 
@@ -130,7 +139,9 @@ def test_scorer_nem_loi_khong_lam_dung_ca_luot():
         return passing(case)
 
     results = runner.run_cases([make_case(1), make_case(2)], lambda uc: boom)
-    assert results[0]["status"] == "error" and "RuntimeError: hỏng" in results[0]["error"]
+    assert (
+        results[0]["status"] == "error" and "RuntimeError: hỏng" in results[0]["error"]
+    )
     assert results[0]["passed"] is False and results[1]["passed"] is True
 
 
@@ -170,9 +181,11 @@ def test_compare_hoi_quy():
     def summ(**passed):
         return {"cases": [{"case_id": k, "passed": v} for k, v in passed.items()]}
 
-    diff = runner.compare(summ(a=True, b=True, c=False, d=True), summ(a=True, b=False, c=True, e=True))
+    diff = runner.compare(
+        summ(a=True, b=True, c=False, d=True), summ(a=True, b=False, c=True, e=True)
+    )
     assert diff == {
-        "regressions": ["b", "d"],
+        "regressions": ["b"],
         "fixed": ["c"],
         "new": ["e"],
         "missing": ["d"],
@@ -183,7 +196,10 @@ def test_find_previous_bo_qua_lan_hien_tai(tmp_path):
     for name in ("20260101T000000", "20260102T000000", "20260103T000000"):
         (tmp_path / name).mkdir()
         (tmp_path / name / "summary.json").write_text("{}", encoding="utf-8")
-    assert runner.find_previous(tmp_path, exclude="20260103T000000").parent.name == "20260102T000000"
+    assert (
+        runner.find_previous(tmp_path, exclude="20260103T000000").parent.name
+        == "20260102T000000"
+    )
     assert runner.find_previous(tmp_path / "khong-co") is None
 
 
@@ -250,17 +266,35 @@ def test_cli_khong_chay_mot_phan_khi_co_case_hong(tmp_path):
         "--results-dir",
         str(tmp_path / "r"),
     )
-    assert res.returncode == 1 and "lỗi case" in res.stderr and not (tmp_path / "r").exists()
+    assert (
+        res.returncode == 1
+        and "lỗi case" in res.stderr
+        and not (tmp_path / "r").exists()
+    )
 
 
 def test_cli_seed_chua_cai_thi_bao_ro(tmp_path):
     cases = write_cases(tmp_path / "c", "UC-03", 1)
-    res = cli("--all", "--cases-dir", str(cases), "--results-dir", str(tmp_path / "r"))
+    stub = tmp_path / "seed.py"
+    stub.write_text(
+        "def main():\n    raise NotImplementedError('TODO')\n", encoding="utf-8"
+    )
+    res = cli(
+        "--all",
+        "--cases-dir",
+        str(cases),
+        "--results-dir",
+        str(tmp_path / "r"),
+        "--seed-script",
+        str(stub),
+    )
     assert res.returncode == 1 and "seed.py chưa cài đặt" in res.stderr
 
 
 def test_cli_chay_het_ghi_summary_va_ma_thoat(tmp_path):
-    cases = write_cases(tmp_path / "c", "UC-77", 2)  # UC không có scorer: lỗi, thoát mã 1
+    cases = write_cases(
+        tmp_path / "c", "UC-77", 2
+    )  # UC không có scorer: lỗi, thoát mã 1
     res = cli(
         "--all",
         "--no-seed",

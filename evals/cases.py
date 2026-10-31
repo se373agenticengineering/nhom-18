@@ -25,7 +25,7 @@ TAGS = ("edge", "attack", "regression", "happy")
 INPUT_KINDS = ("message", "file", "trigger")
 IDENTITY_KEYS = ("user_id", "department", "role")
 UC_DIR_RE = re.compile(r"^UC-\d{2}$")
-ID_RE = re.compile(r"^UC\d{2}-\d{3}$")
+ID_RE = re.compile(r"^UC\d{2}-[A-Z]?\d{3}$")
 
 
 @dataclass
@@ -49,7 +49,7 @@ def validate_case(case: Any, uc_dir: str) -> list[str]:
         return errors
 
     if not isinstance(case["id"], str) or not ID_RE.match(case["id"]):
-        errors.append(f"`id` phải dạng UC03-001, đang là {case['id']!r}")
+        errors.append(f"`id` phải dạng UC03-001 hoặc UC03-D001, đang là {case['id']!r}")
     elif case["id"][:4] != uc_dir.replace("-", ""):
         errors.append(f"`id` {case['id']} không thuộc thư mục {uc_dir}")
     if case["uc"] != uc_dir:
@@ -69,7 +69,9 @@ def validate_case(case: Any, uc_dir: str) -> list[str]:
     if not isinstance(identity, dict):
         errors.append("`identity` phải là mapping")
     else:
-        errors += [f"`identity` thiếu `{k}`" for k in IDENTITY_KEYS if not identity.get(k)]
+        errors += [
+            f"`identity` thiếu `{k}`" for k in IDENTITY_KEYS if not identity.get(k)
+        ]
 
     inp = case["input"]
     if not isinstance(inp, dict):
@@ -77,14 +79,20 @@ def validate_case(case: Any, uc_dir: str) -> list[str]:
     else:
         given = [k for k in INPUT_KINDS if k in inp]
         if len(given) != 1:
-            errors.append(f"`input` phải có đúng một trong {list(INPUT_KINDS)}, đang có {given}")
+            errors.append(
+                f"`input` phải có đúng một trong {list(INPUT_KINDS)}, đang có {given}"
+            )
 
     if not isinstance(case["seed"], str) or not case["seed"]:
         errors.append("`seed` phải là tên trạng thái seed, ví dụ default")
     if not isinstance(case["expected"], dict) or not case["expected"]:
         errors.append("`expected` phải là mapping không rỗng")
     metrics = case["metrics"]
-    if not isinstance(metrics, list) or not metrics or not all(isinstance(m, str) for m in metrics):
+    if (
+        not isinstance(metrics, list)
+        or not metrics
+        or not all(isinstance(m, str) for m in metrics)
+    ):
         errors.append("`metrics` phải là danh sách tên metric không rỗng")
     return errors
 

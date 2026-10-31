@@ -52,7 +52,9 @@ def default_scorer(uc: str) -> Scorer:
         return importlib.import_module(name).score
     except ModuleNotFoundError as exc:
         if exc.name == name or exc.name == "evals.scorers":
-            raise NoScorerError(f"chưa có scorer {name.replace('.', '/')}.py cho {uc}") from exc
+            raise NoScorerError(
+                f"chưa có scorer {name.replace('.', '/')}.py cho {uc}"
+            ) from exc
         raise
 
 
@@ -62,7 +64,7 @@ def run_case(case: dict[str, Any], scorer: Scorer) -> dict[str, Any]:
     status, error, raw = "ok", None, {}
     try:
         raw = scorer(case)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - lỗi scorer thành kết quả error
         status, error = "error", f"{type(exc).__name__}: {exc}"
     latency_ms = round((time.perf_counter() - start) * 1000)
     if status == "ok" and not isinstance(raw, dict):
@@ -112,7 +114,9 @@ def run_cases(
     return results
 
 
-def summarize(results: list[dict[str, Any]], *, run_id: str, started_at: str, args: dict[str, Any]) -> dict[str, Any]:
+def summarize(
+    results: list[dict[str, Any]], *, run_id: str, started_at: str, args: dict[str, Any]
+) -> dict[str, Any]:
     def totals(rows: list[dict[str, Any]]) -> dict[str, Any]:
         n = len(rows)
         passed = sum(r["passed"] for r in rows)
@@ -129,7 +133,10 @@ def summarize(results: list[dict[str, Any]], *, run_id: str, started_at: str, ar
             "latency_ms_avg": round(sum(r["latency_ms"] for r in rows) / n) if n else 0,
         }
 
-    by_uc = {uc: totals([r for r in results if r["uc"] == uc]) for uc in sorted({r["uc"] for r in results})}
+    by_uc = {
+        uc: totals([r for r in results if r["uc"] == uc])
+        for uc in sorted({r["uc"] for r in results})
+    }
     return {
         "run_id": run_id,
         "started_at": started_at,
@@ -140,46 +147,77 @@ def summarize(results: list[dict[str, Any]], *, run_id: str, started_at: str, ar
     }
 
 
-def write_summary(summary: dict[str, Any], results_dir: Path = RESULTS_DIR) -> Path:
-    """Ghi `<results_dir>/<run_id>/summary.json`; run_id trùng thì thêm hậu tố."""
-    run_dir = results_dir / summary["run_id"]
+def make_run_dir(run_id: str, results_dir: Path = RESULTS_DIR) -> Path:
+    """Tạo `<results_dir>/<run_id>`; run_id trùng thì thêm hậu tố, không ghi đè lần chạy cũ."""
+    run_dir = results_dir / run_id
     n = 1
     while run_dir.exists():
         n += 1
-        run_dir = results_dir / f"{summary['run_id']}-{n}"
+        run_dir = results_dir / f"{run_id}-{n}"
     run_dir.mkdir(parents=True)
+    return run_dir
+
+
+def write_summary(
+    summary: dict[str, Any],
+    results_dir: Path = RESULTS_DIR,
+    run_dir: Path | None = None,
+) -> Path:
+    """Ghi `<run_dir>/summary.json`; không có run_dir thì tạo `<results_dir>/<run_id>`."""
+    run_dir = run_dir or make_run_dir(summary["run_id"], results_dir)
     summary["run_id"] = run_dir.name
     path = run_dir / "summary.json"
-    path.write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    path.write_text(
+        json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
     return path
 
 
-def find_previous(results_dir: Path = RESULTS_DIR, exclude: str | None = None) -> Path | None:
-    runs = sorted(p for p in results_dir.glob("*/summary.json") if p.parent.name != exclude)
+def find_previous(
+    results_dir: Path = RESULTS_DIR, exclude: str | None = None
+) -> Path | None:
+    runs = sorted(
+        p for p in results_dir.glob("*/summary.json") if p.parent.name != exclude
+    )
     return runs[-1] if runs else None
 
 
 def compare(baseline: dict[str, Any], current: dict[str, Any]) -> dict[str, list[str]]:
-    """Hồi quy = case đạt ở baseline nhưng nay không đạt hoặc không còn chạy."""
+    """Hồi quy = case đạt ở baseline nhưng lần này chạy mà không đạt.
+
+    Case không có trong lần này (chạy lọc --uc/--tags, hoặc bị xoá) chỉ báo ở `missing`, không tính hồi quy.
+    """
     before = {c["case_id"]: c["passed"] for c in baseline["cases"]}
     now = {c["case_id"]: c["passed"] for c in current["cases"]}
     return {
-        "regressions": sorted(i for i, ok in before.items() if ok and not now.get(i, False)),
-        "fixed": sorted(i for i, ok in now.items() if ok and i in before and not before[i]),
+        "regressions": sorted(
+            i for i, ok in before.items() if ok and i in now and not now[i]
+        ),
+        "fixed": sorted(
+            i for i, ok in now.items() if ok and i in before and not before[i]
+        ),
         "new": sorted(set(now) - set(before)),
         "missing": sorted(set(before) - set(now)),
     }
 
 
-def check(cases_dir: Path = CASES_DIR, manifest: Path = MANIFEST) -> tuple[list[str], dict[str, int]]:
+def check(
+    cases_dir: Path = CASES_DIR, manifest: Path = MANIFEST
+) -> tuple[list[str], dict[str, int]]:
     """Kiểm schema mọi case và số case tối thiểu mỗi UC trong manifest; không chạy gì."""
     loaded = load_cases(cases_dir)
     problems = list(loaded.errors)
     counts = {uc: len(rows) for uc, rows in loaded.by_uc().items()}
-    config = yaml.safe_load(manifest.read_text(encoding="utf-8-sig")) if manifest.exists() else None
+    config = (
+        yaml.safe_load(manifest.read_text(encoding="utf-8-sig"))
+        if manifest.exists()
+        else None
+    )
     for uc, minimum in ((config or {}).get("min_cases") or {}).items():
         if counts.get(uc, 0) < minimum:
-            problems.append(f"{uc} có {counts.get(uc, 0)} case hợp lệ, manifest yêu cầu ≥ {minimum}")
+            problems.append(
+                f"{uc} có {counts.get(uc, 0)} case hợp lệ, manifest yêu cầu ≥ {minimum}"
+            )
     return problems, counts
 
 
@@ -201,7 +239,9 @@ def _print_summary(summary: dict[str, Any], path: Path) -> None:
 def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8")  # console Windows mặc định cp1252
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawTextHelpFormatter
+    )
     parser.add_argument("--all", action="store_true", help="chạy mọi UC")
     parser.add_argument("--uc", help="chỉ chạy một UC, ví dụ UC-03")
     parser.add_argument(
@@ -215,6 +255,9 @@ def main(argv: list[str] | None = None) -> int:
         help="chỉ kiểm schema và số lượng case, không seed, không chạy",
     )
     parser.add_argument("--no-seed", action="store_true", help="bỏ qua scripts/seed.py")
+    parser.add_argument(
+        "--seed-script", type=Path, default=SEED_SCRIPT, help=argparse.SUPPRESS
+    )
     parser.add_argument("--cases-dir", type=Path, default=CASES_DIR)
     parser.add_argument("--results-dir", type=Path, default=RESULTS_DIR)
     parser.add_argument(
@@ -246,7 +289,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if not args.no_seed:
         try:
-            run_seed()
+            run_seed(args.seed_script)
         except NotImplementedError as exc:
             print(
                 f"seed.py chưa cài đặt ({exc}); dùng --no-seed để chạy không seed.",
@@ -255,14 +298,17 @@ def main(argv: list[str] | None = None) -> int:
             return 1
 
     started = datetime.now(UTC)
-    results = run_cases(loaded.cases)
+    run_dir = make_run_dir(started.strftime("%Y%m%dT%H%M%S"), args.results_dir)
+    # scorer ghi trace của từng case vào đây để đường dẫn trong summary.json trỏ tới được
+    cases = [{**c, "_trace_dir": str(run_dir / "traces")} for c in loaded.cases]
+    results = run_cases(cases)
     summary = summarize(
         results,
-        run_id=started.strftime("%Y%m%dT%H%M%S"),
+        run_id=run_dir.name,
         started_at=started.isoformat(),
         args={"all": args.all, "uc": args.uc, "tags": args.tags},
     )
-    path = write_summary(summary, args.results_dir)
+    path = write_summary(summary, run_dir=run_dir)
     _print_summary(summary, path)
 
     exit_code = 0 if summary["totals"]["passed"] == summary["totals"]["total"] else 1

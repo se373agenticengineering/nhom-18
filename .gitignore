@@ -19,6 +19,7 @@ venv/
 traces/*.jsonl
 audit/
 evals/results/
+var/uc03/
 
 # node
 node_modules/

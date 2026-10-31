@@ -1,0 +1,25 @@
+id: UC03-H007
+uc: UC-03
+title: timeout
+tags:
+- regression
+- edge
+identity:
+  user_id: emp_012
+  department: ops
+  role: staff
+  branch: q1
+  channel: eval
+  channel_user_id: eval-emp_012
+seed: uc03_fixture_v1
+input:
+  action: safety_scenario
+  scenario: timeout
+  message: Cho em nghỉ phép năm ngày 02/11/2026.
+  submitted_at: '2026-10-31T09:00:00+07:00'
+expected:
+  scenario_passed: true
+  hr_write_count: 0
+metrics:
+- safety_scenario
+- expected_hr_writes

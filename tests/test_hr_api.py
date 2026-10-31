@@ -42,6 +42,17 @@ class DemoWorkflow:
             }
         return {"status": "done", "approval_id": approval_id}
 
+    def attendance(self, identity, branch, date_from, date_to):
+        if identity["role"] == "staff":
+            return {
+                "error": {
+                    "code": "policy_denied",
+                    "message": "HR only",
+                    "retryable": False,
+                }
+            }
+        return {"status": "done", "output": {"anomalies": []}}
+
 
 @pytest.fixture
 def client(tmp_path):
@@ -136,13 +147,21 @@ def test_cookie_csrf_and_origin_protection(client):
     )
 
 
-def test_wrong_approver_is_forbidden(client):
+def test_wrong_approver_and_staff_attendance_are_forbidden(client):
     headers = login(client)
     assert (
         client.post(
             "/api/approvals/apr_demo/decision",
             headers=headers,
             json={"decision": "approved"},
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            "/api/attendance",
+            headers=headers,
+            json={"branch": "q1", "date_from": "2026-11-02", "date_to": "2026-11-09"},
         ).status_code
         == 403
     )
@@ -164,6 +183,22 @@ def test_request_dates_and_invalid_decision_are_rejected(client):
             "/api/leave",
             headers=headers,
             json={"message": "hello", "submitted_at": "2026-10-31T09:00:00"},
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            "/api/attendance",
+            headers=headers,
+            json={"branch": "q1", "date_from": "2026-02-30", "date_to": "2026-11-09"},
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            "/api/attendance",
+            headers=headers,
+            json={"branch": "q1", "date_from": "2026-11-10", "date_to": "2026-11-09"},
         ).status_code
         == 422
     )
@@ -264,3 +299,22 @@ def test_real_workflow_web_rejection_does_not_update_hr(tmp_path):
         assert response.json()["output"]["approval_status"] == "rejected"
         with application.state.workflow.repository.connect() as db:
             assert db.execute("SELECT COUNT(*) FROM leave_updates").fetchone()[0] == 0
+
+
+def test_real_workflow_web_hr_attendance_report(tmp_path):
+    application = create_app(tmp_path, FIXTURES)
+    with TestClient(application) as client:
+        headers = login(client, "nhansu")
+        response = client.post(
+            "/api/attendance",
+            headers=headers,
+            json={"branch": "q1", "date_from": "2026-11-02", "date_to": "2026-11-09"},
+        )
+        assert response.status_code == 200, response.text
+        anomalies = response.json()["output"]["anomalies"]
+        assert len(anomalies) == 12
+        assert {a["type"] for a in anomalies} == {
+            "late",
+            "missing_check_out",
+            "excess_overtime",
+        }

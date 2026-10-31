@@ -339,5 +339,15 @@ class HRWorkflow:
     def approvals(self, identity):
         return self.repository.list_approvals(_identity(identity))
 
+    def attendance(self, identity, branch, date_from, date_to, run_id=None):
+        run_id = run_id or "run_" + uuid4().hex
+        output = self.agent.attendance(identity, branch, date_from, date_to, run_id)
+        return self._result(
+            run_id,
+            output,
+            "failed" if output.get("error") else "done",
+            error=output.get("error"),
+        )
+
     def close(self):
         self._connection.close()

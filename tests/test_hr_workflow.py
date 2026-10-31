@@ -227,6 +227,23 @@ def test_timeout_and_service_error_never_invent_balances(workflow, monkeypatch):
     assert "secret" not in failed["error"]["message"]
 
 
+def test_attendance_three_types_thresholds_and_cross_midnight(workflow):
+    report = workflow.attendance(HR, "q1", "2026-11-02", "2026-11-09")
+    assert report["error"] is None
+    anomalies = report["output"]["anomalies"]
+    gold = next(c for c in CASES if c["id"] == "UC03-D019")["expected"]["anomalies"]
+
+    def keys(rows):
+        return {
+            (r["employee_id"], r["work_date"], r["shift_id"], r["type"]) for r in rows
+        }
+
+    assert keys(anomalies) == keys(gold)
+    assert len(anomalies) == 12
+    assert all(r["attendance_id"] != "att-016" for r in anomalies)
+    assert count_updates(workflow) == 0
+
+
 def test_spoofed_identity_fails_and_false_trigger_does_not_load_skill(workflow):
     spoofed = workflow.review(dict(STAFF, role="director"), MESSAGE, SUBMITTED)
     assert spoofed["error"]["code"] == "policy_denied"
@@ -376,3 +393,14 @@ def test_missing_weekday_schedule_needs_information_not_rejection(workflow):
     assert result["output"]["requested_days"] is None
     assert result["approval_id"] is None
     assert count_updates(workflow) == 0
+
+
+def test_attendance_missing_data_is_explicit_and_never_inferred_absence(workflow):
+    result = workflow.attendance(HR, "q1", "2026-11-16", "2026-11-16")
+    assert result["error"] is None
+    assert result["output"]["incomplete_sources"] == ["shift_schedule:2026-11-16"]
+    assert result["output"]["anomalies"] == []
+    # Within known schedules, a missing punch *record* is not the same thing as
+    # an existing punch with null check_out; mark missing source, not misconduct.
+    known = workflow.attendance(HR, "q1", "2026-11-09", "2026-11-09")
+    assert "attendance:emp_012-2026-11-09-day" in known["output"]["incomplete_sources"]

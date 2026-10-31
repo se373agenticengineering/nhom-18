@@ -51,6 +51,12 @@ class Decision(Payload):
     note: str = Field(default="", max_length=1000)
 
 
+class Attendance(Payload):
+    branch: str = Field(min_length=1, max_length=32)
+    date_from: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    date_to: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+
+
 def create_app(data_dir=None, fixture_dir=None, demo=True, workflow_factory=None):
     """Construct local demo, with injectable workflow for isolated HTTP tests."""
     if not demo:
@@ -204,6 +210,24 @@ def create_app(data_dir=None, fixture_dir=None, demo=True, workflow_factory=None
                 approval_id,
                 payload.decision,
                 payload.note,
+            )
+        )
+
+    @application.post("/api/attendance")
+    def attendance(payload: Attendance, current: Annotated[dict, Depends(session)]):
+        try:
+            start = datetime.fromisoformat(payload.date_from).date()
+            end = datetime.fromisoformat(payload.date_to).date()
+        except ValueError as exc:
+            raise HTTPException(422, "Ngày không hợp lệ.") from exc
+        if start > end or (end - start).days > 366:
+            raise HTTPException(422, "Khoảng ngày không hợp lệ hoặc quá 366 ngày.")
+        return result(
+            application.state.workflow.attendance(
+                current["identity"],
+                payload.branch,
+                payload.date_from,
+                payload.date_to,
             )
         )
 

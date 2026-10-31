@@ -98,3 +98,16 @@ def test_unknown_weekday_schedule_is_not_confirmed_as_off_day(workflow):
     else:
         assert result["output"]["recommendation"] == "needs_info"
         assert result["output"]["missing_info"]
+
+
+def test_missing_attendance_source_is_not_reported_as_complete(workflow):
+    hr = identity("emp_002", "manager", "hr", "hq")
+    result = workflow.attendance(hr, "q1", "2026-11-16", "2026-11-17")
+    if result.get("error"):
+        assert result["error"]["code"] in {
+            "not_found",
+            "validation_failed",
+            "tool_error",
+        }
+    else:
+        assert result["output"]["incomplete_sources"]

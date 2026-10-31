@@ -1,0 +1,189 @@
+"""Local, fictional UC-03 demo. Run with uvicorn on 127.0.0.1 only.
+
+The demo codes are public test identities, not production authentication.
+Business requests cannot supply an Identity; it comes from a server session.
+"""
+
+import json
+import secrets
+from contextlib import asynccontextmanager
+from datetime import datetime
+from pathlib import Path
+from typing import Annotated
+from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
+
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.responses import HTMLResponse, JSONResponse
+from pydantic import BaseModel, ConfigDict, Field
+
+from opsagent.hr.schemas import HRFailure
+
+ROOT = Path(__file__).resolve().parents[3]
+COOKIE = "gomoc_demo_session"
+DEMO_CODES = {
+    "nhanvien-012": "emp_012",
+    "nhanvien-014": "emp_014",
+    "nhanvien-015": "emp_015",
+    "quanly-q1": "emp_011",
+    "quanly-kho": "emp_009",
+    "nhansu": "emp_002",
+    "giamdoc": "emp_001",
+}
+
+
+class Payload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class Login(Payload):
+    code: str = Field(min_length=1, max_length=64)
+
+
+class Leave(Payload):
+    message: str = Field(min_length=1, max_length=4000)
+    submitted_at: datetime | None = None
+
+
+def create_app(data_dir=None, fixture_dir=None, demo=True, workflow_factory=None):
+    """Construct local demo, with injectable workflow for isolated HTTP tests."""
+    if not demo:
+        raise ValueError("Production authentication adapter is not configured.")
+    fixture_dir = Path(fixture_dir or ROOT / "data/hr")
+    data_dir = Path(data_dir or ROOT / "var/uc03")
+    employees = {
+        e["employee_id"]: e
+        for e in json.loads(
+            (fixture_dir / "employees.json").read_text(encoding="utf-8")
+        )
+    }
+
+    @asynccontextmanager
+    async def lifespan(application):
+        factory = workflow_factory
+        if factory is None:
+            from opsagent.hr.workflow import HRWorkflow
+
+            factory = HRWorkflow
+        application.state.workflow = factory(data_dir, fixture_dir)
+        yield
+        application.state.workflow.close()
+
+    application = FastAPI(title="Cà phê Gỗ Mộc · UC-03 demo", lifespan=lifespan)
+    application.state.sessions = {}
+
+    @application.exception_handler(HRFailure)
+    async def hr_failure(request, exc):
+        value = exc.info.model_dump()
+        status = {
+            "policy_denied": 403,
+            "not_found": 404,
+            "validation_failed": 422,
+            "tool_timeout": 504,
+            "tool_error": 503,
+        }.get(value["code"], 409)
+        return JSONResponse(status_code=status, content={"detail": {"error": value}})
+
+    @application.middleware("http")
+    async def local_demo_guard(request, call_next):
+        if request.url.hostname not in {"localhost", "127.0.0.1", "::1", "testserver"}:
+            return Response("Demo chỉ dùng trên localhost.", status_code=403)
+        origin = request.headers.get("origin")
+        if origin:
+            try:
+                parsed = urlsplit(origin)
+            except ValueError:
+                return Response("Origin không hợp lệ.", status_code=403)
+            if (
+                parsed.scheme != request.url.scheme
+                or parsed.netloc != request.url.netloc
+            ):
+                return Response("Origin không hợp lệ.", status_code=403)
+        return await call_next(request)
+
+    def session(request: Request):
+        current = application.state.sessions.get(request.cookies.get(COOKIE, ""))
+        if current is None:
+            raise HTTPException(401, "Hãy đăng nhập bằng mã demo.")
+        if request.method not in {"GET", "HEAD", "OPTIONS"}:
+            supplied = request.headers.get("x-csrf-token", "")
+            if not supplied or not secrets.compare_digest(
+                current["csrf_token"], supplied
+            ):
+                raise HTTPException(403, "CSRF token không hợp lệ.")
+        return current
+
+    def result(value):
+        if isinstance(value, dict) and value.get("error"):
+            error = value["error"]
+            code = (
+                error.get("code", "internal") if isinstance(error, dict) else "internal"
+            )
+            status = {
+                "policy_denied": 403,
+                "not_found": 404,
+                "validation_failed": 422,
+                "tool_timeout": 504,
+                "tool_error": 503,
+            }.get(code, 409)
+            raise HTTPException(status, detail=value)
+        return value
+
+    @application.get("/", response_class=HTMLResponse)
+    def index():
+        return (ROOT / "web/uc03.html").read_text(encoding="utf-8")
+
+    @application.post("/api/login")
+    def login(payload: Login, request: Request, response: Response):
+        employee_id = DEMO_CODES.get(payload.code)
+        employee = employees.get(employee_id)
+        if employee is None or employee.get("status") != "active":
+            raise HTTPException(401, "Mã demo không hợp lệ.")
+        old = request.cookies.get(COOKIE)
+        application.state.sessions.pop(old, None)
+        token = secrets.token_urlsafe(32)
+        current = {
+            "identity": {
+                "user_id": employee_id,
+                "department": employee["department"],
+                "role": employee["role"],
+                "branch": employee["branch"],
+                "channel": "web",
+                "channel_user_id": secrets.token_urlsafe(16),
+            },
+            "name": employee["name"],
+            "csrf_token": secrets.token_urlsafe(32),
+        }
+        application.state.sessions[token] = current
+        response.set_cookie(COOKIE, token, httponly=True, samesite="strict", path="/")
+        return {**current, "mode": "offline_rule_engine_demo"}
+
+    @application.get("/api/me")
+    def me(current: Annotated[dict, Depends(session)]):
+        return {**current, "mode": "offline_rule_engine_demo"}
+
+    @application.post("/api/logout")
+    def logout(
+        request: Request, response: Response, current: Annotated[dict, Depends(session)]
+    ):
+        application.state.sessions.pop(request.cookies.get(COOKIE), None)
+        response.delete_cookie(COOKIE, path="/")
+        return {"logged_out": True}
+
+    @application.post("/api/leave")
+    def leave(payload: Leave, current: Annotated[dict, Depends(session)]):
+        submitted = payload.submitted_at or datetime.now(ZoneInfo("Asia/Ho_Chi_Minh"))
+        if submitted.tzinfo is None:
+            raise HTTPException(422, "submitted_at phải có múi giờ.")
+        return result(
+            application.state.workflow.review(
+                current["identity"],
+                payload.message,
+                submitted.isoformat(),
+            )
+        )
+
+    return application
+
+
+app = create_app()

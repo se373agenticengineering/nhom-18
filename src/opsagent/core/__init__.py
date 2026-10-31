@@ -3,8 +3,6 @@
 from opsagent.core.llm import (
     BaseLLMClient,
     FakeLLMClient,
-    LLMResponse,
-    LLMUsage,
     OpenAILLMClient,
     build_cached_prompt,
     calculate_cost,
@@ -13,12 +11,15 @@ from opsagent.core.llm import (
 from opsagent.core.schemas import (
     ApprovalRequest,
     ApprovalStatus,
+    AssistantTurn,
     Branch,
     Channel,
     Department,
     ErrorCode,
     ErrorInfo,
     Identity,
+    LLMResponse,
+    Message,
     MetricType,
     OpsRequest,
     OpsState,
@@ -27,13 +28,22 @@ from opsagent.core.schemas import (
     Subtask,
     SubtaskResult,
     SubtaskStatus,
+    ToolCall,
+    ToolResult,
+    ToolStatus,
     UrgencyLevel,
+    Usage,
+    merge_dict,
+    now_vn,
 )
 from opsagent.core.structured import (
     StructuredResult,
     extract_json_str,
     generate_structured,
 )
+
+# Alias cho tính tương thích ngược
+LLMUsage = Usage
 
 __all__ = [
     # Schemas
@@ -54,15 +64,23 @@ __all__ = [
     "OpsState",
     "ApprovalRequest",
     "ScheduledJob",
-    # LLM
+    "ToolCall",
+    "Message",
+    "AssistantTurn",
+    "ToolStatus",
+    "ToolResult",
+    "Usage",
     "LLMUsage",
     "LLMResponse",
+    "merge_dict",
+    "now_vn",
+    # LLM
     "BaseLLMClient",
     "FakeLLMClient",
     "OpenAILLMClient",
+    "get_llm",
     "calculate_cost",
     "build_cached_prompt",
-    "get_llm",
     # Structured
     "StructuredResult",
     "generate_structured",

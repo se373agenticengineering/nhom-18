@@ -5,15 +5,20 @@ Tuân thủ contracts.md:
 - §1 Identity
 - §2 OpsRequest & Subtask (kèm validator DAG và ràng buộc route)
 - §3 SubtaskResult & ErrorInfo
-- §4 OpsState (TypedDict cho LangGraph)
+- §4 OpsState (TypedDict cho LangGraph kèm Reducer song song)
 - §5 ApprovalRequest
+- §6 Tools, Messages & LLM Common Types: ToolCall, Message, AssistantTurn, ToolResult, Usage, LLMResponse
 - §8 ScheduledJob
 """
 
 from __future__ import annotations
 
+import operator
 from datetime import datetime, timedelta, timezone
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, Field, field_validator, model_validator
+from typing_extensions import TypedDict
 
 try:
     from zoneinfo import ZoneInfo
@@ -24,15 +29,15 @@ except Exception:
 
 def now_vn() -> datetime:
     """Trả về ngày giờ hiện tại theo múi giờ Asia/Ho_Chi_Minh (UTC+7)."""
-    try:
-        from zoneinfo import ZoneInfo
-        return datetime.now(ZoneInfo("Asia/Ho_Chi_Minh"))
-    except Exception:
-        return datetime.now(VN_TZ)
+    return datetime.now(VN_TZ)
 
 
-from pydantic import BaseModel, Field, field_validator, model_validator
-from typing_extensions import TypedDict
+def merge_dict(a: dict[str, Any], b: dict[str, Any]) -> dict[str, Any]:
+    """Reducer gộp dictionary kết quả từ nhiều subtask chạy song song."""
+    res = dict(a or {})
+    res.update(b or {})
+    return res
+
 
 # -----------------------------------------------------------------------------
 # §0. Glossary
@@ -112,6 +117,7 @@ class OpsRequest(BaseModel):
         # Kiểm tra mọi id trong depends_on có tồn tại
         adj: dict[str, list[str]] = {s.id: [] for s in self.subtasks}
         for s in self.subtasks:
+            # TODO (#100/#107): Kiểm tra action nằm trong danh sách action của agent.yaml tương ứng
             for dep in s.depends_on:
                 if dep == s.id:
                     raise ValueError(f"Subtask '{s.id}' cannot depend on itself")
@@ -165,19 +171,19 @@ class SubtaskResult(BaseModel):
 
 
 # -----------------------------------------------------------------------------
-# §4. State của LangGraph — OpsState
+# §4. State của LangGraph — OpsState (kèm Reducers song song)
 # -----------------------------------------------------------------------------
-class OpsState(TypedDict, total=False):
-    """State của workflow Orchestrator trong LangGraph."""
+class OpsState(TypedDict):
+    """State của workflow Orchestrator trong LangGraph, hỗ trợ reducer cho subtask song song."""
 
     run_id: str
     identity: Identity
     message: str
     request: OpsRequest | None
-    results: dict[str, SubtaskResult]
+    results: Annotated[dict[str, SubtaskResult], merge_dict]
     pending_approvals: list[str]
     final_answer: str | None
-    errors: list[ErrorInfo]
+    errors: Annotated[list[ErrorInfo], operator.add]
     llm_retries: int
 
 
@@ -198,6 +204,83 @@ class ApprovalRequest(BaseModel):
     created_at: datetime = Field(default_factory=now_vn)
     decided_at: datetime | None = None
     decision_note: str | None = None
+
+
+# -----------------------------------------------------------------------------
+# §6. Kiểu dữ liệu dùng chung cho LLM, Tool & Agent Loop
+# -----------------------------------------------------------------------------
+class ToolCall(BaseModel):
+    """Đại diện cho một lời gọi Tool do LLM yêu cầu."""
+
+    id: str
+    name: str
+    args: dict[str, Any] = Field(default_factory=dict)
+
+
+RoleType = Literal["system", "user", "assistant", "tool"]
+
+
+class Message(BaseModel):
+    """Tin nhắn trong phiên hội thoại LLM."""
+
+    role: RoleType
+    content: str | None = None
+    tool_calls: list[ToolCall] = Field(default_factory=list)
+    tool_call_id: str | None = None
+    name: str | None = None
+
+
+class AssistantTurn(BaseModel):
+    """Lượt phản hồi từ LLM (assistant) gồm nội dung text hoặc danh sách tool_calls."""
+
+    content: str | None = None
+    tool_calls: list[ToolCall] = Field(default_factory=list)
+
+
+ToolStatus = Literal["ok", "no_data", "invalid_param", "denied", "error"]
+
+
+class ToolResult(BaseModel):
+    """Kết quả trả về chuẩn hoá của mọi Tool trong hệ thống."""
+
+    tool_name: str
+    status: ToolStatus
+    data: Any = None
+    error: ErrorInfo | None = None
+    hint: str | None = None
+    duration_ms: int = Field(default=0, ge=0)
+    retry_count: int = Field(default=0, ge=0)
+
+    def is_success(self) -> bool:
+        return self.status == "ok"
+
+
+class Usage(BaseModel):
+    """Thống kê token và chi phí cho từng lượt gọi hoặc luỹ kế cả lượt chạy."""
+
+    tokens_in: int = Field(default=0, ge=0)
+    tokens_out: int = Field(default=0, ge=0)
+    cached_tokens: int = Field(default=0, ge=0)
+    cost_usd: float = Field(default=0.0, ge=0.0)
+
+    def add(self, other: Usage) -> Usage:
+        """Cộng dồn token và chi phí qua các lần gọi."""
+        return Usage(
+            tokens_in=self.tokens_in + other.tokens_in,
+            tokens_out=self.tokens_out + other.tokens_out,
+            cached_tokens=self.cached_tokens + other.cached_tokens,
+            cost_usd=round(self.cost_usd + other.cost_usd, 6),
+        )
+
+
+class LLMResponse(BaseModel):
+    """Phản hồi đầy đủ từ LLM client wrapper."""
+
+    content: str | None = None
+    tool_calls: list[ToolCall] = Field(default_factory=list)
+    usage: Usage = Field(default_factory=Usage)
+    model: str = ""
+    provider: str = ""
 
 
 # -----------------------------------------------------------------------------

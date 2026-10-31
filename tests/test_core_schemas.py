@@ -209,3 +209,72 @@ def test_scheduled_job_rejects_created_by_job():
             channel="telegram",
             created_by_job=True,
         )
+
+
+def test_ops_state_parallel_reducer():
+    import operator
+    from opsagent.core.schemas import OpsState, merge_dict
+
+    # Mô phỏng 2 nhánh subtask cập nhật đồng thời
+    branch_1_results = {
+        "t1": SubtaskResult(
+            subtask_id="t1",
+            department="ops",
+            status="done",
+            summary="Kiểm kho xong",
+        )
+    }
+    branch_2_results = {
+        "t2": SubtaskResult(
+            subtask_id="t2",
+            department="finance",
+            status="done",
+            summary="Kiểm ngân sách xong",
+        )
+    }
+
+    # Reducer merge_dict
+    merged_results = merge_dict(branch_1_results, branch_2_results)
+    assert len(merged_results) == 2
+    assert "t1" in merged_results and "t2" in merged_results
+
+    # Reducer operator.add cho errors
+    err1 = [ErrorInfo(code="tool_timeout", message="Timeout kho")]
+    err2 = [ErrorInfo(code="internal", message="Lỗi db")]
+    merged_errors = operator.add(err1, err2)
+    assert len(merged_errors) == 2
+
+
+def test_shared_models_and_usage_add():
+    from opsagent.core.schemas import (
+        AssistantTurn,
+        LLMResponse,
+        Message,
+        ToolCall,
+        ToolResult,
+        Usage,
+    )
+
+    tc = ToolCall(id="call_1", name="get_invoice", args={"id": "INV01"})
+    assert tc.name == "get_invoice"
+
+    msg = Message(role="assistant", tool_calls=[tc])
+    assert len(msg.tool_calls) == 1
+
+    turn = AssistantTurn(content="Hello", tool_calls=[tc])
+    assert turn.content == "Hello"
+
+    tr = ToolResult(tool_name="get_invoice", status="ok", data={"amount": 100})
+    assert tr.is_success() is True
+
+    u1 = Usage(tokens_in=100, tokens_out=50, cached_tokens=20, cost_usd=0.01)
+    u2 = Usage(tokens_in=50, tokens_out=25, cached_tokens=10, cost_usd=0.005)
+    u3 = u1.add(u2)
+    assert u3.tokens_in == 150
+    assert u3.tokens_out == 75
+    assert u3.cached_tokens == 30
+    assert u3.cost_usd == 0.015
+
+    resp = LLMResponse(content="Done", tool_calls=[tc], usage=u3, model="gemini-2.5-flash", provider="gemini")
+    assert resp.provider == "gemini"
+

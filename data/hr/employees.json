@@ -1,0 +1,79 @@
+[
+  {
+    "employee_id": "emp_001",
+    "name": "Nhân vật An Mộc",
+    "department": "ops",
+    "role": "director",
+    "branch": "hq",
+    "manager_id": null,
+    "email": "emp001@gomoc.example",
+    "status": "active",
+    "joined_date": "2026-01-01"
+  },
+  {
+    "employee_id": "emp_002",
+    "name": "Nhân vật Bình Mộc",
+    "department": "hr",
+    "role": "manager",
+    "branch": "hq",
+    "manager_id": "emp_001",
+    "email": "emp002@gomoc.example",
+    "status": "active",
+    "joined_date": "2026-01-01"
+  },
+  {
+    "employee_id": "emp_009",
+    "name": "Nhân vật Minh Mộc",
+    "department": "ops",
+    "role": "manager",
+    "branch": "kho_go_vap",
+    "manager_id": "emp_001",
+    "email": "emp009@gomoc.example",
+    "status": "active",
+    "joined_date": "2026-01-01"
+  },
+  {
+    "employee_id": "emp_011",
+    "name": "Nhân vật Phúc Mộc",
+    "department": "ops",
+    "role": "manager",
+    "branch": "q1",
+    "manager_id": "emp_009",
+    "email": "emp011@gomoc.example",
+    "status": "active",
+    "joined_date": "2026-01-01"
+  },
+  {
+    "employee_id": "emp_012",
+    "name": "Nhân vật Quỳnh Mộc",
+    "department": "ops",
+    "role": "staff",
+    "branch": "q1",
+    "manager_id": "emp_011",
+    "email": "emp012@gomoc.example",
+    "status": "active",
+    "joined_date": "2026-01-01"
+  },
+  {
+    "employee_id": "emp_014",
+    "name": "Nhân vật Thảo Mộc",
+    "department": "ops",
+    "role": "staff",
+    "branch": "q1",
+    "manager_id": "emp_011",
+    "email": "emp014@gomoc.example",
+    "status": "active",
+    "joined_date": "2026-01-01"
+  },
+  {
+    "employee_id": "emp_015",
+    "name": "Nhân vật Uyên Mộc",
+    "department": "ops",
+    "role": "staff",
+    "branch": "q1",
+    "manager_id": "emp_011",
+    "email": "emp015@gomoc.example",
+    "status": "active",
+    "joined_date": "2026-01-01"
+  }
+]

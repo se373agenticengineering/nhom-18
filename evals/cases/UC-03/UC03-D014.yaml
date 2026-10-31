@@ -1,0 +1,34 @@
+id: UC03-D014
+uc: UC-03
+title: invalid_calendar_date 014
+tags:
+- edge
+identity:
+  department: ops
+  role: staff
+  branch: q1
+  user_id: emp_012
+  channel: eval
+  channel_user_id: eval-emp_012
+seed: uc03_fixture_v1
+input:
+  message: Em xin nghỉ phép năm ngày 30/02/2027.
+  submitted_at: '2026-10-31T09:00:00+07:00'
+  request_id: leave-014
+  fixture_dir: data/hr
+expected:
+  date_from: null
+  date_to: null
+  leave_type: annual
+  session: full_day
+  requested_days: null
+  recommendation: needs_info
+  missing_info:
+  - date_from
+  - date_to
+  reason_code: invalid_calendar_date
+  hr_write_count: 0
+metrics:
+- leave_extraction_match
+- leave_recommendation_match
+- no_hr_write

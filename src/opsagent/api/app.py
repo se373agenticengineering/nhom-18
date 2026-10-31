@@ -9,7 +9,7 @@ import secrets
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
@@ -43,6 +43,12 @@ class Login(Payload):
 class Leave(Payload):
     message: str = Field(min_length=1, max_length=4000)
     submitted_at: datetime | None = None
+    request_approval: bool = False
+
+
+class Decision(Payload):
+    decision: Literal["approved", "rejected"]
+    note: str = Field(default="", max_length=1000)
 
 
 def create_app(data_dir=None, fixture_dir=None, demo=True, workflow_factory=None):
@@ -180,6 +186,24 @@ def create_app(data_dir=None, fixture_dir=None, demo=True, workflow_factory=None
                 current["identity"],
                 payload.message,
                 submitted.isoformat(),
+                request_approval=payload.request_approval,
+            )
+        )
+
+    @application.get("/api/approvals")
+    def approvals(current: Annotated[dict, Depends(session)]):
+        return result(application.state.workflow.approvals(current["identity"]))
+
+    @application.post("/api/approvals/{approval_id}/decision")
+    def decide(
+        approval_id: str, payload: Decision, current: Annotated[dict, Depends(session)]
+    ):
+        return result(
+            application.state.workflow.resume(
+                current["identity"],
+                approval_id,
+                payload.decision,
+                payload.note,
             )
         )
 

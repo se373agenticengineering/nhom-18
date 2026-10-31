@@ -20,13 +20,14 @@
 </head>
 <body>
 <main>
-  <header><div><div class="small">CÀ PHÊ GỖ MỘC · UC-03</div><h1>Nhân sự</h1><div class="small">Đề xuất đơn nghỉ phép</div></div><div id="account">Chưa đăng nhập</div></header>
+  <header><div><div class="small">CÀ PHÊ GỖ MỘC · UC-03</div><h1>Nhân sự</h1><div class="small">Đơn nghỉ phép có quản lý duyệt</div></div><div id="account">Chưa đăng nhập</div></header>
   <div class="notice"><strong>Bản demo cục bộ · Dữ liệu hoàn toàn hư cấu.</strong><br>Đề xuất chạy bằng bộ quy tắc offline, không phải kết quả live LLM. Các mã đăng nhập dưới đây chỉ để diễn tập, không phải cơ chế xác thực production.</div>
   <section id="login-panel"><h2>Chọn vai trò diễn tập</h2><form id="login-form"><label for="code">Mã demo</label><select id="code"><option value="nhanvien-012">Nhân viên Quỳnh Mộc · còn 5 ngày phép</option><option value="nhanvien-014">Nhân viên Thảo Mộc · còn 1 ngày phép</option><option value="nhanvien-015">Nhân viên Uyên Mộc · hết phép</option><option value="quanly-q1">Quản lý quán Quận 1 · duyệt đơn</option><option value="nhansu">Quản lý nhân sự · rà soát công</option><option value="quanly-kho">Quản lý kho · thử phạm vi quyền khác</option><option value="giamdoc">Giám đốc · diễn tập quyền</option></select><button>Đăng nhập demo</button></form></section>
   <div id="status" role="status" aria-live="polite"></div>
   <div id="workspace" hidden>
     <div class="layout">
-      <section><h2>Gửi đơn nghỉ phép</h2><form id="leave-form"><label for="message">Nội dung yêu cầu</label><textarea id="message" required>Cho em nghỉ phép năm ngày 02/11/2026 để giải quyết việc riêng.</textarea><label for="submitted">Thời điểm gửi (giờ Việt Nam)</label><input type="datetime-local" id="submitted" value="2026-10-31T09:00" required><button>Xem đề xuất</button></form><pre id="leave-result" hidden></pre></section>
+      <section><h2>Gửi đơn nghỉ phép</h2><form id="leave-form"><label for="message">Nội dung yêu cầu</label><textarea id="message" required>Cho em nghỉ phép năm ngày 02/11/2026 để giải quyết việc riêng.</textarea><label for="submitted">Thời điểm gửi (giờ Việt Nam)</label><input type="datetime-local" id="submitted" value="2026-10-31T09:00" required><label><input type="checkbox" id="request-approval">Gửi quản lý duyệt sau khi có đề xuất</label><button>Xem đề xuất / gửi duyệt</button></form><pre id="leave-result" hidden></pre></section>
+      <section><h2>Đơn chờ quyết định</h2><p class="small">Chỉ người quản lý được chỉ định mới có quyền duyệt. Đề xuất và quyết định duyệt là hai bước riêng.</p><button id="refresh" type="button">Tải hàng đợi</button><div id="approvals">Chưa tải hàng đợi.</div></section>
     </div>
     <button id="logout" class="secondary">Đăng xuất</button>
   </div>
@@ -46,11 +47,27 @@ async function api(path, options={}) {
   return data;
 }
 function showJson(id, data) { $(id).hidden = false; $(id).textContent = JSON.stringify(data, null, 2); }
-function clearWorkspace() { for (const id of ['leave-result']) { $(id).textContent=''; $(id).hidden=true; } }
+function clearWorkspace() { for (const id of ['leave-result']) { $(id).textContent=''; $(id).hidden=true; } $('approvals').replaceChildren(); }
 function signedIn(me) { clearWorkspace(); csrf = me.csrf_token; activeIdentity = me.identity; $('login-panel').hidden=true; $('workspace').hidden=false; $('account').textContent = `${me.name} · ${me.identity.user_id} · ${me.identity.role}`; }
 async function run(button, action) { button.disabled=true; status('Đang xử lý…'); try { await action(); } catch(error) { status(error.message); } finally { button.disabled=false; } }
 $('login-form').addEventListener('submit', event => { event.preventDefault(); run(event.submitter, async()=>{ signedIn(await api('/api/login',{method:'POST',body:JSON.stringify({code:$('code').value})})); status('Đã đăng nhập phiên demo.'); }); });
-$('leave-form').addEventListener('submit', event=>{ event.preventDefault(); run(event.submitter,async()=>{const data=await api('/api/leave',{method:'POST',body:JSON.stringify({message:$('message').value,submitted_at:$('submitted').value+':00+07:00'})}); showJson('leave-result',data); status(`Đã xử lý yêu cầu · Mã chạy: ${data.run_id || 'xem kết quả'}`);}); });
+$('leave-form').addEventListener('submit', event=>{ event.preventDefault(); run(event.submitter,async()=>{const data=await api('/api/leave',{method:'POST',body:JSON.stringify({message:$('message').value,submitted_at:$('submitted').value+':00+07:00',request_approval:$('request-approval').checked})}); showJson('leave-result',data); status(`Đã xử lý yêu cầu · Mã chạy: ${data.run_id || 'xem kết quả'}`);}); });
+async function loadApprovals() {
+  const response = await api('/api/approvals'); const items = Array.isArray(response) ? response : (response.approvals || []);
+  $('approvals').replaceChildren();
+  if (!items.length) { $('approvals').textContent='Không có đơn trong phạm vi được phép xem.'; return; }
+  for (const item of items) {
+    const row=document.createElement('div'); row.className='approval';
+    const title=document.createElement('strong'); title.textContent=item.title || item.approval_id; row.append(title);
+    const detail=document.createElement('pre'); detail.textContent=JSON.stringify(item,null,2); row.append(detail);
+    if (item.status==='pending_approval' && item.approver_user_id===activeIdentity?.user_id) for (const [decision,label] of [['approved','Duyệt'],['rejected','Từ chối']]) {
+      const button=document.createElement('button'); button.textContent=label; if(decision==='rejected') button.className='secondary';
+      button.onclick=()=>run(button,async()=>{const result=await api('/api/approvals/'+encodeURIComponent(item.approval_id)+'/decision',{method:'POST',body:JSON.stringify({decision,note:'Quyết định trong demo web'})}); showJson('leave-result',result); status('Đã ghi nhận quyết định; xem kết quả cập nhật HR.'); await loadApprovals();}); row.append(button);
+    }
+    $('approvals').append(row);
+  }
+}
+$('refresh').onclick=()=>run($('refresh'),async()=>{await loadApprovals();status('Đã tải hàng đợi.');});
 $('logout').onclick=()=>run($('logout'),async()=>{await api('/api/logout',{method:'POST'});csrf='';activeIdentity=null;clearWorkspace();$('workspace').hidden=true;$('login-panel').hidden=false;$('account').textContent='Chưa đăng nhập';status('Đã đăng xuất.');});
 api('/api/me').then(signedIn).catch(()=>{});
 </script>

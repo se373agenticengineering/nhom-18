@@ -48,8 +48,20 @@ class KbStore:
     def count(self) -> int:
         return self._col.count()
 
-    def all_chunks(self) -> list[KbChunk]:
-        res = self._col.get(include=["documents", "metadatas"])
+    def all_chunks(self, where: dict | None = None) -> list[KbChunk]:
+        res = self._col.get(where=where, include=["documents", "metadatas"])
         return [
             KbChunk.from_store(i, d, m) for i, d, m in zip(res["ids"], res["documents"], res["metadatas"], strict=True)
+        ]
+
+    def query(self, text: str, n: int, where: dict | None = None) -> list[KbChunk]:
+        res = self._col.query(
+            query_embeddings=self.embedder.embed([text]),
+            n_results=min(n, max(self.count(), 1)),
+            where=where,
+            include=["documents", "metadatas"],
+        )
+        return [
+            KbChunk.from_store(i, d, m)
+            for i, d, m in zip(res["ids"][0], res["documents"][0], res["metadatas"][0], strict=True)
         ]

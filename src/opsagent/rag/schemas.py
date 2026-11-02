@@ -51,6 +51,9 @@ class KbChunk(BaseModel):
             "status": self.status,
         }
 
+    def citation(self) -> str:
+        return f"[{self.doc_id} §{self.section}]"
+
     @classmethod
     def from_store(cls, chunk_id: str, text: str, meta: dict) -> KbChunk:
         return cls(
@@ -59,3 +62,9 @@ class KbChunk(BaseModel):
             heading_path=meta["heading_path"].split(" > "),
             **{k: meta[k] for k in ("doc_id", "department", "access_level", "effective_date", "version", "status")},
         )
+
+
+class KbHit(BaseModel):
+    chunk: KbChunk
+    score: float
+    sources: list[Literal["bm25", "dense"]]

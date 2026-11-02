@@ -20,6 +20,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest", "ruff"]
+rag = ["sentence-transformers"]
 
 [build-system]
 requires = ["setuptools>=68"]

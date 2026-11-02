@@ -73,7 +73,7 @@ def check_doc(path: Path) -> tuple[dict, list[str]]:
     if "effective_date" in meta and not isinstance(meta["effective_date"], date):
         errors.append("effective_date phải có dạng YYYY-MM-DD")
     if "version" in meta and not isinstance(meta["version"], str):
-        errors.append("version phải là chuỗi, ví dụ \"1.0\"")
+        errors.append('version phải là chuỗi, ví dụ "1.0"')
     if meta.get("status") == "superseded" and not meta.get("superseded_by"):
         errors.append("tài liệu superseded phải có `superseded_by`")
     return meta, errors + check_body(body)

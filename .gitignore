@@ -16,6 +16,7 @@ venv/
 *.sqlite
 *.db
 .chroma/
+var/
 traces/*.jsonl
 audit/
 evals/results/

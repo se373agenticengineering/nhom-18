@@ -37,14 +37,14 @@ Mỗi lớp harness một dòng; thêm dòng khi thành phần đầu tiên củ
 |---|---|---|---|
 | loop / termination | Agent loop 5 chặng, 5 điều kiện dừng | `src/opsagent/core/loop.py`, `src/opsagent/core/stop.py` | [Agent loop](#agent-loop-và-điều-kiện-dừng) |
 | verification | Grounding số liệu | `src/opsagent/core/grounding.py` | [Grounding](#grounding-số-liệu) |
-| tools | Kết quả tool có trạng thái rõ | `src/opsagent/core/loop.py` (`ToolResult`, `ToolSpec`) | [Tool](#kết-quả-tool-có-trạng-thái-rõ) |
+| tools | Kết quả tool có trạng thái rõ | `src/opsagent/core/schemas.py` (`ToolResult`, `ErrorInfo`), `src/opsagent/core/tools.py` (`ToolRegistry`), `src/opsagent/core/loop.py` (`_execute`) | [Tool](#kết-quả-tool-có-trạng-thái-rõ) |
 | handoff | Bàn giao cho người | `src/opsagent/core/loop.py` (`Handoff`) | [Bàn giao](#bàn-giao-cho-người) |
 | context | Ngôn ngữ trong prompt | `AGENTS.md` | [Ngôn ngữ](#ngôn-ngữ-trong-prompt) |
 | retrieval, memory, state, workflow, permission, logging, human approval | _chưa có_ | | |
 
 ---
 
-> Các mục dưới đây viết cho code của PR #100 (`feat/86-agent-loop`); đường dẫn code có hiệu lực khi PR đó merge.
+> Các mục dưới đây viết cho code của PR #100 (`feat/86-agent-loop`, chồng trên #104 và #107); đường dẫn code có hiệu lực khi các PR đó merge.
 
 ### Agent loop và điều kiện dừng
 Chủ: CallMeeTiiu · UC-01, dùng chung mọi agent phòng ban
@@ -67,14 +67,14 @@ Chủ: CallMeeTiiu
 - **Giới hạn:** không kiểm phép tính phái sinh (hiệu, tỉ lệ, trung bình) — tool phải trả sẵn; không kiểm tên riêng.
 
 ### Kết quả tool có trạng thái rõ
-Chủ: CallMeeTiiu · interface cho tool registry (huynhhoangtuvan-ops)
+Chủ: CallMeeTiiu (phía agent loop) · huynhhoangtuvan-ops (`ToolResult`, `ToolRegistry`)
 
 - **Vấn đề:** tool trả chuỗi rỗng hoặc "not found" mơ hồ → agent diễn dịch sai hoặc thử lại vô ích.
-- **Cách làm:** `ToolResult{status: ok | no_data | invalid_param | denied | error, data, hint, retryable}`; harness validate args bằng schema Pydantic, chặn tool ngoài allowlist, tự gắn `identity` qua `ToolContext`; exception của tool thành `status="error"`.
-- **Lý do chọn:** `hint` chỉ đường đi tiếp để model không đoán; `retryable` tách lỗi tạm thời khỏi lỗi gọi sai; identity do harness gắn để model không nâng quyền được.
+- **Cách làm:** `ToolResult{tool_name, status: ok | no_data | invalid_param | denied | error, data, error: ErrorInfo{code, message, retryable}, hint}` dùng chung trong `core/schemas.py`. Agent loop chặn tool ngoài allowlist và chặn model tự truyền `identity`, rồi gọi `ToolRegistry.execute(tool_name, identity, inputs, agent_dept, allowlist)`; registry validate args theo chữ ký tool, kiểm quyền, timeout và retry. Exception lọt ra vẫn thành `status="error"`. Tool cần người duyệt khai báo ở `LoopConfig.approval_tools`.
+- **Lý do chọn:** `hint` chỉ đường đi tiếp để model không đoán; `ErrorInfo.retryable` tách lỗi tạm thời khỏi lỗi gọi sai; identity do harness gắn để model không nâng quyền được. Một nguồn model duy nhất (`schemas.py`) và một nơi validate args (registry) để agent loop và tool không lệch nhau.
 - **Nguồn:** slide buổi 3: tool phải trả kết quả rõ (tr. 63–65), thêm mã lỗi để agent biết dừng (tr. 55), ba cách chặn dùng sai tool (tr. 59).
-- **Kiểm chứng:** `test_tool_exception_becomes_error_status`, `test_tool_receives_validated_and_coerced_args`, các test allowlist / args sai schema.
-- **Giới hạn:** tool registry thật (Core E) chưa có; đang dùng `typing.Protocol` + fake.
+- **Kiểm chứng:** `test_tool_exception_becomes_error_status`, các test allowlist / args sai schema; `tests/core/test_loop_integration.py` chạy với `ToolRegistry` và `FakeLLMClient` thật.
+- **Giới hạn:** registry tự retry rồi mới trả kết quả, agent loop chỉ miễn kiểm lặp khi `retryable=True` nên hai lớp retry phải cùng quy ước; `ToolRegistry` chưa có `requires_approval` trên từng tool nên danh sách cần duyệt nằm ở cấu hình agent.
 
 ### Bàn giao cho người
 Chủ: CallMeeTiiu

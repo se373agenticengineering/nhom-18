@@ -5,9 +5,10 @@
 
 Chỉ chặng 02 là của model; bốn chặng còn lại là code ở file này.
 
-Interface tối thiểu với các module của người khác được khai báo bằng `Protocol` ngay dưới đây:
-`LLMClient` (core/llm.py, #14), `ToolRegistry` (tool registry, Core E), `Tracer` (core/trace.py, #15).
-Module nào cài đúng chữ ký là cắm được, không cần kế thừa.
+Model dữ liệu (`Message`, `ToolCall`, `LLMResponse`, `ToolResult`, `Usage`, `Identity`) dùng chung
+từ `core/schemas.py` (#14). Phần phụ thuộc vào module khác khai báo bằng `Protocol` ngay dưới đây, khớp
+chữ ký thật: `LLMClient` ↔ `BaseLLMClient` (core/llm.py, #14), `ToolRegistry` ↔ `ToolRegistry`
+(core/tools.py, #17), `Tracer` ↔ core/trace.py (#15). Cài đúng chữ ký là cắm được, không cần kế thừa.
 """
 
 from __future__ import annotations
@@ -17,90 +18,53 @@ import traceback
 import uuid
 from collections.abc import Callable, Hashable
 from dataclasses import dataclass, field
-from typing import Any, Literal, Protocol
+from typing import Any, Protocol
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field
 
 from opsagent.core.grounding import unsourced_claims
-from opsagent.core.stop import Budget, LoopDetector, StallDetector, StopReason, Usage, fingerprint
+from opsagent.core.schemas import (
+    ErrorCode,
+    ErrorInfo,
+    Identity,
+    LLMResponse,
+    Message,
+    ToolCall,
+    ToolResult,
+    ToolStatus,
+    Usage,
+)
+from opsagent.core.stop import Budget, LoopDetector, StallDetector, StopReason, fingerprint
 
 # ---------------------------------------------------------------------------
-# Dữ liệu trao đổi với model và tool
-# ---------------------------------------------------------------------------
-
-
-class ToolCall(BaseModel):
-    """Tool call là dữ liệu: harness quyết định có chạy hay không."""
-
-    id: str
-    name: str
-    args: dict[str, Any] = Field(default_factory=dict)
-
-
-class Message(BaseModel):
-    role: Literal["system", "user", "assistant", "tool"]
-    content: str = ""
-    tool_calls: list[ToolCall] = Field(default_factory=list)  # role=assistant
-    tool_call_id: str | None = None  # role=tool, khớp ToolCall.id
-    name: str | None = None  # role=tool: tên tool
-
-
-class AssistantTurn(BaseModel):
-    """Một lượt trả lời của model: hoặc có tool_calls, hoặc là câu trả lời (`content`)."""
-
-    content: str | None = None
-    tool_calls: list[ToolCall] = Field(default_factory=list)
-    usage: Usage = Field(default_factory=Usage)
-
-
-ToolStatus = Literal["ok", "no_data", "invalid_param", "denied", "error"]
-
-
-class ToolResult(BaseModel):
-    """Tool luôn trả trạng thái rõ ràng kèm `hint` chỉ đường đi tiếp (slide trang 63–65)."""
-
-    status: ToolStatus
-    data: Any = None
-    hint: str | None = None
-    retryable: bool = False  # lỗi tạm thời (timeout, 5xx): gọi lại cùng args là hợp lệ, không tính là lặp
-
-
-class ToolSpec(BaseModel):
-    """Mô tả một tool cho model và cho harness."""
-
-    model_config = {"arbitrary_types_allowed": True}
-
-    name: str
-    description: str = ""
-    args_model: type[BaseModel] | None = None  # schema Pydantic để validate args
-    side_effect: bool = False  # ghi dữ liệu / gửi tin → ghi vào handoff
-    requires_approval: bool = False  # luôn dừng needs_human trước khi chạy
-
-    def json_schema(self) -> dict[str, Any]:
-        params = self.args_model.model_json_schema() if self.args_model else {"type": "object"}
-        return {"name": self.name, "description": self.description, "parameters": params}
-
-
-class ToolContext(BaseModel):
-    """Harness tự gắn danh tính; model không truyền được `identity` qua args."""
-
-    run_id: str
-    identity: Any = None
-
-
-# ---------------------------------------------------------------------------
-# Interface tối thiểu (Protocol) — khớp theo đây khi viết core/llm.py, tool registry, trace
+# Interface (Protocol) — khớp chữ ký thật của core/llm.py (#14) và core/tools.py (#17)
 # ---------------------------------------------------------------------------
 
 
 class LLMClient(Protocol):
-    def chat(self, messages: list[Message], tools: list[dict[str, Any]]) -> AssistantTurn: ...
+    def generate(self, messages: list[Message], tools: list[dict[str, Any]] | None = None) -> LLMResponse: ...
+
+
+class ToolInfo(Protocol):
+    """Phần của `core.tools.Tool` mà harness cần đọc."""
+
+    name: str
+    side_effect: bool
 
 
 class ToolRegistry(Protocol):
-    def get(self, name: str) -> ToolSpec | None: ...
+    def get(self, name: str) -> ToolInfo | None: ...
 
-    def call(self, name: str, args: dict[str, Any], ctx: ToolContext) -> ToolResult: ...
+    def get_schemas_for_agent(self, allowlist: list[str]) -> list[dict[str, Any]]: ...
+
+    def execute(
+        self,
+        tool_name: str,
+        identity: Identity,
+        inputs: dict[str, Any] | None = None,
+        agent_dept: str | None = None,
+        allowlist: list[str] | None = None,
+    ) -> ToolResult: ...
 
 
 class Tracer(Protocol):
@@ -186,12 +150,14 @@ ApprovalGuard = Callable[[ToolCall, LoopState], str | None]  # lý do cần duy�
 
 class LoopConfig(BaseModel):
     agent: str = "agent"
+    dept: str | None = None  # phòng ban của agent, truyền cho registry; None = phòng ban của người gọi
     system_prompt: str = ""
     allowed_tools: frozenset[str]  # allowlist từ agents/<dept>/agent.yaml
     budget: Budget = Field(default_factory=Budget)
     loop_window: int = 6
     loop_repeat_k: int = 2
     poll_tools: frozenset[str] = frozenset()
+    approval_tools: frozenset[str] = frozenset()  # tool luôn dừng needs_human trước khi chạy
     stall_n: int = 4
     max_answer_fixes: int = 2  # số lần được sửa câu trả lời bị validator chặn
     max_tool_retries: int = 2  # số lần gọi lại cùng (tool, args) sau lỗi retryable mà không tính là lặp
@@ -205,6 +171,11 @@ class LoopConfig(BaseModel):
 
 # Chuỗi gửi cho model viết tiếng Anh để tiết kiệm token; chuỗi gửi cho người dùng (handoff) giữ tiếng Việt.
 _FIX_HINT = "Only use figures that appear in tool results; if data is missing, call a tool or say it is not available."
+
+
+def _retryable(result: ToolResult) -> bool:
+    """Lỗi tạm thời (timeout, mất mạng): `ErrorInfo.retryable` theo contracts §3."""
+    return result.error is not None and result.error.retryable
 
 
 class _Stop(Exception):
@@ -249,33 +220,40 @@ class AgentLoop:
         return [Message(role="system", content=head.strip()), *state.messages]
 
     def _tool_schemas(self) -> list[dict[str, Any]]:
-        specs = (self.registry.get(n) for n in sorted(self.cfg.allowed_tools))
-        return [s.json_schema() for s in specs if s is not None]
+        return self.registry.get_schemas_for_agent(sorted(self.cfg.allowed_tools))
 
     # -- 03 parse / validate / gọi tool --------------------------------------
 
-    def _execute(self, call: ToolCall, state: LoopState, ctx: ToolContext) -> Observation:
-        def blocked(status: ToolStatus, hint: str) -> Observation:
-            return Observation(step=state.step, call=call, result=ToolResult(status=status, hint=hint), executed=False)
+    def _execute(self, call: ToolCall, state: LoopState, identity: Identity | None) -> Observation:
+        def blocked(status: ToolStatus, code: ErrorCode, hint: str) -> Observation:
+            result = ToolResult(tool_name=call.name, status=status, hint=hint, error=ErrorInfo(code=code, message=hint))
+            return Observation(step=state.step, call=call, result=result, executed=False)
 
-        spec = self.registry.get(call.name) if call.name in self.cfg.allowed_tools else None
-        if spec is None:
+        if call.name not in self.cfg.allowed_tools or self.registry.get(call.name) is None:
             allowed = ", ".join(sorted(self.cfg.allowed_tools))
-            return blocked("denied", f"Tool '{call.name}' is not in the allowlist. Allowed tools: {allowed}")
+            return blocked(
+                "denied", "policy_denied", f"Tool '{call.name}' is not in the allowlist. Allowed tools: {allowed}"
+            )
         if "identity" in call.args:
-            return blocked("invalid_param", "Do not pass 'identity'; the harness attaches the caller identity.")
-        args = call.args
-        if spec.args_model is not None:
-            try:
-                # tool nhận args đã validate: có giá trị mặc định và đúng kiểu ("5" → 5)
-                args = spec.args_model.model_validate(call.args).model_dump()
-            except ValidationError as e:
-                errs = "; ".join(f"{'.'.join(map(str, x['loc']))}: {x['msg']}" for x in e.errors())
-                return blocked("invalid_param", f"Invalid arguments: {errs}")
+            return blocked(
+                "invalid_param",
+                "validation_failed",
+                "Do not pass 'identity'; the harness attaches the caller identity.",
+            )
+        # registry (#17) tự validate args theo chữ ký tool, kiểm quyền, timeout và retry
         try:
-            result = self.registry.call(call.name, args, ctx)
+            result = self.registry.execute(
+                call.name,
+                identity,
+                inputs=call.args,
+                agent_dept=self.cfg.dept,
+                allowlist=sorted(self.cfg.allowed_tools),
+            )
         except Exception as e:  # tool không được ném lỗi thô vào context
-            result = ToolResult(status="error", hint=f"{type(e).__name__}: {e}")
+            msg = f"{type(e).__name__}: {e}"
+            result = ToolResult(
+                tool_name=call.name, status="error", hint=msg, error=ErrorInfo(code="internal", message=msg)
+            )
         return Observation(step=state.step, call=call, result=result, executed=True)
 
     def _retry_allowed(self, call: ToolCall, state: LoopState) -> bool:
@@ -286,7 +264,7 @@ class AgentLoop:
         for o in reversed(state.observations):
             if not o.executed or fingerprint(o.call.name, o.call.args) != fp:
                 continue
-            if o.result.status != "error" or not o.result.retryable:
+            if o.result.status != "error" or not _retryable(o.result):
                 break
             retries += 1
         return 0 < retries <= self.cfg.max_tool_retries
@@ -299,10 +277,9 @@ class AgentLoop:
         Call bị chặn vì allowlist hay args sai thì để `_execute` trả lỗi cho model như thường.
         """
         for call in calls:
-            spec = self.registry.get(call.name) if call.name in self.cfg.allowed_tools else None
-            if spec is None:
+            if call.name not in self.cfg.allowed_tools or self.registry.get(call.name) is None:
                 continue
-            reason = "tool yêu cầu người duyệt" if spec.requires_approval else None
+            reason = "tool yêu cầu người duyệt" if call.name in self.cfg.approval_tools else None
             if reason is None and self.needs_approval is not None:
                 reason = self.needs_approval(call, state)
             if reason:
@@ -337,12 +314,11 @@ class AgentLoop:
         task: str,
         *,
         constraints: dict[str, Any] | None = None,
-        identity: Any = None,
+        identity: Identity | None = None,
         run_id: str | None = None,
     ) -> LoopResult:
         state = LoopState(run_id=run_id or f"run_{uuid.uuid4().hex[:12]}", task=task, constraints=constraints or {})
         state.messages.append(Message(role="user", content=task))
-        ctx = ToolContext(run_id=state.run_id, identity=identity)
         loops = LoopDetector(self.cfg.loop_window, self.cfg.loop_repeat_k, self.cfg.poll_tools)
         stalls = StallDetector(self.cfg.stall_n)
         started = self.clock()
@@ -355,8 +331,8 @@ class AgentLoop:
             answer: str | None = None
             try:
                 # 01 + 02: dựng context, model đề xuất
-                turn = self.llm.chat(self._context(state), self._tool_schemas())
-                state.usage.add(turn.usage)
+                turn = self.llm.generate(self._context(state), tools=self._tool_schemas())
+                state.usage = state.usage.add(turn.usage)
                 span.update(turn.usage.model_dump())
                 state.messages.append(Message(role="assistant", content=turn.content or "", tool_calls=turn.tool_calls))
 
@@ -372,7 +348,7 @@ class AgentLoop:
                     new_obs: list[Observation] = []
                     try:
                         for call in turn.tool_calls:
-                            obs = self._execute(call, state, ctx)
+                            obs = self._execute(call, state, identity)
                             new_obs.append(obs)
                             state.observations.append(obs)
                             state.messages.append(
@@ -480,7 +456,7 @@ class AgentLoop:
         progress = f"Đã chạy {state.step} vòng, gọi {len(executed)} tool ({len(ok)} thành công)."
         if ok:
             progress += " Đã có dữ liệu từ: " + ", ".join(dict.fromkeys(o.call.name for o in ok)) + "."
-        writes = [o for o in executed if (spec := self.registry.get(o.call.name)) is not None and spec.side_effect]
+        writes = [o for o in executed if (tool := self.registry.get(o.call.name)) is not None and tool.side_effect]
         side_effects = [f"{o.call.name}({o.call.args}) → {o.result.status}" for o in writes if o.result.status == "ok"]
         uncertain = [
             f"{o.call.name}({o.call.args}) → error, có thể đã ghi" + (f": {o.result.hint}" if o.result.hint else "")

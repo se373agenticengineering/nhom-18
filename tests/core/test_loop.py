@@ -3,24 +3,16 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 
 import pytest
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from opsagent.core.grounding import unsourced_claims
-from opsagent.core.loop import (
-    AgentLoop,
-    AssistantTurn,
-    LoopConfig,
-    LoopState,
-    Message,
-    ToolCall,
-    ToolContext,
-    ToolResult,
-    ToolSpec,
-)
-from opsagent.core.stop import Budget, LoopDetector, StallDetector, StopReason, Usage
+from opsagent.core.loop import AgentLoop, LoopConfig, LoopState
+from opsagent.core.schemas import ErrorInfo, LLMResponse, Message, ToolCall, ToolResult, ToolStatus, Usage
+from opsagent.core.stop import Budget, LoopDetector, StallDetector, StopReason
 
 # ---------------------------------------------------------------------------
 # Fake
@@ -28,29 +20,66 @@ from opsagent.core.stop import Budget, LoopDetector, StallDetector, StopReason, 
 
 
 class FakeLLM:
-    """Trả lần lượt các lượt đã soạn; hết kịch bản thì lặp lại lượt cuối."""
+    """Trả lần lượt các lượt đã soạn; hết kịch bản thì lặp lại lượt cuối. Chữ ký như `BaseLLMClient.generate`."""
 
-    def __init__(self, turns: list[AssistantTurn | Callable[[list[Message]], AssistantTurn]]):
+    def __init__(self, turns: list[LLMResponse | Callable[[list[Message]], LLMResponse]]):
         self.turns = turns
         self.calls: list[list[Message]] = []
 
-    def chat(self, messages: list[Message], tools: list[dict[str, Any]]) -> AssistantTurn:
+    def generate(self, messages: list[Message], tools: list[dict[str, Any]] | None = None) -> LLMResponse:
         self.calls.append(messages)
         turn = self.turns[min(len(self.calls) - 1, len(self.turns) - 1)]
         return turn(messages) if callable(turn) else turn
 
 
-class FakeRegistry:
-    def __init__(self, tools: dict[str, tuple[ToolSpec, Callable[[dict[str, Any]], ToolResult]]]):
-        self.tools = tools
-        self.calls: list[tuple[str, dict[str, Any], ToolContext]] = []
+@dataclass
+class FakeTool:
+    """Phần của `core.tools.Tool` mà harness đọc, thêm `args_model` để fake registry validate như #17."""
 
-    def get(self, name: str) -> ToolSpec | None:
+    name: str
+    side_effect: bool = False
+    args_model: type[BaseModel] | None = None
+
+
+def tool_res(status: ToolStatus, data: Any = None, hint: str | None = None, retryable: bool = False) -> ToolResult:
+    """ToolResult cho fake tool; `tool_name` do FakeRegistry điền."""
+    error = None if status == "ok" else ErrorInfo(code="tool_error", message=hint or status, retryable=retryable)
+    return ToolResult(tool_name="?", status=status, data=data, hint=hint, error=error)
+
+
+class FakeRegistry:
+    """Chữ ký như `core.tools.ToolRegistry` (#17): get / get_schemas_for_agent / execute."""
+
+    def __init__(self, tools: dict[str, tuple[FakeTool, Callable[[dict[str, Any]], ToolResult]]]):
+        self.tools = tools
+        self.calls: list[tuple[str, dict[str, Any], Any]] = []
+
+    def get(self, name: str) -> FakeTool | None:
         return self.tools[name][0] if name in self.tools else None
 
-    def call(self, name: str, args: dict[str, Any], ctx: ToolContext) -> ToolResult:
-        self.calls.append((name, args, ctx))
-        return self.tools[name][1](args)
+    def get_schemas_for_agent(self, allowlist: list[str]) -> list[dict[str, Any]]:
+        return [{"name": n, "description": "", "parameters": {}} for n in allowlist if n in self.tools]
+
+    def execute(
+        self,
+        tool_name: str,
+        identity: Any,
+        inputs: dict[str, Any] | None = None,
+        agent_dept: str | None = None,
+        allowlist: list[str] | None = None,
+    ) -> ToolResult:
+        tool, fn = self.tools[tool_name]
+        args = dict(inputs or {})
+        if tool.args_model is not None:  # như registry #17: validate và ép kiểu trước khi chạy tool
+            try:
+                args = tool.args_model.model_validate(args).model_dump()
+            except ValidationError as e:
+                errs = "; ".join(f"{'.'.join(map(str, x['loc']))}: {x['msg']}" for x in e.errors())
+                return tool_res("invalid_param", hint=f"Invalid arguments: {errs}").model_copy(
+                    update={"tool_name": tool_name}
+                )
+        self.calls.append((tool_name, args, identity))
+        return fn(args).model_copy(update={"tool_name": tool_name})
 
 
 class ListTracer:
@@ -71,46 +100,46 @@ class ApproveArgs(BaseModel):
     days: int
 
 
-def tool_turn(*calls: tuple[str, dict[str, Any]], tokens: int = 10, cost: float = 0.0) -> AssistantTurn:
-    return AssistantTurn(
+def tool_turn(*calls: tuple[str, dict[str, Any]], tokens: int = 10, cost: float = 0.0) -> LLMResponse:
+    return LLMResponse(
         tool_calls=[ToolCall(id=f"call_{i}_{name}", name=name, args=args) for i, (name, args) in enumerate(calls)],
         usage=Usage(tokens_in=tokens, tokens_out=0, cost_usd=cost),
     )
 
 
-def answer(text: str) -> AssistantTurn:
-    return AssistantTurn(content=text, usage=Usage(tokens_in=10, tokens_out=5))
+def answer(text: str) -> LLMResponse:
+    return LLMResponse(content=text, usage=Usage(tokens_in=10, tokens_out=5))
 
 
 def hr_registry() -> FakeRegistry:
     def balance(args: dict[str, Any]) -> ToolResult:
         if args["employee_id"] != "emp_017":
-            return ToolResult(status="no_data", hint="Không có nhân viên này; gọi search_employee để tra mã.")
-        return ToolResult(status="ok", data={"employee_id": "emp_017", "year": 2026, "remaining_days": 7})
+            return tool_res("no_data", hint="Không có nhân viên này; gọi search_employee để tra mã.")
+        return tool_res("ok", data={"employee_id": "emp_017", "year": 2026, "remaining_days": 7})
 
     return FakeRegistry(
         {
             "get_leave_balance": (
-                ToolSpec(name="get_leave_balance", args_model=LeaveBalanceArgs),
+                FakeTool(name="get_leave_balance", args_model=LeaveBalanceArgs),
                 balance,
             ),
             "get_shift_schedule": (
-                ToolSpec(name="get_shift_schedule"),
-                lambda a: ToolResult(status="ok", data={"branch": a.get("branch"), "shifts": []}),
+                FakeTool(name="get_shift_schedule"),
+                lambda a: tool_res("ok", data={"branch": a.get("branch"), "shifts": []}),
             ),
             "search_employee": (
-                ToolSpec(name="search_employee"),
-                lambda a: ToolResult(status="no_data", hint="Không tìm thấy; hỏi lại họ tên đầy đủ."),
+                FakeTool(name="search_employee"),
+                lambda a: tool_res("no_data", hint="Không tìm thấy; hỏi lại họ tên đầy đủ."),
             ),
             "create_leave_draft": (
-                ToolSpec(name="create_leave_draft", side_effect=True),
-                lambda a: ToolResult(status="ok", data={"draft_id": "LV-0042"}),
+                FakeTool(name="create_leave_draft", side_effect=True),
+                lambda a: tool_res("ok", data={"draft_id": "LV-0042"}),
             ),
             "approve_leave": (
-                ToolSpec(name="approve_leave", args_model=ApproveArgs, side_effect=True, requires_approval=True),
-                lambda a: ToolResult(status="ok", data={"approved": True}),
+                FakeTool(name="approve_leave", args_model=ApproveArgs, side_effect=True),
+                lambda a: tool_res("ok", data={"approved": True}),
             ),
-            "boom": (ToolSpec(name="boom"), lambda a: 1 / 0),
+            "boom": (FakeTool(name="boom"), lambda a: 1 / 0),
         }
     )
 
@@ -118,12 +147,16 @@ def hr_registry() -> FakeRegistry:
 ALL = frozenset(
     {"get_leave_balance", "get_shift_schedule", "search_employee", "create_leave_draft", "approve_leave", "boom"}
 )
+APPROVE = frozenset({"approve_leave"})  # tool luôn cần người duyệt (LoopConfig.approval_tools)
 
 
 def make_loop(llm: FakeLLM, registry: FakeRegistry | None = None, tracer: ListTracer | None = None, **kw: Any):
-    cfg_keys = {"budget", "stall_n", "poll_tools", "max_answer_fixes", "allowed_tools"}
+    cfg_keys = {"budget", "stall_n", "poll_tools", "max_answer_fixes", "max_tool_retries"}
     cfg = LoopConfig(
-        agent="hr", allowed_tools=kw.pop("allowed_tools", ALL), **{k: kw.pop(k) for k in list(kw) if k in cfg_keys}
+        agent="hr",
+        allowed_tools=kw.pop("allowed_tools", ALL),
+        approval_tools=kw.pop("approval_tools", APPROVE),
+        **{k: kw.pop(k) for k in list(kw) if k in cfg_keys},
     )
     return AgentLoop(llm, registry or hr_registry(), cfg, tracer=tracer, **kw)
 
@@ -272,7 +305,7 @@ def test_stall_detector_resets_on_progress():
 # ---------------------------------------------------------------------------
 
 
-def _distinct_calls() -> Callable[[list[Message]], AssistantTurn]:
+def _distinct_calls() -> Callable[[list[Message]], LLMResponse]:
     n = iter(range(1000))
     return lambda msgs: tool_turn(("get_shift_schedule", {"branch": f"b{next(n)}"}), tokens=100, cost=0.01)
 
@@ -353,7 +386,7 @@ def test_model_cannot_pass_identity_and_harness_attaches_it():
     who = {"user_id": "emp_017", "role": "staff"}
     res = make_loop(llm, registry).run("Lịch ca q1", identity=who)
     assert res.stop_reason is StopReason.DONE
-    assert len(registry.calls) == 1 and registry.calls[0][2].identity == who
+    assert len(registry.calls) == 1 and registry.calls[0][2] == who
 
 
 def test_tool_exception_becomes_error_status():
@@ -471,11 +504,13 @@ def test_grounding_normalises_formats():
 
 def test_llm_error_ends_run_with_handoff_and_trace():
     class BrokenLLM:
-        def chat(self, messages: list[Message], tools: list[dict[str, Any]]) -> AssistantTurn:
+        def generate(self, messages: list[Message], tools: list[dict[str, Any]] | None = None) -> LLMResponse:
             raise TimeoutError("read timeout")
 
     tracer = ListTracer()
-    res = AgentLoop(BrokenLLM(), hr_registry(), LoopConfig(allowed_tools=ALL), tracer=tracer).run("Còn mấy ngày phép?")
+    res = AgentLoop(
+        BrokenLLM(), hr_registry(), LoopConfig(allowed_tools=ALL, approval_tools=APPROVE), tracer=tracer
+    ).run("Còn mấy ngày phép?")
     assert res.stop_reason is StopReason.ERROR
     assert res.handoff is not None and "TimeoutError" in res.handoff.question
     assert tracer.spans[0]["error"] == "TimeoutError: read timeout"
@@ -485,7 +520,9 @@ def test_llm_error_ends_run_with_handoff_and_trace():
 def test_tool_receives_validated_and_coerced_args():
     reg = hr_registry()
     llm = FakeLLM([tool_turn(("get_leave_balance", {"employee_id": "emp_017", "year": "2026"})), answer("Còn 7 ngày.")])
-    AgentLoop(llm, reg, LoopConfig(allowed_tools=ALL)).run("emp_017 còn mấy ngày phép năm 2026?")
+    AgentLoop(llm, reg, LoopConfig(allowed_tools=ALL, approval_tools=APPROVE)).run(
+        "emp_017 còn mấy ngày phép năm 2026?"
+    )
     assert reg.calls[0][1] == {"employee_id": "emp_017", "year": 2026}
 
 
@@ -499,7 +536,9 @@ def test_approval_is_checked_for_whole_turn_before_any_tool_runs():
             )
         ]
     )
-    res = AgentLoop(llm, reg, LoopConfig(allowed_tools=ALL)).run("Tạo và duyệt đơn nghỉ 2 ngày cho emp_017")
+    res = AgentLoop(llm, reg, LoopConfig(allowed_tools=ALL, approval_tools=APPROVE)).run(
+        "Tạo và duyệt đơn nghỉ 2 ngày cho emp_017"
+    )
     assert res.stop_reason is StopReason.NEEDS_HUMAN
     assert res.handoff is not None and res.handoff.pending_action is not None
     assert res.handoff.pending_action.tool == "approve_leave"
@@ -509,7 +548,7 @@ def test_approval_is_checked_for_whole_turn_before_any_tool_runs():
 
 def test_rejected_answer_hint_is_readable():
     llm = FakeLLM([answer("Còn 9 ngày."), answer("Không có dữ liệu.")])
-    AgentLoop(llm, hr_registry(), LoopConfig(allowed_tools=ALL)).run("Còn mấy ngày phép?")
+    AgentLoop(llm, hr_registry(), LoopConfig(allowed_tools=ALL, approval_tools=APPROVE)).run("Còn mấy ngày phép?")
     assert "Answer rejected: not found" in llm.calls[1][-1].content
 
 
@@ -540,8 +579,8 @@ def test_caller_callback_error_ends_run_with_error_handoff():
 def test_failed_write_is_listed_as_uncertain_side_effect():
     reg = hr_registry()
     reg.tools["create_leave_draft"] = (
-        ToolSpec(name="create_leave_draft", side_effect=True),
-        lambda a: ToolResult(status="error", hint="tool_timeout"),
+        FakeTool(name="create_leave_draft", side_effect=True),
+        lambda a: tool_res("error", hint="tool_timeout"),
     )
     llm = FakeLLM([tool_turn(("create_leave_draft", {"employee_id": "emp_017"})), answer("Đã tạo LV-9999.")])
     res = make_loop(llm, reg, max_answer_fixes=0).run("Tạo đơn nghỉ cho emp_017")
@@ -587,7 +626,7 @@ def flaky_registry(fail_times: int, retryable: bool = True) -> FakeRegistry:
     def call(args: dict[str, Any]) -> ToolResult:
         state["n"] += 1
         if state["n"] <= fail_times:
-            return ToolResult(status="error", hint="HR timeout", retryable=retryable)
+            return tool_res("error", hint="HR timeout", retryable=retryable)
         return ok(args)
 
     reg.tools["get_leave_balance"] = (spec, call)
@@ -624,19 +663,23 @@ def test_grounding_does_not_count_nested_list_lengths():
 
 def test_unexpected_error_keeps_traceback_in_trace():
     class BrokenLLM:
-        def chat(self, messages: list[Message], tools: list[dict[str, Any]]) -> AssistantTurn:
+        def generate(self, messages: list[Message], tools: list[dict[str, Any]] | None = None) -> LLMResponse:
             raise KeyError("bug")
 
     tracer = ListTracer()
-    res = AgentLoop(BrokenLLM(), hr_registry(), LoopConfig(allowed_tools=ALL), tracer=tracer).run("x")
+    res = AgentLoop(
+        BrokenLLM(), hr_registry(), LoopConfig(allowed_tools=ALL, approval_tools=APPROVE), tracer=tracer
+    ).run("x")
     assert res.stop_reason is StopReason.ERROR
     assert "KeyError" in tracer.spans[0]["traceback"]
 
 
 def test_raise_errors_reraises_unexpected_error():
     class BrokenLLM:
-        def chat(self, messages: list[Message], tools: list[dict[str, Any]]) -> AssistantTurn:
+        def generate(self, messages: list[Message], tools: list[dict[str, Any]] | None = None) -> LLMResponse:
             raise KeyError("bug")
 
     with pytest.raises(KeyError):
-        AgentLoop(BrokenLLM(), hr_registry(), LoopConfig(allowed_tools=ALL, raise_errors=True)).run("x")
+        AgentLoop(
+            BrokenLLM(), hr_registry(), LoopConfig(allowed_tools=ALL, approval_tools=APPROVE, raise_errors=True)
+        ).run("x")

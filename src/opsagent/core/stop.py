@@ -28,6 +28,8 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from opsagent.core.schemas import Usage
+
 
 class StopReason(StrEnum):
     DONE = "done"
@@ -43,21 +45,6 @@ class StopReason(StrEnum):
         return self in (StopReason.DONE, StopReason.NEEDS_HUMAN)
 
 
-class Usage(BaseModel):
-    tokens_in: int = 0
-    tokens_out: int = 0
-    cost_usd: float = 0.0
-
-    def add(self, other: Usage) -> None:
-        self.tokens_in += other.tokens_in
-        self.tokens_out += other.tokens_out
-        self.cost_usd += other.cost_usd
-
-    @property
-    def tokens(self) -> int:
-        return self.tokens_in + self.tokens_out
-
-
 class Budget(BaseModel):
     """Giới hạn cứng cho một run (slide trang 15). `None` = không giới hạn."""
 
@@ -70,8 +57,9 @@ class Budget(BaseModel):
         """Trả về mô tả giới hạn đầu tiên bị chạm, hoặc None."""
         if steps >= self.max_steps:
             return f"vòng {steps}/{self.max_steps}"
-        if self.max_tokens is not None and usage.tokens >= self.max_tokens:
-            return f"token {usage.tokens}/{self.max_tokens}"
+        tokens = usage.tokens_in + usage.tokens_out
+        if self.max_tokens is not None and tokens >= self.max_tokens:
+            return f"token {tokens}/{self.max_tokens}"
         if self.max_seconds is not None and elapsed_s >= self.max_seconds:
             return f"thời gian {elapsed_s:.1f}s/{self.max_seconds:.0f}s"
         if self.max_cost_usd is not None and usage.cost_usd >= self.max_cost_usd:

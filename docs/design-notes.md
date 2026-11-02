@@ -35,7 +35,66 @@ Mỗi lớp harness một dòng; thêm dòng khi thành phần đầu tiên củ
 
 | Lớp | Thành phần | Code | Mục |
 |---|---|---|---|
-| _(chưa có)_ | | | |
+| loop / termination | Agent loop 5 chặng, 5 điều kiện dừng | `src/opsagent/core/loop.py`, `src/opsagent/core/stop.py` | [Agent loop](#agent-loop-và-điều-kiện-dừng) |
+| verification | Grounding số liệu | `src/opsagent/core/grounding.py` | [Grounding](#grounding-số-liệu) |
+| tools | Kết quả tool có trạng thái rõ | `src/opsagent/core/loop.py` (`ToolResult`, `ToolSpec`) | [Tool](#kết-quả-tool-có-trạng-thái-rõ) |
+| handoff | Bàn giao cho người | `src/opsagent/core/loop.py` (`Handoff`) | [Bàn giao](#bàn-giao-cho-người) |
+| context | Ngôn ngữ trong prompt | `AGENTS.md` | [Ngôn ngữ](#ngôn-ngữ-trong-prompt) |
+| retrieval, memory, state, workflow, permission, logging, human approval | _chưa có_ | | |
+
+---
+
+> Các mục dưới đây viết cho code của PR #100 (`feat/86-agent-loop`); đường dẫn code có hiệu lực khi PR đó merge.
+
+### Agent loop và điều kiện dừng
+Chủ: CallMeeTiiu · UC-01, dùng chung mọi agent phòng ban
+
+- **Vấn đề:** agent không có điểm dừng thì chi phí không có trần; lặp lại cùng một lời gọi; "trace rất bận nhưng không tiến"; tự tuyên bố xong khi chưa xong.
+- **Cách làm:** `AgentLoop.run` chạy 5 chặng: dựng context → model đề xuất `tool_calls` → harness validate rồi gọi tool → ghi `ToolMessage` theo `tool_call_id` → xét dừng. Thứ tự kiểm: (0) cần người duyệt, xét cả lượt trước khi chạy tool → `needs_human`; (1) tiêu chí hoàn thành bằng predicate code → `done`; (2) `LoopDetector` so `(tool, args)`, kiểm trước khi chạy → `loop`; (3) `StallDetector` theo đại lượng tiến triển → `stalled`; (4) `Budget` vòng / token / thời gian / chi phí → `budget_exhausted`. Lỗi ngoài dự kiến → `error`.
+- **Lý do chọn:** ngân sách kiểm cuối để mọi lỗi không bị báo nhầm là "hết ngân sách" và mất chẩn đoán. So action chứ không so observation; tool polling (`poll_tools`) và gọi lại sau lỗi `retryable` (tối đa `max_tool_retries`) được miễn. Kiểm lặp trước khi chạy để lời gọi trùng của tool ghi không thực thi lần nữa. Tự viết thay vì chỉ dùng `create_agent` + `ModelCallLimitMiddleware` vì framework không có phát hiện lặp / bế tắc.
+- **Nguồn:** slide buổi 3 "Agent fundamentals": vòng lặp 5 chặng (tr. 10–11), ngân sách vòng lặp (tr. 15), 5 điều kiện dừng và checklist (tr. 33–35), phát hiện lặp, polling hợp lệ (tr. 39), bế tắc (tr. 40, 45), phân loại dừng bình thường / bất thường (tr. 42), tiêu chí hoàn thành khách quan (tr. 43–44), `LoopDetector` (tr. 46).
+- **Kiểm chứng:** `tests/core/test_loop.py` — mỗi kiểu dừng một nhóm test; `test_budget_is_checked_last_so_loop_keeps_its_diagnosis`, `test_retry_after_retryable_error_is_not_a_loop`, `test_retryable_error_retries_are_capped`.
+- **Giới hạn:** ngân sách chỉ kiểm sau mỗi vòng, một lời gọi model chạy lâu không bị cắt giữa chừng; đại lượng tiến triển do caller định nghĩa, không có mặc định tổng quát.
+
+### Grounding số liệu
+Chủ: CallMeeTiiu
+
+- **Vấn đề:** agent bịa số tiền, ngày, ID không có trong dữ liệu (hallucination) — log vẫn sạch nên khó phát hiện.
+- **Cách làm:** `unsourced_claims` trích số / ngày / giờ / ID trong câu trả lời và đối chiếu với task, ràng buộc và `data` của tool result; số đếm và tổng chỉ suy ra từ danh sách cấp gốc (`derived_keys`). Bị chặn thì model được sửa tối đa `max_answer_fixes` lần, quá thì `stalled` và bàn giao.
+- **Lý do chọn:** kiểm bằng code (sensor computational) thay vì LLM chấm — xác định, không tốn token. Chỉ đếm danh sách cấp gốc để số nhỏ không tự động "có nguồn". Không coi `Q3`, `UC01`, số thứ tự đầu dòng là số liệu để bớt chặn nhầm.
+- **Nguồn:** slide buổi 3: bịa đặt thông tin và đối chiếu với tool (tr. 56–59), sensor computational vs inferential (tr. 36).
+- **Kiểm chứng:** `test_fabricated_number_is_blocked_then_fixed` (ví dụ slide tr. 57), `test_grounding_matches_slide_example`, `test_grounding_allows_counts_and_totals_from_tool_results`, `test_grounding_does_not_count_nested_list_lengths`.
+- **Giới hạn:** không kiểm phép tính phái sinh (hiệu, tỉ lệ, trung bình) — tool phải trả sẵn; không kiểm tên riêng.
+
+### Kết quả tool có trạng thái rõ
+Chủ: CallMeeTiiu · interface cho tool registry (huynhhoangtuvan-ops)
+
+- **Vấn đề:** tool trả chuỗi rỗng hoặc "not found" mơ hồ → agent diễn dịch sai hoặc thử lại vô ích.
+- **Cách làm:** `ToolResult{status: ok | no_data | invalid_param | denied | error, data, hint, retryable}`; harness validate args bằng schema Pydantic, chặn tool ngoài allowlist, tự gắn `identity` qua `ToolContext`; exception của tool thành `status="error"`.
+- **Lý do chọn:** `hint` chỉ đường đi tiếp để model không đoán; `retryable` tách lỗi tạm thời khỏi lỗi gọi sai; identity do harness gắn để model không nâng quyền được.
+- **Nguồn:** slide buổi 3: tool phải trả kết quả rõ (tr. 63–65), thêm mã lỗi để agent biết dừng (tr. 55), ba cách chặn dùng sai tool (tr. 59).
+- **Kiểm chứng:** `test_tool_exception_becomes_error_status`, `test_tool_receives_validated_and_coerced_args`, các test allowlist / args sai schema.
+- **Giới hạn:** tool registry thật (Core E) chưa có; đang dùng `typing.Protocol` + fake.
+
+### Bàn giao cho người
+Chủ: CallMeeTiiu
+
+- **Vấn đề:** dừng bất thường mà im lặng biến lỗi thấy được thành lỗi ẩn.
+- **Cách làm:** mọi kiểu dừng khác `done` trả `Handoff`: đã làm tới đâu, tác dụng phụ đã xảy ra, tool ghi trả `error` có thể đã ghi (`uncertain_side_effects`), đã thử gì, một câu hỏi cụ thể.
+- **Lý do chọn:** người nhận phải trả lời được trong 30 giây; tách "có thể đã ghi" để người duyệt kiểm lại trước khi chạy tiếp.
+- **Nguồn:** slide buổi 3: bàn giao cho con người — lớp harness handoff (tr. 48).
+- **Kiểm chứng:** các test kiểm `res.handoff`, gồm test `uncertain_side_effects`.
+- **Giới hạn:** chưa lưu handoff bền vững để resume (Phase 2, LangGraph checkpointer).
+
+### Ngôn ngữ trong prompt
+Chủ: CallMeeTiiu
+
+- **Vấn đề:** chuỗi tiếng Việt tốn nhiều token hơn tiếng Anh ở mỗi vòng lặp, mà mỗi vòng gửi lại toàn bộ lịch sử.
+- **Cách làm:** quy ước trong `AGENTS.md`: chuỗi model đọc viết tiếng Anh, chuỗi người dùng đọc giữ tiếng Việt, dữ liệu nghiệp vụ giữ nguyên.
+- **Lý do chọn:** chi phí lịch sử tăng theo bình phương số vòng; tỉ lệ token VI/EN cao.
+- **Nguồn:** slide buổi 2: tokenizer và tỉ lệ VI/EN; slide buổi 3: chi phí của lịch sử (tr. 14).
+- **Kiểm chứng:** chưa đo; sẽ so token trước / sau trong eval Phase 3.
+- **Giới hạn:** model có thể trả lời bằng tiếng Anh nếu prompt thiếu dòng yêu cầu trả lời tiếng Việt.
 
 ---
 

@@ -96,12 +96,14 @@ class LoopDetector:
         self.k = repeat_k
         self.poll_tools = poll_tools
 
-    def check(self, tool: str, args: dict[str, Any]) -> bool:
-        """Ghi nhận một lời gọi; True nếu đây là lần thứ `repeat_k` trong cửa sổ."""
+    def check(self, tool: str, args: dict[str, Any], exempt: bool = False) -> bool:
+        """Ghi nhận một lời gọi; True nếu đây là lần thứ `repeat_k` trong cửa sổ.
+
+        `exempt=True`: gọi lại hợp lệ (thử lại sau lỗi retryable) — vẫn ghi nhận nhưng không báo lặp."""
         if tool in self.poll_tools:
             return False
         fp = fingerprint(tool, args)
-        looped = self.recent.count(fp) + 1 >= self.k
+        looped = not exempt and self.recent.count(fp) + 1 >= self.k
         self.recent.append(fp)
         return looped
 

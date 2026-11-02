@@ -571,3 +571,72 @@ def test_grounding_ignores_list_ordinals_and_letter_digit_codes():
     assert unsourced_claims(ans, sources) == []
     # số tiền dính đơn vị vẫn bị bắt
     assert [c.text for c in unsourced_claims("Phụ cấp 500.000đ.", sources)] == ["500.000"]
+
+
+# ---------------------------------------------------------------------------
+# Review PR #100: thử lại sau lỗi retryable, grounding chỉ đếm danh sách cấp gốc, giữ traceback
+# ---------------------------------------------------------------------------
+
+
+def flaky_registry(fail_times: int, retryable: bool = True) -> FakeRegistry:
+    """get_leave_balance trả `error` `fail_times` lần đầu, sau đó trả dữ liệu thật."""
+    reg = hr_registry()
+    spec, ok = reg.tools["get_leave_balance"]
+    state = {"n": 0}
+
+    def call(args: dict[str, Any]) -> ToolResult:
+        state["n"] += 1
+        if state["n"] <= fail_times:
+            return ToolResult(status="error", hint="HR timeout", retryable=retryable)
+        return ok(args)
+
+    reg.tools["get_leave_balance"] = (spec, call)
+    return reg
+
+
+def test_retry_after_retryable_error_is_not_a_loop():
+    reg = flaky_registry(fail_times=1)
+    llm = FakeLLM([tool_turn(BALANCE), tool_turn(BALANCE), answer("emp_017 còn 7 ngày phép.")])
+    res = make_loop(llm, reg).run("emp_017 còn mấy ngày phép năm 2026?")
+    assert res.stop_reason is StopReason.DONE
+    assert len(reg.calls) == 2
+
+
+def test_retry_after_non_retryable_error_is_still_a_loop():
+    reg = flaky_registry(fail_times=5, retryable=False)
+    res = make_loop(FakeLLM([tool_turn(BALANCE)]), reg, budget=Budget(max_steps=10)).run("Còn mấy ngày phép?")
+    assert res.stop_reason is StopReason.LOOP
+    assert len(reg.calls) == 1
+
+
+def test_retryable_error_retries_are_capped():
+    reg = flaky_registry(fail_times=10)
+    res = make_loop(FakeLLM([tool_turn(BALANCE)]), reg, budget=Budget(max_steps=10)).run("Còn mấy ngày phép?")
+    assert res.stop_reason is StopReason.LOOP
+    assert len(reg.calls) == 3  # 1 lần đầu + max_tool_retries=2 lần thử lại
+
+
+def test_grounding_does_not_count_nested_list_lengths():
+    sources = [{"branches": [{"name": "Q1", "shifts": [{"id": "s1"}, {"id": "s2"}]}]}]
+    assert unsourced_claims("Có 1 chi nhánh.", sources) == []
+    assert [c.text for c in unsourced_claims("Có 2 ca làm.", sources)] == ["2"]
+
+
+def test_unexpected_error_keeps_traceback_in_trace():
+    class BrokenLLM:
+        def chat(self, messages: list[Message], tools: list[dict[str, Any]]) -> AssistantTurn:
+            raise KeyError("bug")
+
+    tracer = ListTracer()
+    res = AgentLoop(BrokenLLM(), hr_registry(), LoopConfig(allowed_tools=ALL), tracer=tracer).run("x")
+    assert res.stop_reason is StopReason.ERROR
+    assert "KeyError" in tracer.spans[0]["traceback"]
+
+
+def test_raise_errors_reraises_unexpected_error():
+    class BrokenLLM:
+        def chat(self, messages: list[Message], tools: list[dict[str, Any]]) -> AssistantTurn:
+            raise KeyError("bug")
+
+    with pytest.raises(KeyError):
+        AgentLoop(BrokenLLM(), hr_registry(), LoopConfig(allowed_tools=ALL, raise_errors=True)).run("x")

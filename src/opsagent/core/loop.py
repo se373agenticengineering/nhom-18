@@ -13,6 +13,7 @@ Module nào cài đúng chữ ký là cắm được, không cần kế thừa.
 from __future__ import annotations
 
 import time
+import traceback
 import uuid
 from collections.abc import Callable, Hashable
 from dataclasses import dataclass, field
@@ -21,7 +22,7 @@ from typing import Any, Literal, Protocol
 from pydantic import BaseModel, Field, ValidationError
 
 from opsagent.core.grounding import unsourced_claims
-from opsagent.core.stop import Budget, LoopDetector, StallDetector, StopReason, Usage
+from opsagent.core.stop import Budget, LoopDetector, StallDetector, StopReason, Usage, fingerprint
 
 # ---------------------------------------------------------------------------
 # Dữ liệu trao đổi với model và tool
@@ -61,6 +62,7 @@ class ToolResult(BaseModel):
     status: ToolStatus
     data: Any = None
     hint: str | None = None
+    retryable: bool = False  # lỗi tạm thời (timeout, 5xx): gọi lại cùng args là hợp lệ, không tính là lặp
 
 
 class ToolSpec(BaseModel):
@@ -192,6 +194,8 @@ class LoopConfig(BaseModel):
     poll_tools: frozenset[str] = frozenset()
     stall_n: int = 4
     max_answer_fixes: int = 2  # số lần được sửa câu trả lời bị validator chặn
+    max_tool_retries: int = 2  # số lần gọi lại cùng (tool, args) sau lỗi retryable mà không tính là lặp
+    raise_errors: bool = False  # True (khi test / debug): ném lại lỗi ngoài dự kiến thay vì dừng `error`
 
 
 # ---------------------------------------------------------------------------
@@ -274,6 +278,19 @@ class AgentLoop:
             result = ToolResult(status="error", hint=f"{type(e).__name__}: {e}")
         return Observation(step=state.step, call=call, result=result, executed=True)
 
+    def _retry_allowed(self, call: ToolCall, state: LoopState) -> bool:
+        """Gọi lại cùng (tool, args) được miễn kiểm lặp khi các lần trước liền đó đều trả
+        `error` có `retryable=True`, tối đa `max_tool_retries` lần."""
+        fp = fingerprint(call.name, call.args)
+        retries = 0
+        for o in reversed(state.observations):
+            if not o.executed or fingerprint(o.call.name, o.call.args) != fp:
+                continue
+            if o.result.status != "error" or not o.result.retryable:
+                break
+            retries += 1
+        return 0 < retries <= self.cfg.max_tool_retries
+
     def _check_approvals(self, calls: list[ToolCall], state: LoopState) -> None:
         """Check 0: quyền / cần người duyệt, xét cho CẢ lượt trước khi chạy tool nào.
 
@@ -350,7 +367,7 @@ class AgentLoop:
                     # 05 — check 2: lặp theo (tool, args), kiểm TRƯỚC khi chạy để lời gọi trùng
                     # (có thể là tool ghi) không thực thi lần nữa
                     for call in turn.tool_calls:
-                        if loops.check(call.name, call.args):
+                        if loops.check(call.name, call.args, exempt=self._retry_allowed(call, state)):
                             raise _Stop(StopReason.LOOP, self._loop_question(call, state))
                     new_obs: list[Observation] = []
                     try:
@@ -413,7 +430,11 @@ class AgentLoop:
                 stop = s
                 span["stop_reason"] = s.reason.value
             except Exception as e:  # lỗi LLM (timeout, 429…) hay callback của caller: vẫn kết thúc có trace và bàn giao
+                if self.cfg.raise_errors:
+                    raise
                 span["error"] = f"{type(e).__name__}: {e}"
+                # giữ traceback để bug trong chính harness không bị che thành một `error` chung chung
+                span["traceback"] = traceback.format_exc(limit=8)
                 stop = _Stop(
                     StopReason.ERROR,
                     f"Agent gặp lỗi ({type(e).__name__}: {e}). Anh/chị cho thử lại, hay dừng yêu cầu này?",

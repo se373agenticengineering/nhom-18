@@ -105,31 +105,31 @@ def _number(value: Any) -> bool:
 
 
 def derived_keys(sources: Iterable[Any]) -> set[str]:
-    """Số tính được từ nguồn mà không cần model tự cộng nhẩm: số phần tử của mỗi danh sách
-    ("3 chi nhánh thiếu") và tổng từng trường số trong danh sách bản ghi (tổng tiền hoá đơn).
+    """Số tính được từ nguồn mà không cần model tự cộng nhẩm, chỉ xét danh sách ở CẤP GỐC của
+    mỗi nguồn (nguồn là danh sách, hoặc giá trị trực tiếp của dict nguồn): số phần tử ("3 chi
+    nhánh thiếu") và tổng từng trường số của danh sách bản ghi (tổng tiền hoá đơn).
+    Danh sách lồng sâu hơn không được đếm, để các số nhỏ (2, 3, 5…) không tự động "có nguồn".
     Phép tính khác (hiệu, tỉ lệ, trung bình) thì tool phải trả sẵn."""
     keys: set[str] = set()
 
-    def walk(value: Any) -> None:
-        if isinstance(value, BaseModel):
-            value = value.model_dump(mode="json")
-        if isinstance(value, dict):
-            for v in value.values():
-                walk(v)
-        elif isinstance(value, (list, tuple, set)):
-            items = list(value)
-            keys.add(str(len(items)))
-            if items and all(isinstance(x, dict) for x in items):
-                for field in set().union(*(x.keys() for x in items)):
-                    vals = [x.get(field) for x in items]
-                    if all(_number(v) for v in vals):
-                        total = sum(Decimal(str(v)) for v in vals)
-                        keys.update(_number_keys(str(total.normalize()) if total % 1 else str(int(total))))
-            for v in items:
-                walk(v)
+    def add_list(items: list[Any]) -> None:
+        keys.add(str(len(items)))
+        if items and all(isinstance(x, dict) for x in items):
+            for field in set().union(*(x.keys() for x in items)):
+                vals = [x.get(field) for x in items]
+                if all(_number(v) for v in vals):
+                    total = sum(Decimal(str(v)) for v in vals)
+                    keys.update(_number_keys(str(total.normalize()) if total % 1 else str(int(total))))
 
-    for source in sources:  # không đếm chính danh sách nguồn
-        walk(source)
+    for source in sources:
+        if isinstance(source, BaseModel):
+            source = source.model_dump(mode="json")
+        if isinstance(source, (list, tuple, set)):
+            add_list(list(source))
+        elif isinstance(source, dict):
+            for v in source.values():
+                if isinstance(v, (list, tuple, set)):
+                    add_list(list(v))
     return keys
 
 

@@ -1,3 +1,9 @@
+"""Luật đọc tài liệu KB, cầu nối tạm cho tới khi UC-09 có `policy.check`.
+
+UC-09 sở hữu luật này (spec UC-02 mục 2). Khi `config/policy.yaml` có luật đọc KB
+thì `access_where` và `can_read` chuyển sang đọc từ đó, giữ nguyên chữ ký hàm.
+"""
+
 from __future__ import annotations
 
 from typing import Protocol

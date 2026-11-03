@@ -57,9 +57,12 @@ class KbStore:
         ]
 
     def query(self, text: str, n: int, where: dict | None = None) -> list[KbChunk]:
+        total = self.count()
+        if total == 0:
+            return []
         res = self._col.query(
             query_embeddings=self.embedder.embed([text]),
-            n_results=min(n, max(self.count(), 1)),
+            n_results=min(n, total),
             where=where,
             include=["documents", "metadatas"],
         )

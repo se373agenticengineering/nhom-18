@@ -1,8 +1,152 @@
-# RBAC: vai trò × tài nguyên × hành động. Kiểm ở 2 tầng (giao việc + gọi tool).
-roles: [staff, manager, director, admin]
-rules:
-  - resource: hr.payroll
-    actions: [read]
-    allow: {roles: [director], departments: [hr], dept_roles: [manager]}
-  # TODO: bổ sung theo bảng mục 4.1 của đề tài
+# RBAC: vai trò × tài nguyên × hành động. Kiểm ở 2 tầng (giao việc + gọi tool). Spec: docs/uc/UC-09.md.
+# Mặc định deny: tài nguyên / hành động / action / tool không khai báo đều bị từ chối.
+# Mỗi luật có danh sách `allow`; một mục khớp khi khớp MỌI trường nó ghi (roles, departments),
+# trường bỏ trống = mọi giá trị. Giả định: bảng lấy theo UC-09 §4.1, chưa đối chiếu đề tài.
 default: deny
+
+rules:
+  - id: hr-employee-read
+    resource: hr.employee
+    actions: [read]
+    allow:
+      - {departments: [hr]}
+      - {roles: [manager, director]}
+  - id: hr-leave-self
+    resource: hr.leave
+    actions: [read, request, write]   # write chỉ chạy khi approval approved (tool tự kiểm)
+    allow:
+      - {roles: [staff, manager, director, admin]}
+  - id: hr-leave-approve
+    resource: hr.leave
+    actions: [approve]
+    allow:
+      - {roles: [manager, director]}
+  - id: hr-schedule-read
+    resource: hr.schedule
+    actions: [read]
+    allow:
+      - {departments: [hr]}
+      - {roles: [manager, director]}
+  - id: hr-payroll-read
+    resource: hr.payroll
+    actions: [read]
+    allow:
+      - {departments: [hr], roles: [manager]}
+      - {roles: [director]}
+  - id: finance-ledger-read
+    resource: finance.ledger
+    actions: [read]
+    allow:
+      - {departments: [finance]}
+      - {roles: [director]}
+  - id: finance-ledger-write
+    resource: finance.ledger
+    actions: [write]                  # chỉ tạo bút toán draft
+    allow:
+      - {departments: [finance]}
+  - id: finance-invoice-read
+    resource: finance.invoice
+    actions: [read]
+    allow:
+      - {departments: [finance]}
+      - {roles: [director]}
+  - id: finance-supplier-read
+    resource: finance.supplier
+    actions: [read]
+    allow:
+      - {departments: [finance]}
+      - {departments: [ops], roles: [manager]}
+      - {roles: [director]}
+  - id: finance-payment-request
+    resource: finance.payment
+    actions: [request]                # tạo lệnh chi pending_approval; không có tool chi tiền
+    allow:
+      - {departments: [finance]}
+  - id: finance-payment-approve
+    resource: finance.payment
+    actions: [approve]
+    allow:
+      - {roles: [director]}
+  - id: ops-inventory-read
+    resource: ops.inventory
+    actions: [read]
+    allow:
+      - {roles: [staff, manager, director]}
+  - id: ops-inventory-request
+    resource: ops.inventory
+    actions: [request]
+    allow:
+      - {departments: [ops]}
+      - {roles: [director]}
+  - id: sales-crm-read
+    resource: sales.crm
+    actions: [read]
+    allow:
+      - {departments: [sales, marketing, cs]}
+      - {roles: [director]}
+  - id: sales-report-read
+    resource: sales.report
+    actions: [read]
+    allow:
+      - {departments: [sales]}
+      - {roles: [manager, director]}
+  - id: kb-document-read
+    resource: kb.document
+    actions: [read]                   # kb_search tự lọc access_level theo identity
+    allow:
+      - {roles: [staff, manager, director, admin]}
+  - id: chat-message-send
+    resource: chat.message
+    actions: [send]
+    allow:
+      - {roles: [staff, manager, director, admin]}
+  - id: scheduler-job-create
+    resource: scheduler.job
+    actions: [create]
+    allow:
+      - {roles: [manager, director]}
+  - id: audit-log-read
+    resource: audit.log
+    actions: [read]
+    allow:
+      - {roles: [admin, director]}
+
+# Tầng 1: action trong Subtask (<department>.<action>) → tài nguyên + hành động.
+actions:
+  hr.review_leave: {resource: hr.leave, action: request}
+  hr.get_leave_balance: {resource: hr.leave, action: read}
+  hr.attendance_report: {resource: hr.schedule, action: read}
+  hr.staff_on_leave: {resource: hr.schedule, action: read}
+  hr.payroll_report: {resource: hr.payroll, action: read}
+  finance.reconcile_invoice: {resource: finance.invoice, action: read}
+  finance.prepare_payment: {resource: finance.payment, action: request}
+  finance.payables_due: {resource: finance.ledger, action: read}
+  ops.check_stock: {resource: ops.inventory, action: read}
+  ops.stock_below_min: {resource: ops.inventory, action: read}
+  ops.create_stock_request: {resource: ops.inventory, action: request}
+  sales.search_customer: {resource: sales.crm, action: read}
+  sales.sales_summary: {resource: sales.report, action: read}
+
+# Tầng 2: tool → tài nguyên + hành động, kèm allowlist agent được gọi (contracts §6).
+tools:
+  hr_mcp.get_employee: {resource: hr.employee, action: read, agents: [hr]}
+  hr_mcp.get_leave_balance: {resource: hr.leave, action: read, agents: [hr]}
+  hr_mcp.get_shift_schedule: {resource: hr.schedule, action: read, agents: [hr]}
+  hr_mcp.get_attendance: {resource: hr.schedule, action: read, agents: [hr]}
+  hr_mcp.update_leave: {resource: hr.leave, action: write, agents: [hr]}
+  hr_mcp.get_payroll: {resource: hr.payroll, action: read, agents: [hr, finance]}
+  ledger_mcp.get_po: {resource: finance.ledger, action: read, agents: [finance]}
+  ledger_mcp.get_receipt: {resource: finance.ledger, action: read, agents: [finance]}
+  ledger_mcp.find_invoice: {resource: finance.invoice, action: read, agents: [finance]}
+  ledger_mcp.get_supplier: {resource: finance.supplier, action: read, agents: [finance, orchestrator]}
+  ledger_mcp.create_entry: {resource: finance.ledger, action: write, agents: [finance]}
+  ledger_mcp.create_payment_request: {resource: finance.payment, action: request, agents: [finance]}
+  inventory_mcp.get_stock: {resource: ops.inventory, action: read, agents: [ops, orchestrator]}
+  inventory_mcp.list_below_min: {resource: ops.inventory, action: read, agents: [ops]}
+  inventory_mcp.create_stock_request: {resource: ops.inventory, action: request, agents: [ops]}
+  crm_mcp.search_customer: {resource: sales.crm, action: read, agents: [sales]}
+  crm_mcp.get_sales_summary: {resource: sales.report, action: read, agents: [sales]}
+  kb_search: {resource: kb.document, action: read, agents: [orchestrator, hr, finance, ops, sales, marketing, cs]}
+  ocr_invoice: {resource: finance.invoice, action: read, agents: [finance]}
+  send_chat_message: {resource: chat.message, action: send, agents: [orchestrator]}
+  schedule_job: {resource: scheduler.job, action: create, agents: [orchestrator]}

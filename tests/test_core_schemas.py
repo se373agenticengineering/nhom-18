@@ -1,9 +1,12 @@
 """Unit tests for core schemas and validators."""
 
+import operator
+
 import pytest
 from pydantic import ValidationError
 
 from opsagent.core.schemas import (
+    AccessLevel,
     ApprovalRequest,
     ErrorInfo,
     Identity,
@@ -11,6 +14,7 @@ from opsagent.core.schemas import (
     ScheduledJob,
     Subtask,
     SubtaskResult,
+    merge_dict,
 )
 
 
@@ -65,6 +69,27 @@ def test_single_route_requires_exactly_one_subtask():
                 Subtask(id="t2", department="sales", action="get_sales"),
             ],
             route="single",
+        )
+
+
+def test_sop_route_validation():
+    # Valid SOP request with empty subtasks
+    req = OpsRequest(
+        intent="Quy trình mở ca quán gồm những bước nào?",
+        departments=[],
+        subtasks=[],
+        route="sop",
+    )
+    assert req.route == "sop"
+    assert req.subtasks == []
+
+    # Invalid SOP request with subtasks -> fail
+    with pytest.raises(ValidationError, match="route == 'sop' requires empty subtasks"):
+        OpsRequest(
+            intent="Quy trình mở ca quán",
+            departments=["ops"],
+            subtasks=[Subtask(id="t1", department="ops", action="get_sop")],
+            route="sop",
         )
 
 
@@ -212,9 +237,6 @@ def test_scheduled_job_rejects_created_by_job():
 
 
 def test_ops_state_parallel_reducer():
-    import operator
-    from opsagent.core.schemas import OpsState, merge_dict
-
     # Mô phỏng 2 nhánh subtask cập nhật đồng thời
     branch_1_results = {
         "t1": SubtaskResult(
@@ -263,18 +285,34 @@ def test_shared_models_and_usage_add():
 
     turn = AssistantTurn(content="Hello", tool_calls=[tc])
     assert turn.content == "Hello"
+    assert isinstance(turn.usage, Usage)
 
     tr = ToolResult(tool_name="get_invoice", status="ok", data={"amount": 100})
     assert tr.is_success() is True
 
+    # Kiểm tra cộng dồn tại chỗ (in-place mutation) của Usage.add()
     u1 = Usage(tokens_in=100, tokens_out=50, cached_tokens=20, cost_usd=0.01)
     u2 = Usage(tokens_in=50, tokens_out=25, cached_tokens=10, cost_usd=0.005)
-    u3 = u1.add(u2)
-    assert u3.tokens_in == 150
-    assert u3.tokens_out == 75
-    assert u3.cached_tokens == 30
-    assert u3.cost_usd == 0.015
+    u_ret = u1.add(u2)
 
-    resp = LLMResponse(content="Done", tool_calls=[tc], usage=u3, model="gemini-2.5-flash", provider="gemini")
+    # In-place: u1 tự tăng giá trị và u_ret chính là u1
+    assert u_ret is u1
+    assert u1.tokens_in == 150
+    assert u1.tokens_out == 75
+    assert u1.cached_tokens == 30
+    assert u1.cost_usd == 0.015
+
+    # Thử gọi add bỏ qua return (như trong loop #100: state.usage.add(turn.usage))
+    u_loop = Usage()
+    u_loop.add(Usage(tokens_in=5, tokens_out=2))
+    assert u_loop.tokens_in == 5
+    assert u_loop.tokens_out == 2
+
+    resp = LLMResponse(content="Done", tool_calls=[tc], usage=u1, model="gemini-2.5-flash", provider="gemini")
     assert resp.provider == "gemini"
 
+
+def test_access_level():
+    # §0 AccessLevel
+    public_level: AccessLevel = "public"
+    assert public_level in ("public", "internal", "confidential")

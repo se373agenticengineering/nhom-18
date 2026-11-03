@@ -19,8 +19,8 @@ from typing import Any
 
 from opsagent.core.schemas import (
     AssistantTurn,
-    Message,
     LLMResponse,
+    Message,
     ToolCall,
     Usage,
 )
@@ -63,27 +63,22 @@ def calculate_cost(
             rate_in = float(env_in)
             rate_out = float(env_out)
             rate_cached = float(env_cached) if env_cached is not None else (rate_in * 0.25)
-        except ValueError:
+        except ValueError as e:
+            warnings.warn(
+                f"Lỗi parse cấu hình đơn giá LLM_PRICE_*: {e}. Gán cost_usd = 0.0",
+                stacklevel=2,
+            )
             rate_in, rate_out, rate_cached = (0.0, 0.0, 0.0)
     else:
-        # Tra cứu bảng giá mặc định theo tên model
-        pricing = None
-        for k, v in DEFAULT_PRICING.items():
-            if k == model.lower():
-                pricing = v
-                break
-
-        if pricing is None:
-            for k, v in DEFAULT_PRICING.items():
-                if k in model.lower():
-                    pricing = v
-                    break
+        # Tra cứu bảng giá mặc định khớp chính xác theo tên model (không khớp chuỗi con)
+        pricing = DEFAULT_PRICING.get(model.lower())
 
         if pricing:
             rate_in, rate_out, rate_cached = pricing
         else:
             warnings.warn(
-                f"Chưa cấu hình đơn giá LLM_PRICE_IN/OUT cho provider '{provider}' và model '{model}', tính cost_usd = 0.0"
+                f"Chưa cấu hình đơn giá LLM_PRICE_IN/OUT cho provider '{provider}' và model '{model}', tính cost_usd = 0.0",
+                stacklevel=2,
             )
             return 0.0
 
@@ -127,7 +122,6 @@ class BaseLLMClient(ABC):
         channel: str | None = None,
     ) -> LLMResponse:
         """Thực thi gọi LLM và trả về LLMResponse thống nhất."""
-        pass
 
 
 class FakeLLMClient(BaseLLMClient):
@@ -292,6 +286,12 @@ class OpenAILLMClient(BaseLLMClient):
                 if m.name:
                     msg_dict["name"] = m.name
                 formatted_messages.append(msg_dict)
+            elif isinstance(m, dict):
+                d = {k: v for k, v in m.items() if v is not None}
+                # Loại bỏ tool_calls rỗng để tránh lỗi payload OpenAI
+                if "tool_calls" in d and not d["tool_calls"]:
+                    del d["tool_calls"]
+                formatted_messages.append(d)
             else:
                 formatted_messages.append(m)
 
@@ -322,7 +322,7 @@ class OpenAILLMClient(BaseLLMClient):
                     parsed_args = json.loads(fn_args_str)
                     if not isinstance(parsed_args, dict):
                         parsed_args = {"_value": parsed_args}
-                except Exception as e:
+                except Exception as e:  # noqa: BLE001
                     # JSON hỏng: không làm sập app, giữ chuỗi gốc kèm cờ _parse_error
                     parsed_args = {
                         "raw": fn_args_str,
@@ -385,7 +385,7 @@ def get_llm(
 
     if p in ("fake", "mock"):
         if b:
-            warnings.warn("Provider 'fake' không sử dụng base_url.")
+            warnings.warn("Provider 'fake' không sử dụng base_url.", stacklevel=2)
         return FakeLLMClient(model=m or "fake-model")
     elif p == "gemini":
         return OpenAILLMClient(

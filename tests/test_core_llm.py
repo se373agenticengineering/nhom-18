@@ -1,8 +1,8 @@
 """Unit tests cho LLM wrapper (opsagent.core.llm)."""
 
-import os
-import pytest
 from unittest.mock import MagicMock, patch
+
+import pytest
 
 from opsagent.core.llm import (
     FakeLLMClient,
@@ -11,7 +11,7 @@ from opsagent.core.llm import (
     calculate_cost,
     get_llm,
 )
-from opsagent.core.schemas import Message, ToolCall
+from opsagent.core.schemas import Message
 
 
 def test_calculate_cost_gemini_3_8_flash():
@@ -48,6 +48,22 @@ def test_calculate_cost_env_override(monkeypatch):
     # 1M out = 1.0 * 0.80 = 0.80
     # Total = 0.925
     assert cost == pytest.approx(0.925, rel=1e-3)
+
+
+def test_calculate_cost_invalid_env_warns(monkeypatch):
+    monkeypatch.setenv("LLM_PRICE_IN", "invalid_number")
+    monkeypatch.setenv("LLM_PRICE_OUT", "0.80")
+
+    with pytest.warns(UserWarning, match="Lỗi parse cấu hình đơn giá LLM_PRICE_*"):
+        cost = calculate_cost("custom-model", tokens_in=1000, tokens_out=1000)
+    assert cost == 0.0
+
+
+def test_calculate_cost_unknown_model_no_substring_matching():
+    # Model lạ có chuỗi 'gemini-3.8' không bị tính theo bảng giá gemini-3.8
+    with pytest.warns(UserWarning, match="Chưa cấu hình đơn giá LLM_PRICE_IN/OUT"):
+        cost = calculate_cost("custom-gemini-3.8-adapter", tokens_in=1000, tokens_out=1000)
+    assert cost == 0.0
 
 
 def test_build_cached_prompt_order():
@@ -163,6 +179,29 @@ def test_eval_temperature_is_zero(monkeypatch):
         client.generate(messages=[{"role": "user", "content": "hi"}], temperature=0.7)
         call_kwargs2 = mock_client.chat.completions.create.call_args.kwargs
         assert call_kwargs2["temperature"] == 0.0
+
+
+def test_openai_client_filters_empty_tool_calls():
+    with patch("openai.OpenAI") as mock_openai_cls:
+        mock_client = MagicMock()
+        mock_openai_cls.return_value = mock_client
+        mock_resp = MagicMock()
+        mock_choice = MagicMock()
+        mock_choice.message.content = "OK"
+        mock_choice.message.tool_calls = None
+        mock_resp.choices = [mock_choice]
+        mock_resp.usage = None
+        mock_client.chat.completions.create.return_value = mock_resp
+
+        client = OpenAILLMClient(provider="local", api_key="test-key")
+
+        # Dict có tool_calls rỗng phải được filter bỏ
+        client.generate(
+            messages=[{"role": "user", "content": "hi", "tool_calls": []}]
+        )
+        call_kwargs = mock_client.chat.completions.create.call_args.kwargs
+        sent_msg = call_kwargs["messages"][0]
+        assert "tool_calls" not in sent_msg
 
 
 def test_parse_malformed_tool_call_arguments():

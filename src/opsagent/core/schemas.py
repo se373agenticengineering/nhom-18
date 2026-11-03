@@ -1,7 +1,7 @@
 """Schemas dùng chung cho hệ thống Business Ops Agent (Cà phê Gỗ Mộc).
 
 Tuân thủ contracts.md:
-- §0 Glossary: Department, Role, Branch, ApprovalStatus, SubtaskStatus
+- §0 Glossary: AccessLevel, Department, Role, Branch, ApprovalStatus, SubtaskStatus
 - §1 Identity
 - §2 OpsRequest & Subtask (kèm validator DAG và ràng buộc route)
 - §3 SubtaskResult & ErrorInfo
@@ -23,7 +23,7 @@ from typing_extensions import TypedDict
 try:
     from zoneinfo import ZoneInfo
     VN_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
-except Exception:
+except Exception:  # noqa: BLE001
     VN_TZ = timezone(timedelta(hours=7))
 
 
@@ -42,6 +42,7 @@ def merge_dict(a: dict[str, Any], b: dict[str, Any]) -> dict[str, Any]:
 # -----------------------------------------------------------------------------
 # §0. Glossary
 # -----------------------------------------------------------------------------
+AccessLevel = Literal["public", "internal", "confidential"]
 Department = Literal["sales", "marketing", "hr", "finance", "cs", "ops"]
 Role = Literal["staff", "manager", "director", "admin"]
 Branch = Literal["q1", "q3", "binh_thanh", "phu_nhuan", "thu_duc", "kho_go_vap", "hq"]
@@ -95,7 +96,7 @@ class OpsRequest(BaseModel):
     urgency: UrgencyLevel = "normal"
     urgency_reason: str = ""
     missing_info: list[str] = Field(default_factory=list)
-    route: Literal["single", "multi", "ask_user", "reject"]
+    route: Literal["single", "multi", "sop", "ask_user", "reject"]
 
     @model_validator(mode="after")
     def validate_contracts_rules(self) -> OpsRequest:
@@ -109,7 +110,11 @@ class OpsRequest(BaseModel):
         if self.route == "single" and len(self.subtasks) != 1:
             raise ValueError(f"route == 'single' requires exactly 1 subtask, got {len(self.subtasks)}")
 
-        # Ràng buộc 3: kiểm tra đồ thị DAG của subtasks (không có vòng lặp, depends_on hợp lệ)
+        # Ràng buộc 3: route == "sop" => len(subtasks) == 0
+        if self.route == "sop" and len(self.subtasks) > 0:
+            raise ValueError("route == 'sop' requires empty subtasks")
+
+        # Ràng buộc 4: kiểm tra đồ thị DAG của subtasks (không có vòng lặp, depends_on hợp lệ)
         subtask_ids = {s.id for s in self.subtasks}
         if len(subtask_ids) != len(self.subtasks):
             raise ValueError("Subtask IDs must be unique")
@@ -140,9 +145,8 @@ class OpsRequest(BaseModel):
             return False
 
         for sid in subtask_ids:
-            if visited[sid] == 0:
-                if has_cycle(sid):
-                    raise ValueError("Cyclic dependency detected in subtasks (depends_on must form a DAG)")
+            if visited[sid] == 0 and has_cycle(sid):
+                raise ValueError("Cyclic dependency detected in subtasks (depends_on must form a DAG)")
 
         return self
 
@@ -235,6 +239,7 @@ class AssistantTurn(BaseModel):
 
     content: str | None = None
     tool_calls: list[ToolCall] = Field(default_factory=list)
+    usage: Usage = Field(default_factory=lambda: Usage())
 
 
 ToolStatus = Literal["ok", "no_data", "invalid_param", "denied", "error"]
@@ -264,13 +269,12 @@ class Usage(BaseModel):
     cost_usd: float = Field(default=0.0, ge=0.0)
 
     def add(self, other: Usage) -> Usage:
-        """Cộng dồn token và chi phí qua các lần gọi."""
-        return Usage(
-            tokens_in=self.tokens_in + other.tokens_in,
-            tokens_out=self.tokens_out + other.tokens_out,
-            cached_tokens=self.cached_tokens + other.cached_tokens,
-            cost_usd=round(self.cost_usd + other.cost_usd, 6),
-        )
+        """Cộng dồn token và chi phí tại chỗ (in-place) và trả về chính self."""
+        self.tokens_in += other.tokens_in
+        self.tokens_out += other.tokens_out
+        self.cached_tokens += other.cached_tokens
+        self.cost_usd = round(self.cost_usd + other.cost_usd, 6)
+        return self
 
 
 class LLMResponse(BaseModel):

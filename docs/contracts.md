@@ -11,6 +11,7 @@
 | Phòng ban (`Department`) | `sales` · `marketing` · `hr` · `finance` · `cs` · `ops` | Dùng ở mọi nơi: code, YAML, eval, trace |
 | Vai trò (`Role`) | `staff` · `manager` · `director` · `admin` | `manager` = trưởng phòng; `director` = giám đốc; `admin` = quản trị hệ thống |
 | Chi nhánh (`Branch`) | `q1` · `q3` · `binh_thanh` · `phu_nhuan` · `thu_duc` · `kho_go_vap` · `hq` | |
+| Mức truy cập tài liệu (`AccessLevel`) | `public` · `internal` · `confidential` | Metadata của tài liệu KB; `kb_search` lọc theo mức này ngay trong truy vấn |
 | Trạng thái duyệt (`ApprovalStatus`) | `pending_approval` · `approved` · `rejected` · `expired` | Mọi bản ghi cần người duyệt đều dùng tập này |
 | Trạng thái việc con (`SubtaskStatus`) | `pending` · `running` · `done` · `failed` · `skipped` · `waiting_approval` | |
 | Mã chạy | `run_id` = `run_<ulid>` | Một yêu cầu người dùng hoặc một lần kích hoạt job = 1 `run_id` |
@@ -51,12 +52,13 @@ class OpsRequest(BaseModel):
     urgency: Literal["low", "normal", "high"]
     urgency_reason: str
     missing_info: list[str]
-    route: Literal["single", "multi", "ask_user", "reject"]
+    route: Literal["single", "multi", "sop", "ask_user", "reject"]  # sop = hỏi quy định → UC-02
 ```
 
 Ràng buộc do validator kiểm (không dựa vào prompt):
 - `route == "ask_user"` ⇔ `missing_info` khác rỗng.
 - `route == "single"` ⇒ `len(subtasks) == 1`.
+- `route == "sop"` ⇒ `subtasks == []`: câu hỏi quy định đi thẳng tới `sop_qa` (UC-02), không thuộc phòng ban nào.
 - `depends_on` không tạo vòng, mọi id tham chiếu đều tồn tại.
 - `action` phải nằm trong danh sách action của agent phòng ban tương ứng.
 
@@ -150,10 +152,19 @@ Mỗi server nằm trong `mcp_servers/<name>/`, dùng FastMCP, chạy stdio, đ�
 | `inventory_mcp` | `get_stock(sku, branch)` · `list_below_min(branch)` | đọc | ops | 01, 06 |
 | | `create_stock_request(...)` | ghi `pending_approval` | ops | 01 |
 | `crm_mcp` | `search_customer(query)` · `get_sales_summary(date_from, date_to)` | đọc | sales | 01, 06 |
-| (local) | `kb_search(query, k)` | đọc; lọc `access_level` trong truy vấn | mọi agent | 02 |
-| (local) | `ocr_invoice(path)` | đọc file PDF/PNG/JPG ≤ 10 MB | finance | 04 |
-| (local) | `send_chat_message(user_id, text)` | ghi; chỉ người dùng nội bộ, ≤ 20 tin/phút | orchestrator, scheduler | 01, 06 |
-| (local) | `schedule_job(job)` | ghi; ≤ 5 job/người; < 1 giờ cần duyệt | orchestrator | 06 |
+| (local) | `kb_search(identity, query, k)` | đọc; lọc `access_level` theo `identity` trong truy vấn | mọi agent | 02 |
+| (local) | `ocr_invoice(identity, path)` | đọc file PDF/PNG/JPG ≤ 10 MB | finance | 04 |
+| (local) | `send_chat_message(identity, user_id, text)` | ghi; chỉ người dùng nội bộ, ≤ 20 tin/phút | orchestrator, scheduler | 01, 06 |
+| (local) | `schedule_job(identity, job)` | ghi; ≤ 5 job/người; < 1 giờ cần duyệt | orchestrator | 06 |
+
+Tool **(local)** chạy trong process, không qua MCP, nhưng vẫn theo quy ước chung ở trên: tham số đầu là `identity`, kiểm policy, timeout 10 giây, trả `ErrorInfo`, ghi trace và audit.
+
+Đầu ra của `kb_search` (cũng là `SubtaskResult.output` của `sop_qa`):
+
+```python
+{"hits": [{"citation": "[doc_id §n.m]", "chunk_id": str, "text": str, "version": str,
+           "status": "active" | "superseded", "effective_date": "YYYY-MM-DD", "score": float}]}
+```
 
 Dữ liệu lấy từ bên ngoài (OCR, email, tài liệu KB) luôn được bọc trong `<untrusted_data>…</untrusted_data>` khi đưa vào prompt.
 

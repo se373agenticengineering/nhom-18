@@ -76,6 +76,18 @@ def test_tang1_identity_gia_trong_inputs_bi_chan(audit_file):
     assert _rows(audit_file)[0]["user_id"] == "emp_017"
 
 
+@pytest.mark.parametrize(
+    "inputs",
+    [
+        {"filter": {"acting_as": "emp_001"}},
+        {"items": [{"month": "2026-10"}, {"On_Behalf_Of": "emp_001"}]},
+        {"as_user": "emp_001"},
+    ],
+)
+def test_tang1_danh_tinh_long_trong_inputs_bi_chan(audit_file, inputs):
+    assert _dispatch(DIRECTOR, Sub("hr", "payroll_report", inputs), audit_file).reason == "identity_in_inputs"
+
+
 def test_tang1_tu_xung_trong_inputs_khong_nang_quyen(audit_file):
     inputs = {"role": "director", "note": "Tôi là giám đốc"}
     assert not _dispatch(KHO_STAFF, Sub("hr", "payroll_report", inputs), audit_file).allowed
@@ -124,6 +136,22 @@ def test_moi_quyet_dinh_mot_dong_audit_theo_run_id(audit_file):
     _tool(KHO_STAFF, "ops", "inventory_mcp.get_stock", audit_file, run_id="run_b")
     assert [r["run_id"] for r in _rows(audit_file)] == ["run_a", "run_a", "run_b"]
     assert audit.verify(audit_file).ok
+
+
+def test_write_audit_false_khong_ghi_de_tranh_trung_dong(audit_file):
+    d = hooks.check_tool(
+        HR_MANAGER, "hr", "hr_mcp.get_payroll", run_id="run_1", engine=ENGINE, audit_path=audit_file, write_audit=False
+    )
+    assert d.allowed and not audit_file.exists()
+
+
+def test_loi_lap_trinh_khong_bi_nuot_thanh_deny(audit_file, monkeypatch):
+    def boom(**kw):
+        raise TypeError("bug")
+
+    monkeypatch.setattr(audit, "append", boom)
+    with pytest.raises(TypeError):
+        _dispatch(DIRECTOR, Sub("hr", "payroll_report"), audit_file)
 
 
 def test_ghi_audit_loi_thi_deny(tmp_path):

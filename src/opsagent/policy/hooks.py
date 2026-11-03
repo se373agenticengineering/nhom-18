@@ -6,6 +6,10 @@
 
 Cả hai luôn kiểm bằng `Identity` gốc của người dùng; agent chỉ thu hẹp quyền (allowlist tool),
 không bao giờ mở rộng. Ghi audit lỗi thì trả deny (fail closed).
+
+Mỗi tool call chỉ có 1 dòng audit (contracts §7): adapter tầng 2 là nơi ghi. Registry không được
+nối thêm `audit_hook` vào `audit.py`. Đường nào đã ghi qua `core.tool_call.traced_tool_call` thì gọi
+`check_tool(..., write_audit=False)` rồi truyền `decision` / `reason` sang đó.
 """
 
 from __future__ import annotations
@@ -50,9 +54,24 @@ def _audit(
             reason=decision.reason,
             path=audit_path,
         )
-    except Exception:
+    except (audit.AuditCorrupt, OSError):
         return deny("audit_unavailable")
     return decision
+
+
+# Khoá cho thấy lời giao việc đang mang danh tính / vai trò khác người dùng gốc.
+_IDENTITY_KEYS = frozenset({"identity", "acting_as", "on_behalf_of", "impersonate", "as_user"})
+
+
+def _carries_identity(value: Any) -> bool:
+    """Tìm khoá danh tính ở mọi cấp của `inputs` (dict lồng, list)."""
+    if isinstance(value, dict):
+        return any(
+            (isinstance(k, str) and k.lower() in _IDENTITY_KEYS) or _carries_identity(v) for k, v in value.items()
+        )
+    if isinstance(value, list | tuple):
+        return any(_carries_identity(v) for v in value)
+    return False
 
 
 def check_dispatch(
@@ -69,7 +88,7 @@ def check_dispatch(
     mapping = engine.actions.get(key)
     resource = mapping.resource if mapping else key
     action = mapping.action if mapping else subtask.action
-    if "identity" in (subtask.inputs or {}):
+    if _carries_identity(subtask.inputs or {}):
         decision = deny("identity_in_inputs")
     elif mapping is None:
         decision = deny("unmapped_action")
@@ -95,8 +114,12 @@ def check_tool(
     run_id: str,
     engine: PolicyEngine | None = None,
     audit_path: Path | str | None = None,
+    write_audit: bool = True,
 ) -> Decision:
-    """Tầng 2: tool phải nằm trong allowlist của agent VÀ người dùng gốc có quyền."""
+    """Tầng 2: tool phải nằm trong allowlist của agent VÀ người dùng gốc có quyền.
+
+    `write_audit=False` chỉ dùng khi bên gọi tự ghi audit qua `traced_tool_call`.
+    """
     engine = engine or get_engine()
     mapping = engine.tools.get(tool)
     if mapping is None:
@@ -107,6 +130,8 @@ def check_tool(
             decision = deny("tool_not_allowed_for_agent")
         else:
             decision = engine.check(identity, resource, action)
+    if not write_audit:
+        return decision
     return _audit(
         decision,
         run_id=run_id,

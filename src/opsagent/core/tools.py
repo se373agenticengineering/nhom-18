@@ -18,10 +18,9 @@ from __future__ import annotations
 import concurrent.futures
 import inspect
 import time
-from collections.abc import Callable
 from functools import wraps
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from pydantic import BaseModel, ValidationError, create_model
 
@@ -45,6 +44,8 @@ TraceHook = Callable[[dict[str, Any]], None]
 class RetryableToolError(Exception):
     """Lỗi có thể thử lại được (ví dụ timeout ở tool đọc, mất mạng tạm thời)."""
 
+    pass
+
 
 def load_agent_tools(dept: str, base_dir: Path | str | None = None) -> tuple[list[str] | None, str | None]:
     """Đọc danh sách tool (allowlist) từ file agents/<dept>/agent.yaml.
@@ -66,7 +67,7 @@ def load_agent_tools(dept: str, base_dir: Path | str | None = None) -> tuple[lis
             data = yaml.safe_load(f) or {}
             tools = data.get("tools")
             return (list(tools) if isinstance(tools, list) else []), None
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         return None, str(e)
 
 
@@ -147,13 +148,13 @@ class Tool:
         if audit_hook:
             try:
                 audit_hook(record)
-            except Exception:  # noqa: BLE001, S110
+            except Exception:
                 pass
 
         if trace_hook:
             try:
                 trace_hook(record)
-            except Exception:  # noqa: BLE001, S110
+            except Exception:
                 pass
 
     def run(
@@ -301,9 +302,9 @@ class Tool:
                 check_res = policy_hook(identity, dept, self.name)
                 is_allowed = check_res[0] if isinstance(check_res, tuple) else bool(check_res)
                 reason = check_res[1] if isinstance(check_res, tuple) else "Không đủ quyền theo chính sách"
-            except Exception as e:  # noqa: BLE001
+            except Exception as e:
                 is_allowed = False
-                reason = f"Lỗi nội bộ khi kiểm tra chính sách: {e!s}"
+                reason = f"Lỗi nội bộ khi kiểm tra chính sách: {str(e)}"
 
             if not is_allowed:
                 dur = int((time.perf_counter() - start_time) * 1000)
@@ -397,7 +398,7 @@ class Tool:
                 if attempt < self.max_retries:
                     continue
 
-            except Exception as e:  # noqa: BLE001
+            except Exception as e:
                 # Lỗi không thể retry
                 last_error = e
                 break
@@ -488,7 +489,7 @@ class ToolRegistry:
 
     def list_tools(self) -> list[str]:
         """Danh sách tên đầy đủ các tool đã đăng ký."""
-        return sorted(self._tools.keys())
+        return sorted(list(self._tools.keys()))
 
     def get_schemas_for_agent(self, allowlist: list[str]) -> list[dict[str, Any]]:
         """Lấy danh sách JSON schema của các tool theo allowlist (so khớp chính xác tên đầy đủ)."""
@@ -540,12 +541,12 @@ class ToolRegistry:
             if self.audit_hook:
                 try:
                     self.audit_hook(record)
-                except Exception:  # noqa: BLE001, S110
+                except Exception:
                     pass
             if self.trace_hook:
                 try:
                     self.trace_hook(record)
-                except Exception:  # noqa: BLE001, S110
+                except Exception:
                     pass
             return res
 

@@ -57,6 +57,8 @@ def _blocks(text: str) -> list[str]:
 
 
 def _split_long(text: str, max_chars: int) -> list[str]:
+    """Gom các khối thành phần không quá max_chars. Một khối (thường là bảng) dài hơn max_chars vẫn để nguyên,
+    nên phần đó có thể vượt giới hạn token của embedder và bị embedder cắt bớt đuôi."""
     if len(text) <= max_chars:
         return [text]
     parts, current = [], ""
@@ -73,7 +75,9 @@ def _split_long(text: str, max_chars: int) -> list[str]:
 
 def chunk_document(doc: KbDocument, max_chars: int = MAX_CHARS) -> list[KbChunk]:
     chunks = []
-    meta = doc.model_dump(include={"doc_id", "department", "access_level", "effective_date", "version", "status"})
+    meta = doc.model_dump(
+        include={"doc_id", "code", "department", "access_level", "effective_date", "version", "status"}
+    )
     for key, path, content in _sections(doc):
         parts = _split_long(content, max_chars)
         for i, part in enumerate(parts, start=1):

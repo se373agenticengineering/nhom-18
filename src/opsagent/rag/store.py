@@ -29,6 +29,8 @@ class KbStore:
             )
 
     def upsert_document(self, doc_id: str, chunks: list[KbChunk]) -> None:
+        # Tính embedding trước khi xoá, để embedder lỗi thì bản cũ trong index vẫn còn nguyên.
+        embeddings = self.embedder.embed([c.embed_text() for c in chunks]) if chunks else []
         self.delete_document(doc_id)
         if not chunks:
             return
@@ -36,7 +38,7 @@ class KbStore:
             ids=[c.chunk_id for c in chunks],
             documents=[c.text for c in chunks],
             metadatas=[c.to_metadata() for c in chunks],
-            embeddings=self.embedder.embed([c.embed_text() for c in chunks]),
+            embeddings=embeddings,
         )
 
     def delete_document(self, doc_id: str) -> None:

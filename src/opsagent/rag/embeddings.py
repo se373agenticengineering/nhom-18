@@ -46,7 +46,7 @@ class HashEmbedder:
         plain = unicodedata.normalize("NFD", text.lower()).encode("ascii", "ignore").decode()
         vec = [0.0] * self.dim
         for word in re.findall(r"\w+", plain):
-            vec[int(hashlib.md5(word.encode()).hexdigest(), 16) % self.dim] += 1.0
+            vec[int(hashlib.md5(word.encode(), usedforsecurity=False).hexdigest(), 16) % self.dim] += 1.0
         norm = math.sqrt(sum(v * v for v in vec)) or 1.0
         return [v / norm for v in vec]
 
@@ -54,5 +54,8 @@ class HashEmbedder:
 def get_embedder(name: str | None = None) -> Embedder:
     name = name or os.getenv("EMBEDDING_MODEL") or DEFAULT_MODEL
     if name.startswith("hash"):
-        return HashEmbedder(int(name.split("-")[1]) if "-" in name else 256)
+        dim = name.removeprefix("hash").removeprefix("-") or "256"
+        if not dim.isdigit():
+            raise ValueError(f"embedder `{name}` không hợp lệ; dùng `hash` hoặc `hash-<số chiều>`, ví dụ `hash-256`")
+        return HashEmbedder(int(dim))
     return SentenceTransformerEmbedder(name)

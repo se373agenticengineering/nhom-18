@@ -12,6 +12,7 @@ from pathlib import Path
 
 from opsagent.rag.chunker import chunk_document
 from opsagent.rag.embeddings import get_embedder
+from opsagent.rag.kb_validate import validate
 from opsagent.rag.loader import load_kb
 from opsagent.rag.store import KbStore
 
@@ -22,11 +23,32 @@ DEFAULT_KB_DIR = ROOT / "data" / "kb"
 DEFAULT_STORE_DIR = Path(os.getenv("DB_DIR", ROOT / "var")) / "chroma"
 
 
+class KbInvalid(ValueError):
+    pass
+
+
 def ingest(kb_dir: Path, store: KbStore) -> dict[str, int]:
+    """Nạp lại toàn bộ kho. Kiểm hết rồi mới ghi, để kho lỗi hay sai đường dẫn không làm hỏng index đang có."""
+    if not kb_dir.is_dir():
+        raise KbInvalid(f"không có thư mục {kb_dir}")
+    errors = validate(kb_dir, minimums=False)
+    if errors:
+        raise KbInvalid("kho tri thức không hợp lệ:\n" + "\n".join(errors))
     docs = load_kb(kb_dir)
-    total = 0
+    if not docs:
+        raise KbInvalid(f"{kb_dir} không có tài liệu nào; dừng để không xoá sạch index")
+
+    chunked = []
     for doc in docs:
         chunks = chunk_document(doc)
+        ids = [c.chunk_id for c in chunks]
+        if len(ids) != len(set(ids)):
+            dup = sorted({i for i in ids if ids.count(i) > 1})
+            raise KbInvalid(f"{doc.doc_id}: chunk_id trùng {dup}")
+        chunked.append((doc, chunks))
+
+    total = 0
+    for doc, chunks in chunked:
         store.upsert_document(doc.doc_id, chunks)
         total += len(chunks)
         log.info("nạp %s: %d chunk", doc.doc_id, len(chunks))

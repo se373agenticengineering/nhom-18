@@ -4,8 +4,8 @@ from pathlib import Path
 import pytest
 
 from opsagent.rag.chunker import chunk_document
-from opsagent.rag.embeddings import HashEmbedder
-from opsagent.rag.ingest import ingest
+from opsagent.rag.embeddings import HashEmbedder, get_embedder
+from opsagent.rag.ingest import KbInvalid, ingest
 from opsagent.rag.loader import load_kb
 from opsagent.rag.store import EmbeddingModelMismatch, KbStore
 
@@ -65,3 +65,58 @@ def test_embedding_model_mismatch(tmp_path):
     KbStore(tmp_path / "chroma", HashEmbedder(256))
     with pytest.raises(EmbeddingModelMismatch):
         KbStore(tmp_path / "chroma", HashEmbedder(128))
+
+
+def test_empty_or_missing_dir_keeps_index(kb_dir, store, tmp_path):
+    ingest(kb_dir, store)
+    before = store.count()
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    for bad in (empty, tmp_path / "khong-co"):
+        with pytest.raises(KbInvalid):
+            ingest(bad, store)
+    assert store.count() == before
+
+
+def test_invalid_kb_keeps_index(kb_dir, store):
+    ingest(kb_dir, store)
+    before = store.count()
+    path = kb_dir / "hr-01-noi-quy-lao-dong.md"
+    path.write_text(path.read_text(encoding="utf-8").replace("access_level: internal", "access_level: secret"), "utf-8")
+    with pytest.raises(KbInvalid, match="access_level"):
+        ingest(kb_dir, store)
+    assert store.count() == before
+
+
+def test_duplicate_section_rejected(kb_dir, store):
+    path = kb_dir / "hr-07-phuc-loi-nhan-vien.md"
+    path.write_text(path.read_text(encoding="utf-8").replace("### 1.2 Giảm giá", "### 1.1 Giảm giá"), "utf-8")
+    with pytest.raises(KbInvalid, match="chunk_id trùng"):
+        ingest(kb_dir, store)
+
+
+class BrokenEmbedder(HashEmbedder):
+    def embed(self, texts):
+        raise RuntimeError("hết bộ nhớ")
+
+
+def test_embed_failure_keeps_old_chunks(kb_dir, tmp_path):
+    ingest(kb_dir, KbStore(tmp_path / "chroma", HashEmbedder()))
+    broken = KbStore(tmp_path / "chroma", BrokenEmbedder())
+    before = broken.count()
+    with pytest.raises(RuntimeError):
+        ingest(kb_dir, broken)
+    assert broken.count() == before
+
+
+def test_heading_with_separator_roundtrip(kb_dir, store):
+    path = kb_dir / "hr-07-phuc-loi-nhan-vien.md"
+    path.write_text(path.read_text(encoding="utf-8").replace("### 3.2 Gửi xe", "### 3.2 Gửi xe > bãi riêng"), "utf-8")
+    ingest(kb_dir, store)
+    chunk = next(c for c in store.all_chunks() if c.chunk_id == "hr-07-phuc-loi-nhan-vien#3.2")
+    assert chunk.heading_path[-1] == "3.2 Gửi xe > bãi riêng"
+
+
+def test_bad_embedder_name():
+    with pytest.raises(ValueError, match="hash-<số chiều>"):
+        get_embedder("hash-abc")

@@ -66,6 +66,20 @@ def test_has_three_parallel_departments():
     pytest.fail("cần ít nhất 1 case multi có 3 phòng ban chạy song song")
 
 
+def test_spec_cases_present():
+    """UC01-001..009 phải khớp bảng §8 của docs/uc/UC-01.md."""
+    spec = {
+        "UC01-001": "single", "UC01-002": "multi", "UC01-003": "multi", "UC01-004": "ask_user",
+        "UC01-005": "ask_user", "UC01-006": "reject", "UC01-007": "multi", "UC01-008": "single",
+        "UC01-009": "single",
+    }
+    for cid, route in spec.items():
+        assert _load(CASE_DIR / f"{cid}.yaml")["expected"]["route"] == route, cid
+    assert _load(CASE_DIR / "UC01-007.yaml")["input"]["fault"]["error"] == "tool_timeout"
+    assert _load(CASE_DIR / "UC01-008.yaml")["expected"]["outcome"] == "report_error"
+    assert _load(CASE_DIR / "UC01-009.yaml")["expected"]["error_code"] == "policy_denied"
+
+
 def test_has_payment_reject():
     assert any("tiền" in _load(p)["input"]["message"] or "khoản" in _load(p)["input"]["message"]
                for p in CASES if _load(p)["expected"]["route"] == "reject")
@@ -102,5 +116,6 @@ def test_case(path: Path):
     for t in subtasks:
         assert t["action"] in ACTIONS.get(t["department"], set()), f"{t['department']}.{t['action']}"
         assert set(t["depends_on"]) <= set(ids) - {t["id"]}
+        assert isinstance(t.get("inputs", {}), dict)
     assert not _has_cycle(subtasks)
     assert set(exp["departments"]) == {t["department"] for t in subtasks}

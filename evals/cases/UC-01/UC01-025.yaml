@@ -1,16 +1,16 @@
 id: UC01-025
 uc: UC-01
-title: Doanh thu tháng
+title: Đối chiếu hoá đơn
 tags: [single, happy]
-identity: {user_id: emp_001, department: ops, role: director, branch: hq, channel: eval, channel_user_id: eval_emp_001}
+identity: {user_id: emp_020, department: finance, role: staff, branch: hq, channel: eval, channel_user_id: eval_emp_020}
 seed: default
-input: {message: Tổng doanh thu tháng 10 toàn chuỗi}
+input: {message: Đối chiếu hoá đơn data/invoices/inv_07.pdf giúp em}
 expected:
   route: single
-  departments: [sales]
+  departments: [finance]
   subtasks:
   - id: t1
-    department: sales
-    action: get_sales_summary
+    department: finance
+    action: reconcile_invoice
     depends_on: []
 metrics: [routing_accuracy, subtask_match]

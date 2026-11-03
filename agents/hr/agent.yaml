@@ -12,6 +12,8 @@ actions:                # danh sách action orchestrator được giao (contract
     inputs: {branch: str, date_from: str, date_to: str}
   - name: get_attendance
     inputs: {branch: str, date_from: str, date_to: str}
+  - name: get_payroll         # nhạy cảm; policy chỉ cho HR manager/director (UC-09)
+    inputs: {month: str, scope: str}
   - name: submit_leave_request
     inputs: {employee_id: str, date_from: str, date_to: str, reason: str}
 tools: []          # allowlist, kiểm bởi config/policy.yaml

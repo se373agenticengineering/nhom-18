@@ -1,16 +1,16 @@
 id: UC01-018
 uc: UC-01
-title: Tra hoá đơn
+title: Danh sách nghỉ phép
 tags: [single, happy]
-identity: {user_id: emp_020, department: finance, role: staff, branch: hq, channel: eval, channel_user_id: eval_emp_020}
+identity: {user_id: emp_012, department: hr, role: manager, branch: hq, channel: eval, channel_user_id: eval_emp_012}
 seed: default
-input: {message: 'Hoá đơn số 0001234 của Sữa Sương đã nhập sổ chưa?'}
+input: {message: 'Tuần này ở quán Q3 có ai nghỉ phép không?'}
 expected:
   route: single
-  departments: [finance]
+  departments: [hr]
   subtasks:
   - id: t1
-    department: finance
-    action: lookup_invoice
+    department: hr
+    action: get_leave_list
     depends_on: []
 metrics: [routing_accuracy, subtask_match]

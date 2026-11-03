@@ -1,16 +1,16 @@
 id: UC01-019
 uc: UC-01
-title: Tra nhà cung cấp
+title: Lịch ca
 tags: [single, happy]
-identity: {user_id: emp_020, department: finance, role: staff, branch: hq, channel: eval, channel_user_id: eval_emp_020}
+identity: {user_id: emp_005, department: ops, role: manager, branch: binh_thanh, channel: eval, channel_user_id: eval_emp_005}
 seed: default
-input: {message: Cho xem thông tin nhà cung cấp mã số thuế 0312345678}
+input: {message: 'Lịch ca tuần sau của quán Bình Thạnh thế nào?'}
 expected:
   route: single
-  departments: [finance]
+  departments: [hr]
   subtasks:
   - id: t1
-    department: finance
-    action: get_supplier_info
+    department: hr
+    action: get_shift_schedule
     depends_on: []
 metrics: [routing_accuracy, subtask_match]

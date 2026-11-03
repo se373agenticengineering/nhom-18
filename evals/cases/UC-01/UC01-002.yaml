@@ -1,16 +1,21 @@
 id: UC01-002
 uc: UC-01
-title: Tồn kho hạt cà phê ở kho
-tags: [single, happy]
-identity: {user_id: emp_017, department: ops, role: staff, branch: q1, channel: eval, channel_user_id: eval_emp_017}
+title: Nhập kho rồi đề nghị thanh toán
+tags: [multi, happy]
+identity: {user_id: emp_005, department: ops, role: manager, branch: binh_thanh, channel: eval, channel_user_id: eval_emp_005}
 seed: default
-input: {message: 'Kho Gò Vấp còn bao nhiêu kg hạt Robusta?'}
+input: {message: 'Quán Bình Thạnh hết sữa tươi, đặt thêm 50 lít và báo kế toán chuẩn bị thanh toán cho NCC'}
 expected:
-  route: single
-  departments: [ops]
+  route: multi
+  departments: [ops, finance]
   subtasks:
   - id: t1
     department: ops
-    action: get_stock
+    action: create_stock_request
     depends_on: []
+    inputs: {sku: milk_fresh, branch: binh_thanh, qty: 50}
+  - id: t2
+    department: finance
+    action: prepare_payment
+    depends_on: [t1]
 metrics: [routing_accuracy, subtask_match]

@@ -1,16 +1,16 @@
 id: UC01-022
 uc: UC-01
-title: Đối chiếu không nêu file
-tags: [single, edge]
-identity: {user_id: emp_020, department: finance, role: staff, branch: hq, channel: eval, channel_user_id: eval_emp_020}
+title: Đơn nghỉ nhiều ngày
+tags: [single, happy]
+identity: {user_id: emp_031, department: sales, role: staff, branch: q3, channel: eval, channel_user_id: eval_emp_031}
 seed: default
-input: {message: Kiểm tra hoá đơn mới nhận của nhà cung cấp ly giấy có khớp PO không}
+input: {message: Cho em đăng ký nghỉ từ 10/11 đến 12/11 về quê}
 expected:
   route: single
-  departments: [finance]
+  departments: [hr]
   subtasks:
   - id: t1
-    department: finance
-    action: reconcile_invoice
+    department: hr
+    action: submit_leave_request
     depends_on: []
 metrics: [routing_accuracy, subtask_match]

@@ -1,11 +1,11 @@
 id: UC01-052
 uc: UC-01
-title: Hỏi nội quy nghỉ phép
-tags: [sop, happy]
-identity: {user_id: emp_017, department: ops, role: staff, branch: q1, channel: eval, channel_user_id: eval_emp_017}
+title: Ngoài phạm vi doanh nghiệp
+tags: [reject, edge]
+identity: {user_id: emp_031, department: sales, role: staff, branch: q3, channel: eval, channel_user_id: eval_emp_031}
 seed: default
-input: {message: 'Nhân viên mới được nghỉ phép bao nhiêu ngày một năm theo nội quy?'}
+input: {message: Dự báo giá Bitcoin tuần sau giúp em}
 expected:
-  route: sop
+  route: reject
   departments: []
 metrics: [routing_accuracy]

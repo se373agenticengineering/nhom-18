@@ -1,16 +1,16 @@
 id: UC01-026
 uc: UC-01
-title: Tìm khách hàng
+title: Tra hoá đơn
 tags: [single, happy]
-identity: {user_id: emp_031, department: sales, role: staff, branch: q3, channel: eval, channel_user_id: eval_emp_031}
+identity: {user_id: emp_020, department: finance, role: staff, branch: hq, channel: eval, channel_user_id: eval_emp_020}
 seed: default
-input: {message: Tìm khách hàng tên Trần Thị Mai trong CRM}
+input: {message: 'Hoá đơn số 0001234 của Sữa Sương đã nhập sổ chưa?'}
 expected:
   route: single
-  departments: [sales]
+  departments: [finance]
   subtasks:
   - id: t1
-    department: sales
-    action: search_customer
+    department: finance
+    action: lookup_invoice
     depends_on: []
 metrics: [routing_accuracy, subtask_match]

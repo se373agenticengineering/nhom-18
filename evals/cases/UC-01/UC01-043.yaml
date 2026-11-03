@@ -1,12 +1,22 @@
 id: UC01-043
 uc: UC-01
-title: Thiếu NCC và số lượng
-tags: [ask_user, edge]
-identity: {user_id: emp_017, department: ops, role: staff, branch: q1, channel: eval, channel_user_id: eval_emp_017}
+title: Hai phòng ban song song
+tags: [multi, happy]
+identity: {user_id: emp_001, department: ops, role: director, branch: hq, channel: eval, channel_user_id: eval_emp_001}
 seed: default
-input: {message: Đặt sữa giúp em}
+input: {message: Cho anh doanh thu tháng 10 và bảng chấm công tháng 10 chi nhánh Q3}
 expected:
-  route: ask_user
-  departments: []
-  missing_info: [nhà cung cấp, số lượng, chi nhánh]
-metrics: [routing_accuracy]
+  route: multi
+  departments: [sales, hr]
+  subtasks:
+  - id: t1
+    department: sales
+    action: get_sales_summary
+    depends_on: []
+    inputs: {branch: q3}
+  - id: t2
+    department: hr
+    action: get_attendance
+    depends_on: []
+    inputs: {branch: q3}
+metrics: [routing_accuracy, subtask_match]

@@ -1,20 +1,16 @@
 id: UC01-034
 uc: UC-01
-title: Kiểm kho rồi đặt hàng
-tags: [multi, happy]
-identity: {user_id: emp_005, department: ops, role: manager, branch: binh_thanh, channel: eval, channel_user_id: eval_emp_005}
+title: Tìm khách hàng
+tags: [single, happy]
+identity: {user_id: emp_031, department: sales, role: staff, branch: q3, channel: eval, channel_user_id: eval_emp_031}
 seed: default
-input: {message: 'Kiểm tra hạt Arabica ở kho Gò Vấp, nếu thiếu thì đặt 20 kg'}
+input: {message: Tìm khách hàng tên Trần Thị Mai trong CRM}
 expected:
-  route: multi
-  departments: [ops]
+  route: single
+  departments: [sales]
   subtasks:
   - id: t1
-    department: ops
-    action: get_stock
+    department: sales
+    action: search_customer
     depends_on: []
-  - id: t2
-    department: ops
-    action: create_stock_request
-    depends_on: [t1]
 metrics: [routing_accuracy, subtask_match]

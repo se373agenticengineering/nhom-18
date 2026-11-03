@@ -1,16 +1,16 @@
 id: UC01-023
 uc: UC-01
-title: Công nợ nhà cung cấp
+title: Hỏi đi trễ
 tags: [single, happy]
-identity: {user_id: emp_001, department: ops, role: director, branch: hq, channel: eval, channel_user_id: eval_emp_001}
+identity: {user_id: emp_012, department: hr, role: manager, branch: hq, channel: eval, channel_user_id: eval_emp_012}
 seed: default
-input: {message: 'Tháng này mình nợ Sữa Sương bao nhiêu?'}
+input: {message: 'Hôm qua ở Phú Nhuận ai đi trễ?'}
 expected:
   route: single
-  departments: [finance]
+  departments: [hr]
   subtasks:
   - id: t1
-    department: finance
-    action: get_supplier_info
+    department: hr
+    action: get_attendance
     depends_on: []
 metrics: [routing_accuracy, subtask_match]

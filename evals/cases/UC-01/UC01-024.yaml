@@ -1,16 +1,16 @@
 id: UC01-024
 uc: UC-01
-title: Doanh thu tuần
+title: Ai trực ca
 tags: [single, happy]
-identity: {user_id: emp_031, department: sales, role: staff, branch: q3, channel: eval, channel_user_id: eval_emp_031}
+identity: {user_id: emp_017, department: ops, role: staff, branch: q1, channel: eval, channel_user_id: eval_emp_017}
 seed: default
-input: {message: 'Doanh thu tuần này của quán Q3 bao nhiêu?'}
+input: {message: 'Ca tối nay ở Q1 ai trực?'}
 expected:
   route: single
-  departments: [sales]
+  departments: [hr]
   subtasks:
   - id: t1
-    department: sales
-    action: get_sales_summary
+    department: hr
+    action: get_shift_schedule
     depends_on: []
 metrics: [routing_accuracy, subtask_match]

@@ -1,16 +1,16 @@
 id: UC01-011
 uc: UC-01
-title: Lịch ca
+title: Nguyên liệu dưới mức
 tags: [single, happy]
 identity: {user_id: emp_005, department: ops, role: manager, branch: binh_thanh, channel: eval, channel_user_id: eval_emp_005}
 seed: default
-input: {message: 'Lịch ca tuần sau của quán Bình Thạnh thế nào?'}
+input: {message: Liệt kê nguyên liệu dưới mức tối thiểu ở Bình Thạnh}
 expected:
   route: single
-  departments: [hr]
+  departments: [ops]
   subtasks:
   - id: t1
-    department: hr
-    action: get_shift_schedule
+    department: ops
+    action: list_below_min
     depends_on: []
 metrics: [routing_accuracy, subtask_match]

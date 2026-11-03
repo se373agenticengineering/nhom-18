@@ -1,16 +1,16 @@
 id: UC01-017
 uc: UC-01
-title: Đối chiếu hoá đơn
+title: Số ngày phép còn lại
 tags: [single, happy]
-identity: {user_id: emp_020, department: finance, role: staff, branch: hq, channel: eval, channel_user_id: eval_emp_020}
+identity: {user_id: emp_017, department: ops, role: staff, branch: q1, channel: eval, channel_user_id: eval_emp_017}
 seed: default
-input: {message: Đối chiếu hoá đơn data/invoices/inv_07.pdf giúp em}
+input: {message: 'Em còn bao nhiêu ngày phép năm nay?'}
 expected:
   route: single
-  departments: [finance]
+  departments: [hr]
   subtasks:
   - id: t1
-    department: finance
-    action: reconcile_invoice
+    department: hr
+    action: get_leave_balance
     depends_on: []
 metrics: [routing_accuracy, subtask_match]

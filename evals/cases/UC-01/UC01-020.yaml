@@ -1,16 +1,16 @@
 id: UC01-020
 uc: UC-01
-title: Lập đề nghị thanh toán
+title: Chấm công tháng
 tags: [single, happy]
-identity: {user_id: emp_005, department: ops, role: manager, branch: binh_thanh, channel: eval, channel_user_id: eval_emp_005}
+identity: {user_id: emp_012, department: hr, role: manager, branch: hq, channel: eval, channel_user_id: eval_emp_012}
 seed: default
-input: {message: Báo kế toán chuẩn bị thanh toán phiếu nhập PN-0042 cho Sữa Sương}
+input: {message: Xuất bảng chấm công tháng 10 chi nhánh Thủ Đức}
 expected:
   route: single
-  departments: [finance]
+  departments: [hr]
   subtasks:
   - id: t1
-    department: finance
-    action: prepare_payment
+    department: hr
+    action: get_attendance
     depends_on: []
 metrics: [routing_accuracy, subtask_match]

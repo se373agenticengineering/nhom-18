@@ -1,20 +1,21 @@
 id: UC01-041
 uc: UC-01
-title: Hai action HR song song
+title: Đối chiếu rồi thanh toán
 tags: [multi, happy]
-identity: {user_id: emp_012, department: hr, role: manager, branch: hq, channel: eval, channel_user_id: eval_emp_012}
+identity: {user_id: emp_020, department: finance, role: staff, branch: hq, channel: eval, channel_user_id: eval_emp_020}
 seed: default
-input: {message: Ai nghỉ tuần sau ở Q3 và lịch ca tuần sau để em xếp người thay}
+input: {message: 'Đối chiếu hoá đơn inv_07.pdf, khớp thì lập đề nghị thanh toán'}
 expected:
   route: multi
-  departments: [hr]
+  departments: [finance]
   subtasks:
   - id: t1
-    department: hr
-    action: get_leave_list
+    department: finance
+    action: reconcile_invoice
     depends_on: []
+    inputs: {file: data/invoices/inv_07.pdf}
   - id: t2
-    department: hr
-    action: get_shift_schedule
-    depends_on: []
+    department: finance
+    action: prepare_payment
+    depends_on: [t1]
 metrics: [routing_accuracy, subtask_match]

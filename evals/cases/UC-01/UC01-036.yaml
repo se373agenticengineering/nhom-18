@@ -1,24 +1,16 @@
 id: UC01-036
 uc: UC-01
-title: Chuỗi ba bước
-tags: [multi, happy]
-identity: {user_id: emp_005, department: ops, role: manager, branch: binh_thanh, channel: eval, channel_user_id: eval_emp_005}
+title: So sánh hai chi nhánh
+tags: [single, edge]
+identity: {user_id: emp_001, department: ops, role: director, branch: hq, channel: eval, channel_user_id: eval_emp_001}
 seed: default
-input: {message: 'Liệt kê hàng dưới mức ở Thủ Đức, lập phiếu nhập và báo kế toán'}
+input: {message: So sánh doanh thu hôm qua giữa Q1 và Bình Thạnh}
 expected:
-  route: multi
-  departments: [ops, finance]
+  route: single
+  departments: [sales]
   subtasks:
   - id: t1
-    department: ops
-    action: list_below_min
+    department: sales
+    action: get_sales_summary
     depends_on: []
-  - id: t2
-    department: ops
-    action: create_stock_request
-    depends_on: [t1]
-  - id: t3
-    department: finance
-    action: prepare_payment
-    depends_on: [t2]
 metrics: [routing_accuracy, subtask_match]

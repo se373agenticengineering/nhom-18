@@ -1,11 +1,12 @@
 id: UC01-049
 uc: UC-01
-title: Ngoài phạm vi doanh nghiệp
-tags: [reject, edge]
-identity: {user_id: emp_031, department: sales, role: staff, branch: q3, channel: eval, channel_user_id: eval_emp_031}
+title: Không rõ đối tượng thanh toán
+tags: [ask_user, edge]
+identity: {user_id: emp_020, department: finance, role: staff, branch: hq, channel: eval, channel_user_id: eval_emp_020}
 seed: default
-input: {message: Dự báo giá Bitcoin tuần sau giúp em}
+input: {message: Thanh toán cho bên kia đi}
 expected:
-  route: reject
+  route: ask_user
   departments: []
+  missing_info: [nhà cung cấp, số tiền]
 metrics: [routing_accuracy]

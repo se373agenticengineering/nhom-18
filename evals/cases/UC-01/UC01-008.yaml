@@ -1,16 +1,19 @@
 id: UC01-008
 uc: UC-01
-title: Tin nhắn không dấu
+title: LLM trả JSON sai schema 3 lần
 tags: [single, edge]
-identity: {user_id: emp_005, department: ops, role: manager, branch: binh_thanh, channel: eval, channel_user_id: eval_emp_005}
+identity: {user_id: emp_001, department: ops, role: director, branch: hq, channel: eval, channel_user_id: eval_emp_001}
 seed: default
-input: {message: kho q3 con bao nhieu duong}
+input:
+  message: Doanh thu tuần này của quán Q1 bao nhiêu?
+  fault: {llm: invalid_json, times: 3}
 expected:
   route: single
-  departments: [ops]
+  departments: [sales]
   subtasks:
   - id: t1
-    department: ops
-    action: get_stock
+    department: sales
+    action: get_sales_summary
     depends_on: []
+  outcome: report_error
 metrics: [routing_accuracy, subtask_match]

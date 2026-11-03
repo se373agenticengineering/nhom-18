@@ -1,16 +1,16 @@
 id: UC01-027
 uc: UC-01
-title: Tìm khách theo SĐT
+title: Tra nhà cung cấp
 tags: [single, happy]
-identity: {user_id: emp_031, department: sales, role: staff, branch: q3, channel: eval, channel_user_id: eval_emp_031}
+identity: {user_id: emp_020, department: finance, role: staff, branch: hq, channel: eval, channel_user_id: eval_emp_020}
 seed: default
-input: {message: 'Khách đặt tiệc số 0909000111 là ai?'}
+input: {message: Cho xem thông tin nhà cung cấp mã số thuế 0312345678}
 expected:
   route: single
-  departments: [sales]
+  departments: [finance]
   subtasks:
   - id: t1
-    department: sales
-    action: search_customer
+    department: finance
+    action: get_supplier_info
     depends_on: []
 metrics: [routing_accuracy, subtask_match]

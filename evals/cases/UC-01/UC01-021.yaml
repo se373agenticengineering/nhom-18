@@ -1,16 +1,16 @@
 id: UC01-021
 uc: UC-01
-title: Đề nghị thanh toán theo PO
+title: Gửi đơn nghỉ phép
 tags: [single, happy]
-identity: {user_id: emp_020, department: finance, role: staff, branch: hq, channel: eval, channel_user_id: eval_emp_020}
+identity: {user_id: emp_017, department: ops, role: staff, branch: q1, channel: eval, channel_user_id: eval_emp_017}
 seed: default
-input: {message: Lập đề nghị thanh toán 4.500.000đ cho Rang Xay Đồi Thông theo PO-118}
+input: {message: Em xin nghỉ phép thứ 6 này vì việc gia đình}
 expected:
   route: single
-  departments: [finance]
+  departments: [hr]
   subtasks:
   - id: t1
-    department: finance
-    action: prepare_payment
+    department: hr
+    action: submit_leave_request
     depends_on: []
 metrics: [routing_accuracy, subtask_match]

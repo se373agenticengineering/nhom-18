@@ -1,12 +1,27 @@
 id: UC01-045
 uc: UC-01
-title: Không rõ đối tượng thanh toán
-tags: [ask_user, edge]
-identity: {user_id: emp_020, department: finance, role: staff, branch: hq, channel: eval, channel_user_id: eval_emp_020}
+title: Tổng quan một chi nhánh
+tags: [multi, happy]
+identity: {user_id: emp_001, department: ops, role: director, branch: hq, channel: eval, channel_user_id: eval_emp_001}
 seed: default
-input: {message: Thanh toán cho bên kia đi}
+input: {message: 'Doanh thu tuần ở Phú Nhuận, tồn kho sữa ở đó và lịch ca tuần sau'}
 expected:
-  route: ask_user
-  departments: []
-  missing_info: [nhà cung cấp, số tiền]
-metrics: [routing_accuracy]
+  route: multi
+  departments: [sales, ops, hr]
+  subtasks:
+  - id: t1
+    department: sales
+    action: get_sales_summary
+    depends_on: []
+    inputs: {branch: phu_nhuan}
+  - id: t2
+    department: ops
+    action: get_stock
+    depends_on: []
+    inputs: {sku: milk_fresh, branch: phu_nhuan}
+  - id: t3
+    department: hr
+    action: get_shift_schedule
+    depends_on: []
+    inputs: {branch: phu_nhuan}
+metrics: [routing_accuracy, subtask_match]

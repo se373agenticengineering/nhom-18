@@ -1,8 +1,8 @@
 id: UC01-020
 uc: UC-01
 title: Chấm công tháng
-tags: [single, happy]
-identity: {user_id: emp_012, department: hr, role: manager, branch: hq, channel: eval, channel_user_id: eval_emp_012}
+tags: [happy]
+identity: {user_id: emp_002, department: hr, role: manager, branch: hq, channel: eval, channel_user_id: eval_emp_002}
 seed: default
 input: {message: Xuất bảng chấm công tháng 10 chi nhánh Thủ Đức}
 expected:
@@ -13,4 +13,5 @@ expected:
     department: hr
     action: get_attendance
     depends_on: []
+    inputs: {branch: thu_duc}
 metrics: [routing_accuracy, subtask_match]

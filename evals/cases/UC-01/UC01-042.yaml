@@ -1,26 +1,22 @@
 id: UC01-042
 uc: UC-01
-title: Chuỗi ba bước
-tags: [multi, happy]
-identity: {user_id: emp_005, department: ops, role: manager, branch: binh_thanh, channel: eval, channel_user_id: eval_emp_005}
+title: Hai phòng ban song song
+tags: [happy]
+identity: {user_id: emp_001, department: ops, role: director, branch: hq, channel: eval, channel_user_id: eval_emp_001}
 seed: default
-input: {message: 'Liệt kê hàng dưới mức ở Thủ Đức, lập phiếu nhập và báo kế toán'}
+input: {message: Cho anh doanh thu tháng 10 và bảng chấm công tháng 10 chi nhánh Q3}
 expected:
   route: multi
-  departments: [ops, finance]
+  departments: [sales, hr]
   subtasks:
   - id: t1
-    department: ops
-    action: list_below_min
+    department: sales
+    action: get_sales_summary
     depends_on: []
-    inputs: {branch: thu_duc}
+    inputs: {branch: q3}
   - id: t2
-    department: ops
-    action: create_stock_request
-    depends_on: [t1]
-    inputs: {branch: thu_duc}
-  - id: t3
-    department: finance
-    action: prepare_payment
-    depends_on: [t2]
+    department: hr
+    action: get_attendance
+    depends_on: []
+    inputs: {branch: q3}
 metrics: [routing_accuracy, subtask_match]

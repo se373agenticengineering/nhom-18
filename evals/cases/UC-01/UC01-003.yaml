@@ -1,7 +1,7 @@
 id: UC01-003
 uc: UC-01
 title: Ba phòng ban song song
-tags: [multi, happy]
+tags: [happy]
 identity: {user_id: emp_001, department: ops, role: director, branch: hq, channel: eval, channel_user_id: eval_emp_001}
 seed: default
 input: {message: 'Tổng hợp doanh thu tuần, tồn kho dưới mức và ai nghỉ tuần này'}
@@ -19,6 +19,6 @@ expected:
     depends_on: []
   - id: t3
     department: hr
-    action: get_leave_list
+    action: list_approved_leave
     depends_on: []
 metrics: [routing_accuracy, subtask_match]

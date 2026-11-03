@@ -1,16 +1,17 @@
 id: UC01-036
 uc: UC-01
-title: So sánh hai chi nhánh
-tags: [single, edge]
-identity: {user_id: emp_001, department: ops, role: director, branch: hq, channel: eval, channel_user_id: eval_emp_001}
+title: Lịch sử khách doanh nghiệp
+tags: [happy]
+identity: {user_id: emp_018, department: sales, role: staff, branch: q3, channel: eval, channel_user_id: eval_emp_018}
 seed: default
-input: {message: So sánh doanh thu hôm qua giữa Q1 và Bình Thạnh}
+input: {message: 'Công ty Mây Xanh đặt cà phê sự kiện lần trước khi nào?'}
 expected:
   route: single
   departments: [sales]
   subtasks:
   - id: t1
     department: sales
-    action: get_sales_summary
+    action: search_customer
     depends_on: []
+    inputs: {query: Mây Xanh}
 metrics: [routing_accuracy, subtask_match]

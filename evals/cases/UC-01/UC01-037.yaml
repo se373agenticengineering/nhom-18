@@ -1,16 +1,17 @@
 id: UC01-037
 uc: UC-01
-title: Lịch sử khách doanh nghiệp
-tags: [single, happy]
-identity: {user_id: emp_031, department: sales, role: staff, branch: q3, channel: eval, channel_user_id: eval_emp_031}
+title: Doanh thu cuối tuần
+tags: [happy]
+identity: {user_id: emp_001, department: ops, role: director, branch: hq, channel: eval, channel_user_id: eval_emp_001}
 seed: default
-input: {message: 'Công ty Mây Xanh đặt cà phê sự kiện lần trước khi nào?'}
+input: {message: Doanh thu cuối tuần vừa rồi ở Thủ Đức}
 expected:
   route: single
   departments: [sales]
   subtasks:
   - id: t1
     department: sales
-    action: search_customer
+    action: get_sales_summary
     depends_on: []
+    inputs: {branch: thu_duc}
 metrics: [routing_accuracy, subtask_match]

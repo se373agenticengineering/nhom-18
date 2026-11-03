@@ -1,12 +1,12 @@
 id: UC01-048
 uc: UC-01
 title: Không rõ báo cáo gì
-tags: [ask_user, edge]
+tags: [edge]
 identity: {user_id: emp_001, department: ops, role: director, branch: hq, channel: eval, channel_user_id: eval_emp_001}
 seed: default
 input: {message: Báo cáo cho anh cái đó}
 expected:
   route: ask_user
   departments: []
-  missing_info: [loại báo cáo]
+  missing_info: [report_type]
 metrics: [routing_accuracy]

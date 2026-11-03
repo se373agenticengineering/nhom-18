@@ -1,12 +1,13 @@
 id: UC01-007
 uc: UC-01
 title: Ops timeout, phòng ban khác vẫn xong
-tags: [multi, edge]
+tags: [edge]
 identity: {user_id: emp_001, department: ops, role: director, branch: hq, channel: eval, channel_user_id: eval_emp_001}
 seed: default
 input:
   message: Tổng hợp doanh thu tuần, tồn kho dưới mức và ai nghỉ tuần này
-  fault: {department: ops, error: tool_timeout}
+  faults:
+  - {department: ops, error: tool_timeout}
 expected:
   route: multi
   departments: [sales, ops, hr]
@@ -21,7 +22,7 @@ expected:
     depends_on: []
   - id: t3
     department: hr
-    action: get_leave_list
+    action: list_approved_leave
     depends_on: []
   subtask_status: {t1: done, t2: failed, t3: done}
   answer_mentions_failure: true

@@ -8,8 +8,8 @@ actions:                # danh sách action orchestrator được giao (contract
     inputs: {sku: str, branch: str}
   - name: list_below_min
     inputs: {branch: str}
-  - name: create_stock_request
-    inputs: {sku: str, branch: str, qty: float, supplier_id: str}
+  - name: create_stock_request   # bỏ trống: lấy NCC của PO gần nhất cho SKU
+    inputs: {sku: str, branch: str, qty: float, supplier_id: str | None}
 tools: []          # allowlist, kiểm bởi config/policy.yaml
 skills: []
 scope:

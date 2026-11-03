@@ -1,8 +1,8 @@
 id: UC01-012
 uc: UC-01
 title: Hỏi sắp hết hàng
-tags: [single, happy]
-identity: {user_id: emp_017, department: ops, role: staff, branch: q1, channel: eval, channel_user_id: eval_emp_017}
+tags: [happy]
+identity: {user_id: emp_012, department: ops, role: staff, branch: q1, channel: eval, channel_user_id: eval_emp_012}
 seed: default
 input: {message: 'Quán Q1 có món nào sắp hết hàng không?'}
 expected:
@@ -13,4 +13,5 @@ expected:
     department: ops
     action: list_below_min
     depends_on: []
+    inputs: {branch: q1}
 metrics: [routing_accuracy, subtask_match]

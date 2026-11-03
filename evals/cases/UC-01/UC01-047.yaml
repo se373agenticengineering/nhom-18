@@ -1,22 +1,22 @@
 id: UC01-047
 uc: UC-01
-title: Hai action HR song song
-tags: [multi, happy]
-identity: {user_id: emp_012, department: hr, role: manager, branch: hq, channel: eval, channel_user_id: eval_emp_012}
+title: So sánh hai chi nhánh
+tags: [edge]
+identity: {user_id: emp_001, department: ops, role: director, branch: hq, channel: eval, channel_user_id: eval_emp_001}
 seed: default
-input: {message: Ai nghỉ tuần sau ở Q3 và lịch ca tuần sau để em xếp người thay}
+input: {message: So sánh doanh thu hôm qua giữa Q1 và Bình Thạnh}
 expected:
   route: multi
-  departments: [hr]
+  departments: [sales]
   subtasks:
   - id: t1
-    department: hr
-    action: get_leave_list
+    department: sales
+    action: get_sales_summary
     depends_on: []
-    inputs: {branch: q3}
+    inputs: {branch: q1}
   - id: t2
-    department: hr
-    action: get_shift_schedule
+    department: sales
+    action: get_sales_summary
     depends_on: []
-    inputs: {branch: q3}
+    inputs: {branch: binh_thanh}
 metrics: [routing_accuracy, subtask_match]

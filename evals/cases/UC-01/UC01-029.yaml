@@ -1,10 +1,10 @@
 id: UC01-029
 uc: UC-01
 title: Đề nghị thanh toán theo PO
-tags: [single, happy]
-identity: {user_id: emp_020, department: finance, role: staff, branch: hq, channel: eval, channel_user_id: eval_emp_020}
+tags: [happy]
+identity: {user_id: emp_005, department: finance, role: staff, branch: hq, channel: eval, channel_user_id: eval_emp_005}
 seed: default
-input: {message: Lập đề nghị thanh toán 4.500.000đ cho Rang Xay Đồi Thông theo PO-118}
+input: {message: Lập đề nghị thanh toán 4.500.000đ cho Hạt Mây theo PO-118}
 expected:
   route: single
   departments: [finance]
@@ -13,4 +13,5 @@ expected:
     department: finance
     action: prepare_payment
     depends_on: []
+    inputs: {supplier_id: sup_001, amount: 4500000, ref: PO-118}
 metrics: [routing_accuracy, subtask_match]

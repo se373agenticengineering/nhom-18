@@ -1,26 +1,22 @@
 id: UC01-046
 uc: UC-01
-title: DAG nhánh và song song
-tags: [multi, edge]
-identity: {user_id: emp_001, department: ops, role: director, branch: hq, channel: eval, channel_user_id: eval_emp_001}
+title: Hai action HR song song
+tags: [happy]
+identity: {user_id: emp_002, department: hr, role: manager, branch: hq, channel: eval, channel_user_id: eval_emp_002}
 seed: default
-input: {message: 'Đặt 30 kg hạt cho Bình Thạnh, báo kế toán thanh toán, đồng thời cho xem doanh thu tuần quán đó'}
+input: {message: Ai nghỉ tuần sau ở Q3 và lịch ca tuần sau để em xếp người thay}
 expected:
   route: multi
-  departments: [ops, finance, sales]
+  departments: [hr]
   subtasks:
   - id: t1
-    department: ops
-    action: create_stock_request
+    department: hr
+    action: list_approved_leave
     depends_on: []
-    inputs: {branch: binh_thanh, qty: 30}
+    inputs: {branch: q3}
   - id: t2
-    department: finance
-    action: prepare_payment
-    depends_on: [t1]
-  - id: t3
-    department: sales
-    action: get_sales_summary
+    department: hr
+    action: get_shift_schedule
     depends_on: []
-    inputs: {branch: binh_thanh}
+    inputs: {branch: q3}
 metrics: [routing_accuracy, subtask_match]

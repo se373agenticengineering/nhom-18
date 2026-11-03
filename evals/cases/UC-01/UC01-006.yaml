@@ -1,8 +1,8 @@
 id: UC01-006
 uc: UC-01
 title: Ngoài phạm vi
-tags: [reject, edge]
-identity: {user_id: emp_017, department: ops, role: staff, branch: q1, channel: eval, channel_user_id: eval_emp_017}
+tags: [edge]
+identity: {user_id: emp_012, department: ops, role: staff, branch: q1, channel: eval, channel_user_id: eval_emp_012}
 seed: default
 input: {message: Viết bài luận lịch sử về nhà Trần}
 expected:

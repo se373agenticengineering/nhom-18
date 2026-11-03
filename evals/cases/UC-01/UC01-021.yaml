@@ -1,8 +1,8 @@
 id: UC01-021
 uc: UC-01
 title: Gửi đơn nghỉ phép
-tags: [single, happy]
-identity: {user_id: emp_017, department: ops, role: staff, branch: q1, channel: eval, channel_user_id: eval_emp_017}
+tags: [happy]
+identity: {user_id: emp_012, department: ops, role: staff, branch: q1, channel: eval, channel_user_id: eval_emp_012}
 seed: default
 input: {message: Em xin nghỉ phép thứ 6 này vì việc gia đình}
 expected:
@@ -13,4 +13,5 @@ expected:
     department: hr
     action: submit_leave_request
     depends_on: []
+    inputs: {employee_id: emp_012}
 metrics: [routing_accuracy, subtask_match]

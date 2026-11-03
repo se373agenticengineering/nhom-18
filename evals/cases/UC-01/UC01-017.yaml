@@ -1,8 +1,8 @@
 id: UC01-017
 uc: UC-01
 title: Số ngày phép còn lại
-tags: [single, happy]
-identity: {user_id: emp_017, department: ops, role: staff, branch: q1, channel: eval, channel_user_id: eval_emp_017}
+tags: [happy]
+identity: {user_id: emp_012, department: ops, role: staff, branch: q1, channel: eval, channel_user_id: eval_emp_012}
 seed: default
 input: {message: 'Em còn bao nhiêu ngày phép năm nay?'}
 expected:
@@ -13,4 +13,5 @@ expected:
     department: hr
     action: get_leave_balance
     depends_on: []
+    inputs: {employee_id: emp_012}
 metrics: [routing_accuracy, subtask_match]

@@ -1,21 +1,26 @@
 id: UC01-041
 uc: UC-01
-title: Đối chiếu rồi thanh toán
-tags: [multi, happy]
-identity: {user_id: emp_020, department: finance, role: staff, branch: hq, channel: eval, channel_user_id: eval_emp_020}
+title: Chuỗi ba bước
+tags: [happy]
+identity: {user_id: emp_021, department: ops, role: manager, branch: binh_thanh, channel: eval, channel_user_id: eval_emp_021}
 seed: default
-input: {message: 'Đối chiếu hoá đơn inv_07.pdf, khớp thì lập đề nghị thanh toán'}
+input: {message: 'Liệt kê hàng dưới mức ở Thủ Đức, lập phiếu nhập và báo kế toán'}
 expected:
   route: multi
-  departments: [finance]
+  departments: [ops, finance]
   subtasks:
   - id: t1
-    department: finance
-    action: reconcile_invoice
+    department: ops
+    action: list_below_min
     depends_on: []
-    inputs: {file: data/invoices/inv_07.pdf}
+    inputs: {branch: thu_duc}
   - id: t2
+    department: ops
+    action: create_stock_request
+    depends_on: [t1]
+    inputs: {branch: thu_duc}
+  - id: t3
     department: finance
     action: prepare_payment
-    depends_on: [t1]
+    depends_on: [t2]
 metrics: [routing_accuracy, subtask_match]

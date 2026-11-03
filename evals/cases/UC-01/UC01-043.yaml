@@ -1,22 +1,22 @@
 id: UC01-043
 uc: UC-01
-title: Hai phòng ban song song
-tags: [multi, happy]
-identity: {user_id: emp_001, department: ops, role: director, branch: hq, channel: eval, channel_user_id: eval_emp_001}
+title: Tra NCC trước khi đặt
+tags: [edge]
+identity: {user_id: emp_021, department: ops, role: manager, branch: binh_thanh, channel: eval, channel_user_id: eval_emp_021}
 seed: default
-input: {message: Cho anh doanh thu tháng 10 và bảng chấm công tháng 10 chi nhánh Q3}
+input: {message: Tra thông tin Sữa Sương rồi đặt 40 lít sữa tươi cho Q1 từ bên đó}
 expected:
   route: multi
-  departments: [sales, hr]
+  departments: [finance, ops]
   subtasks:
   - id: t1
-    department: sales
-    action: get_sales_summary
+    department: finance
+    action: get_supplier_info
     depends_on: []
-    inputs: {branch: q3}
+    inputs: {supplier_id: sup_002}
   - id: t2
-    department: hr
-    action: get_attendance
-    depends_on: []
-    inputs: {branch: q3}
+    department: ops
+    action: create_stock_request
+    depends_on: [t1]
+    inputs: {sku: milk_fresh, branch: q1, qty: 40, supplier_id: sup_002}
 metrics: [routing_accuracy, subtask_match]

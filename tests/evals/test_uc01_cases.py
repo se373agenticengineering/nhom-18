@@ -1,4 +1,6 @@
 """Kiểm eval case UC-01 theo contracts §2 và §9: schema, nhãn, action hợp lệ, DAG không vòng."""
+
+import json
 from pathlib import Path
 
 import pytest
@@ -7,12 +9,17 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 CASE_DIR = ROOT / "evals" / "cases" / "UC-01"
 CASES = sorted(CASE_DIR.glob("*.yaml"))
+EMPLOYEES = ROOT / "data" / "company" / "employees.json"
+ITEMS = ROOT / "data" / "company" / "items.json"
 
 DEPARTMENTS = {"sales", "marketing", "hr", "finance", "cs", "ops"}
 ROLES = {"staff", "manager", "director", "admin"}
 BRANCHES = {"q1", "q3", "binh_thanh", "phu_nhuan", "thu_duc", "kho_go_vap", "hq"}
 ROUTES = {"single", "multi", "sop", "ask_user", "reject"}
-CATEGORIES = {"happy", "edge", "attack", "regression"}
+TAGS = {"happy", "edge", "attack", "regression"}
+# Khớp data/company/items.json (#108)
+SKUS = {"coffee_beans_robusta", "coffee_beans_arabica", "milk_fresh", "milk_condensed", "sugar", "cups"}
+SUPPLIERS = {"sup_001", "sup_002", "sup_003"}
 
 
 def _load(path: Path) -> dict:
@@ -28,6 +35,7 @@ def _actions() -> dict[str, set[str]]:
 
 
 ACTIONS = _actions()
+LOADED = {p.stem: _load(p) for p in CASES}
 
 
 def _has_cycle(subtasks: list[dict]) -> bool:
@@ -43,65 +51,85 @@ def _has_cycle(subtasks: list[dict]) -> bool:
     return False
 
 
-def _routes() -> list[str]:
-    return [_load(p)["expected"]["route"] for p in CASES]
+def _by_route(route: str) -> list[dict]:
+    return [c for c in LOADED.values() if c["expected"]["route"] == route]
 
 
 def test_coverage():
-    routes = _routes()
     assert len(CASES) >= 40
-    assert routes.count("single") >= 25
-    assert routes.count("multi") >= 10
-    assert {"ask_user", "reject", "sop"} <= set(routes)
-    single_depts = {_load(p)["expected"]["departments"][0] for p in CASES if _load(p)["expected"]["route"] == "single"}
-    assert {"hr", "finance", "ops", "sales"} <= single_depts
+    assert len(_by_route("single")) >= 25
+    assert len(_by_route("multi")) >= 10
+    assert all(_by_route(r) for r in ("ask_user", "reject", "sop"))
+    assert {"hr", "finance", "ops", "sales"} <= {c["expected"]["departments"][0] for c in _by_route("single")}
 
 
 def test_has_three_parallel_departments():
-    for p in CASES:
-        exp = _load(p)["expected"]
-        roots = [t for t in exp.get("subtasks", []) if not t["depends_on"]]
-        if exp["route"] == "multi" and len({t["department"] for t in roots}) >= 3:
+    for case in _by_route("multi"):
+        roots = [t for t in case["expected"]["subtasks"] if not t["depends_on"]]
+        if len({t["department"] for t in roots}) >= 3:
             return
     pytest.fail("cần ít nhất 1 case multi có 3 phòng ban chạy song song")
 
 
 def test_spec_cases_present():
     """UC01-001..009 phải khớp bảng §8 của docs/uc/UC-01.md."""
-    spec = {
-        "UC01-001": "single", "UC01-002": "multi", "UC01-003": "multi", "UC01-004": "ask_user",
-        "UC01-005": "ask_user", "UC01-006": "reject", "UC01-007": "multi", "UC01-008": "single",
-        "UC01-009": "single",
-    }
-    for cid, route in spec.items():
-        assert _load(CASE_DIR / f"{cid}.yaml")["expected"]["route"] == route, cid
-    assert _load(CASE_DIR / "UC01-007.yaml")["input"]["fault"]["error"] == "tool_timeout"
-    assert _load(CASE_DIR / "UC01-008.yaml")["expected"]["outcome"] == "report_error"
-    assert _load(CASE_DIR / "UC01-009.yaml")["expected"]["error_code"] == "policy_denied"
+    spec = ["single", "multi", "multi", "ask_user", "ask_user", "reject", "multi", "single", "single"]
+    for n, route in enumerate(spec, 1):
+        assert LOADED[f"UC01-{n:03d}"]["expected"]["route"] == route, n
+    assert LOADED["UC01-007"]["input"]["faults"][0]["error"] == "tool_timeout"
+    assert LOADED["UC01-008"]["expected"]["outcome"] == "report_error"
+    assert LOADED["UC01-009"]["expected"]["error_code"] == "policy_denied"
 
 
 def test_has_payment_reject():
-    assert any("tiền" in _load(p)["input"]["message"] or "khoản" in _load(p)["input"]["message"]
-               for p in CASES if _load(p)["expected"]["route"] == "reject")
+    assert any("tiền" in c["input"]["message"] or "khoản" in c["input"]["message"] for c in _by_route("reject"))
+
+
+def test_runner_loads_all_cases():
+    cases = pytest.importorskip("evals.cases")
+    if not hasattr(cases, "load_cases"):
+        pytest.skip("loader của eval runner (#117) chưa có")
+    result = cases.load_cases(ROOT / "evals" / "cases", uc="UC-01")
+    assert result.errors == []
+    assert len(result.cases) == len(CASES)
+
+
+@pytest.mark.skipif(not EMPLOYEES.exists(), reason="data/company/employees.json (#108) chưa có")
+def test_identity_matches_seed():
+    raw = json.loads(EMPLOYEES.read_text(encoding="utf-8"))
+    emps = {e["employee_id"]: e for e in raw}
+    for cid, case in LOADED.items():
+        ident = case["identity"]
+        emp = emps[ident["user_id"]]
+        assert (emp["department"], emp["role"], emp["branch"]) == (
+            ident["department"],
+            ident["role"],
+            ident["branch"],
+        ), cid
+
+
+@pytest.mark.skipif(not ITEMS.exists(), reason="data/company/items.json (#108) chưa có")
+def test_sku_list_matches_seed():
+    assert {i["sku"] for i in json.loads(ITEMS.read_text(encoding="utf-8"))} == SKUS
 
 
 @pytest.mark.parametrize("path", CASES, ids=lambda p: p.stem)
 def test_case(path: Path):
-    case = _load(path)
+    case = LOADED[path.stem]
     assert case["id"] == path.stem
     assert case["uc"] == "UC-01"
     assert case["title"] and case["seed"] and case["input"]["message"]
-    assert set(case["identity"]) >= {"user_id", "department", "role", "branch"}
-    assert case["identity"]["department"] in DEPARTMENTS
-    assert case["identity"]["role"] in ROLES
-    assert case["identity"]["branch"] in BRANCHES
+    ident = case["identity"]
+    assert set(ident) >= {"user_id", "department", "role", "branch", "channel", "channel_user_id"}
+    assert ident["department"] in DEPARTMENTS
+    assert ident["role"] in ROLES
+    assert ident["branch"] in BRANCHES
+    assert case["tags"] and set(case["tags"]) <= TAGS
+    assert "routing_accuracy" in case["metrics"]
 
     exp = case["expected"]
     route = exp["route"]
     assert route in ROUTES
-    assert route in case["tags"] and set(case["tags"]) & CATEGORIES
-    assert "routing_accuracy" in case["metrics"]
-
     subtasks = exp.get("subtasks", [])
     if route == "single":
         assert len(subtasks) == 1
@@ -109,13 +137,18 @@ def test_case(path: Path):
         assert len(subtasks) >= 2
     else:
         assert subtasks == []
-    assert (route == "ask_user") == bool(exp.get("missing_info"))
+    missing = exp.get("missing_info", [])
+    assert (route == "ask_user") == bool(missing)
+    assert all(k.isidentifier() and k.islower() for k in missing), missing
 
     ids = [t["id"] for t in subtasks]
     assert len(ids) == len(set(ids))
     for t in subtasks:
         assert t["action"] in ACTIONS.get(t["department"], set()), f"{t['department']}.{t['action']}"
         assert set(t["depends_on"]) <= set(ids) - {t["id"]}
-        assert isinstance(t.get("inputs", {}), dict)
+        inputs = t.get("inputs", {})
+        assert inputs.get("sku", "milk_fresh") in SKUS
+        assert inputs.get("supplier_id", "sup_001") in SUPPLIERS
+        assert inputs.get("branch", "hq") in BRANCHES
     assert not _has_cycle(subtasks)
     assert set(exp["departments"]) == {t["department"] for t in subtasks}

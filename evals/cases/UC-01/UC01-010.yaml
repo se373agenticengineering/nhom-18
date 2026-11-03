@@ -1,8 +1,8 @@
 id: UC01-010
 uc: UC-01
 title: Tồn kho hạt cà phê ở kho
-tags: [single, happy]
-identity: {user_id: emp_017, department: ops, role: staff, branch: q1, channel: eval, channel_user_id: eval_emp_017}
+tags: [happy]
+identity: {user_id: emp_012, department: ops, role: staff, branch: q1, channel: eval, channel_user_id: eval_emp_012}
 seed: default
 input: {message: 'Kho Gò Vấp còn bao nhiêu kg hạt Robusta?'}
 expected:
@@ -13,4 +13,5 @@ expected:
     department: ops
     action: get_stock
     depends_on: []
+    inputs: {sku: coffee_beans_robusta, branch: kho_go_vap}
 metrics: [routing_accuracy, subtask_match]

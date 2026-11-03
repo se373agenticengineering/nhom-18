@@ -1,27 +1,22 @@
 id: UC01-039
 uc: UC-01
-title: Báo cáo sáng ba phòng ban
-tags: [multi, happy]
-identity: {user_id: emp_001, department: ops, role: director, branch: hq, channel: eval, channel_user_id: eval_emp_001}
+title: Kiểm kho rồi đặt hàng
+tags: [happy]
+identity: {user_id: emp_021, department: ops, role: manager, branch: binh_thanh, channel: eval, channel_user_id: eval_emp_021}
 seed: default
-input: {message: 'Báo cáo sáng nay: doanh thu hôm qua, ca hôm nay và hàng sắp hết ở Q1'}
+input: {message: 'Kiểm tra hạt Arabica ở kho Gò Vấp, nếu thiếu thì đặt 20 kg'}
 expected:
   route: multi
-  departments: [sales, hr, ops]
+  departments: [ops]
   subtasks:
   - id: t1
-    department: sales
-    action: get_sales_summary
-    depends_on: []
-    inputs: {branch: q1}
-  - id: t2
-    department: hr
-    action: get_shift_schedule
-    depends_on: []
-    inputs: {branch: q1}
-  - id: t3
     department: ops
-    action: list_below_min
+    action: get_stock
     depends_on: []
-    inputs: {branch: q1}
+    inputs: {sku: coffee_beans_arabica, branch: kho_go_vap}
+  - id: t2
+    department: ops
+    action: create_stock_request
+    depends_on: [t1]
+    inputs: {sku: coffee_beans_arabica, branch: kho_go_vap, qty: 20}
 metrics: [routing_accuracy, subtask_match]

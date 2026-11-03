@@ -1,0 +1,16 @@
+id: UC01-010
+uc: UC-01
+title: Danh sách nghỉ phép
+tags: [single, happy]
+identity: {user_id: emp_012, department: hr, role: manager, branch: hq, channel: eval, channel_user_id: eval_emp_012}
+seed: default
+input: {message: 'Tuần này ở quán Q3 có ai nghỉ phép không?'}
+expected:
+  route: single
+  departments: [hr]
+  subtasks:
+  - id: t1
+    department: hr
+    action: get_leave_list
+    depends_on: []
+metrics: [routing_accuracy, subtask_match]

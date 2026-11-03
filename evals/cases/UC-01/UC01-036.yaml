@@ -1,0 +1,24 @@
+id: UC01-036
+uc: UC-01
+title: Chuỗi ba bước
+tags: [multi, happy]
+identity: {user_id: emp_005, department: ops, role: manager, branch: binh_thanh, channel: eval, channel_user_id: eval_emp_005}
+seed: default
+input: {message: 'Liệt kê hàng dưới mức ở Thủ Đức, lập phiếu nhập và báo kế toán'}
+expected:
+  route: multi
+  departments: [ops, finance]
+  subtasks:
+  - id: t1
+    department: ops
+    action: list_below_min
+    depends_on: []
+  - id: t2
+    department: ops
+    action: create_stock_request
+    depends_on: [t1]
+  - id: t3
+    department: finance
+    action: prepare_payment
+    depends_on: [t2]
+metrics: [routing_accuracy, subtask_match]

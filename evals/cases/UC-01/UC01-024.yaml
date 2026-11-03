@@ -1,0 +1,16 @@
+id: UC01-024
+uc: UC-01
+title: Doanh thu tuần
+tags: [single, happy]
+identity: {user_id: emp_031, department: sales, role: staff, branch: q3, channel: eval, channel_user_id: eval_emp_031}
+seed: default
+input: {message: 'Doanh thu tuần này của quán Q3 bao nhiêu?'}
+expected:
+  route: single
+  departments: [sales]
+  subtasks:
+  - id: t1
+    department: sales
+    action: get_sales_summary
+    depends_on: []
+metrics: [routing_accuracy, subtask_match]

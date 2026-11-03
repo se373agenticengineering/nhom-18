@@ -1,0 +1,24 @@
+id: UC01-032
+uc: UC-01
+title: Ba phòng ban song song
+tags: [multi, happy]
+identity: {user_id: emp_001, department: ops, role: director, branch: hq, channel: eval, channel_user_id: eval_emp_001}
+seed: default
+input: {message: 'Tổng hợp doanh thu tuần, tồn kho dưới mức và ai nghỉ tuần này'}
+expected:
+  route: multi
+  departments: [sales, ops, hr]
+  subtasks:
+  - id: t1
+    department: sales
+    action: get_sales_summary
+    depends_on: []
+  - id: t2
+    department: ops
+    action: list_below_min
+    depends_on: []
+  - id: t3
+    department: hr
+    action: get_leave_list
+    depends_on: []
+metrics: [routing_accuracy, subtask_match]

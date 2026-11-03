@@ -1,0 +1,16 @@
+id: UC01-005
+uc: UC-01
+title: Lập phiếu nhập kho
+tags: [single, happy]
+identity: {user_id: emp_005, department: ops, role: manager, branch: binh_thanh, channel: eval, channel_user_id: eval_emp_005}
+seed: default
+input: {message: Đặt thêm 30 lít sữa tươi cho quán Phú Nhuận từ Sữa Sương}
+expected:
+  route: single
+  departments: [ops]
+  subtasks:
+  - id: t1
+    department: ops
+    action: create_stock_request
+    depends_on: []
+metrics: [routing_accuracy, subtask_match]

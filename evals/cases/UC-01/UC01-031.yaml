@@ -1,0 +1,20 @@
+id: UC01-031
+uc: UC-01
+title: Nhập kho rồi đề nghị thanh toán
+tags: [multi, happy]
+identity: {user_id: emp_005, department: ops, role: manager, branch: binh_thanh, channel: eval, channel_user_id: eval_emp_005}
+seed: default
+input: {message: 'Quán Bình Thạnh hết sữa tươi, đặt thêm 50 lít và báo kế toán chuẩn bị thanh toán cho NCC'}
+expected:
+  route: multi
+  departments: [ops, finance]
+  subtasks:
+  - id: t1
+    department: ops
+    action: create_stock_request
+    depends_on: []
+  - id: t2
+    department: finance
+    action: prepare_payment
+    depends_on: [t1]
+metrics: [routing_accuracy, subtask_match]

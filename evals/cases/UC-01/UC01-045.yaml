@@ -1,0 +1,12 @@
+id: UC01-045
+uc: UC-01
+title: Không rõ đối tượng thanh toán
+tags: [ask_user, edge]
+identity: {user_id: emp_020, department: finance, role: staff, branch: hq, channel: eval, channel_user_id: eval_emp_020}
+seed: default
+input: {message: Thanh toán cho bên kia đi}
+expected:
+  route: ask_user
+  departments: []
+  missing_info: [nhà cung cấp, số tiền]
+metrics: [routing_accuracy]

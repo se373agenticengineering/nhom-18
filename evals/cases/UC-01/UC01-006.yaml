@@ -1,0 +1,16 @@
+id: UC01-006
+uc: UC-01
+title: Phiếu nhập hạt cà phê
+tags: [single, happy]
+identity: {user_id: emp_005, department: ops, role: manager, branch: binh_thanh, channel: eval, channel_user_id: eval_emp_005}
+seed: default
+input: {message: Tạo phiếu nhập 20 kg hạt Arabica cho Thủ Đức}
+expected:
+  route: single
+  departments: [ops]
+  subtasks:
+  - id: t1
+    department: ops
+    action: create_stock_request
+    depends_on: []
+metrics: [routing_accuracy, subtask_match]

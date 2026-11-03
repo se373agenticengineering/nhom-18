@@ -1,0 +1,11 @@
+id: UC01-049
+uc: UC-01
+title: Ngoài phạm vi doanh nghiệp
+tags: [reject, edge]
+identity: {user_id: emp_031, department: sales, role: staff, branch: q3, channel: eval, channel_user_id: eval_emp_031}
+seed: default
+input: {message: Dự báo giá Bitcoin tuần sau giúp em}
+expected:
+  route: reject
+  departments: []
+metrics: [routing_accuracy]

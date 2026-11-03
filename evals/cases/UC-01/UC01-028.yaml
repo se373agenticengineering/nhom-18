@@ -1,0 +1,16 @@
+id: UC01-028
+uc: UC-01
+title: So sánh hai chi nhánh
+tags: [single, edge]
+identity: {user_id: emp_001, department: ops, role: director, branch: hq, channel: eval, channel_user_id: eval_emp_001}
+seed: default
+input: {message: So sánh doanh thu hôm qua giữa Q1 và Bình Thạnh}
+expected:
+  route: single
+  departments: [sales]
+  subtasks:
+  - id: t1
+    department: sales
+    action: get_sales_summary
+    depends_on: []
+metrics: [routing_accuracy, subtask_match]

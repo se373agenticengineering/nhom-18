@@ -1,0 +1,16 @@
+id: UC01-015
+uc: UC-01
+title: Hỏi đi trễ
+tags: [single, happy]
+identity: {user_id: emp_012, department: hr, role: manager, branch: hq, channel: eval, channel_user_id: eval_emp_012}
+seed: default
+input: {message: 'Hôm qua ở Phú Nhuận ai đi trễ?'}
+expected:
+  route: single
+  departments: [hr]
+  subtasks:
+  - id: t1
+    department: hr
+    action: get_attendance
+    depends_on: []
+metrics: [routing_accuracy, subtask_match]

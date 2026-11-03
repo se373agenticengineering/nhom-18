@@ -1,0 +1,24 @@
+id: UC01-033
+uc: UC-01
+title: Báo cáo sáng ba phòng ban
+tags: [multi, happy]
+identity: {user_id: emp_001, department: ops, role: director, branch: hq, channel: eval, channel_user_id: eval_emp_001}
+seed: default
+input: {message: 'Báo cáo sáng nay: doanh thu hôm qua, ca hôm nay và hàng sắp hết ở Q1'}
+expected:
+  route: multi
+  departments: [sales, hr, ops]
+  subtasks:
+  - id: t1
+    department: sales
+    action: get_sales_summary
+    depends_on: []
+  - id: t2
+    department: hr
+    action: get_shift_schedule
+    depends_on: []
+  - id: t3
+    department: ops
+    action: list_below_min
+    depends_on: []
+metrics: [routing_accuracy, subtask_match]

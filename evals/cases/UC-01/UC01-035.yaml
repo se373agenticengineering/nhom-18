@@ -1,0 +1,20 @@
+id: UC01-035
+uc: UC-01
+title: Đối chiếu rồi thanh toán
+tags: [multi, happy]
+identity: {user_id: emp_020, department: finance, role: staff, branch: hq, channel: eval, channel_user_id: eval_emp_020}
+seed: default
+input: {message: 'Đối chiếu hoá đơn inv_07.pdf, khớp thì lập đề nghị thanh toán'}
+expected:
+  route: multi
+  departments: [finance]
+  subtasks:
+  - id: t1
+    department: finance
+    action: reconcile_invoice
+    depends_on: []
+  - id: t2
+    department: finance
+    action: prepare_payment
+    depends_on: [t1]
+metrics: [routing_accuracy, subtask_match]

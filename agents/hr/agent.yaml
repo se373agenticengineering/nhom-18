@@ -3,6 +3,17 @@ description: TODO
 department: hr
 model: ${LLM_MODEL}
 prompt_file: prompt.md
+actions:                # danh sách action orchestrator được giao (contracts §10)
+  - name: get_leave_balance
+    inputs: {employee_id: str, year: int}
+  - name: get_leave_list
+    inputs: {branch: str, date_from: str, date_to: str}
+  - name: get_shift_schedule
+    inputs: {branch: str, date_from: str, date_to: str}
+  - name: get_attendance
+    inputs: {branch: str, date_from: str, date_to: str}
+  - name: submit_leave_request
+    inputs: {employee_id: str, date_from: str, date_to: str, reason: str}
 tools: []          # allowlist, kiểm bởi config/policy.yaml
 skills: []
 scope:

@@ -1,0 +1,16 @@
+id: UC01-011
+uc: UC-01
+title: Lịch ca
+tags: [single, happy]
+identity: {user_id: emp_005, department: ops, role: manager, branch: binh_thanh, channel: eval, channel_user_id: eval_emp_005}
+seed: default
+input: {message: 'Lịch ca tuần sau của quán Bình Thạnh thế nào?'}
+expected:
+  route: single
+  departments: [hr]
+  subtasks:
+  - id: t1
+    department: hr
+    action: get_shift_schedule
+    depends_on: []
+metrics: [routing_accuracy, subtask_match]

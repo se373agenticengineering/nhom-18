@@ -1,0 +1,20 @@
+id: UC01-038
+uc: UC-01
+title: Tra NCC trước khi đặt
+tags: [multi, edge]
+identity: {user_id: emp_005, department: ops, role: manager, branch: binh_thanh, channel: eval, channel_user_id: eval_emp_005}
+seed: default
+input: {message: Tra nhà cung cấp mã số thuế 0312345678 rồi đặt 40 lít sữa tươi cho Q1}
+expected:
+  route: multi
+  departments: [finance, ops]
+  subtasks:
+  - id: t1
+    department: finance
+    action: get_supplier_info
+    depends_on: []
+  - id: t2
+    department: ops
+    action: create_stock_request
+    depends_on: [t1]
+metrics: [routing_accuracy, subtask_match]

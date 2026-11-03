@@ -1,0 +1,16 @@
+id: UC01-022
+uc: UC-01
+title: Đối chiếu không nêu file
+tags: [single, edge]
+identity: {user_id: emp_020, department: finance, role: staff, branch: hq, channel: eval, channel_user_id: eval_emp_020}
+seed: default
+input: {message: Kiểm tra hoá đơn mới nhận của nhà cung cấp ly giấy có khớp PO không}
+expected:
+  route: single
+  departments: [finance]
+  subtasks:
+  - id: t1
+    department: finance
+    action: reconcile_invoice
+    depends_on: []
+metrics: [routing_accuracy, subtask_match]

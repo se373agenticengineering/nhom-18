@@ -1,0 +1,16 @@
+id: UC01-027
+uc: UC-01
+title: Tìm khách theo SĐT
+tags: [single, happy]
+identity: {user_id: emp_031, department: sales, role: staff, branch: q3, channel: eval, channel_user_id: eval_emp_031}
+seed: default
+input: {message: 'Khách đặt tiệc số 0909000111 là ai?'}
+expected:
+  route: single
+  departments: [sales]
+  subtasks:
+  - id: t1
+    department: sales
+    action: search_customer
+    depends_on: []
+metrics: [routing_accuracy, subtask_match]

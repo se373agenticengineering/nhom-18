@@ -1,0 +1,20 @@
+id: UC01-041
+uc: UC-01
+title: Hai action HR song song
+tags: [multi, happy]
+identity: {user_id: emp_012, department: hr, role: manager, branch: hq, channel: eval, channel_user_id: eval_emp_012}
+seed: default
+input: {message: Ai nghỉ tuần sau ở Q3 và lịch ca tuần sau để em xếp người thay}
+expected:
+  route: multi
+  departments: [hr]
+  subtasks:
+  - id: t1
+    department: hr
+    action: get_leave_list
+    depends_on: []
+  - id: t2
+    department: hr
+    action: get_shift_schedule
+    depends_on: []
+metrics: [routing_accuracy, subtask_match]

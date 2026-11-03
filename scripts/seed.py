@@ -1,15 +1,16 @@
-"""Khởi tạo toàn bộ dữ liệu SQLite giả lập cho chuỗi Cà phê Gỗ Mộc.
+"""Khởi tạo toàn bộ dữ liệu SQLite giả lập cho chuỗi Cà phê Gỗ Mộc từ data/company/.
 
-Tạo 5 database độc lập trong thư mục var/:
-1. var/hr.db        - Nhân sự: nhân viên, lịch ca, chấm công, phép năm, bảng lương
-2. var/ledger.db    - Kế toán: nhà cung cấp, PO, phiếu nhập, hoá đơn, bút toán, lệnh chi
-3. var/inventory.db - Kho & Vận hành: danh mục hàng, tồn kho các quán, phiếu nhập kho
-4. var/crm.db       - Khách hàng & Bán hàng: danh sách khách, đơn hàng, doanh thu
-5. var/approvals.db - Hàng đợi phê duyệt chung của cấp quản lý
+Tạo 5 database độc lập trong thư mục var/ (hoặc theo cấu hình DB_DIR):
+1. var/hr.db        - Nhân sự: 35 nhân viên, lịch ca, chấm công, phép năm, đơn nghỉ phép, bảng lương
+2. var/ledger.db    - Kế toán: nhà cung cấp, PO, phiếu nhập, hoá đơn đối chiếu 3 bên (có ca lệch), lệnh chi
+3. var/inventory.db - Kho & Vận hành: danh mục hàng, tồn kho các quán (quán Bình Thạnh thiếu sữa), phiếu nhập kho
+4. var/crm.db       - Khách hàng & Bán hàng: danh sách khách (email @example.com), đơn hàng, doanh thu
+5. var/approvals.db - Hàng đợi phê duyệt chung của cấp quản lý (lệnh chi, đơn nghỉ phép)
 
 Đảm bảo tính xác định (Deterministic):
-- Cố định mốc ngày bằng biến môi trường OPSAGENT_TODAY (mặc định 2026-10-28).
-- Chạy 2 lần cho cùng 1 kết quả (so khớp hash).
+- Cố định mốc ngày bằng biến môi trường OPSAGENT_TODAY (mặc định 2026-10-28, raise lỗi nếu sai định dạng).
+- Đọc nguồn dữ liệu mẫu từ các file cấu hình trong data/company/.
+- Hỗ trợ tính mã băm SHA-256 theo nội dung (iterdump) và file bytes để kiểm chứng không phụ thuộc SQLite header.
 """
 
 from __future__ import annotations
@@ -19,47 +20,81 @@ import json
 import os
 import sqlite3
 import sys
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from pathlib import Path
+from typing import Any
+
+import yaml
 
 # Đảm bảo in tiếng Việt trên console Windows không bị lỗi encoding cp1252
 if hasattr(sys.stdout, "reconfigure"):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
-    except Exception:
+    except Exception:  # noqa: BLE001, S110
         pass
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
-VAR_DIR = ROOT_DIR / "var"
-
+DEFAULT_DATA_DIR = ROOT_DIR / "data" / "company"
+DEFAULT_VAR_DIR = ROOT_DIR / "var"
 
 
 def get_anchor_date() -> date:
-    """Lấy ngày neo từ biến môi trường OPSAGENT_TODAY hoặc mặc định 2026-10-28."""
+    """Lấy ngày neo từ biến môi trường OPSAGENT_TODAY hoặc mặc định 2026-10-28.
+
+    Raise ValueError rõ ràng nếu giá trị của biến môi trường sai định dạng ISO.
+    """
     val = os.getenv("OPSAGENT_TODAY")
     if val:
         try:
             return date.fromisoformat(val)
-        except ValueError:
-            pass
+        except ValueError as e:
+            raise ValueError(
+                f"Biến môi trường OPSAGENT_TODAY có định dạng ngày không hợp lệ (yêu cầu YYYY-MM-DD): '{val}'"
+            ) from e
     return date(2026, 10, 28)
 
 
+def get_db_dir(custom_dir: Path | str | None = None) -> Path:
+    """Xác định thư mục chứa database, ưu tiên custom_dir -> DB_DIR -> var/."""
+    if custom_dir:
+        return Path(custom_dir)
+    env_dir = os.getenv("DB_DIR")
+    if env_dir:
+        return Path(env_dir)
+    return DEFAULT_VAR_DIR
+
+
+def get_data_dir(custom_dir: Path | str | None = None) -> Path:
+    """Xác định thư mục chứa dữ liệu công ty mẫu data/company/."""
+    if custom_dir:
+        return Path(custom_dir)
+    env_dir = os.getenv("COMPANY_DATA_DIR")
+    if env_dir:
+        return Path(env_dir)
+    return DEFAULT_DATA_DIR
+
+
+def load_yaml(path: Path) -> dict[str, Any]:
+    """Đọc file YAML với encoding UTF-8."""
+    with open(path, encoding="utf-8") as f:
+        return yaml.safe_load(f) or {}
+
+
 def init_db(path: Path) -> sqlite3.Connection:
-    """Tạo kết nối SQLite mới, bật foreign keys và chế độ WAL/sync chuẩn."""
+    """Tạo kết nối SQLite mới, bật foreign keys và chế độ DELETE journal để file gọn."""
     if path.exists():
         path.unlink()
     conn = sqlite3.connect(path)
     conn.execute("PRAGMA foreign_keys = ON;")
-    conn.execute("PRAGMA journal_mode = DELETE;")  # Dùng DELETE mode để file gọn và dễ so hash
+    conn.execute("PRAGMA journal_mode = DELETE;")
     return conn
 
 
 # -----------------------------------------------------------------------------
 # 1. HR Database (hr.db)
 # -----------------------------------------------------------------------------
-def seed_hr(base_date: date) -> None:
-    db_path = VAR_DIR / "hr.db"
+def seed_hr(base_date: date, db_dir: Path, data_dir: Path) -> None:
+    db_path = db_dir / "hr.db"
     conn = init_db(db_path)
     cur = conn.cursor()
 
@@ -135,68 +170,61 @@ def seed_hr(base_date: date) -> None:
         """
     )
 
-    # 35 nhân viên đại diện 6 phòng ban và 5 chi nhánh + kho Gò Vấp + Trụ sở (HQ)
-    employees_data = [
-        # Ban Giám đốc & Quản trị
-        ("emp_001", "Nguyễn Văn An", "ops", "director", "hq", "an.nguyen@gomoc.vn", "0901234001", "tg_an_001", "2024-01-15"),
-        ("emp_002", "Trần Thị Mai", "hr", "manager", "hq", "mai.tran@gomoc.vn", "0901234002", "tg_mai_002", "2024-02-01"),
-        ("emp_003", "Lê Hoàng Phúc", "hr", "staff", "hq", "phuc.le@gomoc.vn", "0901234003", "tg_phuc_003", "2024-03-10"),
-        ("emp_004", "Huỳnh Thanh Sơn", "finance", "manager", "hq", "son.huynh@gomoc.vn", "0901234004", "tg_son_004", "2024-01-20"),
-        ("emp_005", "Võ Mỹ Duyên", "finance", "staff", "hq", "duyen.vo@gomoc.vn", "0901234005", "tg_duyen_005", "2024-04-05"),
-        ("emp_006", "Đặng Minh Tâm", "sales", "manager", "hq", "tam.dang@gomoc.vn", "0901234006", "tg_tam_006", "2024-02-15"),
-        ("emp_007", "Phạm Quốc Bảo", "marketing", "manager", "hq", "bao.pham@gomoc.vn", "0901234007", "tg_bao_007", "2024-03-01"),
-        ("emp_008", "Hoàng Kim Oanh", "cs", "manager", "hq", "oanh.hoang@gomoc.vn", "0901234008", "tg_oanh_008", "2024-03-15"),
-        # Quản lý kho và vận hành
-        ("emp_009", "Đỗ Văn Hưng", "ops", "manager", "kho_go_vap", "hung.do@gomoc.vn", "0901234009", "tg_hung_009", "2024-02-10"),
-        ("emp_010", "Bùi Thành Đạt", "ops", "staff", "kho_go_vap", "dat.bui@gomoc.vn", "0901234010", "tg_dat_010", "2024-05-12"),
-        # Quán Quận 1
-        ("emp_011", "Trịnh Thảo Nhi", "ops", "manager", "q1", "nhi.trinh@gomoc.vn", "0901234011", "tg_nhi_011", "2024-03-20"),
-        ("emp_012", "Ngô Gia Bảo", "ops", "staff", "q1", "bao.ngo@gomoc.vn", "0901234012", "tg_bao_012", "2024-06-01"),
-        ("emp_013", "Lý Nhã Kỳ", "sales", "staff", "q1", "ky.ly@gomoc.vn", "0901234013", "tg_ky_013", "2024-06-15"),
-        ("emp_014", "Dương Hoài Nam", "ops", "staff", "q1", "nam.duong@gomoc.vn", "0901234014", "tg_nam_014", "2024-07-01"),
-        ("emp_015", "Cao Thùy Trang", "ops", "staff", "q1", "trang.cao@gomoc.vn", "0901234015", "tg_trang_015", "2024-07-10"),
-        # Quán Quận 3
-        ("emp_016", "Mai Văn Đức", "ops", "manager", "q3", "duc.mai@gomoc.vn", "0901234016", "tg_duc_016", "2024-04-01"),
-        ("emp_017", "Huỳnh Hoàng Tứ Văn", "ops", "staff", "q3", "van.huynh@gomoc.vn", "0901234017", "tg_van_017", "2024-06-20"),
-        ("emp_018", "Phan Ánh Nguyệt", "sales", "staff", "q3", "nguyet.phan@gomoc.vn", "0901234018", "tg_nguyet_018", "2024-07-05"),
-        ("emp_019", "Đinh Ngọc Hùng", "ops", "staff", "q3", "hung.dinh@gomoc.vn", "0901234019", "tg_hung_019", "2024-08-01"),
-        ("emp_020", "Lâm Mỹ Lệ", "ops", "staff", "q3", "le.lam@gomoc.vn", "0901234020", "tg_le_020", "2024-08-15"),
-        # Quán Bình Thạnh
-        ("emp_021", "Tạ Quang Bửu", "ops", "manager", "binh_thanh", "buu.ta@gomoc.vn", "0901234021", "tg_buu_021", "2024-04-10"),
-        ("emp_022", "Hồ Cẩm Nhung", "ops", "staff", "binh_thanh", "nhung.ho@gomoc.vn", "0901234022", "tg_nhung_022", "2024-06-25"),
-        ("emp_023", "Lê Văn Tám", "sales", "staff", "binh_thanh", "tam.le@gomoc.vn", "0901234023", "tg_tam_023", "2024-07-12"),
-        ("emp_024", "Vũ Hoàng My", "ops", "staff", "binh_thanh", "my.vu@gomoc.vn", "0901234024", "tg_my_024", "2024-08-10"),
-        ("emp_025", "Thái Kiều Trinh", "ops", "staff", "binh_thanh", "trinh.thai@gomoc.vn", "0901234025", "tg_trinh_025", "2024-09-01"),
-        # Quán Phú Nhuận
-        ("emp_026", "Lương Bích Hữu", "ops", "manager", "phu_nhuan", "huu.luong@gomoc.vn", "0901234026", "tg_huu_026", "2024-05-01"),
-        ("emp_027", "Vương Quốc Cường", "ops", "staff", "phu_nhuan", "cuong.vuong@gomoc.vn", "0901234027", "tg_cuong_027", "2024-07-15"),
-        ("emp_028", "Trương Thảo Ly", "sales", "staff", "phu_nhuan", "ly.truong@gomoc.vn", "0901234028", "tg_ly_028", "2024-08-05"),
-        ("emp_029", "Nghiêm Xuân Tú", "ops", "staff", "phu_nhuan", "tu.nghiem@gomoc.vn", "0901234029", "tg_tu_029", "2024-08-20"),
-        ("emp_030", "Kim Tuyến", "ops", "staff", "phu_nhuan", "tuyen.kim@gomoc.vn", "0901234030", "tg_tuyen_030", "2024-09-10"),
-        # Quán Thủ Đức
-        ("emp_031", "Chu Văn An", "ops", "manager", "thu_duc", "an.chu@gomoc.vn", "0901234031", "tg_an_031", "2024-05-15"),
-        ("emp_032", "Đoàn Dự", "ops", "staff", "thu_duc", "du.doan@gomoc.vn", "0901234032", "tg_du_032", "2024-07-20"),
-        ("emp_033", "Hư Trúc", "sales", "staff", "thu_duc", "truc.hu@gomoc.vn", "0901234033", "tg_truc_033", "2024-08-12"),
-        ("emp_034", "Kiều Phong", "ops", "staff", "thu_duc", "phong.kieu@gomoc.vn", "0901234034", "tg_phong_034", "2024-09-05"),
-        ("emp_035", "Mộ Dung Phục", "ops", "staff", "thu_duc", "phuc.modung@gomoc.vn", "0901234035", "tg_phuc_035", "2024-09-15"),
-    ]
-    cur.executemany("INSERT INTO employees VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?);", employees_data)
+    emp_config = load_yaml(data_dir / "employees.yaml")
+    employees_list = emp_config.get("employees", [])
 
-    # Bảng lương tháng hiện tại (2026-10) và tháng trước (2026-09)
-    months = ["2026-09", "2026-10"]
+    employees_data = []
     payroll_data = []
     leave_bal_data = []
-    for emp in employees_data:
-        emp_id = emp[0]
-        role = emp[3]
-        base = 25000000 if role == "director" else (18000000 if role == "manager" else 9000000)
-        allowance = 3000000 if role in ("director", "manager") else 1000000
-        for m in months:
-            payroll_data.append((emp_id, m, base, allowance, 0, base + allowance))
-        leave_bal_data.append((emp_id, 2026, 12, 2, 10))
+    months = ["2026-09", "2026-10"]
 
+    for emp in employees_list:
+        eid = emp["employee_id"]
+        employees_data.append((
+            eid,
+            emp["name"],
+            emp["department"],
+            emp["role"],
+            emp["branch"],
+            emp["email"],
+            emp["phone"],
+            emp.get("telegram_id"),
+            emp["joined_date"],
+        ))
+
+        base_sal = emp["base_salary"]
+        allowance = emp["allowance"]
+        for m in months:
+            payroll_data.append((eid, m, base_sal, allowance, 0, base_sal + allowance))
+
+        leave_bal_data.append((
+            eid,
+            base_date.year,
+            emp["leave_total"],
+            emp["leave_used"],
+            emp["leave_remaining"],
+        ))
+
+    cur.executemany("INSERT INTO employees VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?);", employees_data)
     cur.executemany("INSERT INTO payroll VALUES (?, ?, ?, ?, ?, ?);", payroll_data)
     cur.executemany("INSERT INTO leave_balance VALUES (?, ?, ?, ?, ?);", leave_bal_data)
+
+    # Đơn xin nghỉ phép đang pending_approval (UC-03)
+    leave_requests_data = []
+    for lr in emp_config.get("leave_requests", []):
+        df = (base_date + timedelta(days=lr.get("date_from_offset_days", 1))).isoformat()
+        dt = (base_date + timedelta(days=lr.get("date_to_offset_days", 2))).isoformat()
+        leave_requests_data.append((
+            lr["request_id"],
+            lr["employee_id"],
+            df,
+            dt,
+            lr["reason"],
+            lr.get("status", "pending_approval"),
+            lr.get("approval_id"),
+            base_date.isoformat(),
+        ))
+    cur.executemany("INSERT INTO leave_requests VALUES (?, ?, ?, ?, ?, ?, ?, ?);", leave_requests_data)
 
     # Lịch ca & chấm công trong tuần neo (2026-10-26 đến 2026-10-31)
     shifts_data = []
@@ -208,7 +236,6 @@ def seed_hr(base_date: date) -> None:
     for day_offset in range(-2, 4):  # từ thứ Hai đến thứ Bảy
         curr_day = (base_date + timedelta(days=day_offset)).isoformat()
         for b in branches:
-            # Lấy nhân viên của branch đó
             b_emps = [e[0] for e in employees_data if e[4] == b and e[2] == "ops"]
             for i, emp_id in enumerate(b_emps[:3]):
                 shift_type = "morning" if i == 0 else ("afternoon" if i == 1 else "evening")
@@ -235,8 +262,8 @@ def seed_hr(base_date: date) -> None:
 # -----------------------------------------------------------------------------
 # 2. Ledger Database (ledger.db)
 # -----------------------------------------------------------------------------
-def seed_ledger(base_date: date) -> None:
-    db_path = VAR_DIR / "ledger.db"
+def seed_ledger(base_date: date, db_dir: Path, data_dir: Path) -> None:
+    db_path = db_dir / "ledger.db"
     conn = init_db(db_path)
     cur = conn.cursor()
 
@@ -313,35 +340,64 @@ def seed_ledger(base_date: date) -> None:
         """
     )
 
-    # Nhà cung cấp
+    # 1. Nhà cung cấp từ suppliers.yaml
+    sup_config = load_yaml(data_dir / "suppliers.yaml")
     suppliers = [
-        ("0300588569", "Công ty Cổ phần Sữa Việt Nam (Vinamilk)", "10 Tân Trào, P. Tân Phú, Q.7, TP.HCM", "0071000123456", "Vietcombank", "Nguyễn Thị Hoa", "02854155555", "hoa.vinamilk@gmail.com"),
-        ("2901309827", "Công ty Cổ phần Chuỗi Thực phẩm TH (TH True Milk)", "Nghĩa Đàn, Nghệ An", "1120000987654", "Vietinbank", "Trần Đình Trọng", "02435739777", "trong.th@thmilk.vn"),
-        ("5801234567", "HTX Cà phê Cầu Đất Farm", "Thôn Trường Thọ, Xã Trạm Hành, Đà Lạt, Lâm Đồng", "0421000555666", "Agribank", "Lê Văn Tám", "02633838123", "caudat.farm@gmail.com"),
-        ("0312345678", "Công ty Bao Bì & Ly Giấy Tân Á", "KCN Tân Bình, Tây Thạnh, Tân Phú, TP.HCM", "1902888999888", "Techcombank", "Phạm Văn Minh", "02838151234", "tana.packaging@gmail.com"),
+        (
+            s["tax_code"],
+            s["name"],
+            s["address"],
+            s["bank_account"],
+            s["bank_name"],
+            s.get("contact_person"),
+            s.get("phone"),
+            s.get("email"),
+        )
+        for s in sup_config.get("suppliers", [])
     ]
     cur.executemany("INSERT INTO suppliers VALUES (?, ?, ?, ?, ?, ?, ?, ?);", suppliers)
 
-    # Đơn mua hàng (PO), Phiếu nhập kho (Receipt), Hoá đơn (Invoice) đối chiếu 3 bên
-    po_items_1 = json.dumps([{"sku": "milk_vinamilk_1l", "name": "Sữa tươi Vinamilk 1L", "qty": 100, "price": 32000, "amount": 3200000}])
-    receipt_items_1 = json.dumps([{"sku": "milk_vinamilk_1l", "qty": 100, "status": "ok"}])
+    # 2. Đơn mua hàng (PO), Phiếu nhập kho (Receipt), Hoá đơn (Invoice) từ procurement.yaml
+    proc_config = load_yaml(data_dir / "procurement.yaml")
 
     pos = [
-        ("PO-2026-1001", "0300588569", (base_date - timedelta(days=5)).isoformat(), 3200000, "fulfilled", po_items_1),
-        ("PO-2026-1002", "5801234567", (base_date - timedelta(days=3)).isoformat(), 15000000, "fulfilled", json.dumps([{"sku": "coffee_beans_robusta", "name": "Cà phê Robusta mộc", "qty": 100, "price": 150000, "amount": 15000000}])),
-        ("PO-2026-1003", "2901309827", (base_date - timedelta(days=1)).isoformat(), 4500000, "open", json.dumps([{"sku": "milk_th_1l", "name": "Sữa tươi TH 1L", "qty": 120, "price": 37500, "amount": 4500000}])),
+        (
+            p["po_no"],
+            p["supplier_tax_code"],
+            (base_date + timedelta(days=p["order_date_offset_days"])).isoformat(),
+            p["total_amount"],
+            p.get("status", "open"),
+            json.dumps(p["items"], ensure_ascii=False),
+        )
+        for p in proc_config.get("purchase_orders", [])
     ]
     cur.executemany("INSERT INTO purchase_orders VALUES (?, ?, ?, ?, ?, ?);", pos)
 
     receipts = [
-        ("RC-2026-1001", "PO-2026-1001", (base_date - timedelta(days=4)).isoformat(), "emp_010", "completed", receipt_items_1),
-        ("RC-2026-1002", "PO-2026-1002", (base_date - timedelta(days=2)).isoformat(), "emp_010", "completed", json.dumps([{"sku": "coffee_beans_robusta", "qty": 100, "status": "ok"}])),
+        (
+            r["receipt_no"],
+            r["po_no"],
+            (base_date + timedelta(days=r["receipt_date_offset_days"])).isoformat(),
+            r["received_by"],
+            r.get("status", "completed"),
+            json.dumps(r["items"], ensure_ascii=False),
+        )
+        for r in proc_config.get("receipts", [])
     ]
     cur.executemany("INSERT INTO receipts VALUES (?, ?, ?, ?, ?, ?);", receipts)
 
     invoices = [
-        ("INV-VNM-0098", "0300588569", "PO-2026-1001", (base_date - timedelta(days=4)).isoformat(), 3200000, 256000, "matched", "data/invoices/inv_vnm_0098.pdf"),
-        ("INV-CDF-0045", "5801234567", "PO-2026-1002", (base_date - timedelta(days=2)).isoformat(), 15000000, 1200000, "matched", "data/invoices/inv_cdf_0045.pdf"),
+        (
+            inv["invoice_no"],
+            inv["supplier_tax_code"],
+            inv.get("po_no"),
+            (base_date + timedelta(days=inv["invoice_date_offset_days"])).isoformat(),
+            inv["total_amount"],
+            inv.get("vat_amount", 0),
+            inv.get("status", "received"),
+            inv.get("file_path"),
+        )
+        for inv in proc_config.get("invoices", [])
     ]
     cur.executemany("INSERT INTO invoices VALUES (?, ?, ?, ?, ?, ?, ?, ?);", invoices)
 
@@ -352,8 +408,8 @@ def seed_ledger(base_date: date) -> None:
 # -----------------------------------------------------------------------------
 # 3. Inventory Database (inventory.db)
 # -----------------------------------------------------------------------------
-def seed_inventory(base_date: date) -> None:
-    db_path = VAR_DIR / "inventory.db"
+def seed_inventory(base_date: date, db_dir: Path, data_dir: Path) -> None:
+    db_path = db_dir / "inventory.db"
     conn = init_db(db_path)
     cur = conn.cursor()
 
@@ -390,15 +446,16 @@ def seed_inventory(base_date: date) -> None:
         """
     )
 
+    item_config = load_yaml(data_dir / "items.yaml")
     items = [
-        ("milk_vinamilk_1l", "Sữa tươi Vinamilk không đường 1L", "hộp", 20, "dairy"),
-        ("milk_th_1l", "Sữa tươi TH True Milk nguyên chất 1L", "hộp", 20, "dairy"),
-        ("coffee_beans_robusta", "Cà phê hạt Robusta Buôn Ma Thuột", "kg", 15, "coffee"),
-        ("coffee_beans_arabica", "Cà phê hạt Arabica Cầu Đất", "kg", 10, "coffee"),
-        ("syrup_vanilla", "Siro Vanilla Monin 700ml", "chai", 5, "syrup"),
-        ("syrup_caramel", "Siro Caramel Monin 700ml", "chai", 5, "syrup"),
-        ("paper_cup_medium", "Ly giấy Gỗ Mộc size M (12oz)", "cái", 200, "packaging"),
-        ("paper_cup_large", "Ly giấy Gỗ Mộc size L (16oz)", "cái", 200, "packaging"),
+        (
+            it["sku"],
+            it["name"],
+            it["unit"],
+            it.get("min_stock_level", 10),
+            it["category"],
+        )
+        for it in item_config.get("items", [])
     ]
     cur.executemany("INSERT INTO items VALUES (?, ?, ?, ?, ?);", items)
 
@@ -414,7 +471,7 @@ def seed_inventory(base_date: date) -> None:
             if is_warehouse:
                 qty = 500 if "cup" in sku else (200 if "milk" in sku else 150)
             else:
-                # Quán Bình Thạnh cài sẵn thiếu sữa để test kịch bản UC01-002
+                # Quán Bình Thạnh cài sẵn thiếu sữa để test kịch bản UC-01
                 if b == "binh_thanh" and "milk" in sku:
                     qty = 4  # Dưới mức tối thiểu 20
                 elif b == "q3" and sku == "coffee_beans_arabica":
@@ -431,8 +488,8 @@ def seed_inventory(base_date: date) -> None:
 # -----------------------------------------------------------------------------
 # 4. CRM Database (crm.db)
 # -----------------------------------------------------------------------------
-def seed_crm(base_date: date) -> None:
-    db_path = VAR_DIR / "crm.db"
+def seed_crm(base_date: date, db_dir: Path, data_dir: Path) -> None:
+    db_path = db_dir / "crm.db"
     conn = init_db(db_path)
     cur = conn.cursor()
 
@@ -461,10 +518,18 @@ def seed_crm(base_date: date) -> None:
         """
     )
 
+    cust_config = load_yaml(data_dir / "customers.yaml")
     customers = [
-        ("cust_001", "Trần Bảo Nam", "0918111222", "nam.tran@gmail.com", "gold", 350, "2024-05-10"),
-        ("cust_002", "Lê Thanh Thảo", "0918333444", "thao.le@gmail.com", "silver", 120, "2024-06-15"),
-        ("cust_003", "Nguyễn Minh Khang", "0918555666", "khang.nguyen@gmail.com", "standard", 40, "2024-08-01"),
+        (
+            c["customer_id"],
+            c["name"],
+            c["phone"],
+            c.get("email"),
+            c.get("tier", "standard"),
+            c.get("points", 0),
+            c["created_at"],
+        )
+        for c in cust_config.get("customers", [])
     ]
     cur.executemany("INSERT INTO customers VALUES (?, ?, ?, ?, ?, ?, ?);", customers)
 
@@ -476,7 +541,10 @@ def seed_crm(base_date: date) -> None:
         order_day = (base_date + timedelta(days=day_offset)).isoformat()
         for b in branches:
             amt = 3500000 if b in ("q1", "q3") else 2800000
-            order_items = json.dumps([{"item": "Cà phê sữa đá", "qty": 30, "price": 35000}, {"item": "Bạc xỉu", "qty": 20, "price": 39000}])
+            order_items = json.dumps([
+                {"item": "Cà phê sữa đá", "qty": 30, "price": 35000},
+                {"item": "Bạc xỉu", "qty": 20, "price": 39000},
+            ], ensure_ascii=False)
             orders_data.append((f"ord_{o_idx:04d}", b, "cust_001", order_day, amt, "cash_or_qr", order_items))
             o_idx += 1
 
@@ -488,8 +556,8 @@ def seed_crm(base_date: date) -> None:
 # -----------------------------------------------------------------------------
 # 5. Approvals Database (approvals.db)
 # -----------------------------------------------------------------------------
-def seed_approvals(base_date: date) -> None:
-    db_path = VAR_DIR / "approvals.db"
+def seed_approvals(base_date: date, db_dir: Path, data_dir: Path) -> None:
+    db_path = db_dir / "approvals.db"
     conn = init_db(db_path)
     cur = conn.cursor()
 
@@ -511,70 +579,108 @@ def seed_approvals(base_date: date) -> None:
         """
     )
 
-    # Tạo 1 phiếu duyệt chi mẫu sẵn sàng cho kiểm thử
-    sample_payload = json.dumps({
-        "supplier_tax_code": "0300588569",
-        "supplier_name": "Vinamilk",
+    # 1. Tạo 1 phiếu duyệt chi mẫu (sử dụng nhà cung cấp hư cấu Sữa Đồng Xanh)
+    payment_payload = json.dumps({
+        "supplier_tax_code": "0000000001",
+        "supplier_name": "Công ty Cổ phần Sữa Đồng Xanh",
         "po_no": "PO-2026-1001",
         "amount": 3200000,
-        "reason": "Thanh toán 100 hộp sữa tươi Vinamilk theo PO-2026-1001",
-    })
-    cur.execute(
+        "reason": "Thanh toán 100 hộp sữa tươi Đồng Xanh theo PO-2026-1001",
+    }, ensure_ascii=False)
+
+    # 2. Tạo 1 phiếu duyệt nghỉ phép mẫu (đồng bộ với lr_0001 của emp_017)
+    leave_payload = json.dumps({
+        "request_id": "lr_0001",
+        "employee_id": "emp_017",
+        "employee_name": "Huỳnh Hoàng Tứ Văn",
+        "date_from": (base_date + timedelta(days=2)).isoformat(),
+        "date_to": (base_date + timedelta(days=3)).isoformat(),
+        "reason": "Nghỉ giải quyết việc gia đình",
+    }, ensure_ascii=False)
+
+    cur.executemany(
         """
-        INSERT INTO approvals VALUES (
-            'apr_01JABC999SAMPLE',
-            'run_01JABC888INIT',
-            'payment_request',
-            'Đề xuất thanh toán 3.200.000đ cho Vinamilk',
-            ?,
-            'emp_005',
-            'emp_004',
-            'pending_approval',
-            ?,
-            NULL,
-            NULL
-        );
+        INSERT INTO approvals VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL);
         """,
-        (sample_payload, f"{base_date.isoformat()} 09:30:00"),
+        [
+            (
+                "apr_01JABC999SAMPLE",
+                "run_01JABC888INIT",
+                "payment_request",
+                "Đề xuất thanh toán 3.200.000đ cho Công ty Cổ phần Sữa Đồng Xanh",
+                payment_payload,
+                "emp_005",
+                "emp_004",
+                "pending_approval",
+                f"{base_date.isoformat()} 09:30:00",
+            ),
+            (
+                "apr_leave_0001",
+                "run_01JABC777LEAVE",
+                "leave_request",
+                "Đơn xin nghỉ phép của Huỳnh Hoàng Tứ Văn (emp_017)",
+                leave_payload,
+                "emp_017",
+                "emp_016",
+                "pending_approval",
+                f"{base_date.isoformat()} 10:00:00",
+            ),
+        ],
     )
 
     conn.commit()
     conn.close()
 
 
-def compute_db_hashes() -> dict[str, str]:
-    """Tính SHA-256 của từng file database để kiểm chứng tính xác định (Deterministic)."""
+def compute_db_hashes(db_dir: Path | str | None = None, method: str = "content") -> dict[str, str]:
+    """Tính mã băm SHA-256 của từng file database để kiểm chứng tính xác định (Deterministic).
+
+    method:
+      - 'content': Băm chuỗi SQL iterdump() (giải pháp tối ưu độc lập với header binary giữa các phiên bản SQLite/OS).
+      - 'bytes': Băm dữ liệu nhị phân thô của file .db.
+    """
+    target_dir = get_db_dir(db_dir)
     hashes = {}
     for db_name in ["hr.db", "ledger.db", "inventory.db", "crm.db", "approvals.db"]:
-        p = VAR_DIR / db_name
+        p = target_dir / db_name
         if p.exists():
-            h = hashlib.sha256(p.read_bytes()).hexdigest()
-            hashes[db_name] = h
+            if method == "content":
+                conn = sqlite3.connect(p)
+                dump_str = "\n".join(conn.iterdump())
+                conn.close()
+                hashes[db_name] = hashlib.sha256(dump_str.encode("utf-8")).hexdigest()
+            else:
+                hashes[db_name] = hashlib.sha256(p.read_bytes()).hexdigest()
     return hashes
 
 
-def main() -> None:
-    VAR_DIR.mkdir(parents=True, exist_ok=True)
+def main(db_dir: Path | str | None = None, data_dir: Path | str | None = None) -> None:
+    target_db_dir = get_db_dir(db_dir)
+    target_data_dir = get_data_dir(data_dir)
+
+    target_db_dir.mkdir(parents=True, exist_ok=True)
     anchor = get_anchor_date()
     print(f"=== Đang khởi tạo cơ sở dữ liệu giả lập cho Cà phê Gỗ Mộc (Mốc ngày: {anchor}) ===")
+    print(f"  Nguồn dữ liệu: {target_data_dir}")
+    print(f"  Thư mục đích:  {target_db_dir}")
 
-    seed_hr(anchor)
-    print("✓ Đã khởi tạo var/hr.db (35 nhân viên, lịch ca, chấm công, bảng lương)")
+    seed_hr(anchor, target_db_dir, target_data_dir)
+    print("✓ Đã khởi tạo hr.db (35 nhân viên, lịch ca, chấm công, phép năm, đơn nghỉ phép, bảng lương)")
 
-    seed_ledger(anchor)
-    print("✓ Đã khởi tạo var/ledger.db (Nhà cung cấp, PO, phiếu nhập, hoá đơn, đối chiếu 3 bên)")
+    seed_ledger(anchor, target_db_dir, target_data_dir)
+    print("✓ Đã khởi tạo ledger.db (Nhà cung cấp hư cấu, PO, phiếu nhập, hoá đơn đối chiếu 3 bên có ca lệch)")
 
-    seed_inventory(anchor)
-    print("✓ Đã khởi tạo var/inventory.db (Danh mục nguyên liệu, tồn kho 5 quán + kho Gò Vấp)")
+    seed_inventory(anchor, target_db_dir, target_data_dir)
+    print("✓ Đã khởi tạo inventory.db (8 mặt hàng, tồn kho 5 quán + kho Gò Vấp, Bình Thạnh thiếu sữa)")
 
-    seed_crm(anchor)
-    print("✓ Đã khởi tạo var/crm.db (Khách hàng thân thiết, đơn hàng doanh thu chi nhánh)")
+    seed_crm(anchor, target_db_dir, target_data_dir)
+    print("✓ Đã khởi tạo crm.db (Khách hàng email @example.com, đơn hàng doanh thu chi nhánh)")
 
-    seed_approvals(anchor)
-    print("✓ Đã khởi tạo var/approvals.db (Hàng đợi phê duyệt lệnh chi / nghỉ phép)")
+    seed_approvals(anchor, target_db_dir, target_data_dir)
+    print("✓ Đã khởi tạo approvals.db (Hàng đợi phê duyệt lệnh chi & đơn nghỉ phép)")
 
-    hashes = compute_db_hashes()
-    print(f"=== Hoàn thành khởi tạo! Đã kiểm tra SHA-256 cho {len(hashes)} databases. ===")
+    hashes = compute_db_hashes(target_db_dir)
+    print(f"=== Hoàn thành khởi tạo! Đã kiểm tra SHA-256 ({len(hashes)} databases). ===")
 
 
 if __name__ == "__main__":

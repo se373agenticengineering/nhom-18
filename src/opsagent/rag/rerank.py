@@ -35,5 +35,5 @@ class NoRerank:
 
 
 def get_reranker(name: str | None = None) -> Reranker:
-    name = name or os.getenv("RERANKER_MODEL") or DEFAULT_RERANKER
+    name = name or os.getenv("RERANKER_MODEL") or "none"
     return NoRerank() if name == "none" else CrossEncoderReranker(name)

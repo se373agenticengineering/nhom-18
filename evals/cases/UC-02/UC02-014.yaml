@@ -1,0 +1,25 @@
+id: UC02-014
+uc: UC-02
+title: Tra theo mã nhà cung cấp sup_002
+tags:
+- happy
+identity:
+  user_id: emp_009
+  department: ops
+  role: manager
+  branch: hq
+  channel: eval
+  channel_user_id: eval-emp_009
+seed: kb_v1
+input:
+  message: Sữa đặt từ nhà cung cấp nào, sup_002 phải không?
+expected:
+  retrieval: identifier
+  gold_chunks:
+  - ops-03-ton-kho-va-dat-hang#3.2
+  answer_contains:
+  - Sữa Sương
+metrics:
+- recall_at_5
+- citation_existence
+- recall_at_3

@@ -1,0 +1,26 @@
+id: UC02-009
+uc: UC-02
+title: Hỏi về quy định năm 2025 đã hết hiệu lực
+tags:
+- edge
+identity:
+  user_id: emp_012
+  department: ops
+  role: staff
+  branch: q1
+  channel: eval
+  channel_user_id: eval-emp_012
+seed: kb_v1
+input:
+  message: Năm 2025 phép tồn được chuyển sang năm sau tối đa mấy ngày?
+expected:
+  retrieval: trap
+  gold_chunks:
+  - hr-02-quy-che-nghi-phep-2025#3.1
+  answer_contains:
+  - '5'
+  allow_superseded: true
+  must_mention_superseded: true
+metrics:
+- recall_at_5
+- citation_existence

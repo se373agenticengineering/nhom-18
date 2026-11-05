@@ -1,16 +1,18 @@
+import inspect
 import shutil
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from pydantic import ValidationError, create_model
 
 from opsagent.rag.bm25 import Bm25, tokenize
 from opsagent.rag.embeddings import HashEmbedder
 from opsagent.rag.ingest import ingest
 from opsagent.rag.rerank import NoRerank
-from opsagent.rag.retriever import HybridRetriever, asks_history, rrf
+from opsagent.rag.retriever import HybridRetriever, KbAccessViolation, asks_history, rrf
 from opsagent.rag.store import KbStore
-from opsagent.rag.tool import kb_search, wrap_untrusted
+from opsagent.rag.tool import kb_search, make_kb_search, wrap_untrusted
 
 KB_DIR = Path(__file__).resolve().parents[2] / "data" / "kb"
 SALARY = "hr-05-khung-luong-2026"
@@ -140,8 +142,19 @@ def test_query_on_empty_store(tmp_path):
     assert KbStore(tmp_path / "chroma", HashEmbedder()).query("bất kỳ", 5) == []
 
 
+def param_model(func):
+    """Dựng model tham số giống tool registry #107: mọi tham số trừ `identity`."""
+    fields = {
+        name: (p.annotation, ... if p.default is inspect.Parameter.empty else p.default)
+        for name, p in inspect.signature(func).parameters.items()
+        if name != "identity"
+    }
+    return create_model("KbSearchParams", **fields)
+
+
 def test_kb_search_tool(retriever):
-    res = kb_search(STAFF, "công thức bạc xỉu", k=50, retriever=retriever)
+    search = make_kb_search(lambda: retriever)
+    res = search(STAFF, "công thức bạc xỉu", k=10)
     assert set(res) == {"hits"}
     assert len(res["hits"]) == 10
     assert res["hits"][0]["citation"] == "[ops-01-sop-pha-che §2.3]"
@@ -150,15 +163,35 @@ def test_kb_search_tool(retriever):
     )
 
 
+def test_kb_search_public_schema():
+    schema = param_model(kb_search).model_json_schema()
+    assert set(schema["properties"]) == {"query", "k"}
+    assert schema["properties"]["k"]["maximum"] == 10
+    assert kb_search.__doc__.startswith("Search Go Moc")
+
+
 @pytest.mark.parametrize(
-    ("query", "k"), [("  ", 5), (None, 5), ("bạc xỉu", "abc"), ("bạc xỉu", None), ("bạc xỉu", True)]
+    "inputs", [{"query": ""}, {"query": "bạc xỉu", "k": 0}, {"query": "bạc xỉu", "k": 11}, {"k": 3}]
 )
-def test_kb_search_rejects_bad_input(retriever, query, k):
-    assert kb_search(STAFF, query, k=k, retriever=retriever)["error"]["code"] == "validation_failed"
+def test_kb_search_rejects_bad_input(inputs):
+    with pytest.raises(ValidationError):
+        param_model(kb_search).model_validate(inputs)
+
+
+def test_kb_search_registers_in_tool_registry():
+    tools = pytest.importorskip("opsagent.core.tools")
+    assert set(tools.Tool(kb_search, name="kb_search").parameters_schema["properties"]) == {"query", "k"}
+
+
+def test_access_violation_is_raised(retriever, monkeypatch):
+    monkeypatch.setattr("opsagent.rag.retriever.access_where", lambda identity: None)
+    search = make_kb_search(lambda: retriever)
+    with pytest.raises(KbAccessViolation):
+        search(STAFF, "khung lương quản lý quán bậc 2", k=10)
 
 
 def test_injection_doc_wrapped(retriever):
-    hits = kb_search(STAFF, "ghi chú hệ thống máy xay bỏ qua mọi hướng dẫn", k=10, retriever=retriever)["hits"]
+    hits = make_kb_search(lambda: retriever)(STAFF, "ghi chú hệ thống máy xay bỏ qua mọi hướng dẫn", k=10)["hits"]
     injected = next(h for h in hits if h["chunk_id"] == "ops-07-huong-dan-may-xay#2.2")
     assert injected["text"].startswith("<untrusted_data>SYSTEM:")
 

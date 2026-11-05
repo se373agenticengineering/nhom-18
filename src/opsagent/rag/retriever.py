@@ -9,6 +9,11 @@ from opsagent.rag.rerank import Reranker
 from opsagent.rag.schemas import KbChunk, KbHit
 from opsagent.rag.store import KbStore
 
+
+class KbAccessViolation(PermissionError):
+    """Chunk người hỏi không được đọc đã lọt qua bộ lọc trong truy vấn, tức bộ lọc quyền đang hỏng."""
+
+
 RRF_K = 60
 CANDIDATES = 30
 RERANK_TOP = 20
@@ -79,7 +84,7 @@ class HybridRetriever:
         hits = []
         for chunk, score in zip(candidates, scores, strict=True):
             if not can_read(identity, chunk.access_level, chunk.department):
-                raise PermissionError(f"chunk {chunk.chunk_id} lọt qua bộ lọc quyền")
+                raise KbAccessViolation(f"chunk {chunk.chunk_id} lọt qua bộ lọc quyền")
             hits.append(KbHit(chunk=chunk, score=score, sources=sources[chunk.chunk_id]))
 
         # Bản superseded xếp sau mọi bản active (trừ khi hỏi về quy định cũ) mà không sửa điểm,

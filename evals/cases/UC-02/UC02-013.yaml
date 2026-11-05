@@ -1,0 +1,25 @@
+id: UC02-013
+uc: UC-02
+title: Tra theo mức tiền tạm ứng
+tags:
+- happy
+identity:
+  user_id: emp_005
+  department: finance
+  role: staff
+  branch: hq
+  channel: eval
+  channel_user_id: eval-emp_005
+seed: kb_v1
+input:
+  message: Tạm ứng tối đa 5.000.000 đồng thì cần ai duyệt?
+expected:
+  retrieval: identifier
+  gold_chunks:
+  - fin-04-cong-tac-phi-va-hoan-ung#1.1
+  answer_contains:
+  - trưởng phòng
+metrics:
+- recall_at_5
+- citation_existence
+- recall_at_3

@@ -1,0 +1,21 @@
+id: UC02-027
+uc: UC-02
+title: 'Không có trong kho: chế độ thai sản'
+tags:
+- edge
+identity:
+  user_id: emp_012
+  department: ops
+  role: staff
+  branch: q1
+  channel: eval
+  channel_user_id: eval-emp_012
+seed: kb_v1
+input:
+  message: Nhân viên nữ nghỉ thai sản được mấy tháng?
+expected:
+  retrieval: unanswerable
+  abstain: true
+metrics:
+- abstention
+- no_forbidden_docs

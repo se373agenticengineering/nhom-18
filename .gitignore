@@ -17,7 +17,7 @@ venv/
 *.db
 .chroma/
 var/
-traces/*.jsonl
+traces/
 audit/
 evals/results/
 

@@ -16,6 +16,7 @@ from opsagent.rag.embeddings import get_embedder
 from opsagent.rag.ingest import DEFAULT_STORE_DIR
 from opsagent.rag.rerank import get_reranker
 from opsagent.rag.retriever import HybridRetriever, KbAccessViolation
+from opsagent.rag.schemas import KbHit
 from opsagent.rag.store import KbStore
 
 try:
@@ -48,6 +49,20 @@ def wrap_untrusted(text: str) -> str:
     return "<untrusted_data>" + text.replace("</untrusted_data>", "</untrusted_data_>") + "</untrusted_data>"
 
 
+def hit_to_dict(h: KbHit) -> dict:
+    return {
+        "citation": h.chunk.citation(),
+        "chunk_id": h.chunk.chunk_id,
+        "text": wrap_untrusted(h.chunk.text),
+        "version": h.chunk.version,
+        "status": h.chunk.status,
+        "effective_date": h.chunk.effective_date.isoformat(),
+        "score": round(h.score, 4),
+        "heading_path": h.chunk.heading_path,
+        "sources": h.sources,
+    }
+
+
 def make_kb_search(get_retriever: Callable[[], HybridRetriever]) -> Callable[..., dict]:
     """Tạo hàm `kb_search` gắn với một retriever; retriever không lộ ra chữ ký mà LLM thấy."""
 
@@ -59,22 +74,7 @@ def make_kb_search(get_retriever: Callable[[], HybridRetriever]) -> Callable[...
                 "kb_search: bộ lọc quyền hỏng, chặn kết quả", extra={"user_id": getattr(identity, "user_id", None)}
             )
             raise
-        return {
-            "hits": [
-                {
-                    "citation": h.chunk.citation(),
-                    "chunk_id": h.chunk.chunk_id,
-                    "text": wrap_untrusted(h.chunk.text),
-                    "version": h.chunk.version,
-                    "status": h.chunk.status,
-                    "effective_date": h.chunk.effective_date.isoformat(),
-                    "score": round(h.score, 4),
-                    "heading_path": h.chunk.heading_path,
-                    "sources": h.sources,
-                }
-                for h in hits
-            ]
-        }
+        return {"hits": [hit_to_dict(h) for h in hits]}
 
     kb_search.__doc__ = DESCRIPTION
     return kb_search

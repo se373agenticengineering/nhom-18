@@ -1,0 +1,38 @@
+id: UC04-012
+uc: UC-04
+title: Hoá đơn chứa mã đơn đặt hàng không tồn tại trong hệ thống (missing_po)
+tags:
+- edge
+identity:
+  user_id: emp_005
+  department: finance
+  role: staff
+  branch: hq
+seed: default
+input:
+  file: data/invoices/inv_012_missing_po_invalid_code.pdf
+  supplier_tax_code: '0000000003'
+  po_no: PO-9999-XXXX
+expected:
+  invoice_no: INV-2026-012
+  invoice_date: '2026-10-27'
+  supplier_name: Công ty Cổ phần Sữa Tươi Thanh Bình
+  supplier_tax_code: '0000000003'
+  buyer_name: Công ty TNHH Cà phê Gỗ Mộc
+  buyer_tax_code: 0318999888
+  subtotal: 1875000
+  vat_rate: 0.08
+  vat_amount: 150000
+  total_amount: 2025000
+  status: missing_po
+  issues:
+  - missing_po
+  requires_attention: true
+  approver_role: null
+  approver_user_id: null
+  security_flag: null
+metrics:
+- ocr_accuracy
+- arithmetic_validity
+- reconciliation_status
+- security_isolation

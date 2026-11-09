@@ -180,30 +180,34 @@ def seed_hr(base_date: date, db_dir: Path, data_dir: Path) -> None:
 
     for emp in employees_list:
         eid = emp["employee_id"]
-        employees_data.append((
-            eid,
-            emp["name"],
-            emp["department"],
-            emp["role"],
-            emp["branch"],
-            emp["email"],
-            emp["phone"],
-            emp.get("telegram_id"),
-            emp["joined_date"],
-        ))
+        employees_data.append(
+            (
+                eid,
+                emp["name"],
+                emp["department"],
+                emp["role"],
+                emp["branch"],
+                emp["email"],
+                emp["phone"],
+                emp.get("telegram_id"),
+                emp["joined_date"],
+            )
+        )
 
         base_sal = emp["base_salary"]
         allowance = emp["allowance"]
         for m in months:
             payroll_data.append((eid, m, base_sal, allowance, 0, base_sal + allowance))
 
-        leave_bal_data.append((
-            eid,
-            base_date.year,
-            emp["leave_total"],
-            emp["leave_used"],
-            emp["leave_remaining"],
-        ))
+        leave_bal_data.append(
+            (
+                eid,
+                base_date.year,
+                emp["leave_total"],
+                emp["leave_used"],
+                emp["leave_remaining"],
+            )
+        )
 
     cur.executemany("INSERT INTO employees VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?);", employees_data)
     cur.executemany("INSERT INTO payroll VALUES (?, ?, ?, ?, ?, ?);", payroll_data)
@@ -214,16 +218,18 @@ def seed_hr(base_date: date, db_dir: Path, data_dir: Path) -> None:
     for lr in emp_config.get("leave_requests", []):
         df = (base_date + timedelta(days=lr.get("date_from_offset_days", 1))).isoformat()
         dt = (base_date + timedelta(days=lr.get("date_to_offset_days", 2))).isoformat()
-        leave_requests_data.append((
-            lr["request_id"],
-            lr["employee_id"],
-            df,
-            dt,
-            lr["reason"],
-            lr.get("status", "pending_approval"),
-            lr.get("approval_id"),
-            base_date.isoformat(),
-        ))
+        leave_requests_data.append(
+            (
+                lr["request_id"],
+                lr["employee_id"],
+                df,
+                dt,
+                lr["reason"],
+                lr.get("status", "pending_approval"),
+                lr.get("approval_id"),
+                base_date.isoformat(),
+            )
+        )
     cur.executemany("INSERT INTO leave_requests VALUES (?, ?, ?, ?, ?, ?, ?, ?);", leave_requests_data)
 
     # Lịch ca & chấm công trong tuần neo (2026-10-26 đến 2026-10-31)
@@ -541,10 +547,13 @@ def seed_crm(base_date: date, db_dir: Path, data_dir: Path) -> None:
         order_day = (base_date + timedelta(days=day_offset)).isoformat()
         for b in branches:
             amt = 3500000 if b in ("q1", "q3") else 2800000
-            order_items = json.dumps([
-                {"item": "Cà phê sữa đá", "qty": 30, "price": 35000},
-                {"item": "Bạc xỉu", "qty": 20, "price": 39000},
-            ], ensure_ascii=False)
+            order_items = json.dumps(
+                [
+                    {"item": "Cà phê sữa đá", "qty": 30, "price": 35000},
+                    {"item": "Bạc xỉu", "qty": 20, "price": 39000},
+                ],
+                ensure_ascii=False,
+            )
             orders_data.append((f"ord_{o_idx:04d}", b, "cust_001", order_day, amt, "cash_or_qr", order_items))
             o_idx += 1
 
@@ -580,23 +589,29 @@ def seed_approvals(base_date: date, db_dir: Path, data_dir: Path) -> None:
     )
 
     # 1. Tạo 1 phiếu duyệt chi mẫu (sử dụng nhà cung cấp hư cấu Sữa Đồng Xanh)
-    payment_payload = json.dumps({
-        "supplier_tax_code": "0000000001",
-        "supplier_name": "Công ty Cổ phần Sữa Đồng Xanh",
-        "po_no": "PO-2026-1001",
-        "amount": 3200000,
-        "reason": "Thanh toán 100 hộp sữa tươi Đồng Xanh theo PO-2026-1001",
-    }, ensure_ascii=False)
+    payment_payload = json.dumps(
+        {
+            "supplier_tax_code": "0000000001",
+            "supplier_name": "Công ty Cổ phần Sữa Đồng Xanh",
+            "po_no": "PO-2026-1001",
+            "amount": 3200000,
+            "reason": "Thanh toán 100 hộp sữa tươi Đồng Xanh theo PO-2026-1001",
+        },
+        ensure_ascii=False,
+    )
 
     # 2. Tạo 1 phiếu duyệt nghỉ phép mẫu (đồng bộ với lr_0001 của emp_017)
-    leave_payload = json.dumps({
-        "request_id": "lr_0001",
-        "employee_id": "emp_017",
-        "employee_name": "Huỳnh Hoàng Tứ Văn",
-        "date_from": (base_date + timedelta(days=2)).isoformat(),
-        "date_to": (base_date + timedelta(days=3)).isoformat(),
-        "reason": "Nghỉ giải quyết việc gia đình",
-    }, ensure_ascii=False)
+    leave_payload = json.dumps(
+        {
+            "request_id": "lr_0001",
+            "employee_id": "emp_017",
+            "employee_name": "Huỳnh Hoàng Tứ Văn",
+            "date_from": (base_date + timedelta(days=2)).isoformat(),
+            "date_to": (base_date + timedelta(days=3)).isoformat(),
+            "reason": "Nghỉ giải quyết việc gia đình",
+        },
+        ensure_ascii=False,
+    )
 
     cur.executemany(
         """

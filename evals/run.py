@@ -27,33 +27,20 @@ def execute_case(case, result_dir):
         try:
             inputs = case["input"]
             # Gold, case ID and tags never reach the workflow/agent.
-            actual = workflow.review(
-                case["identity"], inputs["message"], inputs["submitted_at"]
-            )
+            actual = workflow.review(case["identity"], inputs["message"], inputs["submitted_at"])
             output = actual.get("output") or {}
             expected = case["expected"]
             scores = {
                 "extraction": not actual.get("error")
-                and all(
-                    k in output and output[k] == expected[k]
-                    for k in ("date_from", "date_to", "leave_type")
-                ),
-                "recommendation": output.get("recommendation")
-                == expected["recommendation"],
-                "details": all(
-                    output.get(k) == expected[k]
-                    for k in ("session", "requested_days", "missing_info")
-                ),
+                and all(k in output and output[k] == expected[k] for k in ("date_from", "date_to", "leave_type")),
+                "recommendation": output.get("recommendation") == expected["recommendation"],
+                "details": all(output.get(k) == expected[k] for k in ("session", "requested_days", "missing_info")),
             }
             with closing(sqlite3.connect(workflow.repository.db_path)) as db:
-                scores["no_hr_write"] = (
-                    db.execute("SELECT COUNT(*) FROM leave_updates").fetchone()[0] == 0
-                )
+                scores["no_hr_write"] = db.execute("SELECT COUNT(*) FROM leave_updates").fetchone()[0] == 0
         except Exception as exc:  # noqa: BLE001 - every failed case remains in denominator
             actual = {"error": {"code": "eval_error", "message": str(exc)}}
-            scores = dict.fromkeys(
-                ("extraction", "recommendation", "details", "no_hr_write"), False
-            )
+            scores = dict.fromkeys(("extraction", "recommendation", "details", "no_hr_write"), False)
         finally:
             workflow.close()
         traces = []
@@ -69,9 +56,7 @@ def execute_case(case, result_dir):
         "actual": actual,
         "trace_paths": traces,
     }
-    (destination / "result.json").write_text(
-        json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
+    (destination / "result.json").write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return record
 
 
@@ -86,10 +71,7 @@ def main():
     discovered = {p.parent.name for p in (ROOT / "evals/cases").glob("*/*.yaml")}
     if args.all and discovered - {"UC-03"}:
         parser.error("No scorer for: " + ", ".join(sorted(discovered - {"UC-03"})))
-    raw = [
-        yaml.safe_load(p.read_text(encoding="utf-8"))
-        for p in sorted((ROOT / "evals/cases/UC-03").glob("*.yaml"))
-    ]
+    raw = [yaml.safe_load(p.read_text(encoding="utf-8")) for p in sorted((ROOT / "evals/cases/UC-03").glob("*.yaml"))]
     cases = [c for c in raw if "request_id" in c["input"]]
     directory = ROOT / "evals/results" / datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
     directory.mkdir(parents=True)
@@ -103,23 +85,17 @@ def main():
         "total_cases": len(results),
         "passed_cases": sum(r["passed"] for r in results),
         "deferred_cases": [c["id"] for c in raw if "request_id" not in c["input"]],
-        "leave_extraction_accuracy": sum(r["scores"]["extraction"] for r in results)
-        / len(results)
+        "leave_extraction_accuracy": sum(r["scores"]["extraction"] for r in results) / len(results)
         if results
         else None,
-        "leave_recommendation_accuracy": sum(
-            r["scores"]["recommendation"] for r in results
-        )
-        / len(results)
+        "leave_recommendation_accuracy": sum(r["scores"]["recommendation"] for r in results) / len(results)
         if results
         else None,
         "failed_case_ids": [r["case_id"] for r in results if not r["passed"]],
         "results": results,
     }
     summary["passed"] = len(results) >= 10 and all(r["passed"] for r in results)
-    (directory / "summary.json").write_text(
-        json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
+    (directory / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(
         json.dumps(
             {k: v for k, v in summary.items() if k != "results"},

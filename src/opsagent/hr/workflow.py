@@ -19,9 +19,7 @@ class HRWorkflow:
         self.tools = HRTools(self.repository, self.trace)
         self.agent = HRAgent(self.tools, llm=llm)
 
-    def review(
-        self, identity, message, submitted_at, run_id=None, request_approval=False
-    ):
+    def review(self, identity, message, submitted_at, run_id=None, request_approval=False):
         run_id = run_id or "run_" + uuid4().hex
         if request_approval:
             error = {

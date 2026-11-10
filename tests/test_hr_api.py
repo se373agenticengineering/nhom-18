@@ -75,12 +75,7 @@ def test_login_uses_server_identity_and_opaque_cookie(client):
 
 def test_invalid_login_and_client_supplied_role_are_rejected(client):
     assert client.post("/api/login", json={"code": "emp_011"}).status_code == 401
-    assert (
-        client.post(
-            "/api/login", json={"code": "nhanvien-012", "role": "director"}
-        ).status_code
-        == 422
-    )
+    assert client.post("/api/login", json={"code": "nhanvien-012", "role": "director"}).status_code == 422
     headers = login(client)
     assert (
         client.post(
@@ -113,12 +108,7 @@ def test_cookie_csrf_and_origin_protection(client):
         "X-CSRF-Token": response.json()["csrf_token"],
         "Origin": "http://testserver",
     }
-    assert (
-        client.post(
-            "/api/leave", headers=headers, json={"message": "hello"}
-        ).status_code
-        == 200
-    )
+    assert client.post("/api/leave", headers=headers, json={"message": "hello"}).status_code == 200
 
 
 def test_request_dates_and_invalid_decision_are_rejected(client):
@@ -165,6 +155,4 @@ def test_real_workflow_web_phase1_proposal_never_updates_hr(tmp_path):
         with application.state.workflow.repository.connect() as db:
             assert db.execute("SELECT COUNT(*) FROM leave_updates").fetchone()[0] == 0
         assert client.get("/api/approvals").status_code == 404
-        assert (
-            client.post("/api/attendance", headers=headers, json={}).status_code == 404
-        )
+        assert client.post("/api/attendance", headers=headers, json={}).status_code == 404

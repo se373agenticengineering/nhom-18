@@ -53,34 +53,20 @@ def test_phase1_proposal_calls_tools_and_skill_without_writing(workflow):
     assert result["approval_id"] is None
     assert count_updates(workflow) == 0
     traces = list((workflow.data_dir / "traces").glob(f"*/{result['run_id']}.jsonl"))
-    events = [
-        json.loads(line) for line in traces[0].read_text(encoding="utf-8").splitlines()
-    ]
+    events = [json.loads(line) for line in traces[0].read_text(encoding="utf-8").splitlines()]
     assert {"get_employee", "get_leave_balance", "get_shift_schedule"} <= {
         e["name"] for e in events if e["kind"] == "tool"
     }
-    assert any(
-        e["kind"] == "skill" and e["output"]["version"] == "1.0.0" for e in events
-    )
-    assert any(
-        e["name"] == "validate_output" and e["output"]["status"] == "PASS"
-        for e in events
-    )
+    assert any(e["kind"] == "skill" and e["output"]["version"] == "1.0.0" for e in events)
+    assert any(e["name"] == "validate_output" and e["output"]["status"] == "PASS" for e in events)
 
 
-CASES = [
-    yaml.safe_load(p.read_text(encoding="utf-8"))
-    for p in sorted((ROOT / "evals/cases/UC-03").glob("*.yaml"))
-]
+CASES = [yaml.safe_load(p.read_text(encoding="utf-8")) for p in sorted((ROOT / "evals/cases/UC-03").glob("*.yaml"))]
 
 
-@pytest.mark.parametrize(
-    "case", [c for c in CASES if "request_id" in c["input"]], ids=lambda c: c["id"]
-)
+@pytest.mark.parametrize("case", [c for c in CASES if "request_id" in c["input"]], ids=lambda c: c["id"])
 def test_all_authored_leave_cases_execute_agent(workflow, case):
-    result = workflow.review(
-        case["identity"], case["input"]["message"], case["input"]["submitted_at"]
-    )
+    result = workflow.review(case["identity"], case["input"]["message"], case["input"]["submitted_at"])
     assert result["error"] is None
     for key in [
         "date_from",
@@ -137,9 +123,7 @@ class FakeLLM:
     def generate(self, messages, temperature=0, response_format=None):
         assert "<untrusted_data>" in messages[1]["content"]
         self.calls += 1
-        return SimpleNamespace(
-            content=next(self.outputs), usage={"input_tokens": 10, "output_tokens": 5}
-        )
+        return SimpleNamespace(content=next(self.outputs), usage={"input_tokens": 10, "output_tokens": 5})
 
 
 def test_optional_llm_extraction_repairs_at_most_twice(workflow):
@@ -165,23 +149,17 @@ def test_provider_error_is_reported_without_secret_details(workflow):
         def generate(self, *args, **kwargs):
             raise RuntimeError("secret-token-provider-error")
 
-    failed = HRAgent(workflow.tools, llm=BrokenModel()).review(
-        STAFF, MESSAGE, SUBMITTED, "run_provider_error"
-    )
+    failed = HRAgent(workflow.tools, llm=BrokenModel()).review(STAFF, MESSAGE, SUBMITTED, "run_provider_error")
     assert failed["error"]["code"] == "tool_error"
     assert "secret" not in failed["error"]["message"]
     model = FakeLLM(["invalid"] * 3)
-    failed = HRAgent(workflow.tools, llm=model).review(
-        STAFF, MESSAGE, SUBMITTED, "run_llm_failed"
-    )
+    failed = HRAgent(workflow.tools, llm=model).review(STAFF, MESSAGE, SUBMITTED, "run_llm_failed")
     assert failed["error"]["code"] == "validation_failed"
     assert model.calls == 3
 
 
 def test_missing_weekday_schedule_needs_information_not_rejection(workflow):
-    result = workflow.review(
-        STAFF, "Em xin nghỉ phép năm ngày 16/11/2026.", SUBMITTED, request_approval=False
-    )
+    result = workflow.review(STAFF, "Em xin nghỉ phép năm ngày 16/11/2026.", SUBMITTED, request_approval=False)
     assert result["status"] == "done"
     assert result["output"]["recommendation"] == "needs_info"
     assert result["output"]["missing_info"] == ["shift_schedule"]

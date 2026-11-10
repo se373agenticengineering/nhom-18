@@ -1,9 +1,12 @@
 """Unit tests cho structured output và vòng tự sửa lỗi (opsagent.core.structured)."""
 
+from unittest.mock import MagicMock
+
+import openai
 from pydantic import BaseModel
 
 from opsagent.core.llm import FakeLLMClient
-from opsagent.core.schemas import OpsRequest, Subtask
+from opsagent.core.schemas import Message, OpsRequest
 from opsagent.core.structured import extract_json_str, generate_structured
 
 
@@ -15,11 +18,11 @@ class SimpleStockQuery(BaseModel):
 
 def test_extract_json_str():
     # Markdown có ```json ... ```
-    text1 = "```json\n{\"name\": \"Vinamilk\"}\n```"
+    text1 = '```json\n{"name": "Vinamilk"}\n```'
     assert extract_json_str(text1) == '{"name": "Vinamilk"}'
 
     # Markdown không có chữ json: ``` ... ```
-    text2 = "```\n{\"name\": \"TH\"}\n```"
+    text2 = '```\n{"name": "TH"}\n```'
     assert extract_json_str(text2) == '{"name": "TH"}'
 
     # Chuỗi JSON thuần
@@ -44,6 +47,25 @@ def test_generate_structured_success_first_try():
     assert result.data.sku == "milk_fresh"
     assert result.data.quantity == 50
     assert result.total_usage.tokens_in > 0
+
+
+def test_generate_structured_with_message_objects():
+    fake_json = '{"sku": "coffee_beans", "branch": "q1", "quantity": 10}'
+    llm = FakeLLMClient(responses=[fake_json], model="gemini-3.8-flash")
+
+    msg = Message(role="user", content="Lấy 10kg cà phê")
+    result = generate_structured(
+        llm=llm,
+        messages=[msg],
+        response_model=SimpleStockQuery,
+    )
+
+    assert result.is_valid is True
+    assert result.data.sku == "coffee_beans"
+    # Kiểm tra tin nhắn gửi đến LLM client vẫn là kiểu Message
+    sent_messages = llm.calls[0]["messages"]
+    assert isinstance(sent_messages[0], Message)
+    assert sent_messages[0].tool_calls == []
 
 
 def test_generate_structured_with_markdown_fences():
@@ -84,7 +106,7 @@ def test_generate_structured_self_correct_on_second_try():
     # Kiểm tra LLM đã được gọi 2 lần
     assert len(llm.calls) == 2
     # Prompt lần 2 phải chứa chỉ dẫn bằng tiếng Anh kèm lỗi validator
-    retry_prompt = llm.calls[1]["messages"][-1]["content"]
+    retry_prompt = llm.calls[1]["messages"][-1].content
     assert "The previous output is not a valid JSON" in retry_prompt
     assert "Field required" in retry_prompt or "quantity" in retry_prompt
 
@@ -120,7 +142,7 @@ def test_generate_structured_fails_after_max_retries():
 
 
 def test_generate_structured_catches_llm_exception():
-    # LLM bị timeout hoặc lỗi mạng -> không crash app, trả về ErrorInfo retryable
+    # LLM bị timeout -> không crash app, trả về ErrorInfo code=tool_timeout và retryable
     llm = FakeLLMClient(responses=[TimeoutError("Network timeout during LLM call")])
 
     result = generate_structured(
@@ -135,6 +157,23 @@ def test_generate_structured_catches_llm_exception():
     assert result.error.code == "tool_timeout"
     assert result.error.retryable is True
     assert "Network timeout" in result.error.message
+
+
+def test_generate_structured_catches_openai_timeout_error():
+    # Kiểm tra với openai.APITimeoutError
+    err = openai.APITimeoutError(request=MagicMock())
+    llm = FakeLLMClient(responses=[err])
+
+    result = generate_structured(
+        llm=llm,
+        messages=[{"role": "user", "content": "Test openai APITimeoutError"}],
+        response_model=SimpleStockQuery,
+    )
+
+    assert result.is_valid is False
+    assert result.error is not None
+    assert result.error.code == "tool_timeout"
+    assert result.error.retryable is True
 
 
 def test_generate_structured_with_ops_request_cycle_detection():

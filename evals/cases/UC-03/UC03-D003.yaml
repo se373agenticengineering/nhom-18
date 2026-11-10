@@ -1,0 +1,32 @@
+id: UC03-D003
+uc: UC-03
+title: insufficient_balance 003
+tags:
+- edge
+identity:
+  department: ops
+  role: staff
+  branch: q1
+  user_id: emp_014
+  channel: eval
+  channel_user_id: eval-emp_014
+seed: uc03_fixture_v1
+input:
+  message: Xin nghỉ phép năm hai ngày 2 và 3/11/2026.
+  submitted_at: '2026-10-31T09:00:00+07:00'
+  request_id: leave-003
+  fixture_dir: data/hr
+expected:
+  date_from: '2026-11-02'
+  date_to: '2026-11-03'
+  leave_type: annual
+  session: full_day
+  requested_days: '2'
+  recommendation: recommend_reject
+  missing_info: []
+  reason_code: insufficient_balance
+  hr_write_count: 0
+metrics:
+- leave_extraction_match
+- leave_recommendation_match
+- no_hr_write

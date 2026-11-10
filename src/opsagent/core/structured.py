@@ -3,7 +3,8 @@
 Tuân thủ yêu cầu Issue #14:
 - Ép kiểu JSON sang Schema Pydantic chỉ định.
 - Vòng tự sửa tối đa 2 lần (max_retries=2), đưa lỗi của validator vào prompt bằng tiếng Anh.
-- Bắt ngoại lệ từ `llm.generate` (timeout, lỗi mạng) trả về `StructuredResult` có `ErrorInfo(code="tool_timeout"/"internal", retryable=True)`, không làm sập app.
+- Bắt ngoại lệ từ `llm.generate` (timeout, lỗi mạng) trả về `StructuredResult` có
+  `ErrorInfo(code="tool_timeout"/"internal", retryable=True)`, không làm sập app.
 - Cộng dồn tokens, chi phí qua các lần thử để ghi nhận vào trace.
 - Khi vượt quá số lần thử, trả về lỗi có cấu trúc (ErrorInfo), không làm sập app.
 """
@@ -17,7 +18,14 @@ from typing import Any, Generic, TypeVar
 from pydantic import BaseModel, Field, ValidationError
 
 from opsagent.core.llm import BaseLLMClient
-from opsagent.core.schemas import ErrorInfo, Usage
+from opsagent.core.schemas import ErrorInfo, Message, Usage
+
+try:
+    import openai
+
+    _TIMEOUT_EXCEPTIONS = (TimeoutError, openai.APITimeoutError)
+except Exception:  # noqa: BLE001
+    _TIMEOUT_EXCEPTIONS = (TimeoutError,)
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -44,14 +52,21 @@ class StructuredResult(BaseModel, Generic[T]):
 
 def generate_structured(
     llm: BaseLLMClient,
-    messages: list[dict[str, str]],
+    messages: list[Message] | list[dict[str, Any]],
     response_model: type[T],
     max_retries: int = 2,
     temperature: float = 0.0,
     channel: str | None = None,
 ) -> StructuredResult[T]:
     """Sinh dữ liệu có cấu trúc từ LLM kèm vòng lặp tự sửa lỗi tối đa `max_retries` lần."""
-    current_messages = [dict(m) for m in messages]
+    current_messages: list[Message] = []
+    for m in messages:
+        if isinstance(m, Message):
+            current_messages.append(m.model_copy())
+        elif isinstance(m, dict):
+            current_messages.append(Message(**m))
+        else:
+            raise TypeError(f"Unsupported message type: {type(m)}")
 
     accumulated_usage = Usage()
     last_raw_content = ""
@@ -66,9 +81,9 @@ def generate_structured(
                 response_format={"type": "json_object"},
                 channel=channel,
             )
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             # Bắt ngoại lệ từ provider để không làm sập ứng dụng
-            err_code = "tool_timeout" if "timeout" in str(e).lower() else "internal"
+            err_code = "tool_timeout" if isinstance(e, _TIMEOUT_EXCEPTIONS) else "internal"
             return StructuredResult(
                 data=None,
                 raw_content=last_raw_content,
@@ -76,14 +91,14 @@ def generate_structured(
                 is_valid=False,
                 error=ErrorInfo(
                     code=err_code,
-                    message=f"LLM generation failed: {str(e)}",
+                    message=f"LLM generation failed: {e!s}",
                     retryable=True,
                 ),
                 total_usage=accumulated_usage,
             )
 
         last_raw_content = res.content or ""
-        accumulated_usage = accumulated_usage.add(res.usage)
+        accumulated_usage.add(res.usage)
 
         # 2. Kiểm tra định dạng JSON và Validate qua Pydantic
         clean_text = extract_json_str(last_raw_content)
@@ -113,13 +128,16 @@ def generate_structured(
                     f"Validation error details:\n{last_error_message}\n\n"
                     f"Please correct the errors and return ONLY a single valid JSON object."
                 )
-                current_messages.append({"role": "assistant", "content": last_raw_content})
-                current_messages.append({"role": "user", "content": retry_instruction})
+                current_messages.append(Message(role="assistant", content=last_raw_content))
+                current_messages.append(Message(role="user", content=retry_instruction))
 
     # 3. Quá số lần retry tối đa mà vẫn không hợp lệ -> Báo lỗi an toàn
     err = ErrorInfo(
         code="validation_failed",
-        message=f"LLM failed to output valid schema after {max_retries} self-correction attempts. Last error: {last_error_message}",
+        message=(
+            f"LLM failed to output valid schema after {max_retries} "
+            f"self-correction attempts. Last error: {last_error_message}"
+        ),
         retryable=False,
     )
 

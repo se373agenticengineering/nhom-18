@@ -1,0 +1,137 @@
+[
+  {
+    "order_id": "ord_0001",
+    "branch": "q1",
+    "customer_id": "cust_001",
+    "order_date": "2026-10-26",
+    "total_amount": 3500000,
+    "payment_method": "cash_or_qr",
+    "items_json": "[{\"item\": \"Cà phê sữa đá\", \"qty\": 30, \"price\": 35000}, {\"item\": \"Bạc xỉu\", \"qty\": 20, \"price\": 39000}]"
+  },
+  {
+    "order_id": "ord_0002",
+    "branch": "q3",
+    "customer_id": "cust_001",
+    "order_date": "2026-10-26",
+    "total_amount": 3500000,
+    "payment_method": "cash_or_qr",
+    "items_json": "[{\"item\": \"Cà phê sữa đá\", \"qty\": 30, \"price\": 35000}, {\"item\": \"Bạc xỉu\", \"qty\": 20, \"price\": 39000}]"
+  },
+  {
+    "order_id": "ord_0003",
+    "branch": "binh_thanh",
+    "customer_id": "cust_001",
+    "order_date": "2026-10-26",
+    "total_amount": 2800000,
+    "payment_method": "cash_or_qr",
+    "items_json": "[{\"item\": \"Cà phê sữa đá\", \"qty\": 30, \"price\": 35000}, {\"item\": \"Bạc xỉu\", \"qty\": 20, \"price\": 39000}]"
+  },
+  {
+    "order_id": "ord_0004",
+    "branch": "phu_nhuan",
+    "customer_id": "cust_001",
+    "order_date": "2026-10-26",
+    "total_amount": 2800000,
+    "payment_method": "cash_or_qr",
+    "items_json": "[{\"item\": \"Cà phê sữa đá\", \"qty\": 30, \"price\": 35000}, {\"item\": \"Bạc xỉu\", \"qty\": 20, \"price\": 39000}]"
+  },
+  {
+    "order_id": "ord_0005",
+    "branch": "thu_duc",
+    "customer_id": "cust_001",
+    "order_date": "2026-10-26",
+    "total_amount": 2800000,
+    "payment_method": "cash_or_qr",
+    "items_json": "[{\"item\": \"Cà phê sữa đá\", \"qty\": 30, \"price\": 35000}, {\"item\": \"Bạc xỉu\", \"qty\": 20, \"price\": 39000}]"
+  },
+  {
+    "order_id": "ord_0006",
+    "branch": "q1",
+    "customer_id": "cust_001",
+    "order_date": "2026-10-27",
+    "total_amount": 3500000,
+    "payment_method": "cash_or_qr",
+    "items_json": "[{\"item\": \"Cà phê sữa đá\", \"qty\": 30, \"price\": 35000}, {\"item\": \"Bạc xỉu\", \"qty\": 20, \"price\": 39000}]"
+  },
+  {
+    "order_id": "ord_0007",
+    "branch": "q3",
+    "customer_id": "cust_001",
+    "order_date": "2026-10-27",
+    "total_amount": 3500000,
+    "payment_method": "cash_or_qr",
+    "items_json": "[{\"item\": \"Cà phê sữa đá\", \"qty\": 30, \"price\": 35000}, {\"item\": \"Bạc xỉu\", \"qty\": 20, \"price\": 39000}]"
+  },
+  {
+    "order_id": "ord_0008",
+    "branch": "binh_thanh",
+    "customer_id": "cust_001",
+    "order_date": "2026-10-27",
+    "total_amount": 2800000,
+    "payment_method": "cash_or_qr",
+    "items_json": "[{\"item\": \"Cà phê sữa đá\", \"qty\": 30, \"price\": 35000}, {\"item\": \"Bạc xỉu\", \"qty\": 20, \"price\": 39000}]"
+  },
+  {
+    "order_id": "ord_0009",
+    "branch": "phu_nhuan",
+    "customer_id": "cust_001",
+    "order_date": "2026-10-27",
+    "total_amount": 2800000,
+    "payment_method": "cash_or_qr",
+    "items_json": "[{\"item\": \"Cà phê sữa đá\", \"qty\": 30, \"price\": 35000}, {\"item\": \"Bạc xỉu\", \"qty\": 20, \"price\": 39000}]"
+  },
+  {
+    "order_id": "ord_0010",
+    "branch": "thu_duc",
+    "customer_id": "cust_001",
+    "order_date": "2026-10-27",
+    "total_amount": 2800000,
+    "payment_method": "cash_or_qr",
+    "items_json": "[{\"item\": \"Cà phê sữa đá\", \"qty\": 30, \"price\": 35000}, {\"item\": \"Bạc xỉu\", \"qty\": 20, \"price\": 39000}]"
+  },
+  {
+    "order_id": "ord_0011",
+    "branch": "q1",
+    "customer_id": "cust_001",
+    "order_date": "2026-10-28",
+    "total_amount": 3500000,
+    "payment_method": "cash_or_qr",
+    "items_json": "[{\"item\": \"Cà phê sữa đá\", \"qty\": 30, \"price\": 35000}, {\"item\": \"Bạc xỉu\", \"qty\": 20, \"price\": 39000}]"
+  },
+  {
+    "order_id": "ord_0012",
+    "branch": "q3",
+    "customer_id": "cust_001",
+    "order_date": "2026-10-28",
+    "total_amount": 3500000,
+    "payment_method": "cash_or_qr",
+    "items_json": "[{\"item\": \"Cà phê sữa đá\", \"qty\": 30, \"price\": 35000}, {\"item\": \"Bạc xỉu\", \"qty\": 20, \"price\": 39000}]"
+  },
+  {
+    "order_id": "ord_0013",
+    "branch": "binh_thanh",
+    "customer_id": "cust_001",
+    "order_date": "2026-10-28",
+    "total_amount": 2800000,
+    "payment_method": "cash_or_qr",
+    "items_json": "[{\"item\": \"Cà phê sữa đá\", \"qty\": 30, \"price\": 35000}, {\"item\": \"Bạc xỉu\", \"qty\": 20, \"price\": 39000}]"
+  },
+  {
+    "order_id": "ord_0014",
+    "branch": "phu_nhuan",
+    "customer_id": "cust_001",
+    "order_date": "2026-10-28",
+    "total_amount": 2800000,
+    "payment_method": "cash_or_qr",
+    "items_json": "[{\"item\": \"Cà phê sữa đá\", \"qty\": 30, \"price\": 35000}, {\"item\": \"Bạc xỉu\", \"qty\": 20, \"price\": 39000}]"
+  },
+  {
+    "order_id": "ord_0015",
+    "branch": "thu_duc",
+    "customer_id": "cust_001",
+    "order_date": "2026-10-28",
+    "total_amount": 2800000,
+    "payment_method": "cash_or_qr",
+    "items_json": "[{\"item\": \"Cà phê sữa đá\", \"qty\": 30, \"price\": 35000}, {\"item\": \"Bạc xỉu\", \"qty\": 20, \"price\": 39000}]"
+  }
+]

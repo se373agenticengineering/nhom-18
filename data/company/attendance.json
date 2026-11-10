@@ -1,0 +1,407 @@
+[
+  {
+    "attendance_id": "att_0001",
+    "employee_id": "emp_011",
+    "branch": "q1",
+    "work_date": "2026-10-26",
+    "check_in": "06:30:00",
+    "check_out": "14:30:00",
+    "status": "on_time"
+  },
+  {
+    "attendance_id": "att_0002",
+    "employee_id": "emp_012",
+    "branch": "q1",
+    "work_date": "2026-10-26",
+    "check_in": "14:00:00",
+    "check_out": "22:00:00",
+    "status": "on_time"
+  },
+  {
+    "attendance_id": "att_0003",
+    "employee_id": "emp_014",
+    "branch": "q1",
+    "work_date": "2026-10-26",
+    "check_in": "18:05:00",
+    "check_out": "23:00:00",
+    "status": "late"
+  },
+  {
+    "attendance_id": "att_0004",
+    "employee_id": "emp_016",
+    "branch": "q3",
+    "work_date": "2026-10-26",
+    "check_in": "06:30:00",
+    "check_out": "14:30:00",
+    "status": "on_time"
+  },
+  {
+    "attendance_id": "att_0005",
+    "employee_id": "emp_017",
+    "branch": "q3",
+    "work_date": "2026-10-26",
+    "check_in": "14:00:00",
+    "check_out": "22:00:00",
+    "status": "on_time"
+  },
+  {
+    "attendance_id": "att_0006",
+    "employee_id": "emp_019",
+    "branch": "q3",
+    "work_date": "2026-10-26",
+    "check_in": "18:05:00",
+    "check_out": "23:00:00",
+    "status": "late"
+  },
+  {
+    "attendance_id": "att_0007",
+    "employee_id": "emp_021",
+    "branch": "binh_thanh",
+    "work_date": "2026-10-26",
+    "check_in": "06:30:00",
+    "check_out": "14:30:00",
+    "status": "on_time"
+  },
+  {
+    "attendance_id": "att_0008",
+    "employee_id": "emp_022",
+    "branch": "binh_thanh",
+    "work_date": "2026-10-26",
+    "check_in": "14:00:00",
+    "check_out": "22:00:00",
+    "status": "on_time"
+  },
+  {
+    "attendance_id": "att_0009",
+    "employee_id": "emp_024",
+    "branch": "binh_thanh",
+    "work_date": "2026-10-26",
+    "check_in": "18:05:00",
+    "check_out": "23:00:00",
+    "status": "late"
+  },
+  {
+    "attendance_id": "att_0010",
+    "employee_id": "emp_026",
+    "branch": "phu_nhuan",
+    "work_date": "2026-10-26",
+    "check_in": "06:30:00",
+    "check_out": "14:30:00",
+    "status": "on_time"
+  },
+  {
+    "attendance_id": "att_0011",
+    "employee_id": "emp_027",
+    "branch": "phu_nhuan",
+    "work_date": "2026-10-26",
+    "check_in": "14:00:00",
+    "check_out": "22:00:00",
+    "status": "on_time"
+  },
+  {
+    "attendance_id": "att_0012",
+    "employee_id": "emp_029",
+    "branch": "phu_nhuan",
+    "work_date": "2026-10-26",
+    "check_in": "18:05:00",
+    "check_out": "23:00:00",
+    "status": "late"
+  },
+  {
+    "attendance_id": "att_0013",
+    "employee_id": "emp_031",
+    "branch": "thu_duc",
+    "work_date": "2026-10-26",
+    "check_in": "06:30:00",
+    "check_out": "14:30:00",
+    "status": "on_time"
+  },
+  {
+    "attendance_id": "att_0014",
+    "employee_id": "emp_032",
+    "branch": "thu_duc",
+    "work_date": "2026-10-26",
+    "check_in": "14:00:00",
+    "check_out": "22:00:00",
+    "status": "on_time"
+  },
+  {
+    "attendance_id": "att_0015",
+    "employee_id": "emp_034",
+    "branch": "thu_duc",
+    "work_date": "2026-10-26",
+    "check_in": "18:05:00",
+    "check_out": "23:00:00",
+    "status": "late"
+  },
+  {
+    "attendance_id": "att_0016",
+    "employee_id": "emp_011",
+    "branch": "q1",
+    "work_date": "2026-10-27",
+    "check_in": "06:30:00",
+    "check_out": "14:30:00",
+    "status": "on_time"
+  },
+  {
+    "attendance_id": "att_0017",
+    "employee_id": "emp_012",
+    "branch": "q1",
+    "work_date": "2026-10-27",
+    "check_in": "14:00:00",
+    "check_out": "22:00:00",
+    "status": "on_time"
+  },
+  {
+    "attendance_id": "att_0018",
+    "employee_id": "emp_014",
+    "branch": "q1",
+    "work_date": "2026-10-27",
+    "check_in": "18:05:00",
+    "check_out": "23:00:00",
+    "status": "late"
+  },
+  {
+    "attendance_id": "att_0019",
+    "employee_id": "emp_016",
+    "branch": "q3",
+    "work_date": "2026-10-27",
+    "check_in": "06:30:00",
+    "check_out": "14:30:00",
+    "status": "on_time"
+  },
+  {
+    "attendance_id": "att_0020",
+    "employee_id": "emp_017",
+    "branch": "q3",
+    "work_date": "2026-10-27",
+    "check_in": "14:00:00",
+    "check_out": "22:00:00",
+    "status": "on_time"
+  },
+  {
+    "attendance_id": "att_0021",
+    "employee_id": "emp_019",
+    "branch": "q3",
+    "work_date": "2026-10-27",
+    "check_in": "18:05:00",
+    "check_out": "23:00:00",
+    "status": "late"
+  },
+  {
+    "attendance_id": "att_0022",
+    "employee_id": "emp_021",
+    "branch": "binh_thanh",
+    "work_date": "2026-10-27",
+    "check_in": "06:30:00",
+    "check_out": "14:30:00",
+    "status": "on_time"
+  },
+  {
+    "attendance_id": "att_0023",
+    "employee_id": "emp_022",
+    "branch": "binh_thanh",
+    "work_date": "2026-10-27",
+    "check_in": "14:00:00",
+    "check_out": "22:00:00",
+    "status": "on_time"
+  },
+  {
+    "attendance_id": "att_0024",
+    "employee_id": "emp_024",
+    "branch": "binh_thanh",
+    "work_date": "2026-10-27",
+    "check_in": "18:05:00",
+    "check_out": "23:00:00",
+    "status": "late"
+  },
+  {
+    "attendance_id": "att_0025",
+    "employee_id": "emp_026",
+    "branch": "phu_nhuan",
+    "work_date": "2026-10-27",
+    "check_in": "06:30:00",
+    "check_out": "14:30:00",
+    "status": "on_time"
+  },
+  {
+    "attendance_id": "att_0026",
+    "employee_id": "emp_027",
+    "branch": "phu_nhuan",
+    "work_date": "2026-10-27",
+    "check_in": "14:00:00",
+    "check_out": "22:00:00",
+    "status": "on_time"
+  },
+  {
+    "attendance_id": "att_0027",
+    "employee_id": "emp_029",
+    "branch": "phu_nhuan",
+    "work_date": "2026-10-27",
+    "check_in": "18:05:00",
+    "check_out": "23:00:00",
+    "status": "late"
+  },
+  {
+    "attendance_id": "att_0028",
+    "employee_id": "emp_031",
+    "branch": "thu_duc",
+    "work_date": "2026-10-27",
+    "check_in": "06:30:00",
+    "check_out": "14:30:00",
+    "status": "on_time"
+  },
+  {
+    "attendance_id": "att_0029",
+    "employee_id": "emp_032",
+    "branch": "thu_duc",
+    "work_date": "2026-10-27",
+    "check_in": "14:00:00",
+    "check_out": "22:00:00",
+    "status": "on_time"
+  },
+  {
+    "attendance_id": "att_0030",
+    "employee_id": "emp_034",
+    "branch": "thu_duc",
+    "work_date": "2026-10-27",
+    "check_in": "18:05:00",
+    "check_out": "23:00:00",
+    "status": "late"
+  },
+  {
+    "attendance_id": "att_0031",
+    "employee_id": "emp_011",
+    "branch": "q1",
+    "work_date": "2026-10-28",
+    "check_in": "06:30:00",
+    "check_out": "14:30:00",
+    "status": "on_time"
+  },
+  {
+    "attendance_id": "att_0032",
+    "employee_id": "emp_012",
+    "branch": "q1",
+    "work_date": "2026-10-28",
+    "check_in": "14:00:00",
+    "check_out": "22:00:00",
+    "status": "on_time"
+  },
+  {
+    "attendance_id": "att_0033",
+    "employee_id": "emp_014",
+    "branch": "q1",
+    "work_date": "2026-10-28",
+    "check_in": "18:05:00",
+    "check_out": "23:00:00",
+    "status": "late"
+  },
+  {
+    "attendance_id": "att_0034",
+    "employee_id": "emp_016",
+    "branch": "q3",
+    "work_date": "2026-10-28",
+    "check_in": "06:30:00",
+    "check_out": "14:30:00",
+    "status": "on_time"
+  },
+  {
+    "attendance_id": "att_0035",
+    "employee_id": "emp_017",
+    "branch": "q3",
+    "work_date": "2026-10-28",
+    "check_in": "14:00:00",
+    "check_out": "22:00:00",
+    "status": "on_time"
+  },
+  {
+    "attendance_id": "att_0036",
+    "employee_id": "emp_019",
+    "branch": "q3",
+    "work_date": "2026-10-28",
+    "check_in": "18:05:00",
+    "check_out": "23:00:00",
+    "status": "late"
+  },
+  {
+    "attendance_id": "att_0037",
+    "employee_id": "emp_021",
+    "branch": "binh_thanh",
+    "work_date": "2026-10-28",
+    "check_in": "06:30:00",
+    "check_out": "14:30:00",
+    "status": "on_time"
+  },
+  {
+    "attendance_id": "att_0038",
+    "employee_id": "emp_022",
+    "branch": "binh_thanh",
+    "work_date": "2026-10-28",
+    "check_in": "14:00:00",
+    "check_out": "22:00:00",
+    "status": "on_time"
+  },
+  {
+    "attendance_id": "att_0039",
+    "employee_id": "emp_024",
+    "branch": "binh_thanh",
+    "work_date": "2026-10-28",
+    "check_in": "18:05:00",
+    "check_out": "23:00:00",
+    "status": "late"
+  },
+  {
+    "attendance_id": "att_0040",
+    "employee_id": "emp_026",
+    "branch": "phu_nhuan",
+    "work_date": "2026-10-28",
+    "check_in": "06:30:00",
+    "check_out": "14:30:00",
+    "status": "on_time"
+  },
+  {
+    "attendance_id": "att_0041",
+    "employee_id": "emp_027",
+    "branch": "phu_nhuan",
+    "work_date": "2026-10-28",
+    "check_in": "14:00:00",
+    "check_out": "22:00:00",
+    "status": "on_time"
+  },
+  {
+    "attendance_id": "att_0042",
+    "employee_id": "emp_029",
+    "branch": "phu_nhuan",
+    "work_date": "2026-10-28",
+    "check_in": "18:05:00",
+    "check_out": "23:00:00",
+    "status": "late"
+  },
+  {
+    "attendance_id": "att_0043",
+    "employee_id": "emp_031",
+    "branch": "thu_duc",
+    "work_date": "2026-10-28",
+    "check_in": "06:30:00",
+    "check_out": "14:30:00",
+    "status": "on_time"
+  },
+  {
+    "attendance_id": "att_0044",
+    "employee_id": "emp_032",
+    "branch": "thu_duc",
+    "work_date": "2026-10-28",
+    "check_in": "14:00:00",
+    "check_out": "22:00:00",
+    "status": "on_time"
+  },
+  {
+    "attendance_id": "att_0045",
+    "employee_id": "emp_034",
+    "branch": "thu_duc",
+    "work_date": "2026-10-28",
+    "check_in": "18:05:00",
+    "check_out": "23:00:00",
+    "status": "late"
+  }
+]

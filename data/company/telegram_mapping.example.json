@@ -1,0 +1,6 @@
+{
+  "description": "Copy to telegram_mapping.local.json; replace placeholder with your local Telegram user ID. Never commit the local file.",
+  "mappings": {
+    "REPLACE_WITH_TELEGRAM_USER_ID": "emp_003"
+  }
+}

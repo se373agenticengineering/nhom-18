@@ -404,3 +404,25 @@ def test_attendance_missing_data_is_explicit_and_never_inferred_absence(workflow
     # an existing punch with null check_out; mark missing source, not misconduct.
     known = workflow.attendance(HR, "q1", "2026-11-09", "2026-11-09")
     assert "attendance:emp_012-2026-11-09-day" in known["output"]["incomplete_sources"]
+
+
+def test_attendance_normalizes_naive_and_utc_timestamps_to_ho_chi_minh(workflow):
+    with workflow.repository.connect() as db:
+        row = db.execute(
+            "SELECT payload, work_date, branch FROM attendance WHERE attendance_id='att-003'"
+        ).fetchone()
+        payload = json.loads(row[0])
+        work_date, branch = row[1], row[2]
+        # Convert +07:00 check_in to naive local timestamp
+        payload["check_in"] = payload["check_in"].replace("+07:00", "")
+        db.execute(
+            "UPDATE attendance SET payload=? WHERE attendance_id='att-003'",
+            (json.dumps(payload),),
+        )
+        db.commit()
+    result = workflow.attendance(HR, branch, work_date, work_date)
+    assert result["error"] is None
+    att003 = [
+        a for a in result["output"]["anomalies"] if a["attendance_id"] == "att-003"
+    ]
+    assert len(att003) == 1 and att003[0]["type"] == "late"

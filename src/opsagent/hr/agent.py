@@ -43,6 +43,16 @@ def _identity(value):
     return value.model_dump() if hasattr(value, "model_dump") else dict(value)
 
 
+VN_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
+
+
+def _parse_vn_dt(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    dt = datetime.fromisoformat(value)
+    return dt.replace(tzinfo=VN_TZ) if dt.tzinfo is None else dt.astimezone(VN_TZ)
+
+
 class ToolFailure(Exception):
     def __init__(self, error):
         self.error = error
@@ -470,7 +480,7 @@ class HRAgent:
             )
             self._event(run_id, "node", "read_attendance_schedule", identity)
             by_shift = {s["shift_id"]: s for s in shifts["shifts"]}
-            observed = datetime.fromisoformat(source["observed_at"])
+            observed = _parse_vn_dt(source["observed_at"])
             policy = self.repository.policy
             anomalies = []
             incomplete = []
@@ -507,19 +517,10 @@ class HRAgent:
                     incomplete.append(record["shift_id"])
                     continue
                 start, end = (
-                    datetime.fromisoformat(shift[key])
-                    for key in ["starts_at", "ends_at"]
+                    _parse_vn_dt(shift[key]) for key in ["starts_at", "ends_at"]
                 )
-                check_in = (
-                    datetime.fromisoformat(record["check_in"])
-                    if record["check_in"]
-                    else None
-                )
-                check_out = (
-                    datetime.fromisoformat(record["check_out"])
-                    if record["check_out"]
-                    else None
-                )
+                check_in = _parse_vn_dt(record["check_in"])
+                check_out = _parse_vn_dt(record["check_out"])
                 types = []
                 if (
                     check_in

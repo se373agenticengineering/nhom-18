@@ -13,9 +13,7 @@ from .schemas import HRFailure, Identity
 
 
 def canonical(value):
-    return json.dumps(
-        value, sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str
-    )
+    return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str)
 
 
 def digest(value):
@@ -56,16 +54,40 @@ class HRRepository:
             db.executescript("""
             CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS employees (employee_id TEXT PRIMARY KEY, payload TEXT NOT NULL);
-            CREATE TABLE IF NOT EXISTS balances (employee_id TEXT, year INTEGER, annual_days TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1, PRIMARY KEY(employee_id,year));
-            CREATE TABLE IF NOT EXISTS shifts (shift_id TEXT PRIMARY KEY, employee_id TEXT, branch TEXT, work_date TEXT, payload TEXT NOT NULL);
-            CREATE TABLE IF NOT EXISTS attendance (attendance_id TEXT PRIMARY KEY, employee_id TEXT, branch TEXT, work_date TEXT, payload TEXT NOT NULL);
-            CREATE TABLE IF NOT EXISTS approvals (approval_id TEXT PRIMARY KEY, run_id TEXT NOT NULL UNIQUE, requested_by TEXT NOT NULL, approver_user_id TEXT NOT NULL, status TEXT NOT NULL, payload TEXT NOT NULL, payload_hash TEXT NOT NULL, created_at TEXT NOT NULL, decided_at TEXT, decision_note TEXT, expires_at TEXT NOT NULL);
-            CREATE TABLE IF NOT EXISTS leave_updates (record_id TEXT PRIMARY KEY, approval_id TEXT NOT NULL UNIQUE, request_id TEXT NOT NULL UNIQUE, employee_id TEXT NOT NULL, applied_at TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS balances (employee_id TEXT,
+                year INTEGER,
+                annual_days TEXT NOT NULL,
+                version INTEGER NOT NULL DEFAULT 1,
+                PRIMARY KEY(employee_id,year));
+            CREATE TABLE IF NOT EXISTS shifts (shift_id TEXT PRIMARY KEY,
+                employee_id TEXT,
+                branch TEXT,
+                work_date TEXT,
+                payload TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS attendance (attendance_id TEXT PRIMARY KEY,
+                employee_id TEXT,
+                branch TEXT,
+                work_date TEXT,
+                payload TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS approvals (approval_id TEXT PRIMARY KEY,
+                run_id TEXT NOT NULL UNIQUE,
+                requested_by TEXT NOT NULL,
+                approver_user_id TEXT NOT NULL,
+                status TEXT NOT NULL,
+                payload TEXT NOT NULL,
+                payload_hash TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                decided_at TEXT,
+                decision_note TEXT,
+                expires_at TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS leave_updates (record_id TEXT PRIMARY KEY,
+                approval_id TEXT NOT NULL UNIQUE,
+                request_id TEXT NOT NULL UNIQUE,
+                employee_id TEXT NOT NULL,
+                applied_at TEXT NOT NULL);
             """)
             db.execute("BEGIN IMMEDIATE")
-            if db.execute(
-                "SELECT value FROM metadata WHERE key='initialized'"
-            ).fetchone():
+            if db.execute("SELECT value FROM metadata WHERE key='initialized'").fetchone():
                 return
 
             def load(name):
@@ -121,9 +143,7 @@ class HRRepository:
 
     def employee(self, employee_id):
         with self.connect() as db:
-            row = db.execute(
-                "SELECT payload FROM employees WHERE employee_id=?", (employee_id,)
-            ).fetchone()
+            row = db.execute("SELECT payload FROM employees WHERE employee_id=?", (employee_id,)).fetchone()
         if row is None:
             raise HRFailure("not_found", "Employee not found")
         result = json.loads(row[0])
@@ -135,19 +155,13 @@ class HRRepository:
             employee = self.employee(who["user_id"])
         except HRFailure as exc:
             raise HRFailure("policy_denied", "Unknown trusted identity") from exc
-        if employee["status"] != "active" or any(
-            who[k] != employee[k] for k in ["department", "role", "branch"]
-        ):
-            raise HRFailure(
-                "policy_denied", "Identity does not match the trusted employee record"
-            )
+        if employee["status"] != "active" or any(who[k] != employee[k] for k in ["department", "role", "branch"]):
+            raise HRFailure("policy_denied", "Identity does not match the trusted employee record")
         return who
 
     @staticmethod
     def hr_admin(who):
-        return who["role"] == "director" or (
-            who["department"] == "hr" and who["role"] == "manager"
-        )
+        return who["role"] == "director" or (who["department"] == "hr" and who["role"] == "manager")
 
     def authorize_employee(self, identity, employee_id):
         who = self.verify_identity(identity)
@@ -155,9 +169,7 @@ class HRRepository:
         if (
             who["user_id"] != employee_id
             and not self.hr_admin(who)
-            and not (
-                who["role"] == "manager" and target.get("manager_id") == who["user_id"]
-            )
+            and not (who["role"] == "manager" and target.get("manager_id") == who["user_id"])
         ):
             raise HRFailure("policy_denied", "Employee scope denied")
         return who
@@ -189,17 +201,13 @@ class HRRepository:
 
     def shifts(self, branch, date_from, date_to, employee_id=None):
         self.validate_dates(date_from, date_to)
-        query = (
-            "SELECT payload FROM shifts WHERE branch=? AND work_date BETWEEN ? AND ?"
-        )
+        query = "SELECT payload FROM shifts WHERE branch=? AND work_date BETWEEN ? AND ?"
         args = [branch, date_from, date_to]
         if employee_id:
             query += " AND employee_id=?"
             args.append(employee_id)
         with self.connect() as db:
-            rows = db.execute(
-                query + " ORDER BY work_date,employee_id", args
-            ).fetchall()
+            rows = db.execute(query + " ORDER BY work_date,employee_id", args).fetchall()
         return [json.loads(r[0]) for r in rows]
 
     def attendance(self, branch, date_from, date_to, employee_id=None):
@@ -210,29 +218,19 @@ class HRRepository:
             query += " AND employee_id=?"
             args.append(employee_id)
         with self.connect() as db:
-            rows = db.execute(
-                query + " ORDER BY work_date,employee_id", args
-            ).fetchall()
-            observed = json.loads(
-                db.execute(
-                    "SELECT value FROM metadata WHERE key='observed_at'"
-                ).fetchone()[0]
-            )
+            rows = db.execute(query + " ORDER BY work_date,employee_id", args).fetchall()
+            observed = json.loads(db.execute("SELECT value FROM metadata WHERE key='observed_at'").fetchone()[0])
         return {"observed_at": observed, "records": [json.loads(r[0]) for r in rows]}
 
     def context_version(self, employee_id, date_from, date_to):
         employee = self.employee(employee_id)
         start, end = date.fromisoformat(date_from), date.fromisoformat(date_to)
-        balances = [
-            self.balances(employee_id, year) for year in range(start.year, end.year + 1)
-        ]
+        balances = [self.balances(employee_id, year) for year in range(start.year, end.year + 1)]
         return digest(
             {
                 "employee": employee,
                 "balances": balances,
-                "shifts": self.shifts(
-                    employee["branch"], date_from, date_to, employee_id
-                ),
+                "shifts": self.shifts(employee["branch"], date_from, date_to, employee_id),
                 "policy": self.policy,
             }
         )
@@ -249,17 +247,13 @@ class HRRepository:
 
     def get_approval(self, approval_id):
         with self.connect() as db:
-            row = db.execute(
-                "SELECT * FROM approvals WHERE approval_id=?", (approval_id,)
-            ).fetchone()
+            row = db.execute("SELECT * FROM approvals WHERE approval_id=?", (approval_id,)).fetchone()
         return self.approval_row(row)
 
     def create_approval(self, run_id, identity, decision):
         who = self.authorize_employee(identity, decision["employee_id"])
         if who["user_id"] != decision["employee_id"]:
-            raise HRFailure(
-                "policy_denied", "Only the employee may submit their own leave request"
-            )
+            raise HRFailure("policy_denied", "Only the employee may submit their own leave request")
         if decision["recommendation"] == "needs_info":
             raise HRFailure(
                 "validation_failed",
@@ -270,28 +264,17 @@ class HRRepository:
             raise HRFailure("not_found", "No direct manager configured")
         self.employee(manager)
         payload = dict(decision)
-        payload["context_version"] = payload.get(
-            "context_version"
-        ) or self.context_version(
+        payload["context_version"] = payload.get("context_version") or self.context_version(
             who["user_id"], payload["date_from"], payload["date_to"]
         )
         now = datetime.now(UTC)
         ttl_hours = self.policy.get("approval_ttl_hours")
-        if (
-            isinstance(ttl_hours, bool)
-            or not isinstance(ttl_hours, int)
-            or ttl_hours <= 0
-        ):
+        if isinstance(ttl_hours, bool) or not isinstance(ttl_hours, int) or ttl_hours <= 0:
             raise HRFailure("validation_failed", "Approval lifetime is not configured")
         with self.connect() as db:
-            existing = db.execute(
-                "SELECT * FROM approvals WHERE run_id=?", (run_id,)
-            ).fetchone()
+            existing = db.execute("SELECT * FROM approvals WHERE run_id=?", (run_id,)).fetchone()
             if existing:
-                if (
-                    existing["payload_hash"] != digest(payload)
-                    or existing["requested_by"] != who["user_id"]
-                ):
+                if existing["payload_hash"] != digest(payload) or existing["requested_by"] != who["user_id"]:
                     raise HRFailure(
                         "validation_failed",
                         "Run already has a different approval payload",
@@ -331,29 +314,18 @@ class HRRepository:
             raise HRFailure("validation_failed", "Unsupported approval decision")
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            row = db.execute(
-                "SELECT * FROM approvals WHERE approval_id=?", (approval_id,)
-            ).fetchone()
+            row = db.execute("SELECT * FROM approvals WHERE approval_id=?", (approval_id,)).fetchone()
             approval = self.approval_row(row)
             if approval["approver_user_id"] != who["user_id"]:
-                raise HRFailure(
-                    "policy_denied", "Only the designated direct manager can decide"
-                )
-            if (
-                self.employee(approval["requested_by"]).get("manager_id")
-                != who["user_id"]
-            ):
-                raise HRFailure(
-                    "policy_denied", "The designated manager is no longer responsible"
-                )
+                raise HRFailure("policy_denied", "Only the designated direct manager can decide")
+            if self.employee(approval["requested_by"]).get("manager_id") != who["user_id"]:
+                raise HRFailure("policy_denied", "The designated manager is no longer responsible")
             if approval["payload_hash"] != digest(approval["payload"]):
                 raise HRFailure("validation_failed", "Approval payload was changed")
             if approval["status"] != "pending_approval":
                 if approval["status"] == decision:
                     return approval
-                raise HRFailure(
-                    "validation_failed", "Approval has already been decided"
-                )
+                raise HRFailure("validation_failed", "Approval has already been decided")
             if datetime.fromisoformat(approval["expires_at"]) < datetime.now(UTC):
                 db.execute(
                     "UPDATE approvals SET status='expired',decided_at=? WHERE approval_id=?",
@@ -374,9 +346,7 @@ class HRRepository:
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
             approval = self.approval_row(
-                db.execute(
-                    "SELECT * FROM approvals WHERE approval_id=?", (approval_id,)
-                ).fetchone()
+                db.execute("SELECT * FROM approvals WHERE approval_id=?", (approval_id,)).fetchone()
             )
             payload = approval["payload"]
             if who["user_id"] not in {
@@ -385,14 +355,10 @@ class HRRepository:
             }:
                 raise HRFailure("policy_denied", "Leave update scope denied")
             if approval["status"] != "approved":
-                raise HRFailure(
-                    "policy_denied", "A manager must approve before any HR update"
-                )
+                raise HRFailure("policy_denied", "A manager must approve before any HR update")
             if approval["payload_hash"] != digest(payload):
                 raise HRFailure("validation_failed", "Approval payload was changed")
-            existing = db.execute(
-                "SELECT * FROM leave_updates WHERE approval_id=?", (approval_id,)
-            ).fetchone()
+            existing = db.execute("SELECT * FROM leave_updates WHERE approval_id=?", (approval_id,)).fetchone()
             if existing:
                 return {
                     "request_id": payload["request_id"],
@@ -401,10 +367,7 @@ class HRRepository:
                     "already_applied": True,
                     "record_id": existing["record_id"],
                 }
-            if (
-                self.employee(approval["requested_by"]).get("manager_id")
-                != approval["approver_user_id"]
-            ):
+            if self.employee(approval["requested_by"]).get("manager_id") != approval["approver_user_id"]:
                 raise HRFailure(
                     "policy_denied",
                     "Manager assignment changed; request approval again",
@@ -467,9 +430,7 @@ class HRRepository:
                     ),
                 )
             except sqlite3.IntegrityError as exc:
-                raise HRFailure(
-                    "validation_failed", "This leave request was already applied"
-                ) from exc
+                raise HRFailure("validation_failed", "This leave request was already applied") from exc
         return {
             "request_id": payload["request_id"],
             "approval_id": approval_id,

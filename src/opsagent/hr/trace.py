@@ -60,10 +60,7 @@ def audit_file_lock(path, timeout=10.0):
 
 def sanitized(value):
     if isinstance(value, dict):
-        return {
-            k: "[redacted]" if k in SENSITIVE else sanitized(v)
-            for k, v in value.items()
-        }
+        return {k: "[redacted]" if k in SENSITIVE else sanitized(v) for k, v in value.items()}
     if isinstance(value, (tuple, list)):
         return [sanitized(v) for v in value]
     return value
@@ -75,22 +72,14 @@ class Trace:
         self.root_dir.mkdir(parents=True, exist_ok=True)
         self._lock = AUDIT_LOCK
 
-    def event(
-        self, run_id, kind, name, identity=None, input=None, output=None, **extra
-    ):
+    def event(self, run_id, kind, name, identity=None, input=None, output=None, **extra):
         if (
             not isinstance(run_id, str)
             or not run_id
-            or any(
-                c
-                not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-"
-                for c in run_id
-            )
+            or any(c not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-" for c in run_id)
         ):
             raise ValueError("Invalid run id")
-        who = (
-            identity.model_dump() if hasattr(identity, "model_dump") else identity or {}
-        )
+        who = identity.model_dump() if hasattr(identity, "model_dump") else identity or {}
         now = datetime.now(UTC)
         record = {
             "ts": now.isoformat(),
@@ -115,9 +104,7 @@ class Trace:
         return str(path)
 
     def audit(self, run_id, identity, tool, decision, reason="", **extra):
-        who = (
-            identity.model_dump() if hasattr(identity, "model_dump") else identity or {}
-        )
+        who = identity.model_dump() if hasattr(identity, "model_dump") else identity or {}
         path = self.root_dir / "audit.jsonl"
         with self._lock, audit_file_lock(self.root_dir / "audit.lock"):
             previous = "0" * 64

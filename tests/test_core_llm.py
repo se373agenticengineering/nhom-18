@@ -113,9 +113,7 @@ def test_fake_llm_client_tool_calls():
     # Test FakeLLMClient trả về kịch bản tool_calls
     tc_data = {
         "content": None,
-        "tool_calls": [
-            {"id": "call_123", "name": "get_stock", "args": {"sku": "coffee_bean"}}
-        ],
+        "tool_calls": [{"id": "call_123", "name": "get_stock", "args": {"sku": "coffee_bean"}}],
     }
     client = FakeLLMClient(responses=[tc_data])
 
@@ -196,9 +194,7 @@ def test_openai_client_filters_empty_tool_calls():
         client = OpenAILLMClient(provider="local", api_key="test-key")
 
         # Dict có tool_calls rỗng phải được filter bỏ
-        client.generate(
-            messages=[{"role": "user", "content": "hi", "tool_calls": []}]
-        )
+        client.generate(messages=[{"role": "user", "content": "hi", "tool_calls": []}])
         call_kwargs = mock_client.chat.completions.create.call_args.kwargs
         sent_msg = call_kwargs["messages"][0]
         assert "tool_calls" not in sent_msg

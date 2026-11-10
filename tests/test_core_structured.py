@@ -18,11 +18,11 @@ class SimpleStockQuery(BaseModel):
 
 def test_extract_json_str():
     # Markdown có ```json ... ```
-    text1 = "```json\n{\"name\": \"Vinamilk\"}\n```"
+    text1 = '```json\n{"name": "Vinamilk"}\n```'
     assert extract_json_str(text1) == '{"name": "Vinamilk"}'
 
     # Markdown không có chữ json: ``` ... ```
-    text2 = "```\n{\"name\": \"TH\"}\n```"
+    text2 = '```\n{"name": "TH"}\n```'
     assert extract_json_str(text2) == '{"name": "TH"}'
 
     # Chuỗi JSON thuần

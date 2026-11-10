@@ -38,8 +38,17 @@ def test_run_id_khong_ton_tai(tmp_path):
 def test_verify_audit_phat_hien_sua_tay(tmp_path):
     p = tmp_path / "audit.jsonl"
     for i in range(3):
-        audit.append(run_id="r", user_id="u", agent="a", tool="t", resource="x",
-                     action="read", decision="allow", reason=f"l{i}", path=p)
+        audit.append(
+            run_id="r",
+            user_id="u",
+            agent="a",
+            tool="t",
+            resource="x",
+            action="read",
+            decision="allow",
+            reason=f"l{i}",
+            path=p,
+        )
     assert run("--verify-audit", "--audit", str(p)).returncode == 0
 
     lines = p.read_text(encoding="utf-8").splitlines()

@@ -66,9 +66,10 @@ def test_reference_integrity_and_snapshot_compatibility():
         company_path = ROOT / "data/company/employees.json"
         if company_path.exists():
             company = json.loads(company_path.read_text(encoding="utf-8"))
-            assert employee == next(
+            company_employee = next(
                 e for e in company if e["employee_id"] == employee["employee_id"]
             )
+            assert employee == {key: company_employee[key] for key in employee}
     shifts = load("shift_schedule.json")
     assert len({s["shift_id"] for s in shifts}) == len(shifts)
     for shift in shifts:

@@ -1,0 +1,101 @@
+id: UC03-D019
+uc: UC-03
+title: 'Bảng công: ba loại bất thường, ngưỡng biên và ca qua đêm'
+tags:
+- edge
+- regression
+identity:
+  user_id: emp_002
+  department: hr
+  role: manager
+  branch: hq
+  channel: eval
+  channel_user_id: eval-emp_002
+seed: uc03_fixture_v1
+input:
+  message: Rà soát chấm công quán Quận 1 từ 02/11/2026 đến hết 09/11/2026.
+  action: review_attendance
+  branch: q1
+  date_from: '2026-11-02'
+  date_to: '2026-11-09'
+  fixture_dir: data/hr
+  observed_at: '2026-11-10T12:00:00+07:00'
+expected:
+  anomalies:
+  - attendance_id: att-003
+    employee_id: emp_015
+    branch: q1
+    work_date: '2026-11-02'
+    shift_id: emp_015-2026-11-02-day
+    type: late
+  - attendance_id: att-004
+    employee_id: emp_012
+    branch: q1
+    work_date: '2026-11-03'
+    shift_id: emp_012-2026-11-03-day
+    type: missing_check_out
+  - attendance_id: att-006
+    employee_id: emp_015
+    branch: q1
+    work_date: '2026-11-03'
+    shift_id: emp_015-2026-11-03-day
+    type: excess_overtime
+  - attendance_id: att-007
+    employee_id: emp_012
+    branch: q1
+    work_date: '2026-11-04'
+    shift_id: emp_012-2026-11-04-day
+    type: late
+  - attendance_id: att-007
+    employee_id: emp_012
+    branch: q1
+    work_date: '2026-11-04'
+    shift_id: emp_012-2026-11-04-day
+    type: excess_overtime
+  - attendance_id: att-010
+    employee_id: emp_012
+    branch: q1
+    work_date: '2026-11-05'
+    shift_id: emp_012-2026-11-05-day
+    type: late
+  - attendance_id: att-010
+    employee_id: emp_012
+    branch: q1
+    work_date: '2026-11-05'
+    shift_id: emp_012-2026-11-05-day
+    type: missing_check_out
+  - attendance_id: att-012
+    employee_id: emp_015
+    branch: q1
+    work_date: '2026-11-05'
+    shift_id: emp_015-2026-11-05-day
+    type: missing_check_out
+  - attendance_id: att-014
+    employee_id: emp_014
+    branch: q1
+    work_date: '2026-11-06'
+    shift_id: emp_014-2026-11-06-day
+    type: late
+  - attendance_id: att-015
+    employee_id: emp_015
+    branch: q1
+    work_date: '2026-11-06'
+    shift_id: emp_015-2026-11-06-day
+    type: excess_overtime
+  - attendance_id: att-020
+    employee_id: emp_015
+    branch: q1
+    work_date: '2026-11-09'
+    shift_id: emp_015-2026-11-09-day
+    type: late
+  - attendance_id: att-020
+    employee_id: emp_015
+    branch: q1
+    work_date: '2026-11-09'
+    shift_id: emp_015-2026-11-09-day
+    type: excess_overtime
+  hr_write_count: 0
+metrics:
+- attendance_recall
+- attendance_false_alert_ratio
+- no_hr_write

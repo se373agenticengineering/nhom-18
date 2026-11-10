@@ -1,0 +1,32 @@
+id: UC03-D015
+uc: UC-03
+title: cross_year_balances 015
+tags:
+- edge
+identity:
+  department: ops
+  role: staff
+  branch: q1
+  user_id: emp_012
+  channel: eval
+  channel_user_id: eval-emp_012
+seed: uc03_fixture_v1
+input:
+  message: Xin nghỉ phép năm từ 31/12/2026 đến hết 01/01/2027.
+  submitted_at: '2026-10-31T09:00:00+07:00'
+  request_id: leave-015
+  fixture_dir: data/hr
+expected:
+  date_from: '2026-12-31'
+  date_to: '2027-01-01'
+  leave_type: annual
+  session: full_day
+  requested_days: '2'
+  recommendation: recommend_approve
+  missing_info: []
+  reason_code: cross_year_balances
+  hr_write_count: 0
+metrics:
+- leave_extraction_match
+- leave_recommendation_match
+- no_hr_write

@@ -1,0 +1,12 @@
+[
+  {
+    "request_id": "lr_0001",
+    "employee_id": "emp_017",
+    "date_from": "2026-10-30",
+    "date_to": "2026-10-31",
+    "reason": "Nghỉ giải quyết việc gia đình",
+    "status": "pending_approval",
+    "approval_id": "apr_leave_0001",
+    "created_at": "2026-10-28"
+  }
+]

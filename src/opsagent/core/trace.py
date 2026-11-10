@@ -39,10 +39,7 @@ def check_kind(kind: str | None) -> None:
 
 def redact(value: Any) -> Any:
     if isinstance(value, dict):
-        return {
-            k: REDACTED if isinstance(k, str) and k.lower() in REDACT_KEYS else redact(v)
-            for k, v in value.items()
-        }
+        return {k: REDACTED if isinstance(k, str) and k.lower() in REDACT_KEYS else redact(v) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
         return [redact(v) for v in value]
     return value

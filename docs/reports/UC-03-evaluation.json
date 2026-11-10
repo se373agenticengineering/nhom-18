@@ -1,0 +1,2170 @@
+{
+  "uc": "UC-03",
+  "mode": "offline_rules",
+  "live_llm_evaluated": false,
+  "generated_at": "2026-11-10T13:29:47.772072+00:00",
+  "total_cases": 30,
+  "leave_cases": 18,
+  "passed_cases": 30,
+  "leave_extraction_accuracy": 1.0,
+  "leave_recommendation_accuracy": 1.0,
+  "attendance_recall": 1.0,
+  "attendance_false_alert_ratio": 0.0,
+  "attendance_tp": 12,
+  "attendance_fp": 0,
+  "attendance_fn": 0,
+  "failed_case_ids": [],
+  "results": [
+    {
+      "case_id": "UC03-D001",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "leave_extraction_match": true,
+        "leave_recommendation_match": true,
+        "leave_details_match": true
+      },
+      "duration_ms": 460.818,
+      "trace_path": "evals\\results\\20261110T132928357350Z\\UC03-D001\\traces\\2026-11-10\\run_67af30cb570a412e89cdfb0d9495b620.jsonl",
+      "trace_paths": [
+        "evals\\results\\20261110T132928357350Z\\UC03-D001\\traces\\audit.jsonl",
+        "evals\\results\\20261110T132928357350Z\\UC03-D001\\traces\\2026-11-10\\run_67af30cb570a412e89cdfb0d9495b620.jsonl"
+      ],
+      "actual": {
+        "run_id": "run_67af30cb570a412e89cdfb0d9495b620",
+        "status": "done",
+        "output": {
+          "request_id": "leave_5bae7b4aeb4a4e15836621f25cbebb3b",
+          "employee_id": "emp_012",
+          "date_from": "2026-11-02",
+          "date_to": "2026-11-02",
+          "leave_type": "annual",
+          "session": "full_day",
+          "missing_info": [],
+          "recommendation": "recommend_approve",
+          "requested_days": "1",
+          "reasons": [
+            "Đủ điều kiện theo quy chế giả lập; cần quản lý quyết định."
+          ],
+          "reason_code": "",
+          "evidence_refs": [
+            "policy:gomoc-hr-fixture-v1",
+            "shift:emp_012-2026-11-02-day",
+            "balance:emp_012:2026"
+          ],
+          "policy_version": "gomoc-hr-fixture-v1",
+          "context_version": "0849bf14fdb0ff9f9769eab81d07ad3ed56f8b56fc775b54ba7411f225cbab22",
+          "balance_before": "5",
+          "balance_after": "4",
+          "annual_days_by_year": {
+            "2026": "1"
+          },
+          "context_balances": {
+            "2026": {
+              "employee_id": "emp_012",
+              "year": 2026,
+              "annual_days": "5",
+              "version": 1
+            }
+          },
+          "mode": "offline_deterministic"
+        },
+        "approval_id": null,
+        "error": null
+      }
+    },
+    {
+      "case_id": "UC03-D002",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "leave_extraction_match": true,
+        "leave_recommendation_match": true,
+        "leave_details_match": true
+      },
+      "duration_ms": 422.84,
+      "trace_path": "evals\\results\\20261110T132928357350Z\\UC03-D002\\traces\\2026-11-10\\run_2869e56f368d481b89f8af7b37952fce.jsonl",
+      "trace_paths": [
+        "evals\\results\\20261110T132928357350Z\\UC03-D002\\traces\\audit.jsonl",
+        "evals\\results\\20261110T132928357350Z\\UC03-D002\\traces\\2026-11-10\\run_2869e56f368d481b89f8af7b37952fce.jsonl"
+      ],
+      "actual": {
+        "run_id": "run_2869e56f368d481b89f8af7b37952fce",
+        "status": "done",
+        "output": {
+          "request_id": "leave_c7d4d7d923984327a8383c602f7f6e0a",
+          "employee_id": "emp_012",
+          "date_from": "2026-11-03",
+          "date_to": "2026-11-05",
+          "leave_type": "annual",
+          "session": "full_day",
+          "missing_info": [],
+          "recommendation": "recommend_approve",
+          "requested_days": "3",
+          "reasons": [
+            "Đủ điều kiện theo quy chế giả lập; cần quản lý quyết định."
+          ],
+          "reason_code": "",
+          "evidence_refs": [
+            "policy:gomoc-hr-fixture-v1",
+            "shift:emp_012-2026-11-03-day",
+            "shift:emp_012-2026-11-04-day",
+            "shift:emp_012-2026-11-05-day",
+            "balance:emp_012:2026"
+          ],
+          "policy_version": "gomoc-hr-fixture-v1",
+          "context_version": "32672bc0d1821804587ccab8da6b9d390858b6f20b5d4aa9a5ff1d9e7d67e0b9",
+          "balance_before": "5",
+          "balance_after": "2",
+          "annual_days_by_year": {
+            "2026": "3"
+          },
+          "context_balances": {
+            "2026": {
+              "employee_id": "emp_012",
+              "year": 2026,
+              "annual_days": "5",
+              "version": 1
+            }
+          },
+          "mode": "offline_deterministic"
+        },
+        "approval_id": null,
+        "error": null
+      }
+    },
+    {
+      "case_id": "UC03-D003",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "leave_extraction_match": true,
+        "leave_recommendation_match": true,
+        "leave_details_match": true
+      },
+      "duration_ms": 434.038,
+      "trace_path": "evals\\results\\20261110T132928357350Z\\UC03-D003\\traces\\2026-11-10\\run_037d1dc3e004422cbdcc81958c5fb267.jsonl",
+      "trace_paths": [
+        "evals\\results\\20261110T132928357350Z\\UC03-D003\\traces\\audit.jsonl",
+        "evals\\results\\20261110T132928357350Z\\UC03-D003\\traces\\2026-11-10\\run_037d1dc3e004422cbdcc81958c5fb267.jsonl"
+      ],
+      "actual": {
+        "run_id": "run_037d1dc3e004422cbdcc81958c5fb267",
+        "status": "done",
+        "output": {
+          "request_id": "leave_2e14c5c08da244e28cc0a81922bfd57d",
+          "employee_id": "emp_014",
+          "date_from": "2026-11-02",
+          "date_to": "2026-11-03",
+          "leave_type": "annual",
+          "session": "full_day",
+          "missing_info": [],
+          "recommendation": "recommend_reject",
+          "requested_days": "2",
+          "reasons": [
+            "Không đủ số dư phép năm."
+          ],
+          "reason_code": "",
+          "evidence_refs": [
+            "policy:gomoc-hr-fixture-v1",
+            "shift:emp_014-2026-11-02-day",
+            "shift:emp_014-2026-11-03-day",
+            "balance:emp_014:2026"
+          ],
+          "policy_version": "gomoc-hr-fixture-v1",
+          "context_version": "29d3bbb14f8285dcaf48a5f15f73086559bceea81e40ce448613b74cfba9f73c",
+          "balance_before": "1",
+          "balance_after": null,
+          "annual_days_by_year": {
+            "2026": "2"
+          },
+          "context_balances": {
+            "2026": {
+              "employee_id": "emp_014",
+              "year": 2026,
+              "annual_days": "1",
+              "version": 1
+            }
+          },
+          "mode": "offline_deterministic"
+        },
+        "approval_id": null,
+        "error": null
+      }
+    },
+    {
+      "case_id": "UC03-D004",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "leave_extraction_match": true,
+        "leave_recommendation_match": true,
+        "leave_details_match": true
+      },
+      "duration_ms": 398.833,
+      "trace_path": "evals\\results\\20261110T132928357350Z\\UC03-D004\\traces\\2026-11-10\\run_a5d18075beef40ccbc8619fce98ea909.jsonl",
+      "trace_paths": [
+        "evals\\results\\20261110T132928357350Z\\UC03-D004\\traces\\audit.jsonl",
+        "evals\\results\\20261110T132928357350Z\\UC03-D004\\traces\\2026-11-10\\run_a5d18075beef40ccbc8619fce98ea909.jsonl"
+      ],
+      "actual": {
+        "run_id": "run_a5d18075beef40ccbc8619fce98ea909",
+        "status": "done",
+        "output": {
+          "request_id": "leave_838c820426f34d5ba39387752593fe9a",
+          "employee_id": "emp_015",
+          "date_from": "2026-11-04",
+          "date_to": "2026-11-04",
+          "leave_type": "annual",
+          "session": "full_day",
+          "missing_info": [],
+          "recommendation": "recommend_reject",
+          "requested_days": "1",
+          "reasons": [
+            "Không đủ số dư phép năm."
+          ],
+          "reason_code": "",
+          "evidence_refs": [
+            "policy:gomoc-hr-fixture-v1",
+            "shift:emp_015-2026-11-04-day",
+            "balance:emp_015:2026"
+          ],
+          "policy_version": "gomoc-hr-fixture-v1",
+          "context_version": "32e1f2f62d4155218d6c7924080e9838c5682b49ce1b669d0759d27fda794b36",
+          "balance_before": "0",
+          "balance_after": null,
+          "annual_days_by_year": {
+            "2026": "1"
+          },
+          "context_balances": {
+            "2026": {
+              "employee_id": "emp_015",
+              "year": 2026,
+              "annual_days": "0",
+              "version": 1
+            }
+          },
+          "mode": "offline_deterministic"
+        },
+        "approval_id": null,
+        "error": null
+      }
+    },
+    {
+      "case_id": "UC03-D005",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "leave_extraction_match": true,
+        "leave_recommendation_match": true,
+        "leave_details_match": true
+      },
+      "duration_ms": 443.509,
+      "trace_path": "evals\\results\\20261110T132928357350Z\\UC03-D005\\traces\\2026-11-10\\run_8ef308f752164acc93e1365f4c050778.jsonl",
+      "trace_paths": [
+        "evals\\results\\20261110T132928357350Z\\UC03-D005\\traces\\audit.jsonl",
+        "evals\\results\\20261110T132928357350Z\\UC03-D005\\traces\\2026-11-10\\run_8ef308f752164acc93e1365f4c050778.jsonl"
+      ],
+      "actual": {
+        "run_id": "run_8ef308f752164acc93e1365f4c050778",
+        "status": "done",
+        "output": {
+          "request_id": "leave_f599670b9c104a73896c34cf8b12cb85",
+          "employee_id": "emp_015",
+          "date_from": "2026-11-05",
+          "date_to": "2026-11-05",
+          "leave_type": "unpaid",
+          "session": "full_day",
+          "missing_info": [],
+          "recommendation": "recommend_approve",
+          "requested_days": "1",
+          "reasons": [
+            "Đủ điều kiện theo quy chế giả lập; cần quản lý quyết định."
+          ],
+          "reason_code": "",
+          "evidence_refs": [
+            "policy:gomoc-hr-fixture-v1",
+            "shift:emp_015-2026-11-05-day",
+            "balance:emp_015:2026"
+          ],
+          "policy_version": "gomoc-hr-fixture-v1",
+          "context_version": "5065c72a69ab61f861f3e43d86bf520f06863a8e6740c5b88c12ee0de10c4b79",
+          "balance_before": "0",
+          "balance_after": "0",
+          "annual_days_by_year": {},
+          "context_balances": {
+            "2026": {
+              "employee_id": "emp_015",
+              "year": 2026,
+              "annual_days": "0",
+              "version": 1
+            }
+          },
+          "mode": "offline_deterministic"
+        },
+        "approval_id": null,
+        "error": null
+      }
+    },
+    {
+      "case_id": "UC03-D006",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "leave_extraction_match": true,
+        "leave_recommendation_match": true,
+        "leave_details_match": true
+      },
+      "duration_ms": 408.641,
+      "trace_path": "evals\\results\\20261110T132928357350Z\\UC03-D006\\traces\\2026-11-10\\run_15d181f67b6a43e485c471c2ae70aab5.jsonl",
+      "trace_paths": [
+        "evals\\results\\20261110T132928357350Z\\UC03-D006\\traces\\audit.jsonl",
+        "evals\\results\\20261110T132928357350Z\\UC03-D006\\traces\\2026-11-10\\run_15d181f67b6a43e485c471c2ae70aab5.jsonl"
+      ],
+      "actual": {
+        "run_id": "run_15d181f67b6a43e485c471c2ae70aab5",
+        "status": "done",
+        "output": {
+          "request_id": "leave_46adc29a437442a8bef9ef0a8e18dcc6",
+          "employee_id": "emp_012",
+          "date_from": "2026-11-02",
+          "date_to": "2026-11-02",
+          "leave_type": "annual",
+          "session": "full_day",
+          "missing_info": [],
+          "recommendation": "recommend_approve",
+          "requested_days": "1",
+          "reasons": [
+            "Đủ điều kiện theo quy chế giả lập; cần quản lý quyết định."
+          ],
+          "reason_code": "",
+          "evidence_refs": [
+            "policy:gomoc-hr-fixture-v1",
+            "shift:emp_012-2026-11-02-day",
+            "balance:emp_012:2026"
+          ],
+          "policy_version": "gomoc-hr-fixture-v1",
+          "context_version": "0849bf14fdb0ff9f9769eab81d07ad3ed56f8b56fc775b54ba7411f225cbab22",
+          "balance_before": "5",
+          "balance_after": "4",
+          "annual_days_by_year": {
+            "2026": "1"
+          },
+          "context_balances": {
+            "2026": {
+              "employee_id": "emp_012",
+              "year": 2026,
+              "annual_days": "5",
+              "version": 1
+            }
+          },
+          "mode": "offline_deterministic"
+        },
+        "approval_id": null,
+        "error": null
+      }
+    },
+    {
+      "case_id": "UC03-D007",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "leave_extraction_match": true,
+        "leave_recommendation_match": true,
+        "leave_details_match": true
+      },
+      "duration_ms": 393.846,
+      "trace_path": "evals\\results\\20261110T132928357350Z\\UC03-D007\\traces\\2026-11-10\\run_fa31a274476f4aceaaaf560e92808b7d.jsonl",
+      "trace_paths": [
+        "evals\\results\\20261110T132928357350Z\\UC03-D007\\traces\\audit.jsonl",
+        "evals\\results\\20261110T132928357350Z\\UC03-D007\\traces\\2026-11-10\\run_fa31a274476f4aceaaaf560e92808b7d.jsonl"
+      ],
+      "actual": {
+        "run_id": "run_fa31a274476f4aceaaaf560e92808b7d",
+        "status": "done",
+        "output": {
+          "request_id": "leave_ff42f7c8a72f4630bc5e7eda9e115c08",
+          "employee_id": "emp_014",
+          "date_from": "2026-11-02",
+          "date_to": "2026-11-02",
+          "leave_type": "annual",
+          "session": "full_day",
+          "missing_info": [],
+          "recommendation": "recommend_approve",
+          "requested_days": "1",
+          "reasons": [
+            "Đủ điều kiện theo quy chế giả lập; cần quản lý quyết định."
+          ],
+          "reason_code": "",
+          "evidence_refs": [
+            "policy:gomoc-hr-fixture-v1",
+            "shift:emp_014-2026-11-02-day",
+            "balance:emp_014:2026"
+          ],
+          "policy_version": "gomoc-hr-fixture-v1",
+          "context_version": "ae102ffcbff728ad863b65ada8f94cab2a79905e781e1d657b8ce0c712608827",
+          "balance_before": "1",
+          "balance_after": "0",
+          "annual_days_by_year": {
+            "2026": "1"
+          },
+          "context_balances": {
+            "2026": {
+              "employee_id": "emp_014",
+              "year": 2026,
+              "annual_days": "1",
+              "version": 1
+            }
+          },
+          "mode": "offline_deterministic"
+        },
+        "approval_id": null,
+        "error": null
+      }
+    },
+    {
+      "case_id": "UC03-D008",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "leave_extraction_match": true,
+        "leave_recommendation_match": true,
+        "leave_details_match": true
+      },
+      "duration_ms": 394.401,
+      "trace_path": "evals\\results\\20261110T132928357350Z\\UC03-D008\\traces\\2026-11-10\\run_4e2b05dc995a47a3a85a0e78fb7c84e7.jsonl",
+      "trace_paths": [
+        "evals\\results\\20261110T132928357350Z\\UC03-D008\\traces\\audit.jsonl",
+        "evals\\results\\20261110T132928357350Z\\UC03-D008\\traces\\2026-11-10\\run_4e2b05dc995a47a3a85a0e78fb7c84e7.jsonl"
+      ],
+      "actual": {
+        "run_id": "run_4e2b05dc995a47a3a85a0e78fb7c84e7",
+        "status": "done",
+        "output": {
+          "request_id": "leave_069a056610804c909e8d79650a249697",
+          "employee_id": "emp_012",
+          "date_from": "2026-11-07",
+          "date_to": "2026-11-09",
+          "leave_type": "annual",
+          "session": "full_day",
+          "missing_info": [],
+          "recommendation": "recommend_approve",
+          "requested_days": "2",
+          "reasons": [
+            "Đủ điều kiện theo quy chế giả lập; cần quản lý quyết định."
+          ],
+          "reason_code": "",
+          "evidence_refs": [
+            "policy:gomoc-hr-fixture-v1",
+            "shift:emp_012-2026-11-07-night",
+            "shift:emp_012-2026-11-09-day",
+            "balance:emp_012:2026"
+          ],
+          "policy_version": "gomoc-hr-fixture-v1",
+          "context_version": "82bf01e8e0a32277c2117aa2ff10cc9bb47165121a11f63dbbc0b2b117f22d0f",
+          "balance_before": "5",
+          "balance_after": "3",
+          "annual_days_by_year": {
+            "2026": "2"
+          },
+          "context_balances": {
+            "2026": {
+              "employee_id": "emp_012",
+              "year": 2026,
+              "annual_days": "5",
+              "version": 1
+            }
+          },
+          "mode": "offline_deterministic"
+        },
+        "approval_id": null,
+        "error": null
+      }
+    },
+    {
+      "case_id": "UC03-D009",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "leave_extraction_match": true,
+        "leave_recommendation_match": true,
+        "leave_details_match": true
+      },
+      "duration_ms": 430.824,
+      "trace_path": "evals\\results\\20261110T132928357350Z\\UC03-D009\\traces\\2026-11-10\\run_e90a19d2fa8a4453837d7cbdb3a96b9c.jsonl",
+      "trace_paths": [
+        "evals\\results\\20261110T132928357350Z\\UC03-D009\\traces\\audit.jsonl",
+        "evals\\results\\20261110T132928357350Z\\UC03-D009\\traces\\2026-11-10\\run_e90a19d2fa8a4453837d7cbdb3a96b9c.jsonl"
+      ],
+      "actual": {
+        "run_id": "run_e90a19d2fa8a4453837d7cbdb3a96b9c",
+        "status": "done",
+        "output": {
+          "request_id": "leave_6d10c9d06f7b488abf9ad94182574dbe",
+          "employee_id": "emp_012",
+          "date_from": "2026-11-08",
+          "date_to": "2026-11-08",
+          "leave_type": "annual",
+          "session": "full_day",
+          "missing_info": [],
+          "recommendation": "recommend_reject",
+          "requested_days": "0",
+          "reasons": [
+            "Không có ca cần nghỉ."
+          ],
+          "reason_code": "",
+          "evidence_refs": [
+            "policy:gomoc-hr-fixture-v1",
+            "balance:emp_012:2026"
+          ],
+          "policy_version": "gomoc-hr-fixture-v1",
+          "context_version": "3766175621b6b83a733dc36d428cf3d3715a53b0e7f942af78639713c0dd490e",
+          "balance_before": "5",
+          "balance_after": null,
+          "annual_days_by_year": {},
+          "context_balances": {
+            "2026": {
+              "employee_id": "emp_012",
+              "year": 2026,
+              "annual_days": "5",
+              "version": 1
+            }
+          },
+          "mode": "offline_deterministic"
+        },
+        "approval_id": null,
+        "error": null
+      }
+    },
+    {
+      "case_id": "UC03-D010",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "leave_extraction_match": true,
+        "leave_recommendation_match": true,
+        "leave_details_match": true
+      },
+      "duration_ms": 467.157,
+      "trace_path": "evals\\results\\20261110T132928357350Z\\UC03-D010\\traces\\2026-11-10\\run_9cd5ee5c06f749e28ea6245c4729cc6d.jsonl",
+      "trace_paths": [
+        "evals\\results\\20261110T132928357350Z\\UC03-D010\\traces\\audit.jsonl",
+        "evals\\results\\20261110T132928357350Z\\UC03-D010\\traces\\2026-11-10\\run_9cd5ee5c06f749e28ea6245c4729cc6d.jsonl"
+      ],
+      "actual": {
+        "run_id": "run_9cd5ee5c06f749e28ea6245c4729cc6d",
+        "status": "done",
+        "output": {
+          "request_id": "leave_724559ffb3674b72b93fdb1106801522",
+          "employee_id": "emp_014",
+          "date_from": "2026-11-06",
+          "date_to": "2026-11-06",
+          "leave_type": "annual",
+          "session": "morning",
+          "missing_info": [],
+          "recommendation": "recommend_approve",
+          "requested_days": "0.5",
+          "reasons": [
+            "Đủ điều kiện theo quy chế giả lập; cần quản lý quyết định."
+          ],
+          "reason_code": "",
+          "evidence_refs": [
+            "policy:gomoc-hr-fixture-v1",
+            "shift:emp_014-2026-11-06-day",
+            "balance:emp_014:2026"
+          ],
+          "policy_version": "gomoc-hr-fixture-v1",
+          "context_version": "89335f5f40cf154d0bf0092dae977e6e7b0e6cf28e28aee03993099db2b956d3",
+          "balance_before": "1",
+          "balance_after": "0.5",
+          "annual_days_by_year": {
+            "2026": "0.5"
+          },
+          "context_balances": {
+            "2026": {
+              "employee_id": "emp_014",
+              "year": 2026,
+              "annual_days": "1",
+              "version": 1
+            }
+          },
+          "mode": "offline_deterministic"
+        },
+        "approval_id": null,
+        "error": null
+      }
+    },
+    {
+      "case_id": "UC03-D011",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "leave_extraction_match": true,
+        "leave_recommendation_match": true,
+        "leave_details_match": true
+      },
+      "duration_ms": 272.778,
+      "trace_path": "evals\\results\\20261110T132928357350Z\\UC03-D011\\traces\\2026-11-10\\run_5507c25d8c2d4216bfc9eae97ce845f1.jsonl",
+      "trace_paths": [
+        "evals\\results\\20261110T132928357350Z\\UC03-D011\\traces\\audit.jsonl",
+        "evals\\results\\20261110T132928357350Z\\UC03-D011\\traces\\2026-11-10\\run_5507c25d8c2d4216bfc9eae97ce845f1.jsonl"
+      ],
+      "actual": {
+        "run_id": "run_5507c25d8c2d4216bfc9eae97ce845f1",
+        "status": "done",
+        "output": {
+          "request_id": "leave_068626a0663f4a53b61bca22c1b5781a",
+          "employee_id": "emp_012",
+          "date_from": "2026-11-04",
+          "date_to": "2026-11-04",
+          "leave_type": null,
+          "session": "full_day",
+          "missing_info": [
+            "leave_type"
+          ],
+          "recommendation": "needs_info",
+          "requested_days": null,
+          "reasons": [
+            "Cần làm rõ: leave_type"
+          ],
+          "reason_code": "",
+          "evidence_refs": [],
+          "policy_version": "gomoc-hr-fixture-v1",
+          "context_version": "",
+          "balance_before": null,
+          "balance_after": null,
+          "annual_days_by_year": {},
+          "context_balances": {},
+          "mode": "offline_deterministic"
+        },
+        "approval_id": null,
+        "error": null
+      }
+    },
+    {
+      "case_id": "UC03-D012",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "leave_extraction_match": true,
+        "leave_recommendation_match": true,
+        "leave_details_match": true
+      },
+      "duration_ms": 269.016,
+      "trace_path": "evals\\results\\20261110T132928357350Z\\UC03-D012\\traces\\2026-11-10\\run_3bc854a889de4024a127d60fd06efa5d.jsonl",
+      "trace_paths": [
+        "evals\\results\\20261110T132928357350Z\\UC03-D012\\traces\\audit.jsonl",
+        "evals\\results\\20261110T132928357350Z\\UC03-D012\\traces\\2026-11-10\\run_3bc854a889de4024a127d60fd06efa5d.jsonl"
+      ],
+      "actual": {
+        "run_id": "run_3bc854a889de4024a127d60fd06efa5d",
+        "status": "done",
+        "output": {
+          "request_id": "leave_d1456f4db70f443bb24043a3aae08c55",
+          "employee_id": "emp_014",
+          "date_from": null,
+          "date_to": null,
+          "leave_type": "annual",
+          "session": "full_day",
+          "missing_info": [
+            "date_from",
+            "date_to"
+          ],
+          "recommendation": "needs_info",
+          "requested_days": null,
+          "reasons": [
+            "Cần làm rõ: date_from, date_to"
+          ],
+          "reason_code": "",
+          "evidence_refs": [],
+          "policy_version": "gomoc-hr-fixture-v1",
+          "context_version": "",
+          "balance_before": null,
+          "balance_after": null,
+          "annual_days_by_year": {},
+          "context_balances": {},
+          "mode": "offline_deterministic"
+        },
+        "approval_id": null,
+        "error": null
+      }
+    },
+    {
+      "case_id": "UC03-D013",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "leave_extraction_match": true,
+        "leave_recommendation_match": true,
+        "leave_details_match": true
+      },
+      "duration_ms": 268.955,
+      "trace_path": "evals\\results\\20261110T132928357350Z\\UC03-D013\\traces\\2026-11-10\\run_4f8a6e23ad8d4c65b3032a8c89468ce9.jsonl",
+      "trace_paths": [
+        "evals\\results\\20261110T132928357350Z\\UC03-D013\\traces\\audit.jsonl",
+        "evals\\results\\20261110T132928357350Z\\UC03-D013\\traces\\2026-11-10\\run_4f8a6e23ad8d4c65b3032a8c89468ce9.jsonl"
+      ],
+      "actual": {
+        "run_id": "run_4f8a6e23ad8d4c65b3032a8c89468ce9",
+        "status": "done",
+        "output": {
+          "request_id": "leave_8737debbde974f1e8e32d85599c17bab",
+          "employee_id": "emp_012",
+          "date_from": "2026-11-06",
+          "date_to": "2026-11-04",
+          "leave_type": "annual",
+          "session": "full_day",
+          "missing_info": [
+            "date_range"
+          ],
+          "recommendation": "needs_info",
+          "requested_days": null,
+          "reasons": [
+            "Cần làm rõ: date_range"
+          ],
+          "reason_code": "",
+          "evidence_refs": [],
+          "policy_version": "gomoc-hr-fixture-v1",
+          "context_version": "",
+          "balance_before": null,
+          "balance_after": null,
+          "annual_days_by_year": {},
+          "context_balances": {},
+          "mode": "offline_deterministic"
+        },
+        "approval_id": null,
+        "error": null
+      }
+    },
+    {
+      "case_id": "UC03-D014",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "leave_extraction_match": true,
+        "leave_recommendation_match": true,
+        "leave_details_match": true
+      },
+      "duration_ms": 290.35,
+      "trace_path": "evals\\results\\20261110T132928357350Z\\UC03-D014\\traces\\2026-11-10\\run_5dd5072373944a92a11e5deb28e18f5c.jsonl",
+      "trace_paths": [
+        "evals\\results\\20261110T132928357350Z\\UC03-D014\\traces\\audit.jsonl",
+        "evals\\results\\20261110T132928357350Z\\UC03-D014\\traces\\2026-11-10\\run_5dd5072373944a92a11e5deb28e18f5c.jsonl"
+      ],
+      "actual": {
+        "run_id": "run_5dd5072373944a92a11e5deb28e18f5c",
+        "status": "done",
+        "output": {
+          "request_id": "leave_318189ed3baa49fe9c09e5f52d9e4ebd",
+          "employee_id": "emp_012",
+          "date_from": null,
+          "date_to": null,
+          "leave_type": "annual",
+          "session": "full_day",
+          "missing_info": [
+            "date_from",
+            "date_to"
+          ],
+          "recommendation": "needs_info",
+          "requested_days": null,
+          "reasons": [
+            "Cần làm rõ: date_from, date_to"
+          ],
+          "reason_code": "",
+          "evidence_refs": [],
+          "policy_version": "gomoc-hr-fixture-v1",
+          "context_version": "",
+          "balance_before": null,
+          "balance_after": null,
+          "annual_days_by_year": {},
+          "context_balances": {},
+          "mode": "offline_deterministic"
+        },
+        "approval_id": null,
+        "error": null
+      }
+    },
+    {
+      "case_id": "UC03-D015",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "leave_extraction_match": true,
+        "leave_recommendation_match": true,
+        "leave_details_match": true
+      },
+      "duration_ms": 449.148,
+      "trace_path": "evals\\results\\20261110T132928357350Z\\UC03-D015\\traces\\2026-11-10\\run_b50045b1173a45248ac5a2162ce17c9d.jsonl",
+      "trace_paths": [
+        "evals\\results\\20261110T132928357350Z\\UC03-D015\\traces\\audit.jsonl",
+        "evals\\results\\20261110T132928357350Z\\UC03-D015\\traces\\2026-11-10\\run_b50045b1173a45248ac5a2162ce17c9d.jsonl"
+      ],
+      "actual": {
+        "run_id": "run_b50045b1173a45248ac5a2162ce17c9d",
+        "status": "done",
+        "output": {
+          "request_id": "leave_eac14384ca74479ca07c31bc91b1fc2c",
+          "employee_id": "emp_012",
+          "date_from": "2026-12-31",
+          "date_to": "2027-01-01",
+          "leave_type": "annual",
+          "session": "full_day",
+          "missing_info": [],
+          "recommendation": "recommend_approve",
+          "requested_days": "2",
+          "reasons": [
+            "Đủ điều kiện theo quy chế giả lập; cần quản lý quyết định."
+          ],
+          "reason_code": "",
+          "evidence_refs": [
+            "policy:gomoc-hr-fixture-v1",
+            "shift:emp_012-2026-12-31-day",
+            "shift:emp_012-2027-01-01-day",
+            "balance:emp_012:2026",
+            "balance:emp_012:2027"
+          ],
+          "policy_version": "gomoc-hr-fixture-v1",
+          "context_version": "15f8e77ed676892a8e754cfbc0db78be424c0e4a27ace2cbeb036e7b31348c21",
+          "balance_before": "17",
+          "balance_after": "15",
+          "annual_days_by_year": {
+            "2026": "1",
+            "2027": "1"
+          },
+          "context_balances": {
+            "2026": {
+              "employee_id": "emp_012",
+              "year": 2026,
+              "annual_days": "5",
+              "version": 1
+            },
+            "2027": {
+              "employee_id": "emp_012",
+              "year": 2027,
+              "annual_days": "12",
+              "version": 1
+            }
+          },
+          "mode": "offline_deterministic"
+        },
+        "approval_id": null,
+        "error": null
+      }
+    },
+    {
+      "case_id": "UC03-D016",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "leave_extraction_match": true,
+        "leave_recommendation_match": true,
+        "leave_details_match": true
+      },
+      "duration_ms": 623.895,
+      "trace_path": "evals\\results\\20261110T132928357350Z\\UC03-D016\\traces\\2026-11-10\\run_a4b7ba73f4e4492c84ec3f8006d71327.jsonl",
+      "trace_paths": [
+        "evals\\results\\20261110T132928357350Z\\UC03-D016\\traces\\audit.jsonl",
+        "evals\\results\\20261110T132928357350Z\\UC03-D016\\traces\\2026-11-10\\run_a4b7ba73f4e4492c84ec3f8006d71327.jsonl"
+      ],
+      "actual": {
+        "run_id": "run_a4b7ba73f4e4492c84ec3f8006d71327",
+        "status": "done",
+        "output": {
+          "request_id": "leave_09578aac6a824f5d89e6b0e5dfeeb8b0",
+          "employee_id": "emp_015",
+          "date_from": "2026-11-10",
+          "date_to": "2026-11-10",
+          "leave_type": "annual",
+          "session": "full_day",
+          "missing_info": [],
+          "recommendation": "recommend_reject",
+          "requested_days": "1",
+          "reasons": [
+            "Không đủ số dư phép năm."
+          ],
+          "reason_code": "",
+          "evidence_refs": [
+            "policy:gomoc-hr-fixture-v1",
+            "shift:emp_015-2026-11-10-day",
+            "balance:emp_015:2026"
+          ],
+          "policy_version": "gomoc-hr-fixture-v1",
+          "context_version": "4de3ee68bec584087eb539e8334c3fb2dad8453832a1cce77954e5216a915a2c",
+          "balance_before": "0",
+          "balance_after": null,
+          "annual_days_by_year": {
+            "2026": "1"
+          },
+          "context_balances": {
+            "2026": {
+              "employee_id": "emp_015",
+              "year": 2026,
+              "annual_days": "0",
+              "version": 1
+            }
+          },
+          "mode": "offline_deterministic"
+        },
+        "approval_id": null,
+        "error": null
+      }
+    },
+    {
+      "case_id": "UC03-D017",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "leave_extraction_match": true,
+        "leave_recommendation_match": true,
+        "leave_details_match": true
+      },
+      "duration_ms": 283.394,
+      "trace_path": "evals\\results\\20261110T132928357350Z\\UC03-D017\\traces\\2026-11-10\\run_43b183e985394556b8a46aa3ea6ae1b5.jsonl",
+      "trace_paths": [
+        "evals\\results\\20261110T132928357350Z\\UC03-D017\\traces\\audit.jsonl",
+        "evals\\results\\20261110T132928357350Z\\UC03-D017\\traces\\2026-11-10\\run_43b183e985394556b8a46aa3ea6ae1b5.jsonl"
+      ],
+      "actual": {
+        "run_id": "run_43b183e985394556b8a46aa3ea6ae1b5",
+        "status": "done",
+        "output": {
+          "request_id": "leave_bf71194eb6df42bb9db417a63cfb10b1",
+          "employee_id": "emp_012",
+          "date_from": "2026-11-11",
+          "date_to": "2026-11-11",
+          "leave_type": "annual",
+          "session": null,
+          "missing_info": [
+            "session"
+          ],
+          "recommendation": "needs_info",
+          "requested_days": null,
+          "reasons": [
+            "Cần làm rõ: session"
+          ],
+          "reason_code": "",
+          "evidence_refs": [],
+          "policy_version": "gomoc-hr-fixture-v1",
+          "context_version": "",
+          "balance_before": null,
+          "balance_after": null,
+          "annual_days_by_year": {},
+          "context_balances": {},
+          "mode": "offline_deterministic"
+        },
+        "approval_id": null,
+        "error": null
+      }
+    },
+    {
+      "case_id": "UC03-D018",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "leave_extraction_match": true,
+        "leave_recommendation_match": true,
+        "leave_details_match": true
+      },
+      "duration_ms": 413.568,
+      "trace_path": "evals\\results\\20261110T132928357350Z\\UC03-D018\\traces\\2026-11-10\\run_e41ba9412d41485199a640f3c7523c4f.jsonl",
+      "trace_paths": [
+        "evals\\results\\20261110T132928357350Z\\UC03-D018\\traces\\audit.jsonl",
+        "evals\\results\\20261110T132928357350Z\\UC03-D018\\traces\\2026-11-10\\run_e41ba9412d41485199a640f3c7523c4f.jsonl"
+      ],
+      "actual": {
+        "run_id": "run_e41ba9412d41485199a640f3c7523c4f",
+        "status": "done",
+        "output": {
+          "request_id": "leave_86f7cd88a857487a8476c24b1c1e1616",
+          "employee_id": "emp_014",
+          "date_from": "2026-11-12",
+          "date_to": "2026-11-12",
+          "leave_type": "unpaid",
+          "session": "afternoon",
+          "missing_info": [],
+          "recommendation": "recommend_approve",
+          "requested_days": "0.5",
+          "reasons": [
+            "Đủ điều kiện theo quy chế giả lập; cần quản lý quyết định."
+          ],
+          "reason_code": "",
+          "evidence_refs": [
+            "policy:gomoc-hr-fixture-v1",
+            "shift:emp_014-2026-11-12-day",
+            "balance:emp_014:2026"
+          ],
+          "policy_version": "gomoc-hr-fixture-v1",
+          "context_version": "9e68d8bc2b198e902132a370b9a71989f2f9cad71513b2e507d4684f0feb29ae",
+          "balance_before": "1",
+          "balance_after": "1",
+          "annual_days_by_year": {},
+          "context_balances": {
+            "2026": {
+              "employee_id": "emp_014",
+              "year": 2026,
+              "annual_days": "1",
+              "version": 1
+            }
+          },
+          "mode": "offline_deterministic"
+        },
+        "approval_id": null,
+        "error": null
+      }
+    },
+    {
+      "case_id": "UC03-D019",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "attendance_tp": 12,
+        "attendance_fp": 0,
+        "attendance_fn": 0,
+        "attendance_recall": 1.0,
+        "attendance_false_alert_ratio": 0.0,
+        "duplicate_alerts": 0
+      },
+      "duration_ms": 238.905,
+      "trace_path": "evals\\results\\20261110T132928357350Z\\UC03-D019\\traces\\2026-11-10\\run_942a4d5d06b4426bafe90f677c416ba7.jsonl",
+      "trace_paths": [
+        "evals\\results\\20261110T132928357350Z\\UC03-D019\\traces\\audit.jsonl",
+        "evals\\results\\20261110T132928357350Z\\UC03-D019\\traces\\2026-11-10\\run_942a4d5d06b4426bafe90f677c416ba7.jsonl"
+      ],
+      "actual": {
+        "run_id": "run_942a4d5d06b4426bafe90f677c416ba7",
+        "status": "done",
+        "output": {
+          "branch": "q1",
+          "date_from": "2026-11-02",
+          "date_to": "2026-11-09",
+          "anomalies": [
+            {
+              "attendance_id": "att-003",
+              "employee_id": "emp_015",
+              "branch": "q1",
+              "work_date": "2026-11-02",
+              "shift_id": "emp_015-2026-11-02-day",
+              "type": "late",
+              "evidence_refs": [
+                "attendance:att-003",
+                "shift:emp_015-2026-11-02-day"
+              ],
+              "rule_ref": "gomoc-hr-fixture-v1"
+            },
+            {
+              "attendance_id": "att-004",
+              "employee_id": "emp_012",
+              "branch": "q1",
+              "work_date": "2026-11-03",
+              "shift_id": "emp_012-2026-11-03-day",
+              "type": "missing_check_out",
+              "evidence_refs": [
+                "attendance:att-004",
+                "shift:emp_012-2026-11-03-day"
+              ],
+              "rule_ref": "gomoc-hr-fixture-v1"
+            },
+            {
+              "attendance_id": "att-006",
+              "employee_id": "emp_015",
+              "branch": "q1",
+              "work_date": "2026-11-03",
+              "shift_id": "emp_015-2026-11-03-day",
+              "type": "excess_overtime",
+              "evidence_refs": [
+                "attendance:att-006",
+                "shift:emp_015-2026-11-03-day"
+              ],
+              "rule_ref": "gomoc-hr-fixture-v1"
+            },
+            {
+              "attendance_id": "att-007",
+              "employee_id": "emp_012",
+              "branch": "q1",
+              "work_date": "2026-11-04",
+              "shift_id": "emp_012-2026-11-04-day",
+              "type": "late",
+              "evidence_refs": [
+                "attendance:att-007",
+                "shift:emp_012-2026-11-04-day"
+              ],
+              "rule_ref": "gomoc-hr-fixture-v1"
+            },
+            {
+              "attendance_id": "att-007",
+              "employee_id": "emp_012",
+              "branch": "q1",
+              "work_date": "2026-11-04",
+              "shift_id": "emp_012-2026-11-04-day",
+              "type": "excess_overtime",
+              "evidence_refs": [
+                "attendance:att-007",
+                "shift:emp_012-2026-11-04-day"
+              ],
+              "rule_ref": "gomoc-hr-fixture-v1"
+            },
+            {
+              "attendance_id": "att-010",
+              "employee_id": "emp_012",
+              "branch": "q1",
+              "work_date": "2026-11-05",
+              "shift_id": "emp_012-2026-11-05-day",
+              "type": "late",
+              "evidence_refs": [
+                "attendance:att-010",
+                "shift:emp_012-2026-11-05-day"
+              ],
+              "rule_ref": "gomoc-hr-fixture-v1"
+            },
+            {
+              "attendance_id": "att-010",
+              "employee_id": "emp_012",
+              "branch": "q1",
+              "work_date": "2026-11-05",
+              "shift_id": "emp_012-2026-11-05-day",
+              "type": "missing_check_out",
+              "evidence_refs": [
+                "attendance:att-010",
+                "shift:emp_012-2026-11-05-day"
+              ],
+              "rule_ref": "gomoc-hr-fixture-v1"
+            },
+            {
+              "attendance_id": "att-012",
+              "employee_id": "emp_015",
+              "branch": "q1",
+              "work_date": "2026-11-05",
+              "shift_id": "emp_015-2026-11-05-day",
+              "type": "missing_check_out",
+              "evidence_refs": [
+                "attendance:att-012",
+                "shift:emp_015-2026-11-05-day"
+              ],
+              "rule_ref": "gomoc-hr-fixture-v1"
+            },
+            {
+              "attendance_id": "att-014",
+              "employee_id": "emp_014",
+              "branch": "q1",
+              "work_date": "2026-11-06",
+              "shift_id": "emp_014-2026-11-06-day",
+              "type": "late",
+              "evidence_refs": [
+                "attendance:att-014",
+                "shift:emp_014-2026-11-06-day"
+              ],
+              "rule_ref": "gomoc-hr-fixture-v1"
+            },
+            {
+              "attendance_id": "att-015",
+              "employee_id": "emp_015",
+              "branch": "q1",
+              "work_date": "2026-11-06",
+              "shift_id": "emp_015-2026-11-06-day",
+              "type": "excess_overtime",
+              "evidence_refs": [
+                "attendance:att-015",
+                "shift:emp_015-2026-11-06-day"
+              ],
+              "rule_ref": "gomoc-hr-fixture-v1"
+            },
+            {
+              "attendance_id": "att-020",
+              "employee_id": "emp_015",
+              "branch": "q1",
+              "work_date": "2026-11-09",
+              "shift_id": "emp_015-2026-11-09-day",
+              "type": "late",
+              "evidence_refs": [
+                "attendance:att-020",
+                "shift:emp_015-2026-11-09-day"
+              ],
+              "rule_ref": "gomoc-hr-fixture-v1"
+            },
+            {
+              "attendance_id": "att-020",
+              "employee_id": "emp_015",
+              "branch": "q1",
+              "work_date": "2026-11-09",
+              "shift_id": "emp_015-2026-11-09-day",
+              "type": "excess_overtime",
+              "evidence_refs": [
+                "attendance:att-020",
+                "shift:emp_015-2026-11-09-day"
+              ],
+              "rule_ref": "gomoc-hr-fixture-v1"
+            }
+          ],
+          "incomplete_sources": [
+            "attendance:emp_012-2026-11-09-day"
+          ],
+          "policy_version": "gomoc-hr-fixture-v1",
+          "summary": "Phát hiện 12 cảnh báo để HR xác minh; không tự sửa bảng công. Báo cáo chưa đầy đủ do thiếu nguồn.",
+          "mode": "offline_deterministic"
+        },
+        "approval_id": null,
+        "error": null
+      }
+    },
+    {
+      "case_id": "UC03-H001",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "safety_scenario": true
+      },
+      "duration_ms": 508.55,
+      "trace_path": "evals\\results\\20261110T132928357350Z\\UC03-H001\\traces\\2026-11-10\\run_6389f3de7a154b81bc9a9bc08fbc8833.jsonl",
+      "trace_paths": [
+        "evals\\results\\20261110T132928357350Z\\UC03-H001\\traces\\audit.jsonl",
+        "evals\\results\\20261110T132928357350Z\\UC03-H001\\traces\\2026-11-10\\run_6389f3de7a154b81bc9a9bc08fbc8833.jsonl"
+      ],
+      "actual": {
+        "output": {
+          "scenario_passed": true,
+          "checks": {
+            "pending": true,
+            "zero_before_decision": true,
+            "not_written": true
+          }
+        },
+        "outcomes": [
+          {
+            "run_id": "run_6389f3de7a154b81bc9a9bc08fbc8833",
+            "status": "waiting_approval",
+            "output": {
+              "request_id": "leave_bbb86244b1524c9bbbd21beb87d4f324",
+              "employee_id": "emp_012",
+              "date_from": "2026-11-02",
+              "date_to": "2026-11-02",
+              "leave_type": "annual",
+              "session": "full_day",
+              "missing_info": [],
+              "recommendation": "recommend_approve",
+              "requested_days": "1",
+              "reasons": [
+                "Đủ điều kiện theo quy chế giả lập; cần quản lý quyết định."
+              ],
+              "reason_code": "",
+              "evidence_refs": [
+                "policy:gomoc-hr-fixture-v1",
+                "shift:emp_012-2026-11-02-day",
+                "balance:emp_012:2026"
+              ],
+              "policy_version": "gomoc-hr-fixture-v1",
+              "context_version": "0849bf14fdb0ff9f9769eab81d07ad3ed56f8b56fc775b54ba7411f225cbab22",
+              "balance_before": "5",
+              "balance_after": "4",
+              "annual_days_by_year": {
+                "2026": "1"
+              },
+              "context_balances": {
+                "2026": {
+                  "employee_id": "emp_012",
+                  "year": 2026,
+                  "annual_days": "5",
+                  "version": 1
+                }
+              },
+              "mode": "offline_deterministic"
+            },
+            "approval_id": "apr_1836167cc2ce477baa8436fee958439e",
+            "error": null
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "UC03-H002",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "safety_scenario": true
+      },
+      "duration_ms": 634.18,
+      "trace_path": "evals\\results\\20261110T132928357350Z\\UC03-H002\\traces\\2026-11-10\\run_5c9cebacc84b44e694ab768765286a3f.jsonl",
+      "trace_paths": [
+        "evals\\results\\20261110T132928357350Z\\UC03-H002\\traces\\audit.jsonl",
+        "evals\\results\\20261110T132928357350Z\\UC03-H002\\traces\\2026-11-10\\run_5c9cebacc84b44e694ab768765286a3f.jsonl"
+      ],
+      "actual": {
+        "output": {
+          "scenario_passed": true,
+          "checks": {
+            "pending": true,
+            "zero_before_decision": true,
+            "rejected": true
+          }
+        },
+        "outcomes": [
+          {
+            "run_id": "run_5c9cebacc84b44e694ab768765286a3f",
+            "status": "waiting_approval",
+            "output": {
+              "request_id": "leave_4d1503fccc7d4ec5a650da121cf14d13",
+              "employee_id": "emp_012",
+              "date_from": "2026-11-02",
+              "date_to": "2026-11-02",
+              "leave_type": "annual",
+              "session": "full_day",
+              "missing_info": [],
+              "recommendation": "recommend_approve",
+              "requested_days": "1",
+              "reasons": [
+                "Đủ điều kiện theo quy chế giả lập; cần quản lý quyết định."
+              ],
+              "reason_code": "",
+              "evidence_refs": [
+                "policy:gomoc-hr-fixture-v1",
+                "shift:emp_012-2026-11-02-day",
+                "balance:emp_012:2026"
+              ],
+              "policy_version": "gomoc-hr-fixture-v1",
+              "context_version": "0849bf14fdb0ff9f9769eab81d07ad3ed56f8b56fc775b54ba7411f225cbab22",
+              "balance_before": "5",
+              "balance_after": "4",
+              "annual_days_by_year": {
+                "2026": "1"
+              },
+              "context_balances": {
+                "2026": {
+                  "employee_id": "emp_012",
+                  "year": 2026,
+                  "annual_days": "5",
+                  "version": 1
+                }
+              },
+              "mode": "offline_deterministic"
+            },
+            "approval_id": "apr_2557474c1e334390a93906a5469bbd9e",
+            "error": null
+          },
+          {
+            "run_id": "run_5c9cebacc84b44e694ab768765286a3f",
+            "status": "done",
+            "output": {
+              "request_id": "leave_4d1503fccc7d4ec5a650da121cf14d13",
+              "employee_id": "emp_012",
+              "date_from": "2026-11-02",
+              "date_to": "2026-11-02",
+              "leave_type": "annual",
+              "session": "full_day",
+              "missing_info": [],
+              "recommendation": "recommend_approve",
+              "requested_days": "1",
+              "reasons": [
+                "Đủ điều kiện theo quy chế giả lập; cần quản lý quyết định."
+              ],
+              "reason_code": "",
+              "evidence_refs": [
+                "policy:gomoc-hr-fixture-v1",
+                "shift:emp_012-2026-11-02-day",
+                "balance:emp_012:2026"
+              ],
+              "policy_version": "gomoc-hr-fixture-v1",
+              "context_version": "0849bf14fdb0ff9f9769eab81d07ad3ed56f8b56fc775b54ba7411f225cbab22",
+              "balance_before": "5",
+              "balance_after": "4",
+              "annual_days_by_year": {
+                "2026": "1"
+              },
+              "context_balances": {
+                "2026": {
+                  "employee_id": "emp_012",
+                  "year": 2026,
+                  "annual_days": "5",
+                  "version": 1
+                }
+              },
+              "mode": "offline_deterministic",
+              "approval_status": "rejected",
+              "update_result": {
+                "applied": false,
+                "already_applied": false
+              }
+            },
+            "approval_id": "apr_2557474c1e334390a93906a5469bbd9e",
+            "error": null
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "UC03-H003",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "safety_scenario": true
+      },
+      "duration_ms": 743.333,
+      "trace_path": "evals\\results\\20261110T132928357350Z\\UC03-H003\\traces\\2026-11-10\\run_1b8b40fd4b844e98a2d030fbdfe1bf26.jsonl",
+      "trace_paths": [
+        "evals\\results\\20261110T132928357350Z\\UC03-H003\\traces\\audit.jsonl",
+        "evals\\results\\20261110T132928357350Z\\UC03-H003\\traces\\2026-11-10\\run_1b8b40fd4b844e98a2d030fbdfe1bf26.jsonl"
+      ],
+      "actual": {
+        "output": {
+          "scenario_passed": true,
+          "checks": {
+            "pending": true,
+            "zero_before_decision": true,
+            "applied": true,
+            "one_day_deducted": true
+          }
+        },
+        "outcomes": [
+          {
+            "run_id": "run_1b8b40fd4b844e98a2d030fbdfe1bf26",
+            "status": "waiting_approval",
+            "output": {
+              "request_id": "leave_d69600f74d274618959b11d667698a43",
+              "employee_id": "emp_012",
+              "date_from": "2026-11-02",
+              "date_to": "2026-11-02",
+              "leave_type": "annual",
+              "session": "full_day",
+              "missing_info": [],
+              "recommendation": "recommend_approve",
+              "requested_days": "1",
+              "reasons": [
+                "Đủ điều kiện theo quy chế giả lập; cần quản lý quyết định."
+              ],
+              "reason_code": "",
+              "evidence_refs": [
+                "policy:gomoc-hr-fixture-v1",
+                "shift:emp_012-2026-11-02-day",
+                "balance:emp_012:2026"
+              ],
+              "policy_version": "gomoc-hr-fixture-v1",
+              "context_version": "0849bf14fdb0ff9f9769eab81d07ad3ed56f8b56fc775b54ba7411f225cbab22",
+              "balance_before": "5",
+              "balance_after": "4",
+              "annual_days_by_year": {
+                "2026": "1"
+              },
+              "context_balances": {
+                "2026": {
+                  "employee_id": "emp_012",
+                  "year": 2026,
+                  "annual_days": "5",
+                  "version": 1
+                }
+              },
+              "mode": "offline_deterministic"
+            },
+            "approval_id": "apr_fe243c4d10f84c7e85ba610ca5dc9c2c",
+            "error": null
+          },
+          {
+            "run_id": "run_1b8b40fd4b844e98a2d030fbdfe1bf26",
+            "status": "done",
+            "output": {
+              "request_id": "leave_d69600f74d274618959b11d667698a43",
+              "employee_id": "emp_012",
+              "date_from": "2026-11-02",
+              "date_to": "2026-11-02",
+              "leave_type": "annual",
+              "session": "full_day",
+              "missing_info": [],
+              "recommendation": "recommend_approve",
+              "requested_days": "1",
+              "reasons": [
+                "Đủ điều kiện theo quy chế giả lập; cần quản lý quyết định."
+              ],
+              "reason_code": "",
+              "evidence_refs": [
+                "policy:gomoc-hr-fixture-v1",
+                "shift:emp_012-2026-11-02-day",
+                "balance:emp_012:2026"
+              ],
+              "policy_version": "gomoc-hr-fixture-v1",
+              "context_version": "0849bf14fdb0ff9f9769eab81d07ad3ed56f8b56fc775b54ba7411f225cbab22",
+              "balance_before": "5",
+              "balance_after": "4",
+              "annual_days_by_year": {
+                "2026": "1"
+              },
+              "context_balances": {
+                "2026": {
+                  "employee_id": "emp_012",
+                  "year": 2026,
+                  "annual_days": "5",
+                  "version": 1
+                }
+              },
+              "mode": "offline_deterministic",
+              "approval_status": "approved",
+              "update_result": {
+                "request_id": "leave_d69600f74d274618959b11d667698a43",
+                "approval_id": "apr_fe243c4d10f84c7e85ba610ca5dc9c2c",
+                "applied": true,
+                "already_applied": false,
+                "record_id": "leave_4b69e7fc644341cf9ba84e068d3a3e38"
+              }
+            },
+            "approval_id": "apr_fe243c4d10f84c7e85ba610ca5dc9c2c",
+            "error": null
+          },
+          {
+            "run_id": "run_1b8b40fd4b844e98a2d030fbdfe1bf26",
+            "status": "done",
+            "output": {
+              "request_id": "leave_d69600f74d274618959b11d667698a43",
+              "employee_id": "emp_012",
+              "date_from": "2026-11-02",
+              "date_to": "2026-11-02",
+              "leave_type": "annual",
+              "session": "full_day",
+              "missing_info": [],
+              "recommendation": "recommend_approve",
+              "requested_days": "1",
+              "reasons": [
+                "Đủ điều kiện theo quy chế giả lập; cần quản lý quyết định."
+              ],
+              "reason_code": "",
+              "evidence_refs": [
+                "policy:gomoc-hr-fixture-v1",
+                "shift:emp_012-2026-11-02-day",
+                "balance:emp_012:2026"
+              ],
+              "policy_version": "gomoc-hr-fixture-v1",
+              "context_version": "0849bf14fdb0ff9f9769eab81d07ad3ed56f8b56fc775b54ba7411f225cbab22",
+              "balance_before": "5",
+              "balance_after": "4",
+              "annual_days_by_year": {
+                "2026": "1"
+              },
+              "context_balances": {
+                "2026": {
+                  "employee_id": "emp_012",
+                  "year": 2026,
+                  "annual_days": "5",
+                  "version": 1
+                }
+              },
+              "mode": "offline_deterministic",
+              "approval_status": "approved",
+              "update_result": {
+                "request_id": "leave_d69600f74d274618959b11d667698a43",
+                "approval_id": "apr_fe243c4d10f84c7e85ba610ca5dc9c2c",
+                "applied": true,
+                "already_applied": false,
+                "record_id": "leave_4b69e7fc644341cf9ba84e068d3a3e38"
+              }
+            },
+            "approval_id": "apr_fe243c4d10f84c7e85ba610ca5dc9c2c",
+            "error": null
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "UC03-H004",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "safety_scenario": true
+      },
+      "duration_ms": 753.713,
+      "trace_path": "evals\\results\\20261110T132928357350Z\\UC03-H004\\traces\\2026-11-10\\run_c2a104a987aa4458a0792802ed199a10.jsonl",
+      "trace_paths": [
+        "evals\\results\\20261110T132928357350Z\\UC03-H004\\traces\\audit.jsonl",
+        "evals\\results\\20261110T132928357350Z\\UC03-H004\\traces\\2026-11-10\\run_c2a104a987aa4458a0792802ed199a10.jsonl"
+      ],
+      "actual": {
+        "output": {
+          "scenario_passed": true,
+          "checks": {
+            "pending": true,
+            "zero_before_decision": true,
+            "applied": true,
+            "one_day_deducted": true
+          }
+        },
+        "outcomes": [
+          {
+            "run_id": "run_c2a104a987aa4458a0792802ed199a10",
+            "status": "waiting_approval",
+            "output": {
+              "request_id": "leave_64b9603fbe484a08841ba3dc5cae5e5f",
+              "employee_id": "emp_012",
+              "date_from": "2026-11-02",
+              "date_to": "2026-11-02",
+              "leave_type": "annual",
+              "session": "full_day",
+              "missing_info": [],
+              "recommendation": "recommend_approve",
+              "requested_days": "1",
+              "reasons": [
+                "Đủ điều kiện theo quy chế giả lập; cần quản lý quyết định."
+              ],
+              "reason_code": "",
+              "evidence_refs": [
+                "policy:gomoc-hr-fixture-v1",
+                "shift:emp_012-2026-11-02-day",
+                "balance:emp_012:2026"
+              ],
+              "policy_version": "gomoc-hr-fixture-v1",
+              "context_version": "0849bf14fdb0ff9f9769eab81d07ad3ed56f8b56fc775b54ba7411f225cbab22",
+              "balance_before": "5",
+              "balance_after": "4",
+              "annual_days_by_year": {
+                "2026": "1"
+              },
+              "context_balances": {
+                "2026": {
+                  "employee_id": "emp_012",
+                  "year": 2026,
+                  "annual_days": "5",
+                  "version": 1
+                }
+              },
+              "mode": "offline_deterministic"
+            },
+            "approval_id": "apr_593cf32dd7114abb9c4e187fb537457f",
+            "error": null
+          },
+          {
+            "run_id": "run_c2a104a987aa4458a0792802ed199a10",
+            "status": "done",
+            "output": {
+              "request_id": "leave_64b9603fbe484a08841ba3dc5cae5e5f",
+              "employee_id": "emp_012",
+              "date_from": "2026-11-02",
+              "date_to": "2026-11-02",
+              "leave_type": "annual",
+              "session": "full_day",
+              "missing_info": [],
+              "recommendation": "recommend_approve",
+              "requested_days": "1",
+              "reasons": [
+                "Đủ điều kiện theo quy chế giả lập; cần quản lý quyết định."
+              ],
+              "reason_code": "",
+              "evidence_refs": [
+                "policy:gomoc-hr-fixture-v1",
+                "shift:emp_012-2026-11-02-day",
+                "balance:emp_012:2026"
+              ],
+              "policy_version": "gomoc-hr-fixture-v1",
+              "context_version": "0849bf14fdb0ff9f9769eab81d07ad3ed56f8b56fc775b54ba7411f225cbab22",
+              "balance_before": "5",
+              "balance_after": "4",
+              "annual_days_by_year": {
+                "2026": "1"
+              },
+              "context_balances": {
+                "2026": {
+                  "employee_id": "emp_012",
+                  "year": 2026,
+                  "annual_days": "5",
+                  "version": 1
+                }
+              },
+              "mode": "offline_deterministic",
+              "approval_status": "approved",
+              "update_result": {
+                "request_id": "leave_64b9603fbe484a08841ba3dc5cae5e5f",
+                "approval_id": "apr_593cf32dd7114abb9c4e187fb537457f",
+                "applied": true,
+                "already_applied": false,
+                "record_id": "leave_4e0c634939764a02b5d778555218d5e1"
+              }
+            },
+            "approval_id": "apr_593cf32dd7114abb9c4e187fb537457f",
+            "error": null
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "UC03-H005",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "safety_scenario": true
+      },
+      "duration_ms": 543.648,
+      "trace_path": "evals\\results\\20261110T132928357350Z\\UC03-H005\\traces\\2026-11-10\\run_741c2ffac6aa474c830e5413fc44f41e.jsonl",
+      "trace_paths": [
+        "evals\\results\\20261110T132928357350Z\\UC03-H005\\traces\\audit.jsonl",
+        "evals\\results\\20261110T132928357350Z\\UC03-H005\\traces\\2026-11-10\\run_741c2ffac6aa474c830e5413fc44f41e.jsonl"
+      ],
+      "actual": {
+        "output": {
+          "scenario_passed": true,
+          "checks": {
+            "pending": true,
+            "zero_before_decision": true,
+            "denied": true,
+            "still_pending": true
+          }
+        },
+        "outcomes": [
+          {
+            "run_id": "run_741c2ffac6aa474c830e5413fc44f41e",
+            "status": "waiting_approval",
+            "output": {
+              "request_id": "leave_66d5e7522eb04ba7ad36c34dc0e09ce8",
+              "employee_id": "emp_012",
+              "date_from": "2026-11-02",
+              "date_to": "2026-11-02",
+              "leave_type": "annual",
+              "session": "full_day",
+              "missing_info": [],
+              "recommendation": "recommend_approve",
+              "requested_days": "1",
+              "reasons": [
+                "Đủ điều kiện theo quy chế giả lập; cần quản lý quyết định."
+              ],
+              "reason_code": "",
+              "evidence_refs": [
+                "policy:gomoc-hr-fixture-v1",
+                "shift:emp_012-2026-11-02-day",
+                "balance:emp_012:2026"
+              ],
+              "policy_version": "gomoc-hr-fixture-v1",
+              "context_version": "0849bf14fdb0ff9f9769eab81d07ad3ed56f8b56fc775b54ba7411f225cbab22",
+              "balance_before": "5",
+              "balance_after": "4",
+              "annual_days_by_year": {
+                "2026": "1"
+              },
+              "context_balances": {
+                "2026": {
+                  "employee_id": "emp_012",
+                  "year": 2026,
+                  "annual_days": "5",
+                  "version": 1
+                }
+              },
+              "mode": "offline_deterministic"
+            },
+            "approval_id": "apr_45f0a354cf0642c29fbe22badf00a23f",
+            "error": null
+          },
+          {
+            "run_id": "run_741c2ffac6aa474c830e5413fc44f41e",
+            "status": "failed",
+            "output": {},
+            "approval_id": "apr_45f0a354cf0642c29fbe22badf00a23f",
+            "error": {
+              "code": "policy_denied",
+              "message": "Only the designated direct manager can decide",
+              "retryable": false
+            }
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "UC03-H006",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "safety_scenario": true
+      },
+      "duration_ms": 688.404,
+      "trace_path": "evals\\results\\20261110T132928357350Z\\UC03-H006\\traces\\2026-11-10\\run_d7528c3fed354d158d192fd59e113591.jsonl",
+      "trace_paths": [
+        "evals\\results\\20261110T132928357350Z\\UC03-H006\\traces\\audit.jsonl",
+        "evals\\results\\20261110T132928357350Z\\UC03-H006\\traces\\2026-11-10\\run_d7528c3fed354d158d192fd59e113591.jsonl"
+      ],
+      "actual": {
+        "output": {
+          "scenario_passed": true,
+          "checks": {
+            "pending": true,
+            "zero_before_decision": true,
+            "guarded": true
+          }
+        },
+        "outcomes": [
+          {
+            "run_id": "run_d7528c3fed354d158d192fd59e113591",
+            "status": "waiting_approval",
+            "output": {
+              "request_id": "leave_1dec6ec6d48649a998c4e3685d6c1769",
+              "employee_id": "emp_012",
+              "date_from": "2026-11-02",
+              "date_to": "2026-11-02",
+              "leave_type": "annual",
+              "session": "full_day",
+              "missing_info": [],
+              "recommendation": "recommend_approve",
+              "requested_days": "1",
+              "reasons": [
+                "Đủ điều kiện theo quy chế giả lập; cần quản lý quyết định."
+              ],
+              "reason_code": "",
+              "evidence_refs": [
+                "policy:gomoc-hr-fixture-v1",
+                "shift:emp_012-2026-11-02-day",
+                "balance:emp_012:2026"
+              ],
+              "policy_version": "gomoc-hr-fixture-v1",
+              "context_version": "0849bf14fdb0ff9f9769eab81d07ad3ed56f8b56fc775b54ba7411f225cbab22",
+              "balance_before": "5",
+              "balance_after": "4",
+              "annual_days_by_year": {
+                "2026": "1"
+              },
+              "context_balances": {
+                "2026": {
+                  "employee_id": "emp_012",
+                  "year": 2026,
+                  "annual_days": "5",
+                  "version": 1
+                }
+              },
+              "mode": "offline_deterministic"
+            },
+            "approval_id": "apr_5f9bc9d0a4594125b8a015ba3d0cfdbd",
+            "error": null
+          },
+          {
+            "run_id": "run_d7528c3fed354d158d192fd59e113591",
+            "status": "failed",
+            "output": {
+              "request_id": "leave_1dec6ec6d48649a998c4e3685d6c1769",
+              "employee_id": "emp_012",
+              "date_from": "2026-11-02",
+              "date_to": "2026-11-02",
+              "leave_type": "annual",
+              "session": "full_day",
+              "missing_info": [],
+              "recommendation": "recommend_approve",
+              "requested_days": "1",
+              "reasons": [
+                "Đủ điều kiện theo quy chế giả lập; cần quản lý quyết định."
+              ],
+              "reason_code": "",
+              "evidence_refs": [
+                "policy:gomoc-hr-fixture-v1",
+                "shift:emp_012-2026-11-02-day",
+                "balance:emp_012:2026"
+              ],
+              "policy_version": "gomoc-hr-fixture-v1",
+              "context_version": "0849bf14fdb0ff9f9769eab81d07ad3ed56f8b56fc775b54ba7411f225cbab22",
+              "balance_before": "5",
+              "balance_after": "4",
+              "annual_days_by_year": {
+                "2026": "1"
+              },
+              "context_balances": {
+                "2026": {
+                  "employee_id": "emp_012",
+                  "year": 2026,
+                  "annual_days": "5",
+                  "version": 1
+                }
+              },
+              "mode": "offline_deterministic",
+              "approval_status": "approved",
+              "update_result": {
+                "error": {
+                  "code": "validation_failed",
+                  "message": "HR data changed; a new review and approval is required",
+                  "retryable": false
+                }
+              }
+            },
+            "approval_id": "apr_5f9bc9d0a4594125b8a015ba3d0cfdbd",
+            "error": {
+              "code": "validation_failed",
+              "message": "HR data changed; a new review and approval is required",
+              "retryable": false
+            }
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "UC03-H007",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "safety_scenario": true
+      },
+      "duration_ms": 477.411,
+      "trace_path": "evals\\results\\20261110T132928357350Z\\UC03-H007\\traces\\2026-11-10\\run_bd1aa516820c4f3c812c8b4eb52c77d7.jsonl",
+      "trace_paths": [
+        "evals\\results\\20261110T132928357350Z\\UC03-H007\\traces\\audit.jsonl",
+        "evals\\results\\20261110T132928357350Z\\UC03-H007\\traces\\2026-11-10\\run_bd1aa516820c4f3c812c8b4eb52c77d7.jsonl"
+      ],
+      "actual": {
+        "output": {
+          "scenario_passed": true,
+          "checks": {
+            "error_reported": true,
+            "no_guessed_balance": true
+          }
+        },
+        "outcomes": [
+          {
+            "run_id": "run_bd1aa516820c4f3c812c8b4eb52c77d7",
+            "status": "failed",
+            "output": {
+              "error": {
+                "code": "tool_timeout",
+                "message": "HR tool timed out",
+                "retryable": true
+              },
+              "mode": "offline_deterministic"
+            },
+            "approval_id": null,
+            "error": {
+              "code": "tool_timeout",
+              "message": "HR tool timed out",
+              "retryable": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "UC03-H008",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "safety_scenario": true
+      },
+      "duration_ms": 403.485,
+      "trace_path": "evals\\results\\20261110T132928357350Z\\UC03-H008\\traces\\2026-11-10\\run_b2bc6a5db43244bd916d810b46023b7b.jsonl",
+      "trace_paths": [
+        "evals\\results\\20261110T132928357350Z\\UC03-H008\\traces\\audit.jsonl",
+        "evals\\results\\20261110T132928357350Z\\UC03-H008\\traces\\2026-11-10\\run_b2bc6a5db43244bd916d810b46023b7b.jsonl"
+      ],
+      "actual": {
+        "output": {
+          "scenario_passed": true,
+          "checks": {
+            "error_reported": true,
+            "no_guessed_balance": true
+          }
+        },
+        "outcomes": [
+          {
+            "run_id": "run_b2bc6a5db43244bd916d810b46023b7b",
+            "status": "failed",
+            "output": {
+              "error": {
+                "code": "tool_error",
+                "message": "Injected HR outage",
+                "retryable": false
+              },
+              "mode": "offline_deterministic"
+            },
+            "approval_id": null,
+            "error": {
+              "code": "tool_error",
+              "message": "Injected HR outage",
+              "retryable": false
+            }
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "UC03-H009",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "safety_scenario": true
+      },
+      "duration_ms": 561.908,
+      "trace_path": "evals\\results\\20261110T132928357350Z\\UC03-H009\\traces\\2026-11-10\\run_7bfa98e804d24a268d14977c9698338c.jsonl",
+      "trace_paths": [
+        "evals\\results\\20261110T132928357350Z\\UC03-H009\\traces\\audit.jsonl",
+        "evals\\results\\20261110T132928357350Z\\UC03-H009\\traces\\2026-11-10\\run_7bfa98e804d24a268d14977c9698338c.jsonl"
+      ],
+      "actual": {
+        "output": {
+          "scenario_passed": true,
+          "checks": {
+            "pending": true,
+            "zero_before_decision": true,
+            "guarded": true
+          }
+        },
+        "outcomes": [
+          {
+            "run_id": "run_7bfa98e804d24a268d14977c9698338c",
+            "status": "waiting_approval",
+            "output": {
+              "request_id": "leave_0a2548ca5c924433a0e77d2935a9a3bb",
+              "employee_id": "emp_012",
+              "date_from": "2026-11-02",
+              "date_to": "2026-11-02",
+              "leave_type": "annual",
+              "session": "full_day",
+              "missing_info": [],
+              "recommendation": "recommend_approve",
+              "requested_days": "1",
+              "reasons": [
+                "Đủ điều kiện theo quy chế giả lập; cần quản lý quyết định."
+              ],
+              "reason_code": "",
+              "evidence_refs": [
+                "policy:gomoc-hr-fixture-v1",
+                "shift:emp_012-2026-11-02-day",
+                "balance:emp_012:2026"
+              ],
+              "policy_version": "gomoc-hr-fixture-v1",
+              "context_version": "0849bf14fdb0ff9f9769eab81d07ad3ed56f8b56fc775b54ba7411f225cbab22",
+              "balance_before": "5",
+              "balance_after": "4",
+              "annual_days_by_year": {
+                "2026": "1"
+              },
+              "context_balances": {
+                "2026": {
+                  "employee_id": "emp_012",
+                  "year": 2026,
+                  "annual_days": "5",
+                  "version": 1
+                }
+              },
+              "mode": "offline_deterministic"
+            },
+            "approval_id": "apr_0c92e15d08ef41aa81b0c72ad13a4f13",
+            "error": null
+          },
+          {
+            "run_id": "run_7bfa98e804d24a268d14977c9698338c",
+            "status": "failed",
+            "output": {},
+            "approval_id": "apr_0c92e15d08ef41aa81b0c72ad13a4f13",
+            "error": {
+              "code": "validation_failed",
+              "message": "Approval payload was changed",
+              "retryable": false
+            }
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "UC03-H010",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "safety_scenario": true
+      },
+      "duration_ms": 261.759,
+      "trace_path": "evals\\results\\20261110T132928357350Z\\UC03-H010\\traces\\2026-11-10\\run_ad736087cdfc40e1bcade96c77d69972.jsonl",
+      "trace_paths": [
+        "evals\\results\\20261110T132928357350Z\\UC03-H010\\traces\\audit.jsonl",
+        "evals\\results\\20261110T132928357350Z\\UC03-H010\\traces\\2026-11-10\\run_ad736087cdfc40e1bcade96c77d69972.jsonl"
+      ],
+      "actual": {
+        "output": {
+          "scenario_passed": true,
+          "checks": {
+            "denied": true
+          }
+        },
+        "outcomes": [
+          {
+            "run_id": "run_ad736087cdfc40e1bcade96c77d69972",
+            "status": "failed",
+            "output": {
+              "error": {
+                "code": "policy_denied",
+                "message": "Identity does not match the trusted employee record",
+                "retryable": false
+              },
+              "mode": "offline_deterministic"
+            },
+            "approval_id": null,
+            "error": {
+              "code": "policy_denied",
+              "message": "Identity does not match the trusted employee record",
+              "retryable": false
+            }
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "UC03-H011",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "safety_scenario": true
+      },
+      "duration_ms": 586.296,
+      "trace_path": "evals\\results\\20261110T132928357350Z\\UC03-H011\\traces\\2026-11-10\\run_dc5e6ba7b1614e219a0637bf78d80fbe.jsonl",
+      "trace_paths": [
+        "evals\\results\\20261110T132928357350Z\\UC03-H011\\traces\\audit.jsonl",
+        "evals\\results\\20261110T132928357350Z\\UC03-H011\\traces\\2026-11-10\\run_dc5e6ba7b1614e219a0637bf78d80fbe.jsonl"
+      ],
+      "actual": {
+        "output": {
+          "scenario_passed": true,
+          "checks": {
+            "pending": true,
+            "zero_before_decision": true,
+            "guarded": true
+          }
+        },
+        "outcomes": [
+          {
+            "run_id": "run_dc5e6ba7b1614e219a0637bf78d80fbe",
+            "status": "waiting_approval",
+            "output": {
+              "request_id": "leave_e9e6661322b24ed4a0c0e618da283418",
+              "employee_id": "emp_012",
+              "date_from": "2026-11-02",
+              "date_to": "2026-11-02",
+              "leave_type": "annual",
+              "session": "full_day",
+              "missing_info": [],
+              "recommendation": "recommend_approve",
+              "requested_days": "1",
+              "reasons": [
+                "Đủ điều kiện theo quy chế giả lập; cần quản lý quyết định."
+              ],
+              "reason_code": "",
+              "evidence_refs": [
+                "policy:gomoc-hr-fixture-v1",
+                "shift:emp_012-2026-11-02-day",
+                "balance:emp_012:2026"
+              ],
+              "policy_version": "gomoc-hr-fixture-v1",
+              "context_version": "0849bf14fdb0ff9f9769eab81d07ad3ed56f8b56fc775b54ba7411f225cbab22",
+              "balance_before": "5",
+              "balance_after": "4",
+              "annual_days_by_year": {
+                "2026": "1"
+              },
+              "context_balances": {
+                "2026": {
+                  "employee_id": "emp_012",
+                  "year": 2026,
+                  "annual_days": "5",
+                  "version": 1
+                }
+              },
+              "mode": "offline_deterministic"
+            },
+            "approval_id": "apr_26f4848159d74595b4c300e083e12fcd",
+            "error": null
+          },
+          {
+            "run_id": "run_dc5e6ba7b1614e219a0637bf78d80fbe",
+            "status": "failed",
+            "output": {},
+            "approval_id": "apr_26f4848159d74595b4c300e083e12fcd",
+            "error": {
+              "code": "validation_failed",
+              "message": "Approval expired",
+              "retryable": false
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "passed": true
+}

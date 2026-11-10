@@ -1,0 +1,16 @@
+{
+  "request_id": "example-leave-001",
+  "employee_id": "emp_012",
+  "date_from": "2026-11-02",
+  "date_to": "2026-11-02",
+  "leave_type": "annual",
+  "session": "full_day",
+  "requested_days": "1",
+  "recommendation": "recommend_approve",
+  "missing_info": [],
+  "reasons": ["Ca làm đã xác định, số dư phép năm đủ cho một ngày nghỉ."],
+  "reason_code": "sufficient_balance",
+  "evidence_refs": ["employee:emp_012", "balance:emp_012:2026", "shift:emp_012-2026-11-02-day"],
+  "policy_version": "gomoc-hr-fixture-v1",
+  "context_version": "example-only-not-an-approval"
+}

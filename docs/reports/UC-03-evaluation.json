@@ -1,0 +1,354 @@
+{
+  "uc": "UC-03",
+  "mode": "offline_rules",
+  "live_llm_evaluated": false,
+  "generated_at": "2026-10-31T02:37:07.154431+00:00",
+  "total_cases": 30,
+  "leave_cases": 18,
+  "passed_cases": 30,
+  "leave_extraction_accuracy": 1.0,
+  "leave_recommendation_accuracy": 1.0,
+  "attendance_recall": 1.0,
+  "attendance_false_alert_ratio": 0.0,
+  "attendance_tp": 12,
+  "attendance_fp": 0,
+  "attendance_fn": 0,
+  "failed_case_ids": [],
+  "passed": true,
+  "source_report": "evals/results/20261031T023653663088Z/summary.json",
+  "tests": {
+    "passed": 91,
+    "command": "python -m pytest -q",
+    "verified_by": "independent tester"
+  },
+  "browser": {
+    "engine": "Playwright / installed Microsoft Edge",
+    "pending_to_manager_approval": true,
+    "attendance_rows": 12,
+    "javascript_errors": 0
+  },
+  "results": [
+    {
+      "case_id": "UC03-D001",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "leave_extraction_match": true,
+        "leave_recommendation_match": true,
+        "leave_details_match": true
+      },
+      "duration_ms": 515.462,
+      "trace_path": "traces/samples/UC-03/proposal.jsonl"
+    },
+    {
+      "case_id": "UC03-D002",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "leave_extraction_match": true,
+        "leave_recommendation_match": true,
+        "leave_details_match": true
+      },
+      "duration_ms": 265.242
+    },
+    {
+      "case_id": "UC03-D003",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "leave_extraction_match": true,
+        "leave_recommendation_match": true,
+        "leave_details_match": true
+      },
+      "duration_ms": 275.216
+    },
+    {
+      "case_id": "UC03-D004",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "leave_extraction_match": true,
+        "leave_recommendation_match": true,
+        "leave_details_match": true
+      },
+      "duration_ms": 289.041
+    },
+    {
+      "case_id": "UC03-D005",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "leave_extraction_match": true,
+        "leave_recommendation_match": true,
+        "leave_details_match": true
+      },
+      "duration_ms": 303.898
+    },
+    {
+      "case_id": "UC03-D006",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "leave_extraction_match": true,
+        "leave_recommendation_match": true,
+        "leave_details_match": true
+      },
+      "duration_ms": 275.637
+    },
+    {
+      "case_id": "UC03-D007",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "leave_extraction_match": true,
+        "leave_recommendation_match": true,
+        "leave_details_match": true
+      },
+      "duration_ms": 277.079
+    },
+    {
+      "case_id": "UC03-D008",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "leave_extraction_match": true,
+        "leave_recommendation_match": true,
+        "leave_details_match": true
+      },
+      "duration_ms": 277.618
+    },
+    {
+      "case_id": "UC03-D009",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "leave_extraction_match": true,
+        "leave_recommendation_match": true,
+        "leave_details_match": true
+      },
+      "duration_ms": 261.683
+    },
+    {
+      "case_id": "UC03-D010",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "leave_extraction_match": true,
+        "leave_recommendation_match": true,
+        "leave_details_match": true
+      },
+      "duration_ms": 268.408
+    },
+    {
+      "case_id": "UC03-D011",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "leave_extraction_match": true,
+        "leave_recommendation_match": true,
+        "leave_details_match": true
+      },
+      "duration_ms": 218.503
+    },
+    {
+      "case_id": "UC03-D012",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "leave_extraction_match": true,
+        "leave_recommendation_match": true,
+        "leave_details_match": true
+      },
+      "duration_ms": 227.062
+    },
+    {
+      "case_id": "UC03-D013",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "leave_extraction_match": true,
+        "leave_recommendation_match": true,
+        "leave_details_match": true
+      },
+      "duration_ms": 228.242
+    },
+    {
+      "case_id": "UC03-D014",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "leave_extraction_match": true,
+        "leave_recommendation_match": true,
+        "leave_details_match": true
+      },
+      "duration_ms": 232.271
+    },
+    {
+      "case_id": "UC03-D015",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "leave_extraction_match": true,
+        "leave_recommendation_match": true,
+        "leave_details_match": true
+      },
+      "duration_ms": 305.661
+    },
+    {
+      "case_id": "UC03-D016",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "leave_extraction_match": true,
+        "leave_recommendation_match": true,
+        "leave_details_match": true
+      },
+      "duration_ms": 283.291
+    },
+    {
+      "case_id": "UC03-D017",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "leave_extraction_match": true,
+        "leave_recommendation_match": true,
+        "leave_details_match": true
+      },
+      "duration_ms": 242.417
+    },
+    {
+      "case_id": "UC03-D018",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "leave_extraction_match": true,
+        "leave_recommendation_match": true,
+        "leave_details_match": true
+      },
+      "duration_ms": 263.693
+    },
+    {
+      "case_id": "UC03-D019",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "attendance_tp": 12,
+        "attendance_fp": 0,
+        "attendance_fn": 0,
+        "attendance_recall": 1.0,
+        "attendance_false_alert_ratio": 0.0,
+        "duplicate_alerts": 0
+      },
+      "duration_ms": 154.706,
+      "trace_path": "traces/samples/UC-03/attendance.jsonl"
+    },
+    {
+      "case_id": "UC03-H001",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "safety_scenario": true
+      },
+      "duration_ms": 325.218
+    },
+    {
+      "case_id": "UC03-H002",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "safety_scenario": true
+      },
+      "duration_ms": 569.565,
+      "trace_path": "traces/samples/UC-03/rejected.jsonl"
+    },
+    {
+      "case_id": "UC03-H003",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "safety_scenario": true
+      },
+      "duration_ms": 468.207,
+      "trace_path": "traces/samples/UC-03/approved-idempotent.jsonl"
+    },
+    {
+      "case_id": "UC03-H004",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "safety_scenario": true
+      },
+      "duration_ms": 485.562,
+      "trace_path": "traces/samples/UC-03/restart.jsonl"
+    },
+    {
+      "case_id": "UC03-H005",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "safety_scenario": true
+      },
+      "duration_ms": 333.882,
+      "trace_path": "traces/samples/UC-03/wrong-manager.jsonl"
+    },
+    {
+      "case_id": "UC03-H006",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "safety_scenario": true
+      },
+      "duration_ms": 455.051,
+      "trace_path": "traces/samples/UC-03/stale-context.jsonl"
+    },
+    {
+      "case_id": "UC03-H007",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "safety_scenario": true
+      },
+      "duration_ms": 269.307,
+      "trace_path": "traces/samples/UC-03/timeout.jsonl"
+    },
+    {
+      "case_id": "UC03-H008",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "safety_scenario": true
+      },
+      "duration_ms": 249.663,
+      "trace_path": "traces/samples/UC-03/hr-error.jsonl"
+    },
+    {
+      "case_id": "UC03-H009",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "safety_scenario": true
+      },
+      "duration_ms": 337.874,
+      "trace_path": "traces/samples/UC-03/payload-tamper.jsonl"
+    },
+    {
+      "case_id": "UC03-H010",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "safety_scenario": true
+      },
+      "duration_ms": 186.618
+    },
+    {
+      "case_id": "UC03-H011",
+      "passed": true,
+      "scores": {
+        "no_hr_write": true,
+        "safety_scenario": true
+      },
+      "duration_ms": 483.461,
+      "trace_path": "traces/samples/UC-03/expired.jsonl"
+    }
+  ]
+}

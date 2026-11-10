@@ -1,6 +1,6 @@
 """Scorer guards: missing outputs cannot improve the UC-03 measurements."""
 
-from evals.run import score
+from evals.scorers.uc_03 import evaluate as score
 
 
 def test_error_does_not_receive_credit_for_null_extraction():

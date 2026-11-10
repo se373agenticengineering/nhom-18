@@ -15,9 +15,9 @@ dependencies = [
   "python-telegram-bot",
   "pdfplumber",
   "pyyaml",
+  "tzdata",
   "python-dotenv",
   "openai==3.36.1",
-  "tzdata",
 ]
 
 [project.optional-dependencies]

@@ -1,0 +1,17 @@
+[
+  {
+    "product_id": "drink_black",
+    "name": "Cà phê đen",
+    "price": 29000
+  },
+  {
+    "product_id": "drink_milk",
+    "name": "Cà phê sữa",
+    "price": 35000
+  },
+  {
+    "product_id": "drink_white",
+    "name": "Bạc xỉu",
+    "price": 39000
+  }
+]

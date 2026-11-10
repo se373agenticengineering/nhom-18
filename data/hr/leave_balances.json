@@ -1,0 +1,32 @@
+[
+  {
+    "employee_id": "emp_012",
+    "year": 2026,
+    "annual_days": "5"
+  },
+  {
+    "employee_id": "emp_012",
+    "year": 2027,
+    "annual_days": "12"
+  },
+  {
+    "employee_id": "emp_014",
+    "year": 2026,
+    "annual_days": "1"
+  },
+  {
+    "employee_id": "emp_014",
+    "year": 2027,
+    "annual_days": "12"
+  },
+  {
+    "employee_id": "emp_015",
+    "year": 2026,
+    "annual_days": "0"
+  },
+  {
+    "employee_id": "emp_015",
+    "year": 2027,
+    "annual_days": "12"
+  }
+]

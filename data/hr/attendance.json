@@ -1,0 +1,185 @@
+{
+  "observed_at": "2026-11-10T12:00:00+07:00",
+  "records": [
+    {
+      "attendance_id": "att-001",
+      "employee_id": "emp_012",
+      "branch": "q1",
+      "work_date": "2026-11-02",
+      "shift_id": "emp_012-2026-11-02-day",
+      "check_in": "2026-11-02T08:00:00+07:00",
+      "check_out": "2026-11-02T16:00:00+07:00"
+    },
+    {
+      "attendance_id": "att-002",
+      "employee_id": "emp_014",
+      "branch": "q1",
+      "work_date": "2026-11-02",
+      "shift_id": "emp_014-2026-11-02-day",
+      "check_in": "2026-11-02T08:10:00+07:00",
+      "check_out": "2026-11-02T16:00:00+07:00"
+    },
+    {
+      "attendance_id": "att-003",
+      "employee_id": "emp_015",
+      "branch": "q1",
+      "work_date": "2026-11-02",
+      "shift_id": "emp_015-2026-11-02-day",
+      "check_in": "2026-11-02T08:11:00+07:00",
+      "check_out": "2026-11-02T16:00:00+07:00"
+    },
+    {
+      "attendance_id": "att-004",
+      "employee_id": "emp_012",
+      "branch": "q1",
+      "work_date": "2026-11-03",
+      "shift_id": "emp_012-2026-11-03-day",
+      "check_in": "2026-11-03T08:00:00+07:00",
+      "check_out": null
+    },
+    {
+      "attendance_id": "att-005",
+      "employee_id": "emp_014",
+      "branch": "q1",
+      "work_date": "2026-11-03",
+      "shift_id": "emp_014-2026-11-03-day",
+      "check_in": "2026-11-03T08:00:00+07:00",
+      "check_out": "2026-11-03T18:00:00+07:00"
+    },
+    {
+      "attendance_id": "att-006",
+      "employee_id": "emp_015",
+      "branch": "q1",
+      "work_date": "2026-11-03",
+      "shift_id": "emp_015-2026-11-03-day",
+      "check_in": "2026-11-03T08:00:00+07:00",
+      "check_out": "2026-11-03T18:01:00+07:00"
+    },
+    {
+      "attendance_id": "att-007",
+      "employee_id": "emp_012",
+      "branch": "q1",
+      "work_date": "2026-11-04",
+      "shift_id": "emp_012-2026-11-04-day",
+      "check_in": "2026-11-04T08:25:00+07:00",
+      "check_out": "2026-11-04T18:30:00+07:00"
+    },
+    {
+      "attendance_id": "att-008",
+      "employee_id": "emp_014",
+      "branch": "q1",
+      "work_date": "2026-11-04",
+      "shift_id": "emp_014-2026-11-04-day",
+      "check_in": "2026-11-04T08:00:00+07:00",
+      "check_out": "2026-11-04T15:59:00+07:00"
+    },
+    {
+      "attendance_id": "att-009",
+      "employee_id": "emp_015",
+      "branch": "q1",
+      "work_date": "2026-11-04",
+      "shift_id": "emp_015-2026-11-04-day",
+      "check_in": "2026-11-04T07:55:00+07:00",
+      "check_out": "2026-11-04T16:00:00+07:00"
+    },
+    {
+      "attendance_id": "att-010",
+      "employee_id": "emp_012",
+      "branch": "q1",
+      "work_date": "2026-11-05",
+      "shift_id": "emp_012-2026-11-05-day",
+      "check_in": "2026-11-05T08:30:00+07:00",
+      "check_out": null
+    },
+    {
+      "attendance_id": "att-011",
+      "employee_id": "emp_014",
+      "branch": "q1",
+      "work_date": "2026-11-05",
+      "shift_id": "emp_014-2026-11-05-day",
+      "check_in": "2026-11-05T08:00:00+07:00",
+      "check_out": "2026-11-05T16:00:00+07:00"
+    },
+    {
+      "attendance_id": "att-012",
+      "employee_id": "emp_015",
+      "branch": "q1",
+      "work_date": "2026-11-05",
+      "shift_id": "emp_015-2026-11-05-day",
+      "check_in": "2026-11-05T08:00:00+07:00",
+      "check_out": null
+    },
+    {
+      "attendance_id": "att-013",
+      "employee_id": "emp_012",
+      "branch": "q1",
+      "work_date": "2026-11-06",
+      "shift_id": "emp_012-2026-11-06-day",
+      "check_in": "2026-11-06T08:00:00+07:00",
+      "check_out": "2026-11-06T17:59:00+07:00"
+    },
+    {
+      "attendance_id": "att-014",
+      "employee_id": "emp_014",
+      "branch": "q1",
+      "work_date": "2026-11-06",
+      "shift_id": "emp_014-2026-11-06-day",
+      "check_in": "2026-11-06T08:20:00+07:00",
+      "check_out": "2026-11-06T16:00:00+07:00"
+    },
+    {
+      "attendance_id": "att-015",
+      "employee_id": "emp_015",
+      "branch": "q1",
+      "work_date": "2026-11-06",
+      "shift_id": "emp_015-2026-11-06-day",
+      "check_in": "2026-11-06T08:00:00+07:00",
+      "check_out": "2026-11-06T19:00:00+07:00"
+    },
+    {
+      "attendance_id": "att-016",
+      "employee_id": "emp_012",
+      "branch": "q1",
+      "work_date": "2026-11-07",
+      "shift_id": "emp_012-2026-11-07-night",
+      "check_in": "2026-11-07T20:10:00+07:00",
+      "check_out": "2026-11-08T06:00:00+07:00"
+    },
+    {
+      "attendance_id": "att-017",
+      "employee_id": "emp_014",
+      "branch": "q1",
+      "work_date": "2026-11-07",
+      "shift_id": "emp_014-2026-11-07-day",
+      "check_in": "2026-11-07T08:00:00+07:00",
+      "check_out": "2026-11-07T16:00:00+07:00"
+    },
+    {
+      "attendance_id": "att-018",
+      "employee_id": "emp_015",
+      "branch": "q1",
+      "work_date": "2026-11-07",
+      "shift_id": "emp_015-2026-11-07-day",
+      "check_in": "2026-11-07T08:00:00+07:00",
+      "check_out": "2026-11-07T16:00:00+07:00"
+    },
+    {
+      "attendance_id": "att-019",
+      "employee_id": "emp_014",
+      "branch": "q1",
+      "work_date": "2026-11-09",
+      "shift_id": "emp_014-2026-11-09-day",
+      "check_in": "2026-11-09T08:10:00+07:00",
+      "check_out": "2026-11-09T18:00:00+07:00"
+    },
+    {
+      "attendance_id": "att-020",
+      "employee_id": "emp_015",
+      "branch": "q1",
+      "work_date": "2026-11-09",
+      "shift_id": "emp_015-2026-11-09-day",
+      "check_in": "2026-11-09T08:11:00+07:00",
+      "check_out": "2026-11-09T18:01:00+07:00"
+    }
+  ]
+}

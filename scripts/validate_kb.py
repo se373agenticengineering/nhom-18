@@ -6,6 +6,7 @@ Thoát mã 1 nếu có lỗi.
 
 from __future__ import annotations
 
+import json
 import re
 import sys
 from datetime import date
@@ -13,15 +14,33 @@ from pathlib import Path
 
 import yaml
 
-KB_DIR = Path(__file__).resolve().parent.parent / "data" / "kb"
+ROOT_DIR = Path(__file__).resolve().parent.parent
+KB_DIR = ROOT_DIR / "data" / "kb"
+COMPANY_DIR = ROOT_DIR / "data" / "company"
 
 DEPARTMENTS = {"sales", "marketing", "hr", "finance", "cs", "ops"}
 ACCESS_LEVELS = {"public", "internal", "confidential"}
 STATUSES = {"active", "superseded"}
 REQUIRED = ("doc_id", "title", "department", "access_level", "effective_date", "version", "status")
+RETIRED_V1_KEYS = (
+    "milk_fresh",
+    "milk_condensed",
+    "sup_001",
+    "sup_002",
+    "sup_003",
+    "PO-DEMO-",
+)
 
 ARTICLE_RE = re.compile(r"^## Điều (\d+)\. \S", re.MULTILINE)
 SECTION_RE = re.compile(r"^### (\d+)\.(\d+) \S", re.MULTILINE)
+
+
+def load_company_employees(company_dir: Path = COMPANY_DIR) -> dict[str, dict]:
+    employees_path = company_dir / "employees.json"
+    if not employees_path.exists():
+        return {}
+    rows = json.loads(employees_path.read_text(encoding="utf-8"))
+    return {row["employee_id"]: row for row in rows if isinstance(row, dict) and "employee_id" in row}
 
 
 def split_frontmatter(text: str) -> tuple[dict, str]:
@@ -55,9 +74,10 @@ def check_body(body: str) -> list[str]:
     return errors
 
 
-def check_doc(path: Path) -> tuple[dict, list[str]]:
+def check_doc(path: Path, employees: dict[str, dict] | None = None) -> tuple[dict, list[str]]:
     try:
-        meta, body = split_frontmatter(path.read_text(encoding="utf-8"))
+        raw_text = path.read_text(encoding="utf-8")
+        meta, body = split_frontmatter(raw_text)
     except (ValueError, yaml.YAMLError) as exc:
         return {}, [str(exc)]
 
@@ -76,6 +96,16 @@ def check_doc(path: Path) -> tuple[dict, list[str]]:
         errors.append('version phải là chuỗi, ví dụ "1.0"')
     if meta.get("status") == "superseded" and not meta.get("superseded_by"):
         errors.append("tài liệu superseded phải có `superseded_by`")
+    owner = meta.get("owner")
+    if owner is not None and employees:
+        emp = employees.get(owner)
+        if emp is None:
+            errors.append(f"owner `{owner}` không tồn tại trong data/company/employees.json")
+        elif emp.get("department") != meta.get("department") and emp.get("role") != "director":
+            errors.append(f"owner `{owner}` không thuộc phòng `{meta.get('department')}`")
+    for retired in RETIRED_V1_KEYS:
+        if retired in body:
+            errors.append(f"chứa mã schema v1 đã loại bỏ: `{retired}`")
     return meta, errors + check_body(body)
 
 
@@ -98,13 +128,14 @@ def check_links(docs: dict[str, dict]) -> list[str]:
     return errors
 
 
-def validate(kb_dir: Path = KB_DIR) -> list[str]:
+def validate(kb_dir: Path = KB_DIR, company_dir: Path = COMPANY_DIR) -> list[str]:
     errors: list[str] = []
     docs: dict[str, dict] = {}
+    employees = load_company_employees(company_dir)
     for path in sorted(kb_dir.glob("*.md")):
         if path.name == "README.md":
             continue
-        meta, errs = check_doc(path)
+        meta, errs = check_doc(path, employees)
         errors += [f"{path.name}: {e}" for e in errs]
         if meta.get("doc_id"):
             docs[meta["doc_id"]] = meta

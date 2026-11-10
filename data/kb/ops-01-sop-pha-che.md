@@ -18,12 +18,16 @@ owner: emp_009
 
 | SKU | Tên | Đơn vị |
 |---|---|---|
-| coffee_beans_robusta | Hạt cà phê Robusta | kg |
-| coffee_beans_arabica | Hạt cà phê Arabica | kg |
-| milk_fresh | Sữa tươi | lít |
-| milk_condensed | Sữa đặc | lon |
-| sugar | Đường | kg |
-| cups | Ly giấy | cái |
+| coffee_beans_robusta | Cà phê hạt Robusta Mộc Miên | kg |
+| coffee_beans_arabica | Cà phê hạt Arabica Cầu Đất Mộc | kg |
+| milk_dongxanh_1l | Sữa tươi Đồng Xanh không đường 1L | hộp |
+| milk_thanhbinh_1l | Sữa tươi Thanh Bình nguyên chất 1L | hộp |
+| syrup_vanilla | Syrup vani | chai |
+| syrup_caramel | Syrup caramel | chai |
+| paper_cup_medium | Ly giấy cỡ vừa | cái |
+| paper_cup_large | Ly giấy cỡ lớn | cái |
+
+Sữa đặc và đường mua theo nhu cầu từng quán, không theo dõi tồn kho.
 
 ### 1.2 Tỉ lệ phối trộn hạt
 

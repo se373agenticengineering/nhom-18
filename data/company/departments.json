@@ -1,0 +1,32 @@
+[
+  {
+    "department_id": "hr",
+    "name": "Nhân sự",
+    "manager_id": "emp_002"
+  },
+  {
+    "department_id": "finance",
+    "name": "Kế toán",
+    "manager_id": "emp_004"
+  },
+  {
+    "department_id": "ops",
+    "name": "Vận hành",
+    "manager_id": "emp_009"
+  },
+  {
+    "department_id": "sales",
+    "name": "Kinh doanh",
+    "manager_id": "emp_006"
+  },
+  {
+    "department_id": "marketing",
+    "name": "Tiếp thị",
+    "manager_id": "emp_007"
+  },
+  {
+    "department_id": "cs",
+    "name": "Chăm sóc khách hàng",
+    "manager_id": "emp_008"
+  }
+]

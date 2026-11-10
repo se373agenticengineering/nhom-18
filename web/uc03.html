@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Gỗ Mộc · Nhân sự</title>
+  <style>
+    :root { color-scheme: light; font-family: system-ui,sans-serif; color:#233d31; background:#f5f4ee; }
+    * { box-sizing:border-box; } body { margin:0; } main { max-width:1080px; margin:auto; padding:32px 22px; }
+    header { display:flex; justify-content:space-between; align-items:center; gap:20px; border-bottom:1px solid #c9d2c8; padding-bottom:22px; }
+    h1 { font-size:30px; margin:4px 0; } h2 { font-size:21px; margin-top:0; } .small { font-size:14px; color:#516359; }
+    .notice { background:#e8eadf; padding:14px 18px; line-height:1.55; border-left:4px solid #527455; margin:22px 0; }
+    .layout { display:grid; grid-template-columns:1fr 1fr; gap:22px; } section { border:1px solid #cad2c5; padding:24px; background:#fffefa; margin-bottom:22px; }
+    label { display:block; font-weight:600; margin:14px 0 7px; } input,select,textarea,button { font:inherit; } input,select,textarea { width:100%; border:1px solid #a8b6a8; padding:11px; border-radius:4px; background:white; color:#233d31; }
+    textarea { min-height:130px; resize:vertical; } button { padding:11px 16px; border:1px solid #28543c; border-radius:4px; background:#28543c; color:white; cursor:pointer; margin-top:14px; } button.secondary { background:transparent; color:#28543c; margin-left:8px; } button:disabled { opacity:.6; cursor:wait; }
+    input[type=checkbox] { width:auto; margin-right:7px; } pre { white-space:pre-wrap; overflow-wrap:anywhere; padding:16px; background:#f0f3eb; font:13px/1.6 ui-monospace,monospace; max-height:420px; overflow:auto; }
+    #status { min-height:24px; margin:16px 0; font-weight:600; } .approval { border-top:1px solid #d8dfd3; padding:16px 0; } table { width:100%; border-collapse:collapse; font-size:14px; } th,td { text-align:left; padding:10px 6px; border-bottom:1px solid #d8dfd3; } .table-wrap { overflow-x:auto; } [hidden] { display:none !important; }
+    @media(max-width:760px) { .layout { grid-template-columns:1fr; } header { align-items:start; flex-direction:column; } main { padding:22px 14px; } section { padding:18px; } }
+  </style>
+</head>
+<body>
+<main>
+  <header><div><div class="small">CÀ PHÊ GỖ MỘC · UC-03</div><h1>Nhân sự</h1><div class="small">Đề xuất đơn nghỉ phép</div></div><div id="account">Chưa đăng nhập</div></header>
+  <div class="notice"><strong>Bản demo cục bộ · Dữ liệu hoàn toàn hư cấu.</strong><br>Đề xuất chạy bằng bộ quy tắc offline, không phải kết quả live LLM. Các mã đăng nhập dưới đây chỉ để diễn tập, không phải cơ chế xác thực production.</div>
+  <section id="login-panel"><h2>Chọn vai trò diễn tập</h2><form id="login-form"><label for="code">Mã demo</label><select id="code"><option value="nhanvien-012">Nhân viên Quỳnh Mộc · còn 5 ngày phép</option><option value="nhanvien-014">Nhân viên Thảo Mộc · còn 1 ngày phép</option><option value="nhanvien-015">Nhân viên Uyên Mộc · hết phép</option><option value="quanly-q1">Quản lý quán Quận 1 · duyệt đơn</option><option value="nhansu">Quản lý nhân sự · rà soát công</option><option value="quanly-kho">Quản lý kho · thử phạm vi quyền khác</option><option value="giamdoc">Giám đốc · diễn tập quyền</option></select><button>Đăng nhập demo</button></form></section>
+  <div id="status" role="status" aria-live="polite"></div>
+  <div id="workspace" hidden>
+    <div class="layout">
+      <section><h2>Gửi đơn nghỉ phép</h2><form id="leave-form"><label for="message">Nội dung yêu cầu</label><textarea id="message" required>Cho em nghỉ phép năm ngày 02/11/2026 để giải quyết việc riêng.</textarea><label for="submitted">Thời điểm gửi (giờ Việt Nam)</label><input type="datetime-local" id="submitted" value="2026-10-31T09:00" required><button>Xem đề xuất</button></form><pre id="leave-result" hidden></pre></section>
+    </div>
+    <button id="logout" class="secondary">Đăng xuất</button>
+  </div>
+</main>
+<script>
+'use strict';
+let csrf = ''; let activeIdentity = null;
+const $ = id => document.getElementById(id);
+function status(message) { $('status').textContent = message; }
+async function api(path, options={}) {
+  const headers = {'Content-Type':'application/json', ...options.headers};
+  if (csrf) headers['X-CSRF-Token'] = csrf;
+  const response = await fetch(path, {...options, headers});
+  const text = await response.text(); let data;
+  try { data = JSON.parse(text); } catch { data = {detail:text}; }
+  if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail || data));
+  return data;
+}
+function showJson(id, data) { $(id).hidden = false; $(id).textContent = JSON.stringify(data, null, 2); }
+function clearWorkspace() { for (const id of ['leave-result']) { $(id).textContent=''; $(id).hidden=true; } }
+function signedIn(me) { clearWorkspace(); csrf = me.csrf_token; activeIdentity = me.identity; $('login-panel').hidden=true; $('workspace').hidden=false; $('account').textContent = `${me.name} · ${me.identity.user_id} · ${me.identity.role}`; }
+async function run(button, action) { button.disabled=true; status('Đang xử lý…'); try { await action(); } catch(error) { status(error.message); } finally { button.disabled=false; } }
+$('login-form').addEventListener('submit', event => { event.preventDefault(); run(event.submitter, async()=>{ signedIn(await api('/api/login',{method:'POST',body:JSON.stringify({code:$('code').value})})); status('Đã đăng nhập phiên demo.'); }); });
+$('leave-form').addEventListener('submit', event=>{ event.preventDefault(); run(event.submitter,async()=>{const data=await api('/api/leave',{method:'POST',body:JSON.stringify({message:$('message').value,submitted_at:$('submitted').value+':00+07:00'})}); showJson('leave-result',data); status(`Đã xử lý yêu cầu · Mã chạy: ${data.run_id || 'xem kết quả'}`);}); });
+$('logout').onclick=()=>run($('logout'),async()=>{await api('/api/logout',{method:'POST'});csrf='';activeIdentity=null;clearWorkspace();$('workspace').hidden=true;$('login-panel').hidden=false;$('account').textContent='Chưa đăng nhập';status('Đã đăng xuất.');});
+api('/api/me').then(signedIn).catch(()=>{});
+</script>
+</body>
+</html>

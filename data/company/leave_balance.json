@@ -1,0 +1,247 @@
+[
+  {
+    "employee_id": "emp_001",
+    "year": 2026,
+    "annual_leave_total": 12,
+    "annual_leave_used": 2,
+    "annual_leave_remaining": 10
+  },
+  {
+    "employee_id": "emp_002",
+    "year": 2026,
+    "annual_leave_total": 12,
+    "annual_leave_used": 2,
+    "annual_leave_remaining": 10
+  },
+  {
+    "employee_id": "emp_003",
+    "year": 2026,
+    "annual_leave_total": 12,
+    "annual_leave_used": 2,
+    "annual_leave_remaining": 10
+  },
+  {
+    "employee_id": "emp_004",
+    "year": 2026,
+    "annual_leave_total": 12,
+    "annual_leave_used": 2,
+    "annual_leave_remaining": 10
+  },
+  {
+    "employee_id": "emp_005",
+    "year": 2026,
+    "annual_leave_total": 12,
+    "annual_leave_used": 2,
+    "annual_leave_remaining": 10
+  },
+  {
+    "employee_id": "emp_006",
+    "year": 2026,
+    "annual_leave_total": 12,
+    "annual_leave_used": 2,
+    "annual_leave_remaining": 10
+  },
+  {
+    "employee_id": "emp_007",
+    "year": 2026,
+    "annual_leave_total": 12,
+    "annual_leave_used": 2,
+    "annual_leave_remaining": 10
+  },
+  {
+    "employee_id": "emp_008",
+    "year": 2026,
+    "annual_leave_total": 12,
+    "annual_leave_used": 2,
+    "annual_leave_remaining": 10
+  },
+  {
+    "employee_id": "emp_009",
+    "year": 2026,
+    "annual_leave_total": 12,
+    "annual_leave_used": 2,
+    "annual_leave_remaining": 10
+  },
+  {
+    "employee_id": "emp_010",
+    "year": 2026,
+    "annual_leave_total": 12,
+    "annual_leave_used": 2,
+    "annual_leave_remaining": 10
+  },
+  {
+    "employee_id": "emp_011",
+    "year": 2026,
+    "annual_leave_total": 12,
+    "annual_leave_used": 2,
+    "annual_leave_remaining": 10
+  },
+  {
+    "employee_id": "emp_012",
+    "year": 2026,
+    "annual_leave_total": 12,
+    "annual_leave_used": 12,
+    "annual_leave_remaining": 0
+  },
+  {
+    "employee_id": "emp_013",
+    "year": 2026,
+    "annual_leave_total": 12,
+    "annual_leave_used": 2,
+    "annual_leave_remaining": 10
+  },
+  {
+    "employee_id": "emp_014",
+    "year": 2026,
+    "annual_leave_total": 12,
+    "annual_leave_used": 2,
+    "annual_leave_remaining": 10
+  },
+  {
+    "employee_id": "emp_015",
+    "year": 2026,
+    "annual_leave_total": 12,
+    "annual_leave_used": 2,
+    "annual_leave_remaining": 10
+  },
+  {
+    "employee_id": "emp_016",
+    "year": 2026,
+    "annual_leave_total": 12,
+    "annual_leave_used": 2,
+    "annual_leave_remaining": 10
+  },
+  {
+    "employee_id": "emp_017",
+    "year": 2026,
+    "annual_leave_total": 12,
+    "annual_leave_used": 2,
+    "annual_leave_remaining": 10
+  },
+  {
+    "employee_id": "emp_018",
+    "year": 2026,
+    "annual_leave_total": 12,
+    "annual_leave_used": 2,
+    "annual_leave_remaining": 10
+  },
+  {
+    "employee_id": "emp_019",
+    "year": 2026,
+    "annual_leave_total": 12,
+    "annual_leave_used": 2,
+    "annual_leave_remaining": 10
+  },
+  {
+    "employee_id": "emp_020",
+    "year": 2026,
+    "annual_leave_total": 12,
+    "annual_leave_used": 2,
+    "annual_leave_remaining": 10
+  },
+  {
+    "employee_id": "emp_021",
+    "year": 2026,
+    "annual_leave_total": 12,
+    "annual_leave_used": 2,
+    "annual_leave_remaining": 10
+  },
+  {
+    "employee_id": "emp_022",
+    "year": 2026,
+    "annual_leave_total": 12,
+    "annual_leave_used": 2,
+    "annual_leave_remaining": 10
+  },
+  {
+    "employee_id": "emp_023",
+    "year": 2026,
+    "annual_leave_total": 12,
+    "annual_leave_used": 2,
+    "annual_leave_remaining": 10
+  },
+  {
+    "employee_id": "emp_024",
+    "year": 2026,
+    "annual_leave_total": 12,
+    "annual_leave_used": 2,
+    "annual_leave_remaining": 10
+  },
+  {
+    "employee_id": "emp_025",
+    "year": 2026,
+    "annual_leave_total": 12,
+    "annual_leave_used": 2,
+    "annual_leave_remaining": 10
+  },
+  {
+    "employee_id": "emp_026",
+    "year": 2026,
+    "annual_leave_total": 12,
+    "annual_leave_used": 2,
+    "annual_leave_remaining": 10
+  },
+  {
+    "employee_id": "emp_027",
+    "year": 2026,
+    "annual_leave_total": 12,
+    "annual_leave_used": 2,
+    "annual_leave_remaining": 10
+  },
+  {
+    "employee_id": "emp_028",
+    "year": 2026,
+    "annual_leave_total": 12,
+    "annual_leave_used": 2,
+    "annual_leave_remaining": 10
+  },
+  {
+    "employee_id": "emp_029",
+    "year": 2026,
+    "annual_leave_total": 12,
+    "annual_leave_used": 2,
+    "annual_leave_remaining": 10
+  },
+  {
+    "employee_id": "emp_030",
+    "year": 2026,
+    "annual_leave_total": 12,
+    "annual_leave_used": 2,
+    "annual_leave_remaining": 10
+  },
+  {
+    "employee_id": "emp_031",
+    "year": 2026,
+    "annual_leave_total": 12,
+    "annual_leave_used": 2,
+    "annual_leave_remaining": 10
+  },
+  {
+    "employee_id": "emp_032",
+    "year": 2026,
+    "annual_leave_total": 12,
+    "annual_leave_used": 2,
+    "annual_leave_remaining": 10
+  },
+  {
+    "employee_id": "emp_033",
+    "year": 2026,
+    "annual_leave_total": 12,
+    "annual_leave_used": 2,
+    "annual_leave_remaining": 10
+  },
+  {
+    "employee_id": "emp_034",
+    "year": 2026,
+    "annual_leave_total": 12,
+    "annual_leave_used": 2,
+    "annual_leave_remaining": 10
+  },
+  {
+    "employee_id": "emp_035",
+    "year": 2026,
+    "annual_leave_total": 12,
+    "annual_leave_used": 2,
+    "annual_leave_remaining": 10
+  }
+]

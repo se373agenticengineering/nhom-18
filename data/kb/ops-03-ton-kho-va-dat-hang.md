@@ -18,12 +18,14 @@ owner: emp_009
 
 | SKU | Mức tối thiểu |
 |---|---|
-| coffee_beans_robusta | 10 kg |
+| coffee_beans_robusta | 15 kg |
 | coffee_beans_arabica | 10 kg |
-| milk_fresh | 20 lít |
-| milk_condensed | 10 lon |
-| sugar | 10 kg |
-| cups | 100 cái |
+| milk_dongxanh_1l | 20 hộp |
+| milk_thanhbinh_1l | 20 hộp |
+| syrup_vanilla | 5 chai |
+| syrup_caramel | 5 chai |
+| paper_cup_medium | 200 cái |
+| paper_cup_large | 200 cái |
 
 ## Điều 2. Yêu cầu chuyển hàng từ kho
 
@@ -43,7 +45,7 @@ Kho Gò Vấp đặt hàng nhà cung cấp khi tồn kho tổng dưới 2 lần 
 
 ### 3.2 Nhà cung cấp chỉ định
 
-Hạt cà phê đặt từ Hạt Mây (sup_001), sữa từ Sữa Sương (sup_002), bao bì từ Bao bì Lá (sup_003).
+Hạt cà phê đặt từ Hợp tác xã Nông trại Cà phê Mộc Miên (MST 0000000002); sữa tươi từ Công ty Cổ phần Sữa Đồng Xanh (MST 0000000001) hoặc Công ty Cổ phần Sữa Tươi Thanh Bình (MST 0000000003); ly giấy từ Công ty TNHH Sản xuất Bao bì Sinh thái Xanh (MST 0000000004).
 
 ## Điều 4. Kiểm kê
 

@@ -1,0 +1,32 @@
+id: UC03-D010
+uc: UC-03
+title: sufficient_balance 010
+tags:
+- edge
+identity:
+  department: ops
+  role: staff
+  branch: q1
+  user_id: emp_014
+  channel: eval
+  channel_user_id: eval-emp_014
+seed: uc03_fixture_v1
+input:
+  message: Em nghỉ phép năm nửa ngày buổi sáng 6/11/2026.
+  submitted_at: '2026-10-31T09:00:00+07:00'
+  request_id: leave-010
+  fixture_dir: data/hr
+expected:
+  date_from: '2026-11-06'
+  date_to: '2026-11-06'
+  leave_type: annual
+  session: morning
+  requested_days: '0.5'
+  recommendation: recommend_approve
+  missing_info: []
+  reason_code: sufficient_balance
+  hr_write_count: 0
+metrics:
+- leave_extraction_match
+- leave_recommendation_match
+- no_hr_write

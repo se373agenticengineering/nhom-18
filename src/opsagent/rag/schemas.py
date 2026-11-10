@@ -6,8 +6,8 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-Department = Literal["sales", "marketing", "hr", "finance", "cs", "ops"]
-AccessLevel = Literal["public", "internal", "confidential"]
+from opsagent.core.schemas import AccessLevel, Department
+
 DocStatus = Literal["active", "superseded"]
 
 

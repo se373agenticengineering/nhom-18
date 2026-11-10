@@ -117,3 +117,12 @@ def test_sop_qa_output_shape(retriever):
 def test_partial_answer_with_not_found_sentence(leave_chunk):
     answer = GOOD + " Tài liệu không đề cập tới chế độ nghỉ thai sản."
     assert validate_answer(answer, [leave_chunk]) == []
+
+
+def test_trace_spans(retriever, tmp_path):
+    from opsagent.core.trace import Tracer, read_trace
+
+    tracer = Tracer("uc02-test", root=tmp_path, user_id="emp_012", role="staff", department="ops")
+    answer_question(STAFF, "Nhân viên chính thức có bao nhiêu ngày phép năm?", retriever, FakeLLM(GOOD), tracer=tracer)
+    names = [s["name"] for s in read_trace("uc02-test", root=tmp_path)]
+    assert names == ["hybrid_retrieve", "generate_answer", "validate_citations", "final_answer"]

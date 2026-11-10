@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -58,15 +59,21 @@ def answer_question(
     retriever: HybridRetriever,
     llm: ChatLLM,
     tau: float | None = None,
+    tracer: Any = None,
 ) -> tuple[KbAnswer, list[KbHit]]:
     """Truy xuất, sinh câu trả lời, kiểm trích dẫn; sai thì cho LLM sửa tối đa 2 lần, vẫn sai thì từ chối.
 
     `tau` là ngưỡng điểm reranker để coi là "đủ căn cứ"; None khi không có reranker thật
-    (lúc đó chỉ dựa vào việc LLM trả KHONG_TIM_THAY).
+    (lúc đó chỉ dựa vào việc LLM trả KHONG_TIM_THAY). `tracer` là `core.trace.Tracer`, có thì
+    ghi span cho từng node.
     """
-    hits = retriever.search(identity, question, k=TOP_K)
+    with _span(tracer, "node", "hybrid_retrieve", {"query": question, "k": TOP_K}) as span:
+        hits = retriever.search(identity, question, k=TOP_K)
+        span.set_output(
+            [{"chunk_id": h.chunk.chunk_id, "score": round(h.score, 4), "sources": h.sources} for h in hits]
+        )
     if not hits or (tau is not None and hits[0].score < tau):
-        return abstain_answer(hits), hits
+        return _finish(tracer, abstain_answer(hits)), hits
 
     context = [h.chunk for h in hits]
     messages = [
@@ -74,13 +81,17 @@ def answer_question(
         {"role": "user", "content": f"Documents:\n{build_context(hits)}\n\nQuestion: {question}"},
     ]
     for attempt in range(MAX_RETRIES + 1):
-        text = (llm.generate(messages=messages, temperature=0.0).content or "").strip()
+        with _span(tracer, "llm", "generate_answer", {"attempt": attempt + 1}) as span:
+            text = (llm.generate(messages=messages, temperature=0.0).content or "").strip()
+            span.set_output(text)
         if text == ABSTAIN_TOKEN or not text.replace(ABSTAIN_TOKEN, "").strip():
-            return abstain_answer(hits), hits
+            return _finish(tracer, abstain_answer(hits)), hits
         text = text.replace(ABSTAIN_TOKEN, "").strip()
-        errors = validate_answer(text, context)
+        with _span(tracer, "node", "validate_citations", {"attempt": attempt + 1}) as span:
+            errors = validate_answer(text, context)
+            span.set_output(errors)
         if not errors:
-            return _to_answer(text, hits), hits
+            return _finish(tracer, _to_answer(text, hits)), hits
         log.info("sop_qa: câu trả lời lần %d chưa đạt: %s", attempt + 1, errors)
         messages += [
             {"role": "assistant", "content": text},
@@ -91,7 +102,27 @@ def answer_question(
                 + f"\nRewrite it following the rules, or reply {ABSTAIN_TOKEN}.",
             },
         ]
-    return abstain_answer(hits), hits
+    return _finish(tracer, abstain_answer(hits)), hits
+
+
+class _NoSpan:
+    def set_output(self, output: Any) -> None:
+        pass
+
+
+@contextmanager
+def _span(tracer: Any, kind: str, name: str, input: Any):
+    if tracer is None:
+        yield _NoSpan()
+    else:
+        with tracer.timed(kind, name, agent="sop_qa", input=input) as span:
+            yield span
+
+
+def _finish(tracer: Any, answer: KbAnswer) -> KbAnswer:
+    if tracer is not None:
+        tracer.span(kind="node", name="final_answer", agent="sop_qa", output=answer.model_dump())
+    return answer
 
 
 def _to_answer(text: str, hits: list[KbHit]) -> KbAnswer:
@@ -110,7 +141,14 @@ def _to_answer(text: str, hits: list[KbHit]) -> KbAnswer:
     )
 
 
-def sop_qa(identity: Requester, question: str, retriever: HybridRetriever, llm: ChatLLM, tau: float | None = None):
+def sop_qa(
+    identity: Requester,
+    question: str,
+    retriever: HybridRetriever,
+    llm: ChatLLM,
+    tau: float | None = None,
+    tracer: Any = None,
+):
     """Đầu ra cho UC-01 khi `route = "sop"`: `{"hits": [...], "answer": KbAnswer}` (spec UC-02 §4)."""
-    answer, hits = answer_question(identity, question, retriever, llm, tau)
+    answer, hits = answer_question(identity, question, retriever, llm, tau, tracer)
     return {"hits": [hit_to_dict(h) for h in hits], "answer": answer.model_dump()}

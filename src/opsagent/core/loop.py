@@ -74,6 +74,12 @@ class Tracer(Protocol):
         ...
 
 
+class ContextManager(Protocol):
+    """Quản lý context (core/context.py, #87): thu gọn `state.messages` khi quá ngưỡng hoặc xong một mốc việc."""
+
+    def maybe_compact(self, state: LoopState) -> Any: ...
+
+
 class NullTracer:
     def span(self, **record: Any) -> None:
         pass
@@ -195,6 +201,7 @@ class AgentLoop:
         check_constraints: ConstraintCheck | None = None,
         needs_approval: ApprovalGuard | None = None,
         tracer: Tracer | None = None,
+        context: ContextManager | None = None,
         clock: Callable[[], float] = time.monotonic,
     ):
         """
@@ -208,6 +215,7 @@ class AgentLoop:
         self.done, self.progress = done, progress
         self.check_constraints, self.needs_approval = check_constraints, needs_approval
         self.tracer = tracer or NullTracer()
+        self.context = context
         self.clock = clock
 
     # -- 01 dựng context ------------------------------------------------------
@@ -218,6 +226,16 @@ class AgentLoop:
         if state.constraints:
             head += f"\n\nRequest constraints (must hold before answering): {state.constraints}"
         return [Message(role="system", content=head.strip()), *state.messages]
+
+    def _compact(self, state: LoopState, span: dict[str, Any]) -> None:
+        """Compaction hỏng thì giữ nguyên context và chạy tiếp; compactor chỉ gán `state.messages` ở bước cuối."""
+        if self.context is None:
+            return
+        try:
+            if self.context.maybe_compact(state) is not None:
+                span["compacted"] = True
+        except Exception as e:
+            span["compaction_error"] = f"{type(e).__name__}: {e}"
 
     def _tool_schemas(self) -> list[dict[str, Any]]:
         return self.registry.get_schemas_for_agent(sorted(self.cfg.allowed_tools))
@@ -331,6 +349,7 @@ class AgentLoop:
             answer: str | None = None
             try:
                 # 01 + 02: dựng context, model đề xuất
+                self._compact(state, span)
                 turn = self.llm.generate(self._context(state), tools=self._tool_schemas())
                 state.usage = state.usage.add(turn.usage)
                 span.update(turn.usage.model_dump())

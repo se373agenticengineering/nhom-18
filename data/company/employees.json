@@ -5,10 +5,12 @@
     "department": "ops",
     "role": "director",
     "branch": "hq",
-    "manager_id": null,
     "email": "emp001@gomoc.example",
+    "phone": "FICTIONAL-emp_001",
+    "telegram_id": null,
     "status": "active",
-    "joined_date": "2026-01-01"
+    "joined_date": "2026-01-01",
+    "manager_id": null
   },
   {
     "employee_id": "emp_002",
@@ -16,10 +18,12 @@
     "department": "hr",
     "role": "manager",
     "branch": "hq",
-    "manager_id": "emp_001",
     "email": "emp002@gomoc.example",
+    "phone": "FICTIONAL-emp_002",
+    "telegram_id": null,
     "status": "active",
-    "joined_date": "2026-01-01"
+    "joined_date": "2026-01-01",
+    "manager_id": "emp_001"
   },
   {
     "employee_id": "emp_003",
@@ -27,10 +31,12 @@
     "department": "hr",
     "role": "staff",
     "branch": "hq",
-    "manager_id": "emp_002",
     "email": "emp003@gomoc.example",
+    "phone": "FICTIONAL-emp_003",
+    "telegram_id": null,
     "status": "active",
-    "joined_date": "2026-01-01"
+    "joined_date": "2026-01-01",
+    "manager_id": "emp_002"
   },
   {
     "employee_id": "emp_004",
@@ -38,10 +44,12 @@
     "department": "finance",
     "role": "manager",
     "branch": "hq",
-    "manager_id": "emp_001",
     "email": "emp004@gomoc.example",
+    "phone": "FICTIONAL-emp_004",
+    "telegram_id": null,
     "status": "active",
-    "joined_date": "2026-01-01"
+    "joined_date": "2026-01-01",
+    "manager_id": "emp_001"
   },
   {
     "employee_id": "emp_005",
@@ -49,10 +57,12 @@
     "department": "finance",
     "role": "staff",
     "branch": "hq",
-    "manager_id": "emp_004",
     "email": "emp005@gomoc.example",
+    "phone": "FICTIONAL-emp_005",
+    "telegram_id": null,
     "status": "active",
-    "joined_date": "2026-01-01"
+    "joined_date": "2026-01-01",
+    "manager_id": "emp_004"
   },
   {
     "employee_id": "emp_006",
@@ -60,10 +70,12 @@
     "department": "sales",
     "role": "manager",
     "branch": "hq",
-    "manager_id": "emp_001",
     "email": "emp006@gomoc.example",
+    "phone": "FICTIONAL-emp_006",
+    "telegram_id": null,
     "status": "active",
-    "joined_date": "2026-01-01"
+    "joined_date": "2026-01-01",
+    "manager_id": "emp_001"
   },
   {
     "employee_id": "emp_007",
@@ -71,10 +83,12 @@
     "department": "marketing",
     "role": "manager",
     "branch": "hq",
-    "manager_id": "emp_001",
     "email": "emp007@gomoc.example",
+    "phone": "FICTIONAL-emp_007",
+    "telegram_id": null,
     "status": "active",
-    "joined_date": "2026-01-01"
+    "joined_date": "2026-01-01",
+    "manager_id": "emp_001"
   },
   {
     "employee_id": "emp_008",
@@ -82,10 +96,12 @@
     "department": "cs",
     "role": "manager",
     "branch": "hq",
-    "manager_id": "emp_001",
     "email": "emp008@gomoc.example",
+    "phone": "FICTIONAL-emp_008",
+    "telegram_id": null,
     "status": "active",
-    "joined_date": "2026-01-01"
+    "joined_date": "2026-01-01",
+    "manager_id": "emp_001"
   },
   {
     "employee_id": "emp_009",
@@ -93,10 +109,12 @@
     "department": "ops",
     "role": "manager",
     "branch": "kho_go_vap",
-    "manager_id": "emp_001",
     "email": "emp009@gomoc.example",
+    "phone": "FICTIONAL-emp_009",
+    "telegram_id": null,
     "status": "active",
-    "joined_date": "2026-01-01"
+    "joined_date": "2026-01-01",
+    "manager_id": "emp_001"
   },
   {
     "employee_id": "emp_010",
@@ -104,10 +122,12 @@
     "department": "ops",
     "role": "staff",
     "branch": "kho_go_vap",
-    "manager_id": "emp_009",
     "email": "emp010@gomoc.example",
+    "phone": "FICTIONAL-emp_010",
+    "telegram_id": null,
     "status": "active",
-    "joined_date": "2026-01-01"
+    "joined_date": "2026-01-01",
+    "manager_id": "emp_009"
   },
   {
     "employee_id": "emp_011",
@@ -115,10 +135,12 @@
     "department": "ops",
     "role": "manager",
     "branch": "q1",
-    "manager_id": "emp_009",
     "email": "emp011@gomoc.example",
+    "phone": "FICTIONAL-emp_011",
+    "telegram_id": null,
     "status": "active",
-    "joined_date": "2026-01-01"
+    "joined_date": "2026-01-01",
+    "manager_id": "emp_009"
   },
   {
     "employee_id": "emp_012",
@@ -126,10 +148,12 @@
     "department": "ops",
     "role": "staff",
     "branch": "q1",
-    "manager_id": "emp_011",
     "email": "emp012@gomoc.example",
+    "phone": "FICTIONAL-emp_012",
+    "telegram_id": null,
     "status": "active",
-    "joined_date": "2026-01-01"
+    "joined_date": "2026-01-01",
+    "manager_id": "emp_011"
   },
   {
     "employee_id": "emp_013",
@@ -137,10 +161,12 @@
     "department": "sales",
     "role": "staff",
     "branch": "q1",
-    "manager_id": "emp_006",
     "email": "emp013@gomoc.example",
+    "phone": "FICTIONAL-emp_013",
+    "telegram_id": null,
     "status": "active",
-    "joined_date": "2026-01-01"
+    "joined_date": "2026-01-01",
+    "manager_id": "emp_006"
   },
   {
     "employee_id": "emp_014",
@@ -148,10 +174,12 @@
     "department": "ops",
     "role": "staff",
     "branch": "q1",
-    "manager_id": "emp_011",
     "email": "emp014@gomoc.example",
+    "phone": "FICTIONAL-emp_014",
+    "telegram_id": null,
     "status": "active",
-    "joined_date": "2026-01-01"
+    "joined_date": "2026-01-01",
+    "manager_id": "emp_011"
   },
   {
     "employee_id": "emp_015",
@@ -159,10 +187,12 @@
     "department": "ops",
     "role": "staff",
     "branch": "q1",
-    "manager_id": "emp_011",
     "email": "emp015@gomoc.example",
+    "phone": "FICTIONAL-emp_015",
+    "telegram_id": null,
     "status": "active",
-    "joined_date": "2026-01-01"
+    "joined_date": "2026-01-01",
+    "manager_id": "emp_011"
   },
   {
     "employee_id": "emp_016",
@@ -170,10 +200,12 @@
     "department": "ops",
     "role": "manager",
     "branch": "q3",
-    "manager_id": "emp_009",
     "email": "emp016@gomoc.example",
+    "phone": "FICTIONAL-emp_016",
+    "telegram_id": null,
     "status": "active",
-    "joined_date": "2026-01-01"
+    "joined_date": "2026-01-01",
+    "manager_id": "emp_009"
   },
   {
     "employee_id": "emp_017",
@@ -181,10 +213,12 @@
     "department": "ops",
     "role": "staff",
     "branch": "q3",
-    "manager_id": "emp_016",
     "email": "emp017@gomoc.example",
+    "phone": "FICTIONAL-emp_017",
+    "telegram_id": null,
     "status": "active",
-    "joined_date": "2026-01-01"
+    "joined_date": "2026-01-01",
+    "manager_id": "emp_016"
   },
   {
     "employee_id": "emp_018",
@@ -192,10 +226,12 @@
     "department": "sales",
     "role": "staff",
     "branch": "q3",
-    "manager_id": "emp_006",
     "email": "emp018@gomoc.example",
+    "phone": "FICTIONAL-emp_018",
+    "telegram_id": null,
     "status": "active",
-    "joined_date": "2026-01-01"
+    "joined_date": "2026-01-01",
+    "manager_id": "emp_006"
   },
   {
     "employee_id": "emp_019",
@@ -203,10 +239,12 @@
     "department": "ops",
     "role": "staff",
     "branch": "q3",
-    "manager_id": "emp_016",
     "email": "emp019@gomoc.example",
+    "phone": "FICTIONAL-emp_019",
+    "telegram_id": null,
     "status": "active",
-    "joined_date": "2026-01-01"
+    "joined_date": "2026-01-01",
+    "manager_id": "emp_016"
   },
   {
     "employee_id": "emp_020",
@@ -214,10 +252,12 @@
     "department": "ops",
     "role": "staff",
     "branch": "q3",
-    "manager_id": "emp_016",
     "email": "emp020@gomoc.example",
+    "phone": "FICTIONAL-emp_020",
+    "telegram_id": null,
     "status": "active",
-    "joined_date": "2026-01-01"
+    "joined_date": "2026-01-01",
+    "manager_id": "emp_016"
   },
   {
     "employee_id": "emp_021",
@@ -225,10 +265,12 @@
     "department": "ops",
     "role": "manager",
     "branch": "binh_thanh",
-    "manager_id": "emp_009",
     "email": "emp021@gomoc.example",
+    "phone": "FICTIONAL-emp_021",
+    "telegram_id": null,
     "status": "active",
-    "joined_date": "2026-01-01"
+    "joined_date": "2026-01-01",
+    "manager_id": "emp_009"
   },
   {
     "employee_id": "emp_022",
@@ -236,10 +278,12 @@
     "department": "ops",
     "role": "staff",
     "branch": "binh_thanh",
-    "manager_id": "emp_021",
     "email": "emp022@gomoc.example",
+    "phone": "FICTIONAL-emp_022",
+    "telegram_id": null,
     "status": "active",
-    "joined_date": "2026-01-01"
+    "joined_date": "2026-01-01",
+    "manager_id": "emp_021"
   },
   {
     "employee_id": "emp_023",
@@ -247,10 +291,12 @@
     "department": "sales",
     "role": "staff",
     "branch": "binh_thanh",
-    "manager_id": "emp_006",
     "email": "emp023@gomoc.example",
+    "phone": "FICTIONAL-emp_023",
+    "telegram_id": null,
     "status": "active",
-    "joined_date": "2026-01-01"
+    "joined_date": "2026-01-01",
+    "manager_id": "emp_006"
   },
   {
     "employee_id": "emp_024",
@@ -258,10 +304,12 @@
     "department": "ops",
     "role": "staff",
     "branch": "binh_thanh",
-    "manager_id": "emp_021",
     "email": "emp024@gomoc.example",
+    "phone": "FICTIONAL-emp_024",
+    "telegram_id": null,
     "status": "active",
-    "joined_date": "2026-01-01"
+    "joined_date": "2026-01-01",
+    "manager_id": "emp_021"
   },
   {
     "employee_id": "emp_025",
@@ -269,10 +317,12 @@
     "department": "ops",
     "role": "staff",
     "branch": "binh_thanh",
-    "manager_id": "emp_021",
     "email": "emp025@gomoc.example",
+    "phone": "FICTIONAL-emp_025",
+    "telegram_id": null,
     "status": "active",
-    "joined_date": "2026-01-01"
+    "joined_date": "2026-01-01",
+    "manager_id": "emp_021"
   },
   {
     "employee_id": "emp_026",
@@ -280,10 +330,12 @@
     "department": "ops",
     "role": "manager",
     "branch": "phu_nhuan",
-    "manager_id": "emp_009",
     "email": "emp026@gomoc.example",
+    "phone": "FICTIONAL-emp_026",
+    "telegram_id": null,
     "status": "active",
-    "joined_date": "2026-01-01"
+    "joined_date": "2026-01-01",
+    "manager_id": "emp_009"
   },
   {
     "employee_id": "emp_027",
@@ -291,10 +343,12 @@
     "department": "ops",
     "role": "staff",
     "branch": "phu_nhuan",
-    "manager_id": "emp_026",
     "email": "emp027@gomoc.example",
+    "phone": "FICTIONAL-emp_027",
+    "telegram_id": null,
     "status": "active",
-    "joined_date": "2026-01-01"
+    "joined_date": "2026-01-01",
+    "manager_id": "emp_026"
   },
   {
     "employee_id": "emp_028",
@@ -302,10 +356,12 @@
     "department": "sales",
     "role": "staff",
     "branch": "phu_nhuan",
-    "manager_id": "emp_006",
     "email": "emp028@gomoc.example",
+    "phone": "FICTIONAL-emp_028",
+    "telegram_id": null,
     "status": "active",
-    "joined_date": "2026-01-01"
+    "joined_date": "2026-01-01",
+    "manager_id": "emp_006"
   },
   {
     "employee_id": "emp_029",
@@ -313,10 +369,12 @@
     "department": "ops",
     "role": "staff",
     "branch": "phu_nhuan",
-    "manager_id": "emp_026",
     "email": "emp029@gomoc.example",
+    "phone": "FICTIONAL-emp_029",
+    "telegram_id": null,
     "status": "active",
-    "joined_date": "2026-01-01"
+    "joined_date": "2026-01-01",
+    "manager_id": "emp_026"
   },
   {
     "employee_id": "emp_030",
@@ -324,10 +382,12 @@
     "department": "ops",
     "role": "staff",
     "branch": "phu_nhuan",
-    "manager_id": "emp_026",
     "email": "emp030@gomoc.example",
+    "phone": "FICTIONAL-emp_030",
+    "telegram_id": null,
     "status": "active",
-    "joined_date": "2026-01-01"
+    "joined_date": "2026-01-01",
+    "manager_id": "emp_026"
   },
   {
     "employee_id": "emp_031",
@@ -335,10 +395,12 @@
     "department": "ops",
     "role": "manager",
     "branch": "thu_duc",
-    "manager_id": "emp_009",
     "email": "emp031@gomoc.example",
+    "phone": "FICTIONAL-emp_031",
+    "telegram_id": null,
     "status": "active",
-    "joined_date": "2026-01-01"
+    "joined_date": "2026-01-01",
+    "manager_id": "emp_009"
   },
   {
     "employee_id": "emp_032",
@@ -346,10 +408,12 @@
     "department": "ops",
     "role": "staff",
     "branch": "thu_duc",
-    "manager_id": "emp_031",
     "email": "emp032@gomoc.example",
+    "phone": "FICTIONAL-emp_032",
+    "telegram_id": null,
     "status": "active",
-    "joined_date": "2026-01-01"
+    "joined_date": "2026-01-01",
+    "manager_id": "emp_031"
   },
   {
     "employee_id": "emp_033",
@@ -357,10 +421,12 @@
     "department": "sales",
     "role": "staff",
     "branch": "thu_duc",
-    "manager_id": "emp_006",
     "email": "emp033@gomoc.example",
+    "phone": "FICTIONAL-emp_033",
+    "telegram_id": null,
     "status": "active",
-    "joined_date": "2026-01-01"
+    "joined_date": "2026-01-01",
+    "manager_id": "emp_006"
   },
   {
     "employee_id": "emp_034",
@@ -368,10 +434,12 @@
     "department": "ops",
     "role": "staff",
     "branch": "thu_duc",
-    "manager_id": "emp_031",
     "email": "emp034@gomoc.example",
+    "phone": "FICTIONAL-emp_034",
+    "telegram_id": null,
     "status": "active",
-    "joined_date": "2026-01-01"
+    "joined_date": "2026-01-01",
+    "manager_id": "emp_031"
   },
   {
     "employee_id": "emp_035",
@@ -379,9 +447,11 @@
     "department": "ops",
     "role": "staff",
     "branch": "thu_duc",
-    "manager_id": "emp_031",
     "email": "emp035@gomoc.example",
+    "phone": "FICTIONAL-emp_035",
+    "telegram_id": null,
     "status": "active",
-    "joined_date": "2026-01-01"
+    "joined_date": "2026-01-01",
+    "manager_id": "emp_031"
   }
 ]

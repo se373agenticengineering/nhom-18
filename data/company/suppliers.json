@@ -1,17 +1,42 @@
 [
   {
-    "supplier_id": "sup_001",
-    "name": "Nhà cung cấp giả lập Hạt Mây",
-    "email": "supplier1@supply.example"
+    "tax_code": "0000000001",
+    "name": "Công ty Cổ phần Sữa Đồng Xanh",
+    "address": "Fictional location",
+    "bank_account": "FICTIONAL-0000000001",
+    "bank_name": "Ngân hàng TMCP Nông Nghiệp Việt Giả",
+    "contact_person": "Nguyễn Đồng Xanh",
+    "phone": "FICTIONAL",
+    "email": "dongxanh@example.com"
   },
   {
-    "supplier_id": "sup_002",
-    "name": "Nhà cung cấp giả lập Sữa Sương",
-    "email": "supplier2@supply.example"
+    "tax_code": "0000000002",
+    "name": "Hợp tác xã Nông trại Cà phê Mộc Miên",
+    "address": "Fictional location",
+    "bank_account": "FICTIONAL-0000000002",
+    "bank_name": "Ngân hàng TMCP Ngoại Thương Việt Giả",
+    "contact_person": "Lê Mộc Miên",
+    "phone": "FICTIONAL",
+    "email": "mocmien@example.com"
   },
   {
-    "supplier_id": "sup_003",
-    "name": "Nhà cung cấp giả lập Bao bì Lá",
-    "email": "supplier3@supply.example"
+    "tax_code": "0000000003",
+    "name": "Công ty Cổ phần Sữa Tươi Thanh Bình",
+    "address": "Fictional location",
+    "bank_account": "FICTIONAL-0000000003",
+    "bank_name": "Ngân hàng TMCP Công Thương Việt Giả",
+    "contact_person": "Trần Thanh Bình",
+    "phone": "FICTIONAL",
+    "email": "thanhbinh@example.com"
+  },
+  {
+    "tax_code": "0000000004",
+    "name": "Công ty TNHH Sản xuất Bao bì Sinh thái Xanh",
+    "address": "Fictional location",
+    "bank_account": "FICTIONAL-0000000004",
+    "bank_name": "Ngân hàng TMCP Kỹ Thương Việt Giả",
+    "contact_person": "Phạm Sinh Thái",
+    "phone": "FICTIONAL",
+    "email": "xanh@example.com"
   }
 ]

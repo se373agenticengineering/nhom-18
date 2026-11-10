@@ -1,50 +1,29 @@
 [
   {
-    "po_no": "PO-DEMO-001",
-    "supplier_id": "sup_001",
-    "branch": "kho_go_vap",
-    "order_date": "2026-10-26",
+    "po_no": "PO-2026-1001",
+    "supplier_tax_code": "0000000001",
+    "order_date": "2026-10-23",
+    "total_amount": 3200000,
     "status": "received",
-    "total_amount": 2400000
+    "items_json": "[{\"sku\": \"milk_dongxanh_1l\", \"name\": \"Sữa tươi Đồng Xanh không đường 1L\", \"qty\": 100, \"price\": 32000, \"amount\": 3200000}]",
+    "branch": "kho_go_vap"
   },
   {
-    "po_no": "PO-DEMO-002",
-    "supplier_id": "sup_001",
-    "branch": "kho_go_vap",
-    "order_date": "2026-10-26",
-    "status": "received",
-    "total_amount": 3600000
+    "po_no": "PO-2026-1002",
+    "supplier_tax_code": "0000000002",
+    "order_date": "2026-10-25",
+    "total_amount": 15000000,
+    "status": "partial",
+    "items_json": "[{\"sku\": \"coffee_beans_robusta\", \"name\": \"Cà phê hạt Robusta Mộc Miên\", \"qty\": 100, \"price\": 150000, \"amount\": 15000000}]",
+    "branch": "kho_go_vap"
   },
   {
-    "po_no": "PO-DEMO-003",
-    "supplier_id": "sup_002",
-    "branch": "kho_go_vap",
-    "order_date": "2026-10-26",
-    "status": "received",
-    "total_amount": 640000
-  },
-  {
-    "po_no": "PO-DEMO-004",
-    "supplier_id": "sup_002",
-    "branch": "kho_go_vap",
-    "order_date": "2026-10-26",
-    "status": "received",
-    "total_amount": 500000
-  },
-  {
-    "po_no": "PO-DEMO-005",
-    "supplier_id": "sup_002",
-    "branch": "kho_go_vap",
-    "order_date": "2026-10-26",
-    "status": "received",
-    "total_amount": 400000
-  },
-  {
-    "po_no": "PO-DEMO-006",
-    "supplier_id": "sup_003",
-    "branch": "kho_go_vap",
-    "order_date": "2026-10-26",
-    "status": "received",
-    "total_amount": 20000
+    "po_no": "PO-2026-1003",
+    "supplier_tax_code": "0000000003",
+    "order_date": "2026-10-27",
+    "total_amount": 4500000,
+    "status": "open",
+    "items_json": "[{\"sku\": \"milk_thanhbinh_1l\", \"name\": \"Sữa tươi Thanh Bình nguyên chất 1L\", \"qty\": 120, \"price\": 37500, \"amount\": 4500000}]",
+    "branch": "kho_go_vap"
   }
 ]

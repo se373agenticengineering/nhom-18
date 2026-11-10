@@ -1,44 +1,58 @@
 [
   {
+    "sku": "milk_dongxanh_1l",
+    "name": "Sữa tươi Đồng Xanh không đường 1L",
+    "unit": "hộp",
+    "min_stock_level": 20,
+    "category": "dairy"
+  },
+  {
+    "sku": "milk_thanhbinh_1l",
+    "name": "Sữa tươi Thanh Bình nguyên chất 1L",
+    "unit": "hộp",
+    "min_stock_level": 20,
+    "category": "dairy"
+  },
+  {
     "sku": "coffee_beans_robusta",
-    "name": "Hạt cà phê Robusta",
+    "name": "Cà phê hạt Robusta Mộc Miên",
     "unit": "kg",
-    "unit_cost": 120000,
-    "min_stock": 10
+    "min_stock_level": 15,
+    "category": "coffee"
   },
   {
     "sku": "coffee_beans_arabica",
-    "name": "Hạt cà phê Arabica",
+    "name": "Cà phê hạt Arabica Cầu Đất Mộc",
     "unit": "kg",
-    "unit_cost": 180000,
-    "min_stock": 10
+    "min_stock_level": 10,
+    "category": "coffee"
   },
   {
-    "sku": "milk_fresh",
-    "name": "Sữa tươi",
-    "unit": "litre",
-    "unit_cost": 32000,
-    "min_stock": 20
+    "sku": "syrup_vanilla",
+    "name": "Siro Vani Gỗ Mộc 700ml",
+    "unit": "chai",
+    "min_stock_level": 5,
+    "category": "syrup"
   },
   {
-    "sku": "milk_condensed",
-    "name": "Sữa đặc",
-    "unit": "can",
-    "unit_cost": 25000,
-    "min_stock": 10
+    "sku": "syrup_caramel",
+    "name": "Siro Caramel Gỗ Mộc 700ml",
+    "unit": "chai",
+    "min_stock_level": 5,
+    "category": "syrup"
   },
   {
-    "sku": "sugar",
-    "name": "Đường",
-    "unit": "kg",
-    "unit_cost": 20000,
-    "min_stock": 10
+    "sku": "paper_cup_medium",
+    "name": "Ly giấy Gỗ Mộc size M (12oz)",
+    "unit": "cái",
+    "min_stock_level": 200,
+    "category": "packaging"
   },
   {
-    "sku": "cups",
-    "name": "Ly giấy",
-    "unit": "piece",
-    "unit_cost": 1000,
-    "min_stock": 100
+    "sku": "paper_cup_large",
+    "name": "Ly giấy Gỗ Mộc size L (16oz)",
+    "unit": "cái",
+    "min_stock_level": 200,
+    "category": "packaging"
   }
 ]

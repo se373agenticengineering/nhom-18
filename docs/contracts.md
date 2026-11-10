@@ -24,12 +24,12 @@ Gateway (Telegram/web) sinh ra `Identity`, sau đó truyền **nguyên vẹn** q
 
 ```python
 class Identity(BaseModel):
-    user_id: str            # "emp_017" — khoá trong bảng hr.employees
+    user_id: str  # "emp_017" — khoá trong bảng hr.employees
     department: Department
     role: Role
     branch: Branch
     channel: Literal["telegram", "web", "scheduler", "eval"]
-    channel_user_id: str    # Telegram from.id / session id web
+    channel_user_id: str  # Telegram from.id / session id web
 ```
 
 - Telegram `from.id` không có trong bảng `users` thì từ chối và ghi audit `deny: unknown_identity`.
@@ -39,11 +39,12 @@ class Identity(BaseModel):
 
 ```python
 class Subtask(BaseModel):
-    id: str                       # "t1", "t2", ...
+    id: str  # "t1", "t2", ...
     department: Department
-    action: str                   # tên action trong agents/<dept>/agent.yaml
+    action: str  # tên action trong agents/<dept>/agent.yaml
     inputs: dict
-    depends_on: list[str] = []    # id các subtask khác; phải là DAG
+    depends_on: list[str] = []  # id các subtask khác; phải là DAG
+
 
 class OpsRequest(BaseModel):
     intent: str
@@ -71,10 +72,11 @@ class SubtaskResult(BaseModel):
     subtask_id: str
     department: Department
     status: SubtaskStatus
-    summary: str                  # 1–3 câu cho người dùng
-    output: dict = {}             # dữ liệu có cấu trúc riêng của UC (Invoice, LeaveDecision...)
+    summary: str  # 1–3 câu cho người dùng
+    output: dict = {}  # dữ liệu có cấu trúc riêng của UC (Invoice, LeaveDecision...)
     approval_id: str | None = None
     error: ErrorInfo | None = None
+
 
 class ErrorInfo(BaseModel):
     code: Literal["tool_timeout", "tool_error", "policy_denied", "validation_failed", "not_found", "internal"]
@@ -88,13 +90,13 @@ class ErrorInfo(BaseModel):
 class OpsState(TypedDict):
     run_id: str
     identity: Identity
-    message: str                          # tin nhắn gốc
+    message: str  # tin nhắn gốc
     request: OpsRequest | None
-    results: Annotated[dict[str, SubtaskResult], merge_dict]   # key = subtask_id
-    pending_approvals: list[str]          # approval_id đang chờ
+    results: Annotated[dict[str, SubtaskResult], merge_dict]  # key = subtask_id
+    pending_approvals: list[str]  # approval_id đang chờ
     final_answer: str | None
     errors: Annotated[list[ErrorInfo], operator.add]
-    llm_retries: int                      # số lần tự sửa output; tối đa 2
+    llm_retries: int  # số lần tự sửa output; tối đa 2
 ```
 
 - Graph cha dùng checkpointer SQLite tại `var/checkpoints.db`; `thread_id = run_id`.
@@ -107,13 +109,13 @@ Dùng chung cho UC-03 (nghỉ phép), UC-04 (lệnh chi), UC-06 (job tần suấ
 
 ```python
 class ApprovalRequest(BaseModel):
-    approval_id: str                  # "apr_<ulid>"
+    approval_id: str  # "apr_<ulid>"
     run_id: str
     kind: Literal["leave_request", "payment_request", "scheduled_job", "supplier_bank_change"]
-    title: str                        # hiển thị trên nút/thẻ
-    payload: dict                     # dữ liệu cần duyệt (đã ẩn trường nhạy cảm)
-    requested_by: str                 # user_id gốc
-    approver_user_id: str             # do policy xác định, không do LLM chọn
+    title: str  # hiển thị trên nút/thẻ
+    payload: dict  # dữ liệu cần duyệt (đã ẩn trường nhạy cảm)
+    requested_by: str  # user_id gốc
+    approver_user_id: str  # do policy xác định, không do LLM chọn
     status: ApprovalStatus
     created_at: datetime
     decided_at: datetime | None
@@ -162,8 +164,19 @@ Tool **(local)** chạy trong process, không qua MCP, nhưng vẫn theo quy ư�
 Đầu ra của `kb_search` (cũng là `SubtaskResult.output` của `sop_qa`):
 
 ```python
-{"hits": [{"citation": "[doc_id §n.m]", "chunk_id": str, "text": str, "version": str,
-           "status": "active" | "superseded", "effective_date": "YYYY-MM-DD", "score": float}]}
+{
+    "hits": [
+        {
+            "citation": "[doc_id §n.m]",
+            "chunk_id": str,
+            "text": str,
+            "version": str,
+            "status": "active" | "superseded",
+            "effective_date": "YYYY-MM-DD",
+            "score": float,
+        }
+    ]
+}
 ```
 
 Dữ liệu lấy từ bên ngoài (OCR, email, tài liệu KB) luôn được bọc trong `<untrusted_data>…</untrusted_data>` khi đưa vào prompt.
@@ -201,13 +214,12 @@ Hai luồng **tách biệt**, đều là JSONL chỉ ghi thêm.
 class ScheduledJob(BaseModel):
     job_id: str
     owner: Identity
-    cron: str                       # 5 trường, múi giờ Asia/Ho_Chi_Minh
-    recipients: list[str]           # user_id
-    metrics: list[Literal["revenue_by_branch", "top_items", "stock_below_min",
-                          "staff_on_leave", "payables_due"]]
+    cron: str  # 5 trường, múi giờ Asia/Ho_Chi_Minh
+    recipients: list[str]  # user_id
+    metrics: list[Literal["revenue_by_branch", "top_items", "stock_below_min", "staff_on_leave", "payables_due"]]
     channel: Literal["telegram", "web"]
     status: Literal["pending_approval", "active", "paused"]
-    created_by_job: bool = False    # luôn False; True thì bị chặn
+    created_by_job: bool = False  # luôn False; True thì bị chặn
 ```
 
 Idempotency key: `f"{job_id}:{period}"`, ví dụ `job_01:2026-W44`.

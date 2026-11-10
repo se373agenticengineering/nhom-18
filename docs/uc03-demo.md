@@ -52,7 +52,7 @@ Case `UC03-D001`–`D018` là toàn bộ 18 đơn (vượt 15); D019 là bảng 
 
 | Task | Đầu ra | Kiểm chứng |
 |---|---|---|
-| #35 Spec | `docs/uc/UC-03.md`, đủ template và đối chiếu slide | Còn chờ chủ UC-04 review/approved; không tự phê duyệt |
+| #35 Spec | `docs/uc/UC-03.md`, đủ template và đối chiếu slide | Chủ UC-04 đã APPROVED tại [PR #109](https://github.com/se373agenticengineering/nhom-18/pull/109); #35 đã đóng |
 | #36 Dữ liệu | `data/hr/`, 18 đơn có nhãn, 20 bản ghi công, 19 case dữ liệu | `tests/test_uc03_fixtures.py`: ngày tự nhiên, số dư từng năm, ba loại bất thường và mẫu biên |
 | #37 Tools/skill | Năm tool trong `HRTools`; skill <200 dòng, 7 bước, references/examples, validator trong `src/` | `test_hr_tools.py`: trigger, false-trigger, functional, safety, timeout, retry, lỗi HR và không lộ lương |
 | #90 Luồng ứng dụng → agent | FastAPI + web → HRWorkflow → HRAgent + tool/skill; JSONL từng bước | `test_hr_api.py` tích hợp thật; D001–D018 chạy bằng một lệnh eval; demo bước 1 |
@@ -63,10 +63,14 @@ Case `UC03-D001`–`D018` là toàn bộ 18 đơn (vượt 15); D019 là bảng 
 
 ## Lưu ý tích hợp hạ tầng chung
 
-PR #99 (contracts/template), #104 (core LLM) và #108 (company seed) là phần việc khác đang có nhánh riêng. Module HR hiện cô lập DB/fixture để chạy độc lập trên main; các tên trường danh tính, ErrorInfo và approval giữ contract. Khi contracts/core merge, thay schema adapter cục bộ bằng import chung sau khi chạy regression; không merge thay công việc của chủ hạ tầng trong task này.
+PR #116 đã cập nhật từ main, dùng `core.loop.AgentLoop` và `core.tools.ToolRegistry` thật cho các tool đọc và extraction. `agents/hr/agent.yaml` là nguồn allowlist và `approval_tools`; `hr_mcp.update_leave` bị loop dừng trước thực thi. Sau quyết định quản lý, workflow riêng kiểm lại approval và ghi idempotent bằng repository.
 
-Tool HR được đăng ký tại `HRTools.handlers`; định nghĩa allowlist/action ở `agents/hr/agent.yaml`. Đây là registry cục bộ cho Phase 1–2; MCP stdio adapter là phần chuyển đổi hạ tầng phase sau theo backlog, chưa tuyên bố đã có server MCP. Lệnh chi và tool chi tiền hoàn toàn ngoài phạm vi.
+Mặc định vẫn là parser và đề xuất tool xác định offline; không coi là đánh giá live LLM. Client LLM được tiêm chạy qua cùng loop, dùng `Message`/`Usage` chung và tối đa hai lần sửa schema. `Identity` kế thừa contract chung, chỉ bổ sung mặc định gateway demo; `ErrorInfo` dùng import chung.
 
-Trace từng run ở `var/uc03/traces/<date>/<run_id>.jsonl`; audit append-only kèm hash chain tại `var/uc03/traces/audit.jsonl`. Không ghi lý do nghỉ/tin nhắn hay ghi chú nhạy cảm vào trace công khai. Chỉ mẫu hư cấu được chọn vào `traces/samples/UC-03/`, không commit DB hoặc session runtime.
+Nhánh tích hợp chứa các commit phụ thuộc hiện có từ PR #104 (core schemas/LLM), #107 (ToolRegistry), #100 (AgentLoop) để reviewer chạy end-to-end; đây không phải merge những PR đó vào main hay thay approval của chủ hạ tầng. Cần review các phụ thuộc và regression trước khi tích hợp main.
+
+`hr/trace.py` chỉ còn facade tương thích: span ghi bằng `core.trace.Tracer`; audit ghi duy nhất qua `policy.audit.append` cùng hash chain/head/lock dùng chung. Đường dẫn runtime giữ `var/uc03/traces/<date>/<run_id>.jsonl` và `var/uc03/traces/audit.jsonl`; dữ liệu nghỉ phép/ghi chú và lỗi provider được che khỏi trace. `tests/test_hr_shared_harness.py` kiểm đường gọi thật, chặn ghi và định dạng chung.
+
+Video chưa được cung cấp. So sánh cùng model có/không skill (UC03-022) và eval live LLM chưa thực hiện; các kết quả offline không chứng minh hiệu quả LLM hay mức giảm token. Không đóng #34 chỉ từ kết quả test.
 
 Thiết kế `interrupt`/resume được đối chiếu với [tài liệu LangGraph chính thức](https://reference.langchain.com/python/langgraph/types/interrupt): node chứa interrupt có thể chạy lại, nên bước tạo approval tách riêng và thao tác ghi phải idempotent.

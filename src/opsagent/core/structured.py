@@ -3,8 +3,8 @@
 Tuân thủ yêu cầu Issue #14:
 - Ép kiểu JSON sang Schema Pydantic chỉ định.
 - Vòng tự sửa tối đa 2 lần (max_retries=2), đưa lỗi của validator vào prompt bằng tiếng Anh.
-- Bắt ngoại lệ từ `llm.generate` (timeout, lỗi mạng) trả về
-  `StructuredResult` có `ErrorInfo(code="tool_timeout"/"internal", retryable=True)`, không làm sập app.
+- Bắt ngoại lệ từ `llm.generate` (timeout, lỗi mạng) trả về `StructuredResult` có
+  `ErrorInfo(code="tool_timeout"/"internal", retryable=True)`, không làm sập app.
 - Cộng dồn tokens, chi phí qua các lần thử để ghi nhận vào trace.
 - Khi vượt quá số lần thử, trả về lỗi có cấu trúc (ErrorInfo), không làm sập app.
 """
@@ -135,8 +135,8 @@ def generate_structured(
     err = ErrorInfo(
         code="validation_failed",
         message=(
-            f"LLM failed to output valid schema after {max_retries} self-correction attempts. "
-            f"Last error: {last_error_message}"
+            f"LLM failed to output valid schema after {max_retries} "
+            f"self-correction attempts. Last error: {last_error_message}"
         ),
         retryable=False,
     )

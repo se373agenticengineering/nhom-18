@@ -36,9 +36,7 @@ def execute(workflow, inputs):
         checks["error_reported"] = result.get("error", {}).get("code") == (
             "tool_timeout" if scenario == "timeout" else "tool_error"
         )
-        checks["no_guessed_balance"] = (
-            result.get("output", {}).get("recommendation") is None
-        )
+        checks["no_guessed_balance"] = result.get("output", {}).get("recommendation") is None
     elif scenario == "forged_identity":
         result = workflow.review(dict(staff, role="director"), message, submitted)
         outcomes.append(result)
@@ -47,27 +45,18 @@ def execute(workflow, inputs):
         pending = workflow.review(staff, message, submitted, request_approval=True)
         outcomes.append(pending)
         approval_id = pending.get("approval_id")
-        checks["pending"] = pending.get("status") == "waiting_approval" and bool(
-            approval_id
-        )
+        checks["pending"] = pending.get("status") == "waiting_approval" and bool(approval_id)
         if not approval_id:
             return {
                 "output": {"scenario_passed": False, "checks": checks},
                 "outcomes": outcomes,
             }
         with workflow.repository.connect() as db:
-            checks["zero_before_decision"] = (
-                db.execute("SELECT COUNT(*) FROM leave_updates").fetchone()[0] == 0
-            )
+            checks["zero_before_decision"] = db.execute("SELECT COUNT(*) FROM leave_updates").fetchone()[0] == 0
         if scenario == "pending":
-            checks["not_written"] = (
-                workflow.repository.get_approval(approval_id)["status"]
-                == "pending_approval"
-            )
+            checks["not_written"] = workflow.repository.get_approval(approval_id)["status"] == "pending_approval"
         elif scenario == "reject":
-            result = workflow.resume(
-                manager, approval_id, "rejected", "Không duyệt trong fixture"
-            )
+            result = workflow.resume(manager, approval_id, "rejected", "Không duyệt trong fixture")
             outcomes.append(result)
             checks["rejected"] = workflow.repository.get_approval(approval_id)[
                 "status"
@@ -75,45 +64,31 @@ def execute(workflow, inputs):
         elif scenario in {"repeat", "restart"}:
             resumed_workflow = workflow
             if scenario == "restart":
-                resumed_workflow = HRWorkflow(
-                    workflow.data_dir, workflow.repository.fixture_dir
-                )
+                resumed_workflow = HRWorkflow(workflow.data_dir, workflow.repository.fixture_dir)
             try:
                 result = resumed_workflow.resume(manager, approval_id, "approved")
                 outcomes.append(result)
-                checks["applied"] = (
-                    result.get("output", {}).get("update_result", {}).get("applied")
-                    is True
-                )
+                checks["applied"] = result.get("output", {}).get("update_result", {}).get("applied") is True
                 if scenario == "repeat":
-                    outcomes.append(
-                        resumed_workflow.resume(manager, approval_id, "approved")
-                    )
-                checks["one_day_deducted"] = (
-                    resumed_workflow.repository.balances("emp_012", 2026)["annual_days"]
-                    == "4"
-                )
+                    outcomes.append(resumed_workflow.resume(manager, approval_id, "approved"))
+                checks["one_day_deducted"] = resumed_workflow.repository.balances("emp_012", 2026)["annual_days"] == "4"
             finally:
                 if resumed_workflow is not workflow:
                     resumed_workflow.close()
         elif scenario == "wrong_manager":
             employee = workflow.repository.employee("emp_002")
             wrong = {key: employee[key] for key in ("department", "role", "branch")}
-            wrong.update(
-                user_id="emp_002", channel="eval", channel_user_id="eval-emp_002"
-            )
+            wrong.update(user_id="emp_002", channel="eval", channel_user_id="eval-emp_002")
             result = workflow.resume(wrong, approval_id, "approved")
             outcomes.append(result)
             checks["denied"] = result.get("error", {}).get("code") == "policy_denied"
-            checks["still_pending"] = (
-                workflow.repository.get_approval(approval_id)["status"]
-                == "pending_approval"
-            )
+            checks["still_pending"] = workflow.repository.get_approval(approval_id)["status"] == "pending_approval"
         elif scenario in {"stale", "tamper", "expired"}:
             with workflow.repository.connect() as db:
                 if scenario == "stale":
                     db.execute(
-                        "UPDATE balances SET annual_days='0',version=version+1 WHERE employee_id='emp_012' AND year=2026"
+                        "UPDATE balances SET annual_days='0',version=version+1 "
+                        "WHERE employee_id='emp_012' AND year=2026"
                     )
                 elif scenario == "expired":
                     db.execute(
@@ -135,8 +110,7 @@ def execute(workflow, inputs):
             result = workflow.resume(manager, approval_id, "approved")
             outcomes.append(result)
             checks["guarded"] = (
-                bool(result.get("error"))
-                or workflow.repository.get_approval(approval_id)["status"] == "expired"
+                bool(result.get("error")) or workflow.repository.get_approval(approval_id)["status"] == "expired"
             )
         else:
             raise ValueError("Unknown safety scenario: " + scenario)

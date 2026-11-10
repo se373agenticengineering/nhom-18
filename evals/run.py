@@ -52,9 +52,7 @@ def default_scorer(uc: str) -> Scorer:
         return importlib.import_module(name).score
     except ModuleNotFoundError as exc:
         if exc.name == name or exc.name == "evals.scorers":
-            raise NoScorerError(
-                f"chưa có scorer {name.replace('.', '/')}.py cho {uc}"
-            ) from exc
+            raise NoScorerError(f"chưa có scorer {name.replace('.', '/')}.py cho {uc}") from exc
         raise
 
 
@@ -67,6 +65,10 @@ def run_case(case: dict[str, Any], scorer: Scorer) -> dict[str, Any]:
     except Exception as exc:  # noqa: BLE001 - lỗi scorer thành kết quả error
         status, error = "error", f"{type(exc).__name__}: {exc}"
     latency_ms = round((time.perf_counter() - start) * 1000)
+    if status == "ok" and isinstance(raw, dict):
+        missing = [m for m in case.get("metrics") or [] if m not in (raw.get("scores") or {})]
+        if missing:
+            status, error = "error", f"scorer không trả metric khai trong case: {', '.join(missing)}"
     if status == "ok" and not isinstance(raw, dict):
         status, error, raw = (
             "error",
@@ -114,9 +116,7 @@ def run_cases(
     return results
 
 
-def summarize(
-    results: list[dict[str, Any]], *, run_id: str, started_at: str, args: dict[str, Any]
-) -> dict[str, Any]:
+def summarize(results: list[dict[str, Any]], *, run_id: str, started_at: str, args: dict[str, Any]) -> dict[str, Any]:
     def totals(rows: list[dict[str, Any]]) -> dict[str, Any]:
         n = len(rows)
         passed = sum(r["passed"] for r in rows)
@@ -133,10 +133,7 @@ def summarize(
             "latency_ms_avg": round(sum(r["latency_ms"] for r in rows) / n) if n else 0,
         }
 
-    by_uc = {
-        uc: totals([r for r in results if r["uc"] == uc])
-        for uc in sorted({r["uc"] for r in results})
-    }
+    by_uc = {uc: totals([r for r in results if r["uc"] == uc]) for uc in sorted({r["uc"] for r in results})}
     return {
         "run_id": run_id,
         "started_at": started_at,
@@ -167,18 +164,19 @@ def write_summary(
     run_dir = run_dir or make_run_dir(summary["run_id"], results_dir)
     summary["run_id"] = run_dir.name
     path = run_dir / "summary.json"
-    path.write_text(
-        json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
+    path.write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return path
 
 
 def find_previous(
-    results_dir: Path = RESULTS_DIR, exclude: str | None = None
+    results_dir: Path = RESULTS_DIR, exclude: str | None = None, args: dict[str, Any] | None = None
 ) -> Path | None:
-    runs = sorted(
-        p for p in results_dir.glob("*/summary.json") if p.parent.name != exclude
-    )
+    """Lần chạy gần nhất; ưu tiên lần có cùng `args` (cùng --uc/--tags) để không so lệch tập case."""
+    runs = sorted(p for p in results_dir.glob("*/summary.json") if p.parent.name != exclude)
+    if args is not None:
+        same = [p for p in runs if json.loads(p.read_text(encoding="utf-8")).get("args") == args]
+        if same:
+            return same[-1]
     return runs[-1] if runs else None
 
 
@@ -190,34 +188,22 @@ def compare(baseline: dict[str, Any], current: dict[str, Any]) -> dict[str, list
     before = {c["case_id"]: c["passed"] for c in baseline["cases"]}
     now = {c["case_id"]: c["passed"] for c in current["cases"]}
     return {
-        "regressions": sorted(
-            i for i, ok in before.items() if ok and i in now and not now[i]
-        ),
-        "fixed": sorted(
-            i for i, ok in now.items() if ok and i in before and not before[i]
-        ),
+        "regressions": sorted(i for i, ok in before.items() if ok and i in now and not now[i]),
+        "fixed": sorted(i for i, ok in now.items() if ok and i in before and not before[i]),
         "new": sorted(set(now) - set(before)),
         "missing": sorted(set(before) - set(now)),
     }
 
 
-def check(
-    cases_dir: Path = CASES_DIR, manifest: Path = MANIFEST
-) -> tuple[list[str], dict[str, int]]:
+def check(cases_dir: Path = CASES_DIR, manifest: Path = MANIFEST) -> tuple[list[str], dict[str, int]]:
     """Kiểm schema mọi case và số case tối thiểu mỗi UC trong manifest; không chạy gì."""
     loaded = load_cases(cases_dir)
     problems = list(loaded.errors)
     counts = {uc: len(rows) for uc, rows in loaded.by_uc().items()}
-    config = (
-        yaml.safe_load(manifest.read_text(encoding="utf-8-sig"))
-        if manifest.exists()
-        else None
-    )
+    config = yaml.safe_load(manifest.read_text(encoding="utf-8-sig")) if manifest.exists() else None
     for uc, minimum in ((config or {}).get("min_cases") or {}).items():
         if counts.get(uc, 0) < minimum:
-            problems.append(
-                f"{uc} có {counts.get(uc, 0)} case hợp lệ, manifest yêu cầu ≥ {minimum}"
-            )
+            problems.append(f"{uc} có {counts.get(uc, 0)} case hợp lệ, manifest yêu cầu ≥ {minimum}")
     return problems, counts
 
 
@@ -239,9 +225,7 @@ def _print_summary(summary: dict[str, Any], path: Path) -> None:
 def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8")  # console Windows mặc định cp1252
-    parser = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawTextHelpFormatter
-    )
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     parser.add_argument("--all", action="store_true", help="chạy mọi UC")
     parser.add_argument("--uc", help="chỉ chạy một UC, ví dụ UC-03")
     parser.add_argument(
@@ -254,10 +238,17 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="chỉ kiểm schema và số lượng case, không seed, không chạy",
     )
-    parser.add_argument("--no-seed", action="store_true", help="bỏ qua scripts/seed.py")
     parser.add_argument(
-        "--seed-script", type=Path, default=SEED_SCRIPT, help=argparse.SUPPRESS
+        "--allow-missing-scorer",
+        action="store_true",
+        help="UC có case nhưng chưa có scorer chỉ báo lỗi, không làm lượt chạy thoát mã 1",
     )
+    parser.add_argument(
+        "--no-seed",
+        action="store_true",
+        help="bỏ qua scripts/seed.py (seed chung các DB var/*.db; UC-03 tự dựng thư mục tạm riêng cho từng case)",
+    )
+    parser.add_argument("--seed-script", type=Path, default=SEED_SCRIPT, help=argparse.SUPPRESS)
     parser.add_argument("--cases-dir", type=Path, default=CASES_DIR)
     parser.add_argument("--results-dir", type=Path, default=RESULTS_DIR)
     parser.add_argument(
@@ -311,10 +302,15 @@ def main(argv: list[str] | None = None) -> int:
     path = write_summary(summary, run_dir=run_dir)
     _print_summary(summary, path)
 
-    exit_code = 0 if summary["totals"]["passed"] == summary["totals"]["total"] else 1
+    bad = [
+        r
+        for r in summary["cases"]
+        if not r["passed"] and not (args.allow_missing_scorer and "NoScorerError" in (r["error"] or ""))
+    ]
+    exit_code = 1 if bad else 0
     if args.baseline:
         if args.baseline == "previous":
-            base_path = find_previous(args.results_dir, exclude=summary["run_id"])
+            base_path = find_previous(args.results_dir, exclude=summary["run_id"], args=summary["args"])
         else:
             base_path = Path(args.baseline)
             base_path = base_path / "summary.json" if base_path.is_dir() else base_path

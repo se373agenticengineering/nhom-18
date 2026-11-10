@@ -69,9 +69,7 @@ def validate_case(case: Any, uc_dir: str) -> list[str]:
     if not isinstance(identity, dict):
         errors.append("`identity` phải là mapping")
     else:
-        errors += [
-            f"`identity` thiếu `{k}`" for k in IDENTITY_KEYS if not identity.get(k)
-        ]
+        errors += [f"`identity` thiếu `{k}`" for k in IDENTITY_KEYS if not identity.get(k)]
 
     inp = case["input"]
     if not isinstance(inp, dict):
@@ -79,20 +77,14 @@ def validate_case(case: Any, uc_dir: str) -> list[str]:
     else:
         given = [k for k in INPUT_KINDS if k in inp]
         if len(given) != 1:
-            errors.append(
-                f"`input` phải có đúng một trong {list(INPUT_KINDS)}, đang có {given}"
-            )
+            errors.append(f"`input` phải có đúng một trong {list(INPUT_KINDS)}, đang có {given}")
 
     if not isinstance(case["seed"], str) or not case["seed"]:
         errors.append("`seed` phải là tên trạng thái seed, ví dụ default")
     if not isinstance(case["expected"], dict) or not case["expected"]:
         errors.append("`expected` phải là mapping không rỗng")
     metrics = case["metrics"]
-    if (
-        not isinstance(metrics, list)
-        or not metrics
-        or not all(isinstance(m, str) for m in metrics)
-    ):
+    if not isinstance(metrics, list) or not metrics or not all(isinstance(m, str) for m in metrics):
         errors.append("`metrics` phải là danh sách tên metric không rỗng")
     return errors
 

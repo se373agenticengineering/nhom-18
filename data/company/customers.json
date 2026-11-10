@@ -1,0 +1,29 @@
+[
+  {
+    "customer_id": "cust_001",
+    "name": "Fictional customer 1",
+    "phone": "FICTIONAL-cust-1",
+    "email": "nam.tran@example.com",
+    "tier": "gold",
+    "points": 350,
+    "created_at": "2024-05-10"
+  },
+  {
+    "customer_id": "cust_002",
+    "name": "Fictional customer 2",
+    "phone": "FICTIONAL-cust-2",
+    "email": "thao.le@example.com",
+    "tier": "silver",
+    "points": 120,
+    "created_at": "2024-06-15"
+  },
+  {
+    "customer_id": "cust_003",
+    "name": "Fictional customer 3",
+    "phone": "FICTIONAL-cust-3",
+    "email": "khang.nguyen@example.com",
+    "tier": "standard",
+    "points": 40,
+    "created_at": "2024-08-01"
+  }
+]

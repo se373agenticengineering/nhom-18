@@ -1,154 +1,82 @@
-"""Append-only local trace and hash-chained audit for the fictional HR demo."""
+"""UC-03 compatibility facade over the canonical shared trace and audit writers.
 
-import hashlib
-import json
-import os
-import threading
-import time
-from contextlib import contextmanager
-from datetime import UTC, datetime
+No HR-specific serialization or hash implementation lives here. Existing callers
+retain their API while every record follows core.trace and policy.audit contracts.
+"""
+
 from pathlib import Path
-from uuid import uuid4
 
-SENSITIVE = {
-    "message",
-    "reason",
-    "reasons",
-    "note",
-    "decision_note",
-    "email",
-    "channel_user_id",
-}
-AUDIT_LOCK = threading.RLock()
+from opsagent.core.trace import Tracer
+from opsagent.policy import audit
 
-
-@contextmanager
-def audit_file_lock(path, timeout=10.0):
-    """Serialize append+hash across processes using a stable lock sentinel."""
-    with path.open("a+b") as stream:
-        stream.seek(0, os.SEEK_END)
-        if stream.tell() == 0:
-            stream.write(b"0")
-            stream.flush()
-        deadline = time.monotonic() + timeout
-        locked = False
-        while not locked:
-            try:
-                stream.seek(0)
-                if os.name == "nt":
-                    import msvcrt
-
-                    msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
-                else:
-                    import fcntl
-
-                    fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-                locked = True
-            except OSError as exc:
-                if time.monotonic() >= deadline:
-                    raise TimeoutError("Audit lock acquisition timed out") from exc
-                time.sleep(0.005)
-        try:
-            yield
-        finally:
-            stream.seek(0)
-            if os.name == "nt":
-                msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
-            else:
-                fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
+SENSITIVE = {"message", "reason", "reasons", "note", "decision_note", "email", "channel_user_id"}
 
 
 def sanitized(value):
     if isinstance(value, dict):
-        return {
-            k: "[redacted]" if k in SENSITIVE else sanitized(v)
-            for k, v in value.items()
-        }
-    if isinstance(value, (tuple, list)):
+        return {k: "[redacted]" if k in SENSITIVE else sanitized(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
         return [sanitized(v) for v in value]
     return value
+
+
+class HRTracer(Tracer):
+    """Retain HR privacy on shared loop spans, including provider exception text."""
+
+    def span(self, **record):
+        safe = sanitized(record)
+        for field in ("error", "traceback"):
+            if field in safe:
+                safe[field] = "[redacted]"
+        if safe.get("stop_reason") == "error":
+            safe["output"] = {"error": "HR harness failed; details redacted."}
+        super().span(**safe)
 
 
 class Trace:
     def __init__(self, root_dir):
         self.root_dir = Path(root_dir)
         self.root_dir.mkdir(parents=True, exist_ok=True)
-        self._lock = AUDIT_LOCK
 
-    def event(
-        self, run_id, kind, name, identity=None, input=None, output=None, **extra
-    ):
-        if (
-            not isinstance(run_id, str)
-            or not run_id
-            or any(
-                c
-                not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-"
-                for c in run_id
-            )
-        ):
-            raise ValueError("Invalid run id")
-        who = (
-            identity.model_dump() if hasattr(identity, "model_dump") else identity or {}
+    def tracer(self, run_id, identity=None):
+        who = identity.model_dump() if hasattr(identity, "model_dump") else identity or {}
+        return HRTracer(
+            run_id,
+            root=self.root_dir,
+            user_id=who.get("user_id"),
+            role=who.get("role"),
+            department=who.get("department"),
         )
-        now = datetime.now(UTC)
-        record = {
-            "ts": now.isoformat(),
-            "run_id": run_id,
-            "span_id": "span_" + uuid4().hex,
-            "parent_span_id": None,
-            "kind": kind,
-            "name": name,
-            "agent": "hr",
-            "user_id": who.get("user_id"),
-            "role": who.get("role"),
-            "department": who.get("department"),
-            "input": sanitized(input or {}),
-            "output": sanitized(output or {}),
+
+    def event(self, run_id, kind, name, identity=None, input=None, output=None, **extra):
+        tracer = self.tracer(run_id, identity)
+        tracer.span(
+            kind=kind,
+            name=name,
+            agent="hr",
+            input=sanitized(input or {}),
+            output=sanitized(output or {}),
             **sanitized(extra),
-        }
-        directory = self.root_dir / now.strftime("%Y-%m-%d")
-        directory.mkdir(parents=True, exist_ok=True)
-        path = directory / f"{run_id}.jsonl"
-        with self._lock, path.open("a", encoding="utf-8") as stream:
-            stream.write(json.dumps(record, ensure_ascii=False, default=str) + "\n")
-        return str(path)
+        )
+        return str(tracer.path)
 
     def audit(self, run_id, identity, tool, decision, reason="", **extra):
-        who = (
-            identity.model_dump() if hasattr(identity, "model_dump") else identity or {}
+        who = identity.model_dump() if hasattr(identity, "model_dump") else identity or {}
+        # Shared audit supports allow/deny; failures are deny with their reason code.
+        audit.append(
+            run_id=run_id,
+            user_id=who.get("user_id"),
+            agent="hr",
+            tool=tool,
+            resource=extra.pop("resource", "hr.leave" if tool == "update_leave" else "hr.read"),
+            action=extra.pop("action", "write" if tool == "update_leave" else "read"),
+            decision="allow" if decision == "allow" else "deny",
+            reason=reason,
+            path=self.root_dir / "audit.jsonl",
         )
-        path = self.root_dir / "audit.jsonl"
-        with self._lock, audit_file_lock(self.root_dir / "audit.lock"):
-            previous = "0" * 64
-            if path.exists():
-                lines = path.read_text(encoding="utf-8").splitlines()
-                if lines:
-                    previous = json.loads(lines[-1])["hash"]
-            record = {
-                "ts": datetime.now(UTC).isoformat(),
-                "run_id": run_id,
-                "user_id": who.get("user_id"),
-                "agent": "hr",
-                "tool": tool,
-                "resource": "hr.leave" if tool == "update_leave" else "hr.read",
-                "action": "write" if tool == "update_leave" else "read",
-                "decision": decision,
-                "reason": reason,
-                "prev_hash": previous,
-                **sanitized(extra),
-            }
-            raw = json.dumps(
-                record,
-                ensure_ascii=False,
-                sort_keys=True,
-                separators=(",", ":"),
-                default=str,
-            )
-            record["hash"] = hashlib.sha256((previous + raw).encode()).hexdigest()
-            with path.open("a", encoding="utf-8") as stream:
-                stream.write(json.dumps(record, ensure_ascii=False, default=str) + "\n")
-        return str(path)
+        if extra:
+            self.event(run_id, "policy", tool, identity, output={"decision": decision, **extra})
+        return str(self.root_dir / "audit.jsonl")
 
 
 TraceWriter = Trace

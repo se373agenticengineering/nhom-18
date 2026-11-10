@@ -47,9 +47,7 @@ def test_empty_attendance_predictions_are_not_perfect_recall():
             "type": "late",
         }
     ]
-    passed, metrics = score(
-        {"expected": {"anomalies": expected}}, {"output": {"anomalies": []}}, 0
-    )
+    passed, metrics = score({"expected": {"anomalies": expected}}, {"output": {"anomalies": []}}, 0)
     assert not passed
     assert metrics["attendance_recall"] == 0
     assert metrics["attendance_false_alert_ratio"] is None

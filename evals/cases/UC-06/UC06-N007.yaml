@@ -1,0 +1,37 @@
+id: UC06-N007
+uc: UC-06
+title: Người nhận xác định theo chức danh
+tags:
+- happy
+identity:
+  user_id: emp_001
+  department: ops
+  role: director
+  branch: hq
+  channel: eval
+  channel_user_id: eval-emp_001
+seed: default
+input:
+  message: Chủ nhật hằng tuần 20:00 báo cho trưởng phòng Nhân sự biết ai nghỉ phép tuần tới.
+  submitted_at: '2026-10-28T09:00:00+07:00'
+expected:
+  outcome: saved
+  job:
+    cron: 0 20 * * 0
+    recipients:
+    - emp_002
+    metrics:
+    - staff_on_leave
+    channel: telegram
+    status: active
+    created_by_job: false
+  next_runs:
+  - '2026-11-01T20:00:00+07:00'
+  - '2026-11-08T20:00:00+07:00'
+  - '2026-11-15T20:00:00+07:00'
+  jobs_created: 1
+  needs_confirmation: true
+metrics:
+- job_outcome_match
+- job_cron_match
+- job_fields_match

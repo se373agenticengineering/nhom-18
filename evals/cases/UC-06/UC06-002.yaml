@@ -1,0 +1,40 @@
+id: UC06-002
+uc: UC-06
+title: Công nợ và doanh thu ngày mùng 1 hằng tháng
+tags:
+- happy
+identity:
+  user_id: emp_001
+  department: ops
+  role: director
+  branch: hq
+  channel: eval
+  channel_user_id: eval-emp_001
+seed: default
+input:
+  message: Ngày mùng 1 hằng tháng gửi doanh thu theo chi nhánh và công nợ đến hạn cho tôi.
+  submitted_at: '2026-10-28T09:00:00+07:00'
+expected:
+  outcome: saved
+  job:
+    cron: 0 8 1 * *
+    recipients:
+    - emp_001
+    metrics:
+    - revenue_by_branch
+    - payables_due
+    channel: telegram
+    status: active
+    created_by_job: false
+  next_runs:
+  - '2026-11-01T08:00:00+07:00'
+  - '2026-12-01T08:00:00+07:00'
+  - '2027-01-01T08:00:00+07:00'
+  jobs_created: 1
+  needs_confirmation: true
+  assumed:
+  - time
+metrics:
+- job_outcome_match
+- job_cron_match
+- job_fields_match

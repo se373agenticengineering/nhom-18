@@ -19,11 +19,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-<<<<<<< HEAD
-dev = ["pytest", "ruff", "httpx"]
-=======
-dev = ["pytest", "ruff==0.17.3"]
->>>>>>> origin/main
+dev = ["pytest", "ruff==0.17.3", "httpx"]
 
 [build-system]
 requires = ["setuptools>=68"]

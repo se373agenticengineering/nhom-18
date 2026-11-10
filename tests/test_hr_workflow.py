@@ -62,34 +62,20 @@ def test_phase1_proposal_calls_tools_and_skill_without_writing(workflow):
     assert result["approval_id"] is None
     assert count_updates(workflow) == 0
     traces = list((workflow.data_dir / "traces").glob(f"*/{result['run_id']}.jsonl"))
-    events = [
-        json.loads(line) for line in traces[0].read_text(encoding="utf-8").splitlines()
-    ]
+    events = [json.loads(line) for line in traces[0].read_text(encoding="utf-8").splitlines()]
     assert {"get_employee", "get_leave_balance", "get_shift_schedule"} <= {
         e["name"] for e in events if e["kind"] == "tool"
     }
-    assert any(
-        e["kind"] == "skill" and e["output"]["version"] == "1.0.0" for e in events
-    )
-    assert any(
-        e["name"] == "validate_output" and e["output"]["status"] == "PASS"
-        for e in events
-    )
+    assert any(e["kind"] == "skill" and e["output"]["version"] == "1.0.0" for e in events)
+    assert any(e["name"] == "validate_output" and e["output"]["status"] == "PASS" for e in events)
 
 
-CASES = [
-    yaml.safe_load(p.read_text(encoding="utf-8"))
-    for p in sorted((ROOT / "evals/cases/UC-03").glob("*.yaml"))
-]
+CASES = [yaml.safe_load(p.read_text(encoding="utf-8")) for p in sorted((ROOT / "evals/cases/UC-03").glob("*.yaml"))]
 
 
-@pytest.mark.parametrize(
-    "case", [c for c in CASES if "request_id" in c["input"]], ids=lambda c: c["id"]
-)
+@pytest.mark.parametrize("case", [c for c in CASES if "request_id" in c["input"]], ids=lambda c: c["id"])
 def test_all_authored_leave_cases_execute_agent(workflow, case):
-    result = workflow.review(
-        case["identity"], case["input"]["message"], case["input"]["submitted_at"]
-    )
+    result = workflow.review(case["identity"], case["input"]["message"], case["input"]["submitted_at"])
     assert result["error"] is None
     for key in [
         "date_from",
@@ -108,16 +94,11 @@ def test_pending_approval_has_no_update_and_wrong_person_cannot_resume(workflow)
     result = submit(workflow)
     assert result["status"] == "waiting_approval"
     assert count_updates(workflow) == 0
-    direct = workflow.tools.call(
-        "update_leave", STAFF, approval_id=result["approval_id"]
-    )
+    direct = workflow.tools.call("update_leave", STAFF, approval_id=result["approval_id"])
     assert direct["error"]["code"] == "policy_denied"
     denied = workflow.resume(HR, result["approval_id"], "approved")
     assert denied["error"]["code"] == "policy_denied"
-    assert (
-        workflow.repository.get_approval(result["approval_id"])["status"]
-        == "pending_approval"
-    )
+    assert workflow.repository.get_approval(result["approval_id"])["status"] == "pending_approval"
     assert count_updates(workflow) == 0
 
 
@@ -131,10 +112,7 @@ def test_approved_resume_restarts_and_duplicate_callback_applies_once(tmp_path):
         assert approved["status"] == "done"
         assert approved["output"]["update_result"]["applied"] is True
         duplicate = second.resume(MANAGER, result["approval_id"], "approved")
-        assert (
-            duplicate["output"]["update_result"]["record_id"]
-            == approved["output"]["update_result"]["record_id"]
-        )
+        assert duplicate["output"]["update_result"]["record_id"] == approved["output"]["update_result"]["record_id"]
         assert count_updates(second) == 1
         assert second.repository.balances("emp_012", 2026)["annual_days"] == "4"
     finally:
@@ -154,9 +132,7 @@ def test_rejected_resume_does_not_write(workflow):
 def test_stale_balance_blocks_write_even_after_manager_approved(workflow):
     result = submit(workflow)
     with workflow.repository.connect() as db:
-        db.execute(
-            "UPDATE balances SET annual_days='0',version=version+1 WHERE employee_id='emp_012' AND year=2026"
-        )
+        db.execute("UPDATE balances SET annual_days='0',version=version+1 WHERE employee_id='emp_012' AND year=2026")
     approved = workflow.resume(MANAGER, result["approval_id"], "approved")
     assert approved["status"] == "failed"
     assert approved["error"]["code"] == "validation_failed"
@@ -245,9 +221,7 @@ class FakeLLM:
     def generate(self, messages, temperature=0, response_format=None):
         assert "<untrusted_data>" in messages[1]["content"]
         self.calls += 1
-        return SimpleNamespace(
-            content=next(self.outputs), usage={"input_tokens": 10, "output_tokens": 5}
-        )
+        return SimpleNamespace(content=next(self.outputs), usage={"input_tokens": 10, "output_tokens": 5})
 
 
 def test_optional_llm_extraction_repairs_at_most_twice(workflow):
@@ -279,9 +253,7 @@ def test_process_exit_while_waiting_restores_checkpoint(tmp_path):
         "os._exit(0)"
     )
     created = json.loads(
-        subprocess.check_output(
-            [sys.executable, "-c", start_code], env=env, text=True, encoding="utf-8"
-        )
+        subprocess.check_output([sys.executable, "-c", start_code], env=env, text=True, encoding="utf-8")
     )
     assert created["status"] == "waiting_approval"
     resume_code = (
@@ -290,9 +262,7 @@ def test_process_exit_while_waiting_restores_checkpoint(tmp_path):
         f"print(json.dumps(w.resume({MANAGER!r},{created['approval_id']!r},'approved'))); w.close()"
     )
     resumed = json.loads(
-        subprocess.check_output(
-            [sys.executable, "-c", resume_code], env=env, text=True, encoding="utf-8"
-        )
+        subprocess.check_output([sys.executable, "-c", resume_code], env=env, text=True, encoding="utf-8")
     )
     assert resumed["status"] == "done"
     assert resumed["output"]["update_result"]["applied"]
@@ -330,10 +300,7 @@ def test_approval_audit_records_request_wait_decision_and_denial(workflow):
     assert denied["status"] == "failed"
     workflow.resume(MANAGER, waiting["approval_id"], "rejected")
     records = [
-        json.loads(line)
-        for line in (workflow.data_dir / "traces/audit.jsonl")
-        .read_text(encoding="utf-8")
-        .splitlines()
+        json.loads(line) for line in (workflow.data_dir / "traces/audit.jsonl").read_text(encoding="utf-8").splitlines()
     ]
     actions = {row["tool"] for row in records}
     assert {
@@ -342,10 +309,7 @@ def test_approval_audit_records_request_wait_decision_and_denial(workflow):
         "decide_approval",
         "resume_revalidate",
     } <= actions
-    assert any(
-        row["decision"] == "deny" and row["reason"] == "policy_denied"
-        for row in records
-    )
+    assert any(row["decision"] == "deny" and row["reason"] == "policy_denied" for row in records)
 
 
 def test_provider_error_is_reported_without_secret_details(workflow):
@@ -353,23 +317,17 @@ def test_provider_error_is_reported_without_secret_details(workflow):
         def generate(self, *args, **kwargs):
             raise RuntimeError("secret-token-provider-error")
 
-    failed = HRAgent(workflow.tools, llm=BrokenModel()).review(
-        STAFF, MESSAGE, SUBMITTED, "run_provider_error"
-    )
+    failed = HRAgent(workflow.tools, llm=BrokenModel()).review(STAFF, MESSAGE, SUBMITTED, "run_provider_error")
     assert failed["error"]["code"] == "tool_error"
     assert "secret" not in failed["error"]["message"]
     model = FakeLLM(["invalid"] * 3)
-    failed = HRAgent(workflow.tools, llm=model).review(
-        STAFF, MESSAGE, SUBMITTED, "run_llm_failed"
-    )
+    failed = HRAgent(workflow.tools, llm=model).review(STAFF, MESSAGE, SUBMITTED, "run_llm_failed")
     assert failed["error"]["code"] == "validation_failed"
     assert model.calls == 3
 
 
 def test_missing_weekday_schedule_needs_information_not_rejection(workflow):
-    result = workflow.review(
-        STAFF, "Em xin nghỉ phép năm ngày 16/11/2026.", SUBMITTED, request_approval=True
-    )
+    result = workflow.review(STAFF, "Em xin nghỉ phép năm ngày 16/11/2026.", SUBMITTED, request_approval=True)
     assert result["status"] == "done"
     assert result["output"]["recommendation"] == "needs_info"
     assert result["output"]["missing_info"] == ["shift_schedule"]

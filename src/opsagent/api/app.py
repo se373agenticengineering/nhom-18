@@ -181,9 +181,7 @@ def create_app(data_dir=None, fixture_dir=None, demo=True, workflow_factory=None
         return result(application.state.workflow.approvals(current["identity"]))
 
     @application.post("/api/approvals/{approval_id}/decision")
-    def decide(
-        approval_id: str, payload: Decision, current: Annotated[dict, Depends(session)]
-    ):
+    def decide(approval_id: str, payload: Decision, current: Annotated[dict, Depends(session)]):
         return result(
             application.state.workflow.resume(
                 current["identity"],

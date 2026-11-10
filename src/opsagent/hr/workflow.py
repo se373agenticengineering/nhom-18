@@ -41,9 +41,7 @@ class HRWorkflow:
         self.trace = Trace(self.data_dir / "traces")
         self.tools = HRTools(self.repository, self.trace)
         self.agent = HRAgent(self.tools, llm=llm)
-        self._connection = sqlite3.connect(
-            self.data_dir / "checkpoints.db", check_same_thread=False
-        )
+        self._connection = sqlite3.connect(self.data_dir / "checkpoints.db", check_same_thread=False)
         self._lock = RLock()
         builder = StateGraph(HRState)
         builder.add_node("review", self._review_node)
@@ -55,9 +53,7 @@ class HRWorkflow:
             lambda state: "retry" if state.get("retry_apply") else "review",
             {"review": "review", "retry": "apply_decision"},
         )
-        builder.add_conditional_edges(
-            "review", self._route, {"approval": "create_approval", "end": END}
-        )
+        builder.add_conditional_edges("review", self._route, {"approval": "create_approval", "end": END})
         builder.add_edge("create_approval", "await_manager")
         builder.add_edge("await_manager", "apply_decision")
         builder.add_edge("apply_decision", END)
@@ -78,9 +74,7 @@ class HRWorkflow:
         }
 
     def _review_node(self, state):
-        decision = self.agent.review(
-            state["identity"], state["message"], state["submitted_at"], state["run_id"]
-        )
+        decision = self.agent.review(state["identity"], state["message"], state["submitted_at"], state["run_id"])
         result = self._result(
             state["run_id"],
             decision,
@@ -100,9 +94,7 @@ class HRWorkflow:
         )
 
     def _create_node(self, state):
-        approval = self.repository.create_approval(
-            state["run_id"], state["identity"], state["decision"]
-        )
+        approval = self.repository.create_approval(state["run_id"], state["identity"], state["decision"])
         self.trace.event(
             state["run_id"],
             "approval",
@@ -151,17 +143,10 @@ class HRWorkflow:
             action="wait",
             approval_id=state["approval_id"],
         )
-        payload = interrupt(
-            {"approval_id": state["approval_id"], "run_id": state["run_id"]}
-        )
+        payload = interrupt({"approval_id": state["approval_id"], "run_id": state["run_id"]})
         approval = self.repository.get_approval(state["approval_id"])
-        if (
-            payload.get("approval_id") != approval["approval_id"]
-            or payload.get("run_id") != approval["run_id"]
-        ):
-            raise HRFailure(
-                "validation_failed", "Resume does not match the waiting approval"
-            )
+        if payload.get("approval_id") != approval["approval_id"] or payload.get("run_id") != approval["run_id"]:
+            raise HRFailure("validation_failed", "Resume does not match the waiting approval")
         # The graph repeats authorization after interrupt; the original requester
         # identity remains unchanged in state and is never replaced by the manager.
         self.repository.decide_approval(
@@ -225,11 +210,7 @@ class HRWorkflow:
                 "applied": output["update_result"].get("applied", False),
             },
         )
-        return {
-            "result": self._result(
-                state["run_id"], output, "done", state["approval_id"]
-            )
-        }
+        return {"result": self._result(state["run_id"], output, "done", state["approval_id"])}
 
     def review(self, identity, message, submitted_at, run_id=None, request_approval=False):
         run_id = run_id or "run_" + uuid4().hex
@@ -287,9 +268,7 @@ class HRWorkflow:
                 config = self._config(run_id)
                 state = self.graph.get_state(config)
                 if not state.values or state.values.get("approval_id") != approval_id:
-                    raise HRFailure(
-                        "validation_failed", "No checkpoint matches this approval"
-                    )
+                    raise HRFailure("validation_failed", "No checkpoint matches this approval")
                 if not state.next:
                     previous = state.values["result"]
                     # A failed write can be retried explicitly using the same
@@ -330,9 +309,7 @@ class HRWorkflow:
                 action="resume" if approval_id else "review",
                 approval_id=approval_id,
             )
-        return self._result(
-            run_id, status="failed", approval_id=approval_id, error=error
-        )
+        return self._result(run_id, status="failed", approval_id=approval_id, error=error)
 
     def approvals(self, identity):
         return self.repository.list_approvals(_identity(identity))

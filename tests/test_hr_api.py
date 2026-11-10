@@ -89,12 +89,7 @@ def test_login_uses_server_identity_and_opaque_cookie(client):
 
 def test_invalid_login_and_client_supplied_role_are_rejected(client):
     assert client.post("/api/login", json={"code": "emp_011"}).status_code == 401
-    assert (
-        client.post(
-            "/api/login", json={"code": "nhanvien-012", "role": "director"}
-        ).status_code
-        == 422
-    )
+    assert client.post("/api/login", json={"code": "nhanvien-012", "role": "director"}).status_code == 422
     headers = login(client)
     assert (
         client.post(
@@ -128,12 +123,7 @@ def test_cookie_csrf_and_origin_protection(client):
         "X-CSRF-Token": response.json()["csrf_token"],
         "Origin": "http://testserver",
     }
-    assert (
-        client.post(
-            "/api/leave", headers=headers, json={"message": "hello"}
-        ).status_code
-        == 200
-    )
+    assert client.post("/api/leave", headers=headers, json={"message": "hello"}).status_code == 200
 
 
 def test_wrong_approver_is_forbidden(client):

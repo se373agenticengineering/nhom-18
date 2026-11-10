@@ -12,16 +12,12 @@ from typing import Annotated
 
 from pydantic import Field
 
+from opsagent.core.schemas import Identity
 from opsagent.rag.embeddings import get_embedder
 from opsagent.rag.ingest import DEFAULT_STORE_DIR
 from opsagent.rag.rerank import get_reranker
 from opsagent.rag.retriever import HybridRetriever, KbAccessViolation
 from opsagent.rag.store import KbStore
-
-try:
-    from opsagent.core.schemas import Identity
-except ImportError:  # core/schemas.py vào main ở #104
-    from opsagent.rag.access import Requester as Identity
 
 log = logging.getLogger("opsagent.rag.tool")
 

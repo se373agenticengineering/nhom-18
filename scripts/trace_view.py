@@ -1,7 +1,7 @@
 """Xem trace theo vòng để debug, và kiểm tra hash chain của audit log.
 
-    python scripts/trace_view.py <run_id> [--root traces]
-    python scripts/trace_view.py --verify-audit [--audit audit/audit.jsonl]
+python scripts/trace_view.py <run_id> [--root traces]
+python scripts/trace_view.py --verify-audit [--audit audit/audit.jsonl]
 """
 
 import argparse

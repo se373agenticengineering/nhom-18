@@ -26,6 +26,7 @@ from typing import Any, Protocol
 from pydantic import BaseModel, Field
 
 from opsagent.core.schemas import Message
+from opsagent.core.trace import check_run_id, redact
 
 CHECKPOINT_HEADER = "## CHECKPOINT"
 
@@ -138,17 +139,22 @@ class ArchiveEntry(BaseModel):
 
 
 class ToolOutputArchive:
-    """Lưu nguyên văn kết quả tool ra file `<root>/<run_id>/<archive_id>.txt`; chỉ tóm tắt đi vào context."""
+    """Lưu kết quả tool ra file `<root>/<run_id>/<archive_id>.txt`; chỉ tóm tắt đi vào context.
+
+    Kết quả là JSON thì các khoá nhạy cảm (`redact` của trace: salary, token, ...) bị che trước khi ghi, nên file
+    không còn đúng từng byte với kết quả gốc. Thư mục archive cần quyền đọc như thư mục audit.
+    """
 
     def __init__(self, root: Path | str):
         self.root = Path(root)
 
     def save(self, run_id: str, tool: str, body: str) -> ArchiveEntry:
+        check_run_id(run_id)
         archive_id = "a_" + hashlib.sha1(f"{tool}\n{body}".encode(), usedforsecurity=False).hexdigest()[:8]
         path = self.root / run_id / f"{archive_id}.txt"
         path.parent.mkdir(parents=True, exist_ok=True)
         if not path.exists():
-            path.write_text(body, encoding="utf-8")
+            path.write_text(_redact_body(body), encoding="utf-8")
         return ArchiveEntry(
             archive_id=archive_id,
             tool=tool,
@@ -158,7 +164,18 @@ class ToolOutputArchive:
         )
 
     def read(self, run_id: str, archive_id: str) -> str:
+        check_run_id(run_id)
         return (self.root / run_id / f"{archive_id}.txt").read_text(encoding="utf-8")
+
+
+def _redact_body(body: str) -> str:
+    """Che khoá nhạy cảm nếu body là JSON; không phải JSON thì giữ nguyên (không có khoá để che)."""
+    try:
+        data = json.loads(body)
+    except (json.JSONDecodeError, TypeError):
+        return body
+    cleaned = redact(data)
+    return body if cleaned == data else json.dumps(cleaned, ensure_ascii=False)
 
 
 def summarize_tool_content(content: str) -> str:
@@ -262,6 +279,7 @@ class CompactionConfig(BaseModel):
     threshold_tokens: int = 6000  # vượt ngưỡng này thì compaction
     keep_recent_groups: int = 2  # số lượt (assistant + kết quả tool) gần nhất giữ nguyên văn
     prune_min_chars: int = 1200  # kết quả tool dài hơn mức này mới đem lưu ra file
+    prune_recent_chars: int = 20_000  # kết quả tool dài hơn mức này thì bị lưu ra file kể cả ở lượt gần nhất
 
 
 class CompactionEvent(BaseModel):
@@ -337,16 +355,20 @@ class ContextCompactor:
         keep = max(self.cfg.keep_recent_groups, 0)
         old, recent = (groups[:-keep], groups[-keep:]) if keep else (groups, [])
         self._seen_observations[state.run_id] = len(state.observations)
-        if not old:
-            return None
 
         event = CompactionEvent(
             run_id=state.run_id, sequence=len(self.events) + 1, reason=reason, tokens_before=before, tokens_after=before
         )
+        # Lượt gần nhất giữ nguyên văn, trừ khi một kết quả vượt hẳn ngưỡng: nếu không context không bao giờ xuống được.
+        recent = self._prune(
+            state.run_id, recent, event, min_chars=max(self.cfg.prune_min_chars, self.cfg.prune_recent_chars)
+        )
+        if not old and not event.archived:
+            return None
         slim = self._prune(state.run_id, self._dedupe(old, event), event)
         pruned_messages = [*head, *[m for g in slim for m in g], *[m for g in recent for m in g]]
 
-        if reason == "threshold" and estimate_tokens(pruned_messages) <= self.cfg.threshold_tokens:
+        if not old or (reason == "threshold" and estimate_tokens(pruned_messages) <= self.cfg.threshold_tokens):
             state.messages = pruned_messages  # dedupe và prune đã đủ, chưa cần checkpoint
         else:
             state.messages = self._rebuild(state, head, old, slim, recent, event)
@@ -376,13 +398,16 @@ class ContextCompactor:
             out.append(new_g)
         return out
 
-    def _prune(self, run_id: str, old: list[list[Message]], event: CompactionEvent) -> list[list[Message]]:
+    def _prune(
+        self, run_id: str, old: list[list[Message]], event: CompactionEvent, min_chars: int | None = None
+    ) -> list[list[Message]]:
+        min_chars = self.cfg.prune_min_chars if min_chars is None else min_chars
         out = []
         for g in old:
             new_g = []
             for m in g:
                 body = m.content or ""
-                if m.role == "tool" and len(body) > self.cfg.prune_min_chars and not body.startswith("[archived "):
+                if m.role == "tool" and len(body) > min_chars and not body.startswith("[archived "):
                     entry = self.archive.save(run_id, m.name or "tool", body)
                     placeholder = (
                         f"[archived {entry.archive_id}: {entry.tool}, {entry.chars} chars ~{entry.chars // 3} tokens | "

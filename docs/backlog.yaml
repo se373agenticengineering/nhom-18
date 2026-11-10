@@ -553,6 +553,7 @@ features:
           - Lưu kết quả theo lần chạy để so regression
         ac:
           - "Phase 1: chạy được ≥ 10 case của UC-03 bằng một lệnh"
+          - "Job `eval smoke` trong CI chạy runner ở chế độ kiểm schema và số lượng case thay cho `--help`"
       - title: Spec UC-06
         phase: 2
         week: 9

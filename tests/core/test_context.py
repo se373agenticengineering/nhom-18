@@ -85,7 +85,11 @@ def conversation(n: int, **kw: Any) -> State:
 
 
 def compactor(tmp_path, **kw: Any) -> ContextCompactor:
-    cfg = CompactionConfig(threshold_tokens=kw.pop("threshold_tokens", 3000), keep_recent_groups=kw.pop("keep", 2))
+    cfg = CompactionConfig(
+        threshold_tokens=kw.pop("threshold_tokens", 3000),
+        keep_recent_groups=kw.pop("keep", 2),
+        **{k: kw.pop(k) for k in ("prune_recent_chars",) if k in kw},
+    )
     return ContextCompactor(ToolOutputArchive(tmp_path / "archive"), cfg, **kw)
 
 
@@ -339,7 +343,7 @@ def test_llm_summarizer_with_structured_output(tmp_path):
     event = c.maybe_compact(st)
     assert event.used_summarizer and len(llm.calls) == 2
     assert parse_checkpoint(st.messages[0].content).next_step == "step_4"
-    prompt = llm.calls[0]["messages"][0]["content"]
+    prompt = llm.calls[0]["messages"][0].content
     assert "Goal: Run the month-end check" in prompt and BIG not in prompt
 
 
@@ -485,3 +489,46 @@ def test_compaction_failure_does_not_stop_the_loop(tmp_path):
     result = AgentLoop(llm, registry, cfg, tracer=tracer, context=Broken()).run("task", run_id="run_b")
     assert result.stop_reason is StopReason.DONE and registry.executed == STEPS
     assert any("RuntimeError: disk full" in s.get("compaction_error", "") for s in tracer.spans)
+
+
+# ---------------------------------------------------------------------------
+# Review #129: che dữ liệu nhạy cảm, kết quả quá lớn ở lượt gần nhất, run_id hợp lệ
+# ---------------------------------------------------------------------------
+
+
+def test_archive_redacts_sensitive_keys_in_json(tmp_path):
+    archive = ToolOutputArchive(tmp_path)
+    body = result_json("get_payroll", data={"rows": [{"employee": "emp_001", "salary": 12_345_678}], "token": "abc"})
+    a = archive.save("run_1", "get_payroll", body)
+    saved = archive.read("run_1", a.archive_id)
+    assert "12345678" not in saved and "abc" not in saved and "emp_001" in saved
+    assert "12345678" not in open(a.path, encoding="utf-8").read()
+
+
+@pytest.mark.parametrize("bad", ["../evil", "a/b", ""])
+def test_archive_rejects_unsafe_run_id(tmp_path, bad):
+    archive = ToolOutputArchive(tmp_path)
+    with pytest.raises(ValueError):
+        archive.save(bad, "get_rows", "x" * 10)
+    with pytest.raises(ValueError):
+        archive.read(bad, "a_12345678")
+
+
+def test_huge_result_in_latest_turn_is_pruned_too(tmp_path):
+    st = conversation(1)
+    st.messages += group(2, data={"rows": "x" * 30_000})  # vượt hẳn ngưỡng 3000 token ở lượt cuối
+    st.messages += group(3)
+    c = compactor(tmp_path, threshold_tokens=3000, keep=2, prune_recent_chars=9000)
+    event = c.maybe_compact(st)
+    assert event is not None and event.archived >= 1
+    assert estimate_tokens(st.messages) < 3000
+    assert any("[archived " in (m.content or "") for m in st.messages if m.role == "tool")
+    assert check_tool_pairs(st.messages) == []
+
+
+def test_huge_result_with_only_recent_turns_still_compacts(tmp_path):
+    st = State()
+    st.messages = [Message(role="user", content=st.task), *group(1, data={"rows": "x" * 30_000})]
+    c = compactor(tmp_path, threshold_tokens=3000, keep=2, prune_recent_chars=9000)
+    assert c.maybe_compact(st) is not None
+    assert estimate_tokens(st.messages) < 3000

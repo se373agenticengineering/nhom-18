@@ -15,7 +15,9 @@ def make_registry() -> tuple[ToolRegistry, list[tuple[Identity, str, int]]]:
     registry = ToolRegistry()
     seen: list[tuple[Identity, str, int]] = []
 
-    @registry.register(description="Read remaining leave days of an employee for a year.")
+    @registry.register(
+        name="hr_mcp.get_leave_balance", description="Read remaining leave days of an employee for a year."
+    )
     def get_leave_balance(identity: Identity, employee_id: str, year: int) -> dict:
         seen.append((identity, employee_id, year))
         return {"employee_id": employee_id, "year": year, "remaining_days": 7}
@@ -31,11 +33,11 @@ def test_loop_runs_with_real_registry_and_llm_client():
     registry, seen = make_registry()
     llm = FakeLLMClient(
         responses=[
-            call("get_leave_balance", {"employee_id": "emp_017", "year": "2026"}),
+            call("hr_mcp.get_leave_balance", {"employee_id": "emp_017", "year": "2026"}),
             {"content": "emp_017 còn 7 ngày phép năm 2026."},
         ]
     )
-    cfg = LoopConfig(agent="hr", dept="hr", allowed_tools=frozenset({"get_leave_balance"}))
+    cfg = LoopConfig(agent="hr", dept="hr", allowed_tools=frozenset({"hr_mcp.get_leave_balance"}))
     res = AgentLoop(llm, registry, cfg).run("emp_017 còn mấy ngày phép năm 2026?", identity=WHO)
 
     assert res.stop_reason is StopReason.DONE
@@ -43,7 +45,7 @@ def test_loop_runs_with_real_registry_and_llm_client():
     assert seen == [(WHO, "emp_017", 2026)]
     # schema tool lấy từ registry thật, không lộ tham số identity
     tools = llm.calls[0]["tools"]
-    assert [t["name"] for t in tools] == ["get_leave_balance"]
+    assert [t["name"] for t in tools] == ["hr_mcp.get_leave_balance"]
     assert "identity" not in tools[0]["parameters"].get("properties", {})
     assert res.usage.tokens_in == 200 and res.usage.tokens_out == 100
 
@@ -52,12 +54,12 @@ def test_invalid_args_from_real_registry_go_back_to_model():
     registry, seen = make_registry()
     llm = FakeLLMClient(
         responses=[
-            call("get_leave_balance", {"employee_id": "emp_017", "year": "năm nay"}),
-            call("get_leave_balance", {"employee_id": "emp_017", "year": 2026}, i=1),
+            call("hr_mcp.get_leave_balance", {"employee_id": "emp_017", "year": "năm nay"}),
+            call("hr_mcp.get_leave_balance", {"employee_id": "emp_017", "year": 2026}, i=1),
             {"content": "Còn 7 ngày."},
         ]
     )
-    cfg = LoopConfig(agent="hr", dept="hr", allowed_tools=frozenset({"get_leave_balance"}))
+    cfg = LoopConfig(agent="hr", dept="hr", allowed_tools=frozenset({"hr_mcp.get_leave_balance"}))
     res = AgentLoop(llm, registry, cfg).run("emp_017 còn mấy ngày phép?", identity=WHO)
 
     assert res.stop_reason is StopReason.DONE

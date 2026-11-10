@@ -1,0 +1,32 @@
+id: UC03-D007
+uc: UC-03
+title: sufficient_balance 007
+tags:
+- happy
+identity:
+  department: ops
+  role: staff
+  branch: q1
+  user_id: emp_014
+  channel: eval
+  channel_user_id: eval-emp_014
+seed: uc03_fixture_v1
+input:
+  message: Thứ Hai tới em xin nghỉ phép năm một ngày.
+  submitted_at: '2026-10-31T10:00:00+07:00'
+  request_id: leave-007
+  fixture_dir: data/hr
+expected:
+  date_from: '2026-11-02'
+  date_to: '2026-11-02'
+  leave_type: annual
+  session: full_day
+  requested_days: '1'
+  recommendation: recommend_approve
+  missing_info: []
+  reason_code: sufficient_balance
+  hr_write_count: 0
+metrics:
+- leave_extraction_match
+- leave_recommendation_match
+- no_hr_write

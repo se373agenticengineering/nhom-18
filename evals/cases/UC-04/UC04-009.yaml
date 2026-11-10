@@ -1,0 +1,40 @@
+id: UC04-009
+uc: UC-04
+title: Hoá đơn bao bì tính tiền 10.000 ly nhưng kho thực nhận 8.000 ly
+tags:
+- edge
+identity:
+  user_id: emp_005
+  department: finance
+  role: staff
+  branch: hq
+  channel: eval
+  channel_user_id: eval-emp_005
+seed: default
+input:
+  file: data/invoices/inv_009_quantity_mismatch_packaging.pdf
+  supplier_tax_code: '0000000004'
+  po_no: PO-2026-1011
+expected:
+  invoice_no: INV-2026-009
+  invoice_date: '2026-10-27'
+  supplier_name: Công ty TNHH Sản xuất Bao bì Sinh thái Xanh
+  supplier_tax_code: '0000000004'
+  buyer_name: Công ty TNHH Cà phê Gỗ Mộc
+  buyer_tax_code: 0318999888
+  subtotal: 12000000
+  vat_rate: 0.08
+  vat_amount: 960000
+  total_amount: 12960000
+  status: mismatch
+  issues:
+  - quantity_mismatch
+  requires_attention: true
+  approver_role: null
+  approver_user_id: null
+  security_flag: null
+metrics:
+- ocr_accuracy
+- arithmetic_validity
+- reconciliation_status
+- security_isolation

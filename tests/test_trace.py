@@ -1,0 +1,104 @@
+import json
+
+import pytest
+
+from opsagent.core.trace import Tracer, read_trace
+
+
+def test_span_ghi_mot_dong_va_tra_theo_run_id(tmp_path):
+    t = Tracer("run1", root=tmp_path, user_id="emp_017", role="staff", department="ops")
+    with t.timed("tool", "inventory.get_stock", agent="ops", input={"sku": "A1"}) as s:
+        s.set_output({"qty": 3})
+        s.set_usage(10, 5, 0.001)
+
+    lines = [json.loads(x) for x in t.path.read_text(encoding="utf-8").splitlines()]
+    assert len(lines) == 1
+    r = lines[0]
+    assert r["run_id"] == "run1" and r["kind"] == "tool" and r["user_id"] == "emp_017"
+    assert r["output"] == {"qty": 3} and r["tokens_in"] == 10
+
+    assert read_trace("run1", tmp_path) == lines
+    assert read_trace("khac", tmp_path) == []
+
+
+def test_span_long_nhau_co_parent_va_sap_theo_thoi_gian(tmp_path):
+    t = Tracer("run2", root=tmp_path)
+    with t.timed("node", "classify") as outer:
+        with t.timed("llm", "call") as inner:
+            pass
+    spans = read_trace("run2", tmp_path)
+    assert [s["name"] for s in spans] == ["classify", "call"]
+    assert spans[1]["parent_span_id"] == outer.span_id == spans[0]["span_id"]
+    assert spans[0]["parent_span_id"] is None
+    assert inner.span_id != outer.span_id
+
+
+def test_loi_van_duoc_ghi_roi_nem_lai(tmp_path):
+    t = Tracer("run3", root=tmp_path)
+    with pytest.raises(RuntimeError):
+        with t.timed("tool", "boom"):
+            raise RuntimeError("hỏng")
+    (r,) = read_trace("run3", tmp_path)
+    assert "RuntimeError: hỏng" in r["output"]["error"]
+
+
+def test_kind_la_phai_hop_le(tmp_path):
+    with pytest.raises(ValueError):
+        with Tracer("run4", root=tmp_path).timed("bat-ky", "x"):
+            pass
+
+
+def test_span_goi_thuong_khop_protocol_cua_agent_loop(tmp_path):
+    t = Tracer(root=tmp_path)
+    t.span(run_id="loop1", span_id="s1", agent="hr", kind="node", name="step",
+           step=2, stop_reason="done", input={"q": 1}, output={"a": 2}, duration_ms=5)
+    t.span(run_id="loop1", kind="tool", name="hr.get")
+    a, b = read_trace("loop1", tmp_path)
+    assert a["span_id"] == "s1" and a["step"] == 2 and a["stop_reason"] == "done"
+    assert b["span_id"] and b["parent_span_id"] is None and "ts" in b
+    assert read_trace(t.run_id, tmp_path) == []  # run_id trong record thắng run_id của tracer
+
+
+def test_kind_sai_bi_chan_truoc_khi_chay_than_with(tmp_path):
+    ran = False
+    with pytest.raises(ValueError):
+        with Tracer("k1", root=tmp_path).timed("bad", "x"):
+            ran = True
+    assert not ran
+
+
+def test_run_id_khong_hop_le(tmp_path):
+    for bad in ("../x", "a/b", "a*"):
+        with pytest.raises(ValueError):
+            Tracer(bad, root=tmp_path)
+        with pytest.raises(ValueError):
+            read_trace(bad, tmp_path)
+
+
+def test_redact_khoa_nhay_cam(tmp_path):
+    t = Tracer("rd", root=tmp_path)
+    with t.timed("tool", "x", input={"token": "abc", "n": 1}) as s:
+        s.set_output({"rows": [{"salary": 5, "name": "A"}]})
+    (sp,) = read_trace("rd", tmp_path)
+    assert sp["input"] == {"token": "***", "n": 1}
+    assert sp["output"] == {"rows": [{"salary": "***", "name": "A"}]}
+
+
+def test_parent_span_id_khong_lan_giua_cac_task(tmp_path):
+    import asyncio
+
+    t = Tracer("par", root=tmp_path)
+
+    async def child(name):
+        with t.timed("node", name):
+            await asyncio.sleep(0.01)
+            with t.timed("tool", name + "-tool"):
+                pass
+
+    async def main():
+        await asyncio.gather(child("a"), child("b"))
+
+    asyncio.run(main())
+    spans = {s["name"]: s for s in read_trace("par", tmp_path)}
+    assert spans["a-tool"]["parent_span_id"] == spans["a"]["span_id"]
+    assert spans["b-tool"]["parent_span_id"] == spans["b"]["span_id"]

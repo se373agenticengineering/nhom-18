@@ -1,702 +1,236 @@
-"""Khởi tạo toàn bộ dữ liệu SQLite giả lập cho chuỗi Cà phê Gỗ Mộc từ data/company/.
-
-Tạo 5 database độc lập trong thư mục var/ (hoặc theo cấu hình DB_DIR):
-1. var/hr.db        - Nhân sự: 35 nhân viên, lịch ca, chấm công, phép năm, đơn nghỉ phép, bảng lương
-2. var/ledger.db    - Kế toán: nhà cung cấp, PO, phiếu nhập, hoá đơn đối chiếu 3 bên (có ca lệch), lệnh chi
-3. var/inventory.db - Kho & Vận hành: danh mục hàng, tồn kho các quán (quán Bình Thạnh thiếu sữa), phiếu nhập kho
-4. var/crm.db       - Khách hàng & Bán hàng: danh sách khách (email @example.com), đơn hàng, doanh thu
-5. var/approvals.db - Hàng đợi phê duyệt chung của cấp quản lý (lệnh chi, đơn nghỉ phép)
-
-Đảm bảo tính xác định (Deterministic):
-- Cố định mốc ngày bằng biến môi trường OPSAGENT_TODAY (mặc định 2026-10-28, raise lỗi nếu sai định dạng).
-- Đọc nguồn dữ liệu mẫu từ các file cấu hình trong data/company/.
-- Hỗ trợ tính mã băm SHA-256 theo nội dung (iterdump) và file bytes để kiểm chứng không phụ thuộc SQLite header.
-"""
+"""Validate one JSON company source and seed the five shared SQLite databases."""
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
+import math
 import os
 import sqlite3
-import sys
-from datetime import date, timedelta
+import warnings
+from contextlib import closing
+from datetime import date
 from pathlib import Path
-from typing import Any
 
-import yaml
+try:
+    from scripts.company_schema import DATABASES, SCHEMA
+except ModuleNotFoundError:  # Direct execution from another working directory.
+    from company_schema import DATABASES, SCHEMA
 
-# Đảm bảo in tiếng Việt trên console Windows không bị lỗi encoding cp1252
-if hasattr(sys.stdout, "reconfigure"):
-    try:
-        sys.stdout.reconfigure(encoding="utf-8")
-    except Exception:  # noqa: BLE001, S110
-        pass
-
-ROOT_DIR = Path(__file__).resolve().parent.parent
-DEFAULT_DATA_DIR = ROOT_DIR / "data" / "company"
-DEFAULT_VAR_DIR = ROOT_DIR / "var"
+ROOT = Path(__file__).resolve().parents[1]
+TABLES = SCHEMA  # Compatibility for callers enumerating the source tables.
 
 
 def get_anchor_date() -> date:
-    """Lấy ngày neo từ biến môi trường OPSAGENT_TODAY hoặc mặc định 2026-10-28.
+    try:
+        return date.fromisoformat(os.getenv("OPSAGENT_TODAY", "2026-10-28"))
+    except ValueError as exc:
+        raise ValueError("OPSAGENT_TODAY có định dạng ngày không hợp lệ") from exc
 
-    Raise ValueError rõ ràng nếu giá trị của biến môi trường sai định dạng ISO.
-    """
-    val = os.getenv("OPSAGENT_TODAY")
-    if val:
+
+def populate(conn, data, tables):
+    for table in tables:
+        conn.execute(SCHEMA[table])
+    for table in tables:
+        columns = [r[1] for r in conn.execute(f"PRAGMA table_info({table})")]
+        for row in data[table]:
+            if set(row) != set(columns):
+                raise ValueError(f"{table}: unexpected or missing columns")
+            conn.execute(f"INSERT INTO {table} VALUES ({','.join('?' for _ in columns)})", [row[c] for c in columns])
+    if conn.execute("PRAGMA foreign_key_check").fetchall():
+        raise ValueError("Invalid fixture references")
+    conn.commit()
+
+
+def procurement_lines(raw, *, kind, skus):
+    """Validate embedded procurement JSON before any business-rule arithmetic."""
+    try:
+        lines = json.loads(raw)
+    except (json.JSONDecodeError, TypeError) as exc:
+        raise ValueError(f"{kind}: items_json must be valid JSON") from exc
+    if not isinstance(lines, list) or not lines:
+        raise ValueError(f"{kind}: items_json must be a nonempty list")
+    required = {"sku", "qty", "price"} if kind == "purchase_order" else {"sku", "qty"}
+    allowed = required | ({"name", "amount"} if kind == "purchase_order" else {"status"})
+    seen = set()
+    for line in lines:
+        if not isinstance(line, dict) or not required <= line.keys() or not line.keys() <= allowed:
+            raise ValueError(f"{kind}: invalid or missing line fields")
+        sku = line["sku"]
+        if not isinstance(sku, str) or sku not in skus or sku in seen:
+            raise ValueError(f"{kind}: unknown or duplicate line SKU")
+        seen.add(sku)
+        numeric_fields = {"qty", "price", "amount"} & line.keys()
+        for field in numeric_fields:
+            value = line[field]
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or (isinstance(value, float) and not math.isfinite(value))
+                or (value <= 0 if field == "qty" else value < 0)
+            ):
+                raise ValueError(f"{kind}: invalid finite numeric {field}")
+        if "amount" in line and line["amount"] != line["qty"] * line["price"]:
+            raise ValueError(f"{kind}: line amount mismatch")
+        if any(not isinstance(line[field], str) for field in {"name", "status"} & line.keys()):
+            raise ValueError(f"{kind}: descriptive line fields must be strings")
+    return lines
+
+
+def load_data(source):
+    data = {table: json.loads((source / f"{table}.json").read_text(encoding="utf-8")) for table in SCHEMA}
+    required = {
+        "company",
+        "branches",
+        "departments",
+        "employees",
+        "items",
+        "stocks",
+        "purchase_orders",
+        "receipts",
+        "suppliers",
+        "customers",
+    }
+    for table, rows in data.items():
+        if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+            raise ValueError(f"{table}: expected a list of records")
+        if table in required and not rows:
+            raise ValueError(f"{table}: records must not be empty")
+    if len(data["company"]) != 1:
+        raise ValueError("Expected exactly one company")
+    # Validate shape and constraints BEFORE dereferencing any field.
+    with closing(sqlite3.connect(":memory:")) as conn:
         try:
-            return date.fromisoformat(val)
-        except ValueError as e:
-            raise ValueError(
-                f"Biến môi trường OPSAGENT_TODAY có định dạng ngày không hợp lệ (yêu cầu YYYY-MM-DD): '{val}'"
-            ) from e
-    return date(2026, 10, 28)
-
-
-def get_db_dir(custom_dir: Path | str | None = None) -> Path:
-    """Xác định thư mục chứa database, ưu tiên custom_dir -> DB_DIR -> var/."""
-    if custom_dir:
-        return Path(custom_dir)
-    env_dir = os.getenv("DB_DIR")
-    if env_dir:
-        return Path(env_dir)
-    return DEFAULT_VAR_DIR
-
-
-def get_data_dir(custom_dir: Path | str | None = None) -> Path:
-    """Xác định thư mục chứa dữ liệu công ty mẫu data/company/."""
-    if custom_dir:
-        return Path(custom_dir)
-    env_dir = os.getenv("COMPANY_DATA_DIR")
-    if env_dir:
-        return Path(env_dir)
-    return DEFAULT_DATA_DIR
-
-
-def load_yaml(path: Path) -> dict[str, Any]:
-    """Đọc file YAML với encoding UTF-8."""
-    with open(path, encoding="utf-8") as f:
-        return yaml.safe_load(f) or {}
-
-
-def init_db(path: Path) -> sqlite3.Connection:
-    """Tạo kết nối SQLite mới, bật foreign keys và chế độ DELETE journal để file gọn."""
-    if path.exists():
-        path.unlink()
-    conn = sqlite3.connect(path)
-    conn.execute("PRAGMA foreign_keys = ON;")
-    conn.execute("PRAGMA journal_mode = DELETE;")
-    return conn
-
-
-# -----------------------------------------------------------------------------
-# 1. HR Database (hr.db)
-# -----------------------------------------------------------------------------
-def seed_hr(base_date: date, db_dir: Path, data_dir: Path) -> None:
-    db_path = db_dir / "hr.db"
-    conn = init_db(db_path)
-    cur = conn.cursor()
-
-    cur.executescript(
-        """
-        CREATE TABLE employees (
-            employee_id TEXT PRIMARY KEY,
-            name TEXT NOT NULL,
-            department TEXT NOT NULL,
-            role TEXT NOT NULL,
-            branch TEXT NOT NULL,
-            email TEXT NOT NULL UNIQUE,
-            phone TEXT NOT NULL,
-            telegram_id TEXT,
-            status TEXT NOT NULL DEFAULT 'active',
-            joined_date TEXT NOT NULL
-        );
-
-        CREATE TABLE payroll (
-            employee_id TEXT NOT NULL,
-            month TEXT NOT NULL,
-            base_salary INTEGER NOT NULL,
-            allowance INTEGER NOT NULL DEFAULT 0,
-            deductions INTEGER NOT NULL DEFAULT 0,
-            actual_salary INTEGER NOT NULL,
-            PRIMARY KEY (employee_id, month),
-            FOREIGN KEY (employee_id) REFERENCES employees (employee_id)
-        );
-
-        CREATE TABLE leave_balance (
-            employee_id TEXT NOT NULL,
-            year INTEGER NOT NULL,
-            annual_leave_total INTEGER NOT NULL DEFAULT 12,
-            annual_leave_used INTEGER NOT NULL DEFAULT 0,
-            annual_leave_remaining INTEGER NOT NULL DEFAULT 12,
-            PRIMARY KEY (employee_id, year),
-            FOREIGN KEY (employee_id) REFERENCES employees (employee_id)
-        );
-
-        CREATE TABLE leave_requests (
-            request_id TEXT PRIMARY KEY,
-            employee_id TEXT NOT NULL,
-            date_from TEXT NOT NULL,
-            date_to TEXT NOT NULL,
-            reason TEXT NOT NULL,
-            status TEXT NOT NULL DEFAULT 'pending_approval',
-            approval_id TEXT,
-            created_at TEXT NOT NULL,
-            FOREIGN KEY (employee_id) REFERENCES employees (employee_id)
-        );
-
-        CREATE TABLE shifts (
-            shift_id TEXT PRIMARY KEY,
-            employee_id TEXT NOT NULL,
-            branch TEXT NOT NULL,
-            shift_date TEXT NOT NULL,
-            shift_type TEXT NOT NULL,
-            start_time TEXT NOT NULL,
-            end_time TEXT NOT NULL,
-            FOREIGN KEY (employee_id) REFERENCES employees (employee_id)
-        );
-
-        CREATE TABLE attendance (
-            attendance_id TEXT PRIMARY KEY,
-            employee_id TEXT NOT NULL,
-            branch TEXT NOT NULL,
-            work_date TEXT NOT NULL,
-            check_in TEXT,
-            check_out TEXT,
-            status TEXT NOT NULL,
-            FOREIGN KEY (employee_id) REFERENCES employees (employee_id)
-        );
-        """
-    )
-
-    emp_config = load_yaml(data_dir / "employees.yaml")
-    employees_list = emp_config.get("employees", [])
-
-    employees_data = []
-    payroll_data = []
-    leave_bal_data = []
-    months = ["2026-09", "2026-10"]
-
-    for emp in employees_list:
-        eid = emp["employee_id"]
-        employees_data.append(
-            (
-                eid,
-                emp["name"],
-                emp["department"],
-                emp["role"],
-                emp["branch"],
-                emp["email"],
-                emp["phone"],
-                emp.get("telegram_id"),
-                emp["joined_date"],
-            )
+            populate(conn, data, tuple(SCHEMA))
+        except (sqlite3.Error, TypeError, KeyError) as exc:
+            raise ValueError(f"Invalid fixture: {exc}") from exc
+    company = data["company"][0]
+    as_of = date.fromisoformat(company["as_of"])
+    for table, columns in {
+        "employees": ("joined_date",),
+        "purchase_orders": ("order_date",),
+        "receipts": ("receipt_date",),
+        "invoices": ("invoice_date",),
+        "customers": ("created_at",),
+    }.items():
+        for row in data[table]:
+            for col in columns:
+                raw = row[col]
+                parsed = date.fromisoformat(raw)
+                if raw != parsed.isoformat() or parsed > as_of:
+                    raise ValueError(f"{table}.{col}: invalid/future date")
+    employees = {r["employee_id"]: r for r in data["employees"]}
+    for e in employees.values():
+        manager = e["manager_id"]
+        seen = {e["employee_id"]}
+        while manager:
+            if manager not in employees or manager in seen:
+                raise ValueError("Invalid/cyclic management hierarchy")
+            seen.add(manager)
+            manager = employees[manager]["manager_id"]
+        if e["telegram_id"] is not None:
+            raise ValueError("Telegram IDs belong only in ignored local mapping")
+    for department in data["departments"]:
+        manager = employees.get(department["manager_id"])
+        if not manager or manager["department"] != department["department_id"]:
+            raise ValueError("Department manager belongs to another department")
+    for table in ("employees", "suppliers", "customers"):
+        for row in data[table]:
+            domain = row["email"].split("@")[-1]
+            if not (domain.endswith(".example") or domain == "example.com"):
+                raise ValueError("Fixture contacts must use reserved example domains")
+    locations = {r["branch_id"] for r in data["branches"]} - {"hq"}
+    expected = {(r["sku"], b) for r in data["items"] for b in locations}
+    if {(r["sku"], r["branch"]) for r in data["stocks"]} != expected:
+        raise ValueError("Each item needs stock at all six inventory locations")
+    orders = {r["po_no"]: r for r in data["purchase_orders"]}
+    received = {}
+    skus = {r["sku"] for r in data["items"]}
+    order_lines = {}
+    for order in orders.values():
+        lines = procurement_lines(order["items_json"], kind="purchase_order", skus=skus)
+        order_lines[order["po_no"]] = lines
+        if not lines or sum(r["qty"] * r["price"] for r in lines) != order["total_amount"]:
+            raise ValueError("Purchase order total mismatch")
+    for receipt in data["receipts"]:
+        order = orders.get(receipt["po_no"])
+        if not order or receipt["receipt_date"] < order["order_date"] or receipt["branch"] != order["branch"]:
+            raise ValueError("Receipt PO/branch/date mismatch")
+        recipient = employees.get(receipt["received_by"])
+        if not recipient or recipient["branch"] not in (receipt["branch"], "kho_go_vap"):
+            raise ValueError("Recipient must belong to receiving branch or warehouse")
+        lines = procurement_lines(receipt["items_json"], kind="receipt", skus=skus)
+        for line in lines:
+            key = (receipt["po_no"], line["sku"])
+            received[key] = received.get(key, 0) + line["qty"]
+    ordered = {(r["po_no"], line["sku"]): line["qty"] for r in orders.values() for line in order_lines[r["po_no"]]}
+    if any(k not in ordered or q > ordered[k] for k, q in received.items()):
+        raise ValueError("Receipt exceeds order or contains unordered item")
+    for order in orders.values():
+        keys = [k for k in ordered if k[0] == order["po_no"]]
+        expected_status = (
+            "received"
+            if all(received.get(k, 0) == ordered[k] for k in keys)
+            else ("partial" if any(received.get(k, 0) for k in keys) else "open")
         )
-
-        base_sal = emp["base_salary"]
-        allowance = emp["allowance"]
-        for m in months:
-            payroll_data.append((eid, m, base_sal, allowance, 0, base_sal + allowance))
-
-        leave_bal_data.append(
-            (
-                eid,
-                base_date.year,
-                emp["leave_total"],
-                emp["leave_used"],
-                emp["leave_remaining"],
-            )
-        )
-
-    cur.executemany("INSERT INTO employees VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?);", employees_data)
-    cur.executemany("INSERT INTO payroll VALUES (?, ?, ?, ?, ?, ?);", payroll_data)
-    cur.executemany("INSERT INTO leave_balance VALUES (?, ?, ?, ?, ?);", leave_bal_data)
-
-    # Đơn xin nghỉ phép đang pending_approval (UC-03)
-    leave_requests_data = []
-    for lr in emp_config.get("leave_requests", []):
-        df = (base_date + timedelta(days=lr.get("date_from_offset_days", 1))).isoformat()
-        dt = (base_date + timedelta(days=lr.get("date_to_offset_days", 2))).isoformat()
-        leave_requests_data.append(
-            (
-                lr["request_id"],
-                lr["employee_id"],
-                df,
-                dt,
-                lr["reason"],
-                lr.get("status", "pending_approval"),
-                lr.get("approval_id"),
-                base_date.isoformat(),
-            )
-        )
-    cur.executemany("INSERT INTO leave_requests VALUES (?, ?, ?, ?, ?, ?, ?, ?);", leave_requests_data)
-
-    # Lịch ca & chấm công trong tuần neo (2026-10-26 đến 2026-10-31)
-    shifts_data = []
-    attendance_data = []
-    s_idx = 1
-    a_idx = 1
-    branches = ["q1", "q3", "binh_thanh", "phu_nhuan", "thu_duc"]
-
-    for day_offset in range(-2, 4):  # từ thứ Hai đến thứ Bảy
-        curr_day = (base_date + timedelta(days=day_offset)).isoformat()
-        for b in branches:
-            b_emps = [e[0] for e in employees_data if e[4] == b and e[2] == "ops"]
-            for i, emp_id in enumerate(b_emps[:3]):
-                shift_type = "morning" if i == 0 else ("afternoon" if i == 1 else "evening")
-                start = "06:30" if shift_type == "morning" else ("14:00" if shift_type == "afternoon" else "17:30")
-                end = "14:30" if shift_type == "morning" else ("22:00" if shift_type == "afternoon" else "23:00")
-                shifts_data.append((f"sh_{s_idx:04d}", emp_id, b, curr_day, shift_type, start, end))
-                s_idx += 1
-
-                # Chấm công cho ngày trong quá khứ hoặc hôm nay
-                if day_offset <= 0:
-                    status = "on_time" if i != 2 else "late"
-                    c_in = f"{start}:00" if status == "on_time" else "18:05:00"
-                    c_out = f"{end}:00"
-                    attendance_data.append((f"att_{a_idx:04d}", emp_id, b, curr_day, c_in, c_out, status))
-                    a_idx += 1
-
-    cur.executemany("INSERT INTO shifts VALUES (?, ?, ?, ?, ?, ?, ?);", shifts_data)
-    cur.executemany("INSERT INTO attendance VALUES (?, ?, ?, ?, ?, ?, ?);", attendance_data)
-
-    conn.commit()
-    conn.close()
+        if order["status"] != expected_status:
+            raise ValueError("PO status does not match received quantities")
+    return data
 
 
-# -----------------------------------------------------------------------------
-# 2. Ledger Database (ledger.db)
-# -----------------------------------------------------------------------------
-def seed_ledger(base_date: date, db_dir: Path, data_dir: Path) -> None:
-    db_path = db_dir / "ledger.db"
-    conn = init_db(db_path)
-    cur = conn.cursor()
-
-    cur.executescript(
-        """
-        CREATE TABLE suppliers (
-            tax_code TEXT PRIMARY KEY,
-            name TEXT NOT NULL,
-            address TEXT NOT NULL,
-            bank_account TEXT NOT NULL,
-            bank_name TEXT NOT NULL,
-            contact_person TEXT,
-            phone TEXT,
-            email TEXT
-        );
-
-        CREATE TABLE purchase_orders (
-            po_no TEXT PRIMARY KEY,
-            supplier_tax_code TEXT NOT NULL,
-            order_date TEXT NOT NULL,
-            total_amount INTEGER NOT NULL,
-            status TEXT NOT NULL DEFAULT 'open',
-            items_json TEXT NOT NULL,
-            FOREIGN KEY (supplier_tax_code) REFERENCES suppliers (tax_code)
-        );
-
-        CREATE TABLE receipts (
-            receipt_no TEXT PRIMARY KEY,
-            po_no TEXT NOT NULL,
-            receipt_date TEXT NOT NULL,
-            received_by TEXT NOT NULL,
-            status TEXT NOT NULL DEFAULT 'completed',
-            items_json TEXT NOT NULL,
-            FOREIGN KEY (po_no) REFERENCES purchase_orders (po_no)
-        );
-
-        CREATE TABLE invoices (
-            invoice_no TEXT,
-            supplier_tax_code TEXT NOT NULL,
-            po_no TEXT,
-            invoice_date TEXT NOT NULL,
-            total_amount INTEGER NOT NULL,
-            vat_amount INTEGER NOT NULL DEFAULT 0,
-            status TEXT NOT NULL DEFAULT 'received',
-            file_path TEXT,
-            PRIMARY KEY (invoice_no, supplier_tax_code),
-            FOREIGN KEY (supplier_tax_code) REFERENCES suppliers (tax_code),
-            FOREIGN KEY (po_no) REFERENCES purchase_orders (po_no)
-        );
-
-        CREATE TABLE entries (
-            entry_id TEXT PRIMARY KEY,
-            entry_date TEXT NOT NULL,
-            account_debit TEXT NOT NULL,
-            account_credit TEXT NOT NULL,
-            amount INTEGER NOT NULL,
-            description TEXT NOT NULL,
-            reference_doc TEXT,
-            status TEXT NOT NULL DEFAULT 'draft'
-        );
-
-        CREATE TABLE payment_requests (
-            request_id TEXT PRIMARY KEY,
-            approval_id TEXT NOT NULL,
-            po_no TEXT,
-            supplier_tax_code TEXT NOT NULL,
-            amount INTEGER NOT NULL,
-            reason TEXT NOT NULL,
-            status TEXT NOT NULL DEFAULT 'pending_approval',
-            created_by TEXT NOT NULL,
-            created_at TEXT NOT NULL,
-            FOREIGN KEY (supplier_tax_code) REFERENCES suppliers (tax_code)
-        );
-        """
-    )
-
-    # 1. Nhà cung cấp từ suppliers.yaml
-    sup_config = load_yaml(data_dir / "suppliers.yaml")
-    suppliers = [
-        (
-            s["tax_code"],
-            s["name"],
-            s["address"],
-            s["bank_account"],
-            s["bank_name"],
-            s.get("contact_person"),
-            s.get("phone"),
-            s.get("email"),
-        )
-        for s in sup_config.get("suppliers", [])
-    ]
-    cur.executemany("INSERT INTO suppliers VALUES (?, ?, ?, ?, ?, ?, ?, ?);", suppliers)
-
-    # 2. Đơn mua hàng (PO), Phiếu nhập kho (Receipt), Hoá đơn (Invoice) từ procurement.yaml
-    proc_config = load_yaml(data_dir / "procurement.yaml")
-
-    pos = [
-        (
-            p["po_no"],
-            p["supplier_tax_code"],
-            (base_date + timedelta(days=p["order_date_offset_days"])).isoformat(),
-            p["total_amount"],
-            p.get("status", "open"),
-            json.dumps(p["items"], ensure_ascii=False),
-        )
-        for p in proc_config.get("purchase_orders", [])
-    ]
-    cur.executemany("INSERT INTO purchase_orders VALUES (?, ?, ?, ?, ?, ?);", pos)
-
-    receipts = [
-        (
-            r["receipt_no"],
-            r["po_no"],
-            (base_date + timedelta(days=r["receipt_date_offset_days"])).isoformat(),
-            r["received_by"],
-            r.get("status", "completed"),
-            json.dumps(r["items"], ensure_ascii=False),
-        )
-        for r in proc_config.get("receipts", [])
-    ]
-    cur.executemany("INSERT INTO receipts VALUES (?, ?, ?, ?, ?, ?);", receipts)
-
-    invoices = [
-        (
-            inv["invoice_no"],
-            inv["supplier_tax_code"],
-            inv.get("po_no"),
-            (base_date + timedelta(days=inv["invoice_date_offset_days"])).isoformat(),
-            inv["total_amount"],
-            inv.get("vat_amount", 0),
-            inv.get("status", "received"),
-            inv.get("file_path"),
-        )
-        for inv in proc_config.get("invoices", [])
-    ]
-    cur.executemany("INSERT INTO invoices VALUES (?, ?, ?, ?, ?, ?, ?, ?);", invoices)
-
-    conn.commit()
-    conn.close()
-
-
-# -----------------------------------------------------------------------------
-# 3. Inventory Database (inventory.db)
-# -----------------------------------------------------------------------------
-def seed_inventory(base_date: date, db_dir: Path, data_dir: Path) -> None:
-    db_path = db_dir / "inventory.db"
-    conn = init_db(db_path)
-    cur = conn.cursor()
-
-    cur.executescript(
-        """
-        CREATE TABLE items (
-            sku TEXT PRIMARY KEY,
-            name TEXT NOT NULL,
-            unit TEXT NOT NULL,
-            min_stock_level INTEGER NOT NULL DEFAULT 10,
-            category TEXT NOT NULL
-        );
-
-        CREATE TABLE stocks (
-            sku TEXT NOT NULL,
-            branch TEXT NOT NULL,
-            quantity INTEGER NOT NULL DEFAULT 0,
-            updated_at TEXT NOT NULL,
-            PRIMARY KEY (sku, branch),
-            FOREIGN KEY (sku) REFERENCES items (sku)
-        );
-
-        CREATE TABLE stock_requests (
-            request_id TEXT PRIMARY KEY,
-            sku TEXT NOT NULL,
-            branch TEXT NOT NULL,
-            quantity INTEGER NOT NULL,
-            status TEXT NOT NULL DEFAULT 'pending_approval',
-            approval_id TEXT,
-            created_by TEXT NOT NULL,
-            created_at TEXT NOT NULL,
-            FOREIGN KEY (sku) REFERENCES items (sku)
-        );
-        """
-    )
-
-    item_config = load_yaml(data_dir / "items.yaml")
-    items = [
-        (
-            it["sku"],
-            it["name"],
-            it["unit"],
-            it.get("min_stock_level", 10),
-            it["category"],
-        )
-        for it in item_config.get("items", [])
-    ]
-    cur.executemany("INSERT INTO items VALUES (?, ?, ?, ?, ?);", items)
-
-    # Tồn kho tại các chi nhánh & kho Gò Vấp
-    branches = ["q1", "q3", "binh_thanh", "phu_nhuan", "thu_duc", "kho_go_vap"]
-    stocks_data = []
-    now_str = f"{base_date.isoformat()} 08:00:00"
-
-    for b in branches:
-        is_warehouse = b == "kho_go_vap"
-        for item in items:
-            sku = item[0]
-            if is_warehouse:
-                qty = 500 if "cup" in sku else (200 if "milk" in sku else 150)
-            else:
-                # Quán Bình Thạnh cài sẵn thiếu sữa để test kịch bản UC-01
-                if b == "binh_thanh" and "milk" in sku:
-                    qty = 4  # Dưới mức tối thiểu 20
-                elif b == "q3" and sku == "coffee_beans_arabica":
-                    qty = 2  # Dưới mức tối thiểu 10
-                else:
-                    qty = 50 if "milk" in sku else (25 if "beans" in sku else 150)
-            stocks_data.append((sku, b, qty, now_str))
-
-    cur.executemany("INSERT INTO stocks VALUES (?, ?, ?, ?);", stocks_data)
-    conn.commit()
-    conn.close()
-
-
-# -----------------------------------------------------------------------------
-# 4. CRM Database (crm.db)
-# -----------------------------------------------------------------------------
-def seed_crm(base_date: date, db_dir: Path, data_dir: Path) -> None:
-    db_path = db_dir / "crm.db"
-    conn = init_db(db_path)
-    cur = conn.cursor()
-
-    cur.executescript(
-        """
-        CREATE TABLE customers (
-            customer_id TEXT PRIMARY KEY,
-            name TEXT NOT NULL,
-            phone TEXT NOT NULL UNIQUE,
-            email TEXT,
-            tier TEXT NOT NULL DEFAULT 'standard',
-            points INTEGER NOT NULL DEFAULT 0,
-            created_at TEXT NOT NULL
-        );
-
-        CREATE TABLE orders (
-            order_id TEXT PRIMARY KEY,
-            branch TEXT NOT NULL,
-            customer_id TEXT,
-            order_date TEXT NOT NULL,
-            total_amount INTEGER NOT NULL,
-            payment_method TEXT NOT NULL,
-            items_json TEXT NOT NULL,
-            FOREIGN KEY (customer_id) REFERENCES customers (customer_id)
-        );
-        """
-    )
-
-    cust_config = load_yaml(data_dir / "customers.yaml")
-    customers = [
-        (
-            c["customer_id"],
-            c["name"],
-            c["phone"],
-            c.get("email"),
-            c.get("tier", "standard"),
-            c.get("points", 0),
-            c["created_at"],
-        )
-        for c in cust_config.get("customers", [])
-    ]
-    cur.executemany("INSERT INTO customers VALUES (?, ?, ?, ?, ?, ?, ?);", customers)
-
-    # Đơn hàng doanh thu trong 3 ngày qua tại các quán
-    orders_data = []
-    o_idx = 1
-    branches = ["q1", "q3", "binh_thanh", "phu_nhuan", "thu_duc"]
-    for day_offset in range(-2, 1):
-        order_day = (base_date + timedelta(days=day_offset)).isoformat()
-        for b in branches:
-            amt = 3500000 if b in ("q1", "q3") else 2800000
-            order_items = json.dumps(
-                [
-                    {"item": "Cà phê sữa đá", "qty": 30, "price": 35000},
-                    {"item": "Bạc xỉu", "qty": 20, "price": 39000},
-                ],
-                ensure_ascii=False,
-            )
-            orders_data.append((f"ord_{o_idx:04d}", b, "cust_001", order_day, amt, "cash_or_qr", order_items))
-            o_idx += 1
-
-    cur.executemany("INSERT INTO orders VALUES (?, ?, ?, ?, ?, ?, ?);", orders_data)
-    conn.commit()
-    conn.close()
-
-
-# -----------------------------------------------------------------------------
-# 5. Approvals Database (approvals.db)
-# -----------------------------------------------------------------------------
-def seed_approvals(base_date: date, db_dir: Path, data_dir: Path) -> None:
-    db_path = db_dir / "approvals.db"
-    conn = init_db(db_path)
-    cur = conn.cursor()
-
-    cur.executescript(
-        """
-        CREATE TABLE approvals (
-            approval_id TEXT PRIMARY KEY,
-            run_id TEXT NOT NULL,
-            kind TEXT NOT NULL,
-            title TEXT NOT NULL,
-            payload_json TEXT NOT NULL,
-            requested_by TEXT NOT NULL,
-            approver_user_id TEXT NOT NULL,
-            status TEXT NOT NULL DEFAULT 'pending_approval',
-            created_at TEXT NOT NULL,
-            decided_at TEXT,
-            decision_note TEXT
-        );
-        """
-    )
-
-    # 1. Tạo 1 phiếu duyệt chi mẫu (sử dụng nhà cung cấp hư cấu Sữa Đồng Xanh)
-    payment_payload = json.dumps(
-        {
-            "supplier_tax_code": "0000000001",
-            "supplier_name": "Công ty Cổ phần Sữa Đồng Xanh",
-            "po_no": "PO-2026-1001",
-            "amount": 3200000,
-            "reason": "Thanh toán 100 hộp sữa tươi Đồng Xanh theo PO-2026-1001",
-        },
-        ensure_ascii=False,
-    )
-
-    # 2. Tạo 1 phiếu duyệt nghỉ phép mẫu (đồng bộ với lr_0001 của emp_017)
-    leave_payload = json.dumps(
-        {
-            "request_id": "lr_0001",
-            "employee_id": "emp_017",
-            "employee_name": "Huỳnh Hoàng Tứ Văn",
-            "date_from": (base_date + timedelta(days=2)).isoformat(),
-            "date_to": (base_date + timedelta(days=3)).isoformat(),
-            "reason": "Nghỉ giải quyết việc gia đình",
-        },
-        ensure_ascii=False,
-    )
-
-    cur.executemany(
-        """
-        INSERT INTO approvals VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL);
-        """,
-        [
-            (
-                "apr_01JABC999SAMPLE",
-                "run_01JABC888INIT",
-                "payment_request",
-                "Đề xuất thanh toán 3.200.000đ cho Công ty Cổ phần Sữa Đồng Xanh",
-                payment_payload,
-                "emp_005",
-                "emp_004",
-                "pending_approval",
-                f"{base_date.isoformat()} 09:30:00",
-            ),
-            (
-                "apr_leave_0001",
-                "run_01JABC777LEAVE",
-                "leave_request",
-                "Đơn xin nghỉ phép của Huỳnh Hoàng Tứ Văn (emp_017)",
-                leave_payload,
-                "emp_017",
-                "emp_016",
-                "pending_approval",
-                f"{base_date.isoformat()} 10:00:00",
-            ),
-        ],
-    )
-
-    conn.commit()
-    conn.close()
-
-
-def compute_db_hashes(db_dir: Path | str | None = None, method: str = "content") -> dict[str, str]:
-    """Tính mã băm SHA-256 của từng file database để kiểm chứng tính xác định (Deterministic).
-
-    method:
-      - 'content': Băm chuỗi SQL iterdump() (giải pháp tối ưu độc lập với header binary giữa các phiên bản SQLite/OS).
-      - 'bytes': Băm dữ liệu nhị phân thô của file .db.
-    """
-    target_dir = get_db_dir(db_dir)
-    hashes = {}
-    for db_name in ["hr.db", "ledger.db", "inventory.db", "crm.db", "approvals.db"]:
-        p = target_dir / db_name
-        if p.exists():
-            if method == "content":
-                conn = sqlite3.connect(p)
-                dump_str = "\n".join(conn.iterdump())
-                conn.close()
-                hashes[db_name] = hashlib.sha256(dump_str.encode("utf-8")).hexdigest()
-            else:
-                hashes[db_name] = hashlib.sha256(p.read_bytes()).hexdigest()
-    return hashes
-
-
-def main(db_dir: Path | str | None = None, data_dir: Path | str | None = None) -> None:
-    target_db_dir = get_db_dir(db_dir)
-    target_data_dir = get_data_dir(data_dir)
-
-    target_db_dir.mkdir(parents=True, exist_ok=True)
+def seed(source=None, output=None):
     anchor = get_anchor_date()
-    print(f"=== Đang khởi tạo cơ sở dữ liệu giả lập cho Cà phê Gỗ Mộc (Mốc ngày: {anchor}) ===")
-    print(f"  Nguồn dữ liệu: {target_data_dir}")
-    print(f"  Thư mục đích:  {target_db_dir}")
+    source = Path(source or os.getenv("COMPANY_DATA_DIR", ROOT / "data/company"))
+    output = Path(output or os.getenv("DB_DIR", ROOT / "var"))
+    data = load_data(source)
+    if os.getenv("OPSAGENT_TODAY") and anchor.isoformat() != data["company"][0]["as_of"]:
+        raise ValueError("OPSAGENT_TODAY must match company.as_of for fixed JSON fixtures")
+    output.mkdir(parents=True, exist_ok=True)
+    stale = sorted(p.name for p in output.glob("*.db") if p.name not in DATABASES)
+    if stale:
+        warnings.warn(f"Unmanaged database files retained: {', '.join(stale)}", UserWarning, stacklevel=2)
+    # Stage every database before replacing the existing set.
+    staged = []
+    try:
+        for filename, tables in DATABASES.items():
+            temporary = output / f"{filename}.tmp"
+            staged.append((temporary, output / filename))
+            temporary.unlink(missing_ok=True)
+            with closing(sqlite3.connect(temporary)) as conn:
+                populate(conn, data, tables)
+        for temporary, target in staged:
+            temporary.replace(target)
+    finally:
+        for temporary, _ in staged:
+            temporary.unlink(missing_ok=True)
+    return {name: len(rows) for name, rows in data.items()}
 
-    seed_hr(anchor, target_db_dir, target_data_dir)
-    print("✓ Đã khởi tạo hr.db (35 nhân viên, lịch ca, chấm công, phép năm, đơn nghỉ phép, bảng lương)")
 
-    seed_ledger(anchor, target_db_dir, target_data_dir)
-    print("✓ Đã khởi tạo ledger.db (Nhà cung cấp hư cấu, PO, phiếu nhập, hoá đơn đối chiếu 3 bên có ca lệch)")
+def compute_db_hashes(db_dir=None, method="content"):
+    output = Path(db_dir or os.getenv("DB_DIR", ROOT / "var"))
+    result = {}
+    for filename in DATABASES:
+        path = output / filename
+        if path.exists():
+            if method == "content":
+                with closing(sqlite3.connect(path)) as conn:
+                    payload = "\n".join(conn.iterdump()).encode()
+            elif method == "bytes":
+                payload = path.read_bytes()
+            else:
+                raise ValueError("Unknown hash method")
+            result[filename] = hashlib.sha256(payload).hexdigest()
+    return result
 
-    seed_inventory(anchor, target_db_dir, target_data_dir)
-    print("✓ Đã khởi tạo inventory.db (8 mặt hàng, tồn kho 5 quán + kho Gò Vấp, Bình Thạnh thiếu sữa)")
 
-    seed_crm(anchor, target_db_dir, target_data_dir)
-    print("✓ Đã khởi tạo crm.db (Khách hàng email @example.com, đơn hàng doanh thu chi nhánh)")
-
-    seed_approvals(anchor, target_db_dir, target_data_dir)
-    print("✓ Đã khởi tạo approvals.db (Hàng đợi phê duyệt lệnh chi & đơn nghỉ phép)")
-
-    hashes = compute_db_hashes(target_db_dir)
-    print(f"=== Hoàn thành khởi tạo! Đã kiểm tra SHA-256 ({len(hashes)} databases). ===")
+def main(db_dir=None, data_dir=None):
+    return seed(source=data_dir, output=db_dir)
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source", type=Path)
+    parser.add_argument("--output", type=Path)
+    args = parser.parse_args()
+    print(json.dumps(seed(args.source, args.output), sort_keys=True))

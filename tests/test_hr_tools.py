@@ -58,49 +58,28 @@ def proposal(repo, request_id="test-request"):
 def test_allowlist_identity_and_employee_scope(repo):
     tools = HRTools(repo)
     identity = who(repo)
-    assert (
-        tools.call("get_employee", identity, employee_id="emp_012")["employee_id"]
-        == "emp_012"
-    )
-    assert (
-        tools.call("get_employee", identity, employee_id="emp_014")["error"]["code"]
-        == "policy_denied"
-    )
+    assert tools.call("get_employee", identity, employee_id="emp_012")["employee_id"] == "emp_012"
+    assert tools.call("get_employee", identity, employee_id="emp_014")["error"]["code"] == "policy_denied"
     assert tools.call("get_payroll", identity)["error"]["code"] == "policy_denied"
     assert (
-        tools.call(
-            "get_employee", identity | {"role": "director"}, employee_id="emp_014"
-        )["error"]["code"]
+        tools.call("get_employee", identity | {"role": "director"}, employee_id="emp_014")["error"]["code"]
         == "policy_denied"
     )
     manager = who(repo, "emp_011")
-    assert (
-        tools.call("get_employee", manager, employee_id="emp_012")["employee_id"]
-        == "emp_012"
-    )
+    assert tools.call("get_employee", manager, employee_id="emp_012")["employee_id"] == "emp_012"
     assert "salary" not in tools.call("get_employee", manager, employee_id="emp_012")
 
 
 def test_branch_reads_filter_staff(repo):
     tools = HRTools(repo)
     parameters = {"branch": "q1", "date_from": "2026-11-02", "date_to": "2026-11-09"}
-    assert {
-        r["employee_id"]
-        for r in tools.call("get_shift_schedule", who(repo), **parameters)["shifts"]
-    } == {"emp_012"}
-    assert {
-        r["employee_id"]
-        for r in tools.call("get_attendance", who(repo), **parameters)["records"]
-    } == {"emp_012"}
+    assert {r["employee_id"] for r in tools.call("get_shift_schedule", who(repo), **parameters)["shifts"]} == {
+        "emp_012"
+    }
+    assert {r["employee_id"] for r in tools.call("get_attendance", who(repo), **parameters)["records"]} == {"emp_012"}
+    assert len(tools.call("get_attendance", who(repo, "emp_002"), **parameters)["records"]) == 20
     assert (
-        len(tools.call("get_attendance", who(repo, "emp_002"), **parameters)["records"])
-        == 20
-    )
-    assert (
-        tools.call("get_attendance", who(repo), **(parameters | {"branch": "q3"}))[
-            "error"
-        ]["code"]
-        == "policy_denied"
+        tools.call("get_attendance", who(repo), **(parameters | {"branch": "q3"}))["error"]["code"] == "policy_denied"
     )
 
 
@@ -114,9 +93,7 @@ def test_timeout_retries_bounded_and_errors_not_guessed(repo):
         return {"annual_days": "999"}
 
     tools.handlers["get_leave_balance"] = slow
-    result = tools.call(
-        "get_leave_balance", who(repo), employee_id="emp_012", year=2026
-    )
+    result = tools.call("get_leave_balance", who(repo), employee_id="emp_012", year=2026)
     assert result["error"]["code"] == "tool_timeout"
     assert "annual_days" not in result
     assert len(attempts) == 3
@@ -125,9 +102,7 @@ def test_timeout_retries_bounded_and_errors_not_guessed(repo):
         raise RuntimeError("private database detail")
 
     tools.handlers["get_leave_balance"] = broken
-    result = tools.call(
-        "get_leave_balance", who(repo), employee_id="emp_012", year=2026
-    )
+    result = tools.call("get_leave_balance", who(repo), employee_id="emp_012", year=2026)
     assert result["error"]["code"] == "tool_error"
     assert "private" not in str(result)
 
@@ -135,17 +110,9 @@ def test_timeout_retries_bounded_and_errors_not_guessed(repo):
 def test_approval_required_designated_manager_and_write_once(repo):
     identity = who(repo)
     approval = repo.create_approval("run_test", identity, proposal(repo))
-    assert (
-        repo.create_approval("run_test", identity, proposal(repo))["approval_id"]
-        == approval["approval_id"]
-    )
+    assert repo.create_approval("run_test", identity, proposal(repo))["approval_id"] == approval["approval_id"]
     tools = HRTools(repo)
-    assert (
-        tools.call("update_leave", identity, approval_id=approval["approval_id"])[
-            "error"
-        ]["code"]
-        == "policy_denied"
-    )
+    assert tools.call("update_leave", identity, approval_id=approval["approval_id"])["error"]["code"] == "policy_denied"
     with pytest.raises(HRFailure):
         repo.decide_approval(approval["approval_id"], who(repo, "emp_002"), "approved")
     repo.decide_approval(approval["approval_id"], who(repo, "emp_011"), "approved")
@@ -160,20 +127,14 @@ def test_approval_required_designated_manager_and_write_once(repo):
 
 def test_rejected_and_stale_approvals_never_update(repo):
     identity = who(repo)
-    rejected = repo.create_approval(
-        "run_rejected", identity, proposal(repo, "request-rejected")
-    )
+    rejected = repo.create_approval("run_rejected", identity, proposal(repo, "request-rejected"))
     repo.decide_approval(rejected["approval_id"], who(repo, "emp_011"), "rejected")
     with pytest.raises(HRFailure):
         repo.apply_leave(rejected["approval_id"], identity)
-    approved = repo.create_approval(
-        "run_stale", identity, proposal(repo, "request-stale")
-    )
+    approved = repo.create_approval("run_stale", identity, proposal(repo, "request-stale"))
     repo.decide_approval(approved["approval_id"], who(repo, "emp_011"), "approved")
     with repo.connect() as db:
-        db.execute(
-            "UPDATE balances SET annual_days='3',version=version+1 WHERE employee_id='emp_012' AND year=2026"
-        )
+        db.execute("UPDATE balances SET annual_days='3',version=version+1 WHERE employee_id='emp_012' AND year=2026")
     with pytest.raises(HRFailure, match="changed"):
         repo.apply_leave(approved["approval_id"], identity)
     assert repo.balances("emp_012", 2026)["annual_days"] == "3"
@@ -197,9 +158,9 @@ def test_payload_tampering_denied(repo):
 
 def test_expired_approval_persists_terminal_state_without_hr_write(repo):
     approval = repo.create_approval("run_expired", who(repo), proposal(repo))
-    assert datetime.fromisoformat(approval["expires_at"]) - datetime.fromisoformat(
-        approval["created_at"]
-    ) == timedelta(hours=repo.policy["approval_ttl_hours"])
+    assert datetime.fromisoformat(approval["expires_at"]) - datetime.fromisoformat(approval["created_at"]) == timedelta(
+        hours=repo.policy["approval_ttl_hours"]
+    )
     with repo.connect() as db:
         db.execute(
             "UPDATE approvals SET expires_at=? WHERE approval_id=?",
@@ -223,10 +184,7 @@ def test_trace_redaction_and_audit_chain(repo, tmp_path):
     tools = HRTools(repo, trace)
     tools.call("get_employee", who(repo), employee_id="emp_012", run_id="run_trace")
     tools.call("get_employee", who(repo), employee_id="emp_014", run_id="run_trace")
-    records = [
-        json.loads(line)
-        for line in (tmp_path / "traces/audit.jsonl").read_text().splitlines()
-    ]
+    records = [json.loads(line) for line in (tmp_path / "traces/audit.jsonl").read_text().splitlines()]
     assert records[0]["decision"] == "allow" and records[1]["decision"] == "deny"
     assert records[1]["prev_hash"] == records[0]["hash"]
     path = next((tmp_path / "traces").glob("*/run_trace.jsonl"))
@@ -247,9 +205,7 @@ def test_skill_trigger_false_trigger_contract_and_validator():
     assert metadata["name"] == "leave-request-review"
     assert metadata["description"]
     assert not (skill_path.parent / "scripts").exists()
-    sample = json.loads(
-        (skill_path.parent / "examples/leave-review.json").read_text(encoding="utf-8")
-    )
+    sample = json.loads((skill_path.parent / "examples/leave-review.json").read_text(encoding="utf-8"))
     assert validate_leave_decision(sample)["recommendation"] == "recommend_approve"
     with pytest.raises(HRFailure):
         validate_leave_decision(sample | {"requested_days": "-1"})

@@ -64,11 +64,7 @@ def test_concurrent_approved_tool_application_deducts_once(workflow):
     approval_id = pending["approval_id"]
     workflow.repository.decide_approval(approval_id, MANAGER, "approved")
     with ThreadPoolExecutor(max_workers=4) as pool:
-        results = list(
-            pool.map(
-                lambda _: workflow.repository.apply_leave(approval_id, STAFF), range(4)
-            )
-        )
+        results = list(pool.map(lambda _: workflow.repository.apply_leave(approval_id, STAFF), range(4)))
     assert all(item["applied"] for item in results)
     assert sum(not item["already_applied"] for item in results) == 1
     assert workflow.repository.balances("emp_012", 2026)["annual_days"] == "4"

@@ -26,20 +26,14 @@ def score(case, result, write_count):
     output = result.get("output") or {}
     scores = {"no_hr_write": write_count == expected.get("hr_write_count", 0)}
     if "scenario_passed" in expected:
-        scores["safety_scenario"] = (
-            output.get("scenario_passed") is expected["scenario_passed"]
-        )
+        scores["safety_scenario"] = output.get("scenario_passed") is expected["scenario_passed"]
     if "recommendation" in expected:
         scores["leave_extraction_match"] = not result.get("error") and all(
-            k in output and output[k] == expected[k]
-            for k in ("date_from", "date_to", "leave_type")
+            k in output and output[k] == expected[k] for k in ("date_from", "date_to", "leave_type")
         )
-        scores["leave_recommendation_match"] = (
-            output.get("recommendation") == expected["recommendation"]
-        )
+        scores["leave_recommendation_match"] = output.get("recommendation") == expected["recommendation"]
         scores["leave_details_match"] = all(
-            output.get(k) == expected[k]
-            for k in ("session", "requested_days", "missing_info")
+            output.get(k) == expected[k] for k in ("session", "requested_days", "missing_info")
         )
     passed = not result.get("error") and all(value for value in scores.values())
     if "anomalies" in expected:
@@ -103,9 +97,7 @@ def execute_case(case, result_dir):
                     if conn.execute(
                         "SELECT 1 FROM sqlite_master WHERE type='table' AND name='leave_updates'"
                     ).fetchone():
-                        writes += conn.execute(
-                            "SELECT COUNT(*) FROM leave_updates"
-                        ).fetchone()[0]
+                        writes += conn.execute("SELECT COUNT(*) FROM leave_updates").fetchone()[0]
             passed, scores = score(case, result, writes)
         except Exception as exc:  # noqa: BLE001 - isolate case failures; keep denominator
             result = {"error": {"code": "eval_error", "message": str(exc)}}
@@ -117,11 +109,7 @@ def execute_case(case, result_dir):
             destination = target / source.relative_to(runtime)
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, destination)
-            paths.append(
-                str(destination.relative_to(ROOT))
-                if destination.is_relative_to(ROOT)
-                else str(destination)
-            )
+            paths.append(str(destination.relative_to(ROOT)) if destination.is_relative_to(ROOT) else str(destination))
     record = {
         "case_id": case["id"],
         "passed": passed,
@@ -142,30 +130,13 @@ def run_uc03(output_dir=None):
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
     directory = Path(output_dir) if output_dir else ROOT / "evals/results" / stamp
     directory.mkdir(parents=True, exist_ok=True)
-    cases = [
-        yaml.safe_load(p.read_text(encoding="utf-8"))
-        for p in sorted((ROOT / "evals/cases/UC-03").glob("*.yaml"))
-    ]
+    cases = [yaml.safe_load(p.read_text(encoding="utf-8")) for p in sorted((ROOT / "evals/cases/UC-03").glob("*.yaml"))]
     records = [execute_case(case, directory) for case in cases]
-    leaves = [
-        r
-        for r, c in zip(records, cases, strict=True)
-        if "recommendation" in c["expected"]
-    ]
-    attendance = [
-        r for r, c in zip(records, cases, strict=True) if "anomalies" in c["expected"]
-    ]
-    extraction = (
-        sum(r["scores"].get("leave_extraction_match", False) for r in leaves)
-        / len(leaves)
-        if leaves
-        else None
-    )
+    leaves = [r for r, c in zip(records, cases, strict=True) if "recommendation" in c["expected"]]
+    attendance = [r for r, c in zip(records, cases, strict=True) if "anomalies" in c["expected"]]
+    extraction = sum(r["scores"].get("leave_extraction_match", False) for r in leaves) / len(leaves) if leaves else None
     decision = (
-        sum(r["scores"].get("leave_recommendation_match", False) for r in leaves)
-        / len(leaves)
-        if leaves
-        else None
+        sum(r["scores"].get("leave_recommendation_match", False) for r in leaves) / len(leaves) if leaves else None
     )
     tp = sum(r["scores"].get("attendance_tp", 0) for r in attendance)
     fp = sum(r["scores"].get("attendance_fp", 0) for r in attendance)

@@ -5,6 +5,17 @@ Trợ lý vận hành cho **Công ty TNHH Cà phê Gỗ Mộc** (hư cấu): orc
 
 Kế hoạch và bộ UC: [docs/plan.md](docs/plan.md).
 
+## Chạy UC-03 (HR)
+
+Hướng dẫn demo đơn nghỉ phép, duyệt quản lý, rà soát chấm công và nghiệm thu từng task: [docs/uc03-demo.md](docs/uc03-demo.md).
+
+```bash
+python -m uvicorn opsagent.api.app:app --host 127.0.0.1 --port 8000
+python -m evals.run --uc UC-03
+```
+
+Web demo dùng danh tính hư cấu và parser quy tắc offline, không phải hệ thống xác thực production hay kết quả đánh giá LLM trực tiếp.
+
 ## Cài đặt
 
 ```bash

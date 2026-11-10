@@ -1,6 +1,6 @@
 id: UC02-014
 uc: UC-02
-title: Tra theo mã nhà cung cấp sup_002
+title: Tra theo mã số thuế nhà cung cấp
 tags:
 - happy
 identity:
@@ -12,13 +12,13 @@ identity:
   channel_user_id: eval-emp_009
 seed: kb_v1
 input:
-  message: Sữa đặt từ nhà cung cấp nào, sup_002 phải không?
+  message: Hạt cà phê đặt từ nhà cung cấp nào, MST 0000000002 phải không?
 expected:
   retrieval: identifier
   gold_chunks:
   - ops-03-ton-kho-va-dat-hang#3.2
   answer_contains:
-  - Sữa Sương
+  - Mộc Miên
 metrics:
 - recall_at_5
 - citation_existence

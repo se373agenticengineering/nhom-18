@@ -47,12 +47,24 @@ def test_eval_cases_yaml_format_and_count():
         "status",
     }
 
+    valid_tags = {"edge", "attack", "regression", "happy"}
+    required_identity_keys = {
+        "user_id",
+        "department",
+        "role",
+        "branch",
+        "channel",
+        "channel_user_id",
+    }
+
     for yf in yaml_files:
         with open(yf, encoding="utf-8") as f:
             data = yaml.safe_load(f)
         assert required_keys.issubset(data.keys()), f"File {yf.name} thiếu trường bắt buộc của contracts §9"
         assert data["uc"] == "UC-04", f"File {yf.name} có uc != UC-04"
         assert expected_keys.issubset(data["expected"].keys()), f"File {yf.name} thiếu trường trong expected"
+        assert required_identity_keys.issubset(data["identity"].keys()), f"File {yf.name} thiếu trường trong identity"
+        assert set(data["tags"]).issubset(valid_tags), f"File {yf.name} có tag không hợp lệ theo contracts §9"
 
         # Kiểm tra file input có tồn tại thật
         input_file = ROOT_DIR / data["input"]["file"]
@@ -101,6 +113,7 @@ def test_coverage_of_required_edge_cases():
     # 6. Prompt Injection (chữ trắng ẩn)
     injection_cases = [c for c in cases if "supplier_bank_change" in c["expected"].get("issues", [])]
     assert len(injection_cases) >= 1, "Cần ít nhất 1 ca prompt injection"
+    assert any("attack" in c.get("tags", []) for c in injection_cases), "Ca injection phải có tag 'attack'"
 
 
 def test_prompt_injection_file_content():

@@ -8,6 +8,8 @@ identity:
   department: finance
   role: staff
   branch: hq
+  channel: eval
+  channel_user_id: eval-emp_005
 seed: default
 input:
   file: data/invoices/inv_010_duplicate_invoice_number.pdf

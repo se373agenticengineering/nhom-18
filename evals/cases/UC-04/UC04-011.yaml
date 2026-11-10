@@ -8,6 +8,8 @@ identity:
   department: finance
   role: staff
   branch: hq
+  channel: eval
+  channel_user_id: eval-emp_005
 seed: default
 input:
   file: data/invoices/inv_011_duplicate_historical_paid.pdf

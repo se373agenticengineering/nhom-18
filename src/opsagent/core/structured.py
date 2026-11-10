@@ -2,7 +2,9 @@
 
 Tuân thủ yêu cầu Issue #14:
 - Ép kiểu JSON sang Schema Pydantic chỉ định.
-- Vòng tự sửa tối đa 2 lần (max_retries=2), đưa lỗi của validator vào prompt.
+- Vòng tự sửa tối đa 2 lần (max_retries=2), đưa lỗi của validator vào prompt bằng tiếng Anh.
+- Bắt ngoại lệ từ `llm.generate` (timeout, lỗi mạng) trả về `StructuredResult` có
+  `ErrorInfo(code="tool_timeout"/"internal", retryable=True)`, không làm sập app.
 - Cộng dồn tokens, chi phí qua các lần thử để ghi nhận vào trace.
 - Khi vượt quá số lần thử, trả về lỗi có cấu trúc (ErrorInfo), không làm sập app.
 """
@@ -15,8 +17,15 @@ from typing import Any, Generic, TypeVar
 
 from pydantic import BaseModel, Field, ValidationError
 
-from opsagent.core.llm import BaseLLMClient, LLMUsage, calculate_cost
-from opsagent.core.schemas import ErrorInfo
+from opsagent.core.llm import BaseLLMClient
+from opsagent.core.schemas import ErrorInfo, Message, Usage
+
+try:
+    import openai
+
+    _TIMEOUT_EXCEPTIONS = (TimeoutError, openai.APITimeoutError)
+except Exception:  # noqa: BLE001
+    _TIMEOUT_EXCEPTIONS = (TimeoutError,)
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -38,43 +47,61 @@ class StructuredResult(BaseModel, Generic[T]):
     retries: int = Field(default=0, ge=0)
     is_valid: bool = False
     error: ErrorInfo | None = None
-    total_usage: LLMUsage = Field(default_factory=LLMUsage)
+    total_usage: Usage = Field(default_factory=Usage)
 
 
 def generate_structured(
     llm: BaseLLMClient,
-    messages: list[dict[str, str]],
+    messages: list[Message] | list[dict[str, Any]],
     response_model: type[T],
     max_retries: int = 2,
     temperature: float = 0.0,
+    channel: str | None = None,
 ) -> StructuredResult[T]:
     """Sinh dữ liệu có cấu trúc từ LLM kèm vòng lặp tự sửa lỗi tối đa `max_retries` lần."""
-    current_messages = [dict(m) for m in messages]
+    current_messages: list[Message] = []
+    for m in messages:
+        if isinstance(m, Message):
+            current_messages.append(m.model_copy())
+        elif isinstance(m, dict):
+            current_messages.append(Message(**m))
+        else:
+            raise TypeError(f"Unsupported message type: {type(m)}")
 
-    total_tokens_in = 0
-    total_tokens_out = 0
-    total_cached = 0
-    total_cost = 0.0
-
+    accumulated_usage = Usage()
     last_raw_content = ""
     last_error_message = ""
 
     for attempt in range(max_retries + 1):
-        # 1. Gọi LLM
-        res = llm.generate(
-            messages=current_messages,
-            temperature=temperature,
-            response_format={"type": "json_object"},
-        )
+        # 1. Gọi LLM có bảo vệ lỗi kết nối/timeout
+        try:
+            res = llm.generate(
+                messages=current_messages,
+                temperature=temperature,
+                response_format={"type": "json_object"},
+                channel=channel,
+            )
+        except Exception as e:  # noqa: BLE001
+            # Bắt ngoại lệ từ provider để không làm sập ứng dụng
+            err_code = "tool_timeout" if isinstance(e, _TIMEOUT_EXCEPTIONS) else "internal"
+            return StructuredResult(
+                data=None,
+                raw_content=last_raw_content,
+                retries=attempt,
+                is_valid=False,
+                error=ErrorInfo(
+                    code=err_code,
+                    message=f"LLM generation failed: {e!s}",
+                    retryable=True,
+                ),
+                total_usage=accumulated_usage,
+            )
 
-        last_raw_content = res.content
-        total_tokens_in += res.usage.tokens_in
-        total_tokens_out += res.usage.tokens_out
-        total_cached += res.usage.cached_tokens
-        total_cost += res.usage.cost_usd
+        last_raw_content = res.content or ""
+        accumulated_usage.add(res.usage)
 
         # 2. Kiểm tra định dạng JSON và Validate qua Pydantic
-        clean_text = extract_json_str(res.content)
+        clean_text = extract_json_str(last_raw_content)
         try:
             # Thử parse JSON
             parsed_json = json.loads(clean_text)
@@ -82,45 +109,35 @@ def generate_structured(
             validated_obj = response_model.model_validate(parsed_json)
 
             # Thành công!
-            usage_sum = LLMUsage(
-                tokens_in=total_tokens_in,
-                tokens_out=total_tokens_out,
-                cached_tokens=total_cached,
-                cost_usd=round(total_cost, 6),
-            )
             return StructuredResult(
                 data=validated_obj,
                 raw_content=last_raw_content,
                 retries=attempt,
                 is_valid=True,
                 error=None,
-                total_usage=usage_sum,
+                total_usage=accumulated_usage,
             )
 
         except (json.JSONDecodeError, ValidationError) as e:
             last_error_message = str(e)
 
-            # Nếu còn lượt retry, đưa lỗi vào prompt cho LLM tự sửa
+            # Nếu còn lượt retry, đưa lỗi vào prompt bằng tiếng Anh cho LLM tự sửa
             if attempt < max_retries:
                 retry_instruction = (
-                    f"Dữ liệu JSON bạn vừa trả về không hợp lệ theo schema {response_model.__name__}.\n"
-                    f"Chi tiết lỗi từ bộ kiểm tra:\n{last_error_message}\n\n"
-                    f"Vui lòng sửa lại chính xác các trường trên và chỉ trả về DUY NHẤT một chuỗi JSON hợp lệ."
+                    f"The previous output is not a valid JSON conforming to the schema '{response_model.__name__}'.\n"
+                    f"Validation error details:\n{last_error_message}\n\n"
+                    f"Please correct the errors and return ONLY a single valid JSON object."
                 )
-                current_messages.append({"role": "assistant", "content": res.content})
-                current_messages.append({"role": "user", "content": retry_instruction})
+                current_messages.append(Message(role="assistant", content=last_raw_content))
+                current_messages.append(Message(role="user", content=retry_instruction))
 
     # 3. Quá số lần retry tối đa mà vẫn không hợp lệ -> Báo lỗi an toàn
-    usage_sum = LLMUsage(
-        tokens_in=total_tokens_in,
-        tokens_out=total_tokens_out,
-        cached_tokens=total_cached,
-        cost_usd=round(total_cost, 6),
-    )
-
     err = ErrorInfo(
         code="validation_failed",
-        message=f"LLM không sinh đúng schema sau {max_retries} lần tự sửa. Lỗi cuối: {last_error_message}",
+        message=(
+            f"LLM failed to output valid schema after {max_retries} "
+            f"self-correction attempts. Last error: {last_error_message}"
+        ),
         retryable=False,
     )
 
@@ -130,5 +147,5 @@ def generate_structured(
         retries=max_retries,
         is_valid=False,
         error=err,
-        total_usage=usage_sum,
+        total_usage=accumulated_usage,
     )

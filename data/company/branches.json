@@ -1,0 +1,30 @@
+[
+  {
+    "branch_id": "hq",
+    "name": "Trụ sở"
+  },
+  {
+    "branch_id": "kho_go_vap",
+    "name": "Kho Gò Vấp"
+  },
+  {
+    "branch_id": "q1",
+    "name": "Quán Quận 1"
+  },
+  {
+    "branch_id": "q3",
+    "name": "Quán Quận 3"
+  },
+  {
+    "branch_id": "binh_thanh",
+    "name": "Quán Bình Thạnh"
+  },
+  {
+    "branch_id": "phu_nhuan",
+    "name": "Quán Phú Nhuận"
+  },
+  {
+    "branch_id": "thu_duc",
+    "name": "Quán Thủ Đức"
+  }
+]

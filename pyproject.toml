@@ -16,7 +16,8 @@ dependencies = [
   "pdfplumber",
   "pyyaml",
   "python-dotenv",
-  "openai>=1.0.0",
+  "openai==3.36.1",
+  "tzdata",
 ]
 
 [project.optional-dependencies]

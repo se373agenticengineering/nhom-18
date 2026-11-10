@@ -28,6 +28,20 @@ class DemoWorkflow:
             "output": {"recommendation": "recommend_approve"},
         }
 
+    def approvals(self, identity):
+        return []
+
+    def resume(self, identity, approval_id, decision, note):
+        if identity["user_id"] != "emp_011":
+            return {
+                "error": {
+                    "code": "policy_denied",
+                    "message": "Wrong approver",
+                    "retryable": False,
+                }
+            }
+        return {"status": "done", "approval_id": approval_id}
+
 
 @pytest.fixture
 def client(tmp_path):
@@ -88,6 +102,7 @@ def test_invalid_login_and_client_supplied_role_are_rejected(client):
 
 
 def test_no_session_cannot_access_business_routes(client):
+    assert client.get("/api/approvals").status_code == 401
     assert client.post("/api/leave", json={"message": "hello"}).status_code == 401
 
 
@@ -111,6 +126,27 @@ def test_cookie_csrf_and_origin_protection(client):
     assert client.post("/api/leave", headers=headers, json={"message": "hello"}).status_code == 200
 
 
+def test_wrong_approver_is_forbidden(client):
+    headers = login(client)
+    assert (
+        client.post(
+            "/api/approvals/apr_demo/decision",
+            headers=headers,
+            json={"decision": "approved"},
+        ).status_code
+        == 403
+    )
+    headers = login(client, "quanly-q1")
+    assert (
+        client.post(
+            "/api/approvals/apr_demo/decision",
+            headers=headers,
+            json={"decision": "rejected"},
+        ).status_code
+        == 200
+    )
+
+
 def test_request_dates_and_invalid_decision_are_rejected(client):
     headers = login(client)
     assert (
@@ -118,6 +154,14 @@ def test_request_dates_and_invalid_decision_are_rejected(client):
             "/api/leave",
             headers=headers,
             json={"message": "hello", "submitted_at": "2026-10-31T09:00:00"},
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            "/api/approvals/apr_demo/decision",
+            headers=headers,
+            json={"decision": "admin"},
         ).status_code
         == 422
     )
@@ -137,7 +181,7 @@ def test_public_hostname_is_not_supported(client):
     assert client.get("/", headers={"Host": "demo.example"}).status_code == 403
 
 
-def test_real_workflow_web_phase1_proposal_never_updates_hr(tmp_path):
+def test_real_workflow_web_pending_approval_and_manager_decision(tmp_path):
     application = create_app(tmp_path, FIXTURES)
     with TestClient(application) as client:
         headers = login(client)
@@ -147,12 +191,66 @@ def test_real_workflow_web_phase1_proposal_never_updates_hr(tmp_path):
             json={
                 "message": "Cho em nghỉ phép năm ngày 02/11/2026.",
                 "submitted_at": "2026-10-31T09:00:00+07:00",
+                "request_approval": True,
             },
         )
         assert response.status_code == 200, response.text
-        assert response.json()["output"]["recommendation"] == "recommend_approve"
-        assert response.json()["approval_id"] is None
+        proposal = response.json()
+        assert proposal["status"] == "waiting_approval"
+        repository = application.state.workflow.repository
+        with repository.connect() as db:
+            assert db.execute("SELECT COUNT(*) FROM leave_updates").fetchone()[0] == 0
+        approval_id = proposal["approval_id"]
+        assert (
+            client.post(
+                f"/api/approvals/{approval_id}/decision",
+                headers=headers,
+                json={"decision": "approved"},
+            ).status_code
+            == 403
+        )
+        headers = login(client, "quanly-q1")
+        queue = client.get("/api/approvals").json()
+        assert any(a["approval_id"] == approval_id for a in queue)
+        response = client.post(
+            f"/api/approvals/{approval_id}/decision",
+            headers=headers,
+            json={"decision": "approved", "note": "Đồng ý"},
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["output"]["update_result"]["applied"] is True
+        assert (
+            client.post(
+                f"/api/approvals/{approval_id}/decision",
+                headers=headers,
+                json={"decision": "approved"},
+            ).status_code
+            == 200
+        )
+        with repository.connect() as db:
+            assert db.execute("SELECT COUNT(*) FROM leave_updates").fetchone()[0] == 1
+
+
+def test_real_workflow_web_rejection_does_not_update_hr(tmp_path):
+    application = create_app(tmp_path, FIXTURES)
+    with TestClient(application) as client:
+        headers = login(client)
+        proposal = client.post(
+            "/api/leave",
+            headers=headers,
+            json={
+                "message": "Cho em nghỉ phép năm ngày 02/11/2026.",
+                "submitted_at": "2026-10-31T09:00:00+07:00",
+                "request_approval": True,
+            },
+        ).json()
+        headers = login(client, "quanly-q1")
+        response = client.post(
+            f"/api/approvals/{proposal['approval_id']}/decision",
+            headers=headers,
+            json={"decision": "rejected", "note": "Chưa phù hợp lịch ca"},
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["output"]["approval_status"] == "rejected"
         with application.state.workflow.repository.connect() as db:
             assert db.execute("SELECT COUNT(*) FROM leave_updates").fetchone()[0] == 0
-        assert client.get("/api/approvals").status_code == 404
-        assert client.post("/api/attendance", headers=headers, json={}).status_code == 404

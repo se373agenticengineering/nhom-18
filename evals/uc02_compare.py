@@ -8,7 +8,8 @@ C  hybrid: B + BM25, gộp RRF
 D  cascade: C + rerank bge-reranker-v2-m3
 
 Cần `python -m opsagent.rag.ingest` trước (store `var/chroma`). Phần sinh câu trả lời gọi LLM theo
-`core/llm.py` nếu có, không thì theo biến OPENAI_API_KEY / OPENAI_BASE_URL / OPENAI_MODEL trong `.env`.
+`core/llm.py` khi `.env` có `LLM_API_KEY` (hoặc `LLM_PROVIDER` là fake/local),
+không thì theo OPENAI_API_KEY / OPENAI_BASE_URL / OPENAI_MODEL.
 """
 
 from __future__ import annotations
@@ -93,16 +94,15 @@ def build_retrievers(names: list[str], store_root: Path) -> dict:
 
 
 def load_llm():
-    try:
+    from dotenv import load_dotenv
+
+    load_dotenv(ROOT / ".env")
+    if os.getenv("LLM_API_KEY") or os.getenv("LLM_PROVIDER") in ("fake", "local"):
         from opsagent.core.llm import get_llm
 
         return get_llm()
-    except ImportError:
-        pass
-    from dotenv import load_dotenv
     from openai import OpenAI
 
-    load_dotenv(ROOT / ".env")
     client = OpenAI(api_key=os.environ["OPENAI_API_KEY"], base_url=os.getenv("OPENAI_BASE_URL") or None)
     model = os.environ["OPENAI_MODEL"]
 

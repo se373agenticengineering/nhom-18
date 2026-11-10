@@ -68,10 +68,7 @@ def registry(tmp_path: Path) -> ToolRegistry:
     ops_dir = agents_dir / "ops"
     ops_dir.mkdir(parents=True, exist_ok=True)
     (ops_dir / "agent.yaml").write_text(
-        "name: ops\n"
-        "department: ops\n"
-        "tools:\n"
-        "  - inventory_mcp.get_stock\n",
+        "name: ops\ndepartment: ops\ntools:\n  - inventory_mcp.get_stock\n",
         encoding="utf-8",
     )
 
@@ -113,9 +110,7 @@ def test_tool_timeout_handling_cuts_early(sample_identity: Identity, registry: T
     assert called_count == 1
 
 
-def test_write_tool_with_side_effect_does_not_retry_on_timeout(
-    sample_identity: Identity, registry: ToolRegistry
-):
+def test_write_tool_with_side_effect_does_not_retry_on_timeout(sample_identity: Identity, registry: ToolRegistry):
     """B1 & R1: Tool ghi dữ liệu (side_effect=True) khi bị timeout thì TUYỆT ĐỐI KHÔNG RETRY
     và câu hint cảnh báo 'có thể đã được thực hiện' để tránh ghi trùng lặp.
     """
@@ -141,9 +136,7 @@ def test_write_tool_with_side_effect_does_not_retry_on_timeout(
     assert "có thể đã được thực hiện" in result.hint
 
 
-def test_write_tool_timeout_completes_in_background_with_proper_hint(
-    sample_identity: Identity, registry: ToolRegistry
-):
+def test_write_tool_timeout_completes_in_background_with_proper_hint(sample_identity: Identity, registry: ToolRegistry):
     """R1: Tool ghi (side_effect=True) timeout ngắt sớm, hint cảnh báo 'có thể đã thực hiện',
     và background worker vẫn hoàn tất mà không chạy lặp lại.
     """
@@ -237,6 +230,7 @@ def test_tool_retry_recovers_successfully(sample_identity: Identity, registry: T
 # =============================================================================
 def test_tool_exact_matching_denial(sample_identity: Identity, registry: ToolRegistry):
     """B4: So khớp chính xác tên đầy đủ. Allowlist 'get_stock' không cho gọi 'inventory_mcp.get_stock'."""
+
     @registry.register(name="inventory_mcp.get_stock")
     def get_stock(identity: Identity, sku: str) -> int:
         return 10
@@ -283,6 +277,7 @@ def test_allowlist_denied_when_agent_yaml_missing(sample_identity: Identity, reg
 
 def test_allowlist_param_cannot_override_agent_yaml(sample_identity: Identity, registry: ToolRegistry):
     """R2: Bên gọi truyền allowlist không được quyền cấp thêm tool ngoài agent.yaml."""
+
     @registry.register(name="unauthorized_tool")
     def unauthorized_tool(identity: Identity) -> str:
         return "secret"
@@ -304,6 +299,7 @@ def test_execute_without_agent_dept_returns_denied(sample_identity: Identity, re
     """R3: Gọi execute không có agent_dept -> Bị từ chối (denied),
     hệ thống không tự ý lấy phòng ban người dùng để thay thế.
     """
+
     @registry.register(name="read_data")
     def read_data(identity: Identity) -> str:
         return "data"

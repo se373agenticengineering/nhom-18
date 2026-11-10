@@ -22,6 +22,7 @@ from typing_extensions import TypedDict
 
 try:
     from zoneinfo import ZoneInfo
+
     VN_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
 except Exception:  # noqa: BLE001
     VN_TZ = timezone(timedelta(hours=7))

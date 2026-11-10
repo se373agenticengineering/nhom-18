@@ -18,9 +18,10 @@ from __future__ import annotations
 import concurrent.futures
 import inspect
 import time
+from collections.abc import Callable
 from functools import wraps
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from pydantic import BaseModel, ValidationError, create_model
 
@@ -63,7 +64,7 @@ def load_agent_tools(dept: str, base_dir: Path | str | None = None) -> tuple[lis
     try:
         import yaml
 
-        with open(config_file, "r", encoding="utf-8") as f:
+        with open(config_file, encoding="utf-8") as f:
             data = yaml.safe_load(f) or {}
             tools = data.get("tools")
             return (list(tools) if isinstance(tools, list) else []), None
@@ -262,12 +263,13 @@ class Tool:
                 error=ErrorInfo(
                     code="policy_denied",
                     message=(
-                        f"Không tìm thấy cấu hình allowlist cho agent phòng ban '{dept}' "
-                        f"trong agents/{dept}/agent.yaml"
+                        f"Không tìm thấy cấu hình allowlist cho agent phòng ban '{dept}' trong agents/{dept}/agent.yaml"
                     ),
                     retryable=False,
                 ),
-                hint=f"Agent '{dept}' chưa có cấu hình allowlist hợp lệ. Yêu cầu kiểm tra lại agents/{dept}/agent.yaml.",
+                hint=(
+                    f"Agent '{dept}' chưa có cấu hình allowlist hợp lệ. Yêu cầu kiểm tra lại agents/{dept}/agent.yaml."
+                ),
                 duration_ms=dur,
             )
             self._safe_notify(audit_hook, trace_hook, res, identity, dept)
@@ -414,7 +416,8 @@ class Tool:
             if self.side_effect:
                 hint_text = (
                     f"Tool bị quá thời gian {self.timeout}s sau {retry_count + 1} lần chạy. "
-                    "Hành động có thể đã được thực hiện ở hệ thống đích; không tự ý gọi lại để tránh ghi trùng lặp dữ liệu."
+                    "Hành động có thể đã được thực hiện ở hệ thống đích; "
+                    "không tự ý gọi lại để tránh ghi trùng lặp dữ liệu."
                 )
             else:
                 hint_text = (
@@ -497,11 +500,13 @@ class ToolRegistry:
         for name in allowlist:
             tool = self._tools.get(name)
             if tool:
-                schemas.append({
-                    "name": tool.name,
-                    "description": tool.description,
-                    "parameters": tool.parameters_schema,
-                })
+                schemas.append(
+                    {
+                        "name": tool.name,
+                        "description": tool.description,
+                        "parameters": tool.parameters_schema,
+                    }
+                )
         return schemas
 
     def execute(

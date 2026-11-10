@@ -10,9 +10,7 @@ def validate_leave_decision(value):
     decision = LeaveDecision.model_validate(value)
     if decision.recommendation == "needs_info":
         if not decision.missing_info or decision.requested_days is not None:
-            raise HRFailure(
-                "validation_failed", "Incomplete decisions must identify missing fields"
-            )
+            raise HRFailure("validation_failed", "Incomplete decisions must identify missing fields")
         return decision.model_dump()
     if (
         decision.missing_info
@@ -21,9 +19,7 @@ def validate_leave_decision(value):
         or not decision.leave_type
         or not decision.session
     ):
-        raise HRFailure(
-            "validation_failed", "A proposal needs valid dates, leave type and session"
-        )
+        raise HRFailure("validation_failed", "A proposal needs valid dates, leave type and session")
     if date.fromisoformat(decision.date_from) > date.fromisoformat(decision.date_to):
         raise HRFailure("validation_failed", "Invalid leave interval")
     try:
@@ -36,9 +32,7 @@ def validate_leave_decision(value):
             "Requested days must be a non-negative half-day multiple",
         )
     if not decision.evidence_refs or not decision.policy_version:
-        raise HRFailure(
-            "validation_failed", "A proposal needs verifiable policy and data evidence"
-        )
+        raise HRFailure("validation_failed", "A proposal needs verifiable policy and data evidence")
     return decision.model_dump()
 
 

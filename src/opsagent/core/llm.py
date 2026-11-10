@@ -77,7 +77,8 @@ def calculate_cost(
             rate_in, rate_out, rate_cached = pricing
         else:
             warnings.warn(
-                f"Chưa cấu hình đơn giá LLM_PRICE_IN/OUT cho provider '{provider}' và model '{model}', tính cost_usd = 0.0",
+                f"Chưa cấu hình đơn giá LLM_PRICE_IN/OUT cho provider '{provider}' "
+                f"và model '{model}', tính cost_usd = 0.0",
                 stacklevel=2,
             )
             return 0.0
@@ -97,9 +98,7 @@ def build_cached_prompt(
     static_examples: list[dict[str, str]] | None = None,
 ) -> list[dict[str, str]]:
     """Dựng messages theo thứ tự tĩnh trước, động sau để tận dụng Prompt Caching."""
-    messages: list[dict[str, str]] = [
-        {"role": "system", "content": static_system_prompt.strip()}
-    ]
+    messages: list[dict[str, str]] = [{"role": "system", "content": static_system_prompt.strip()}]
 
     if static_examples:
         for ex in static_examples:
@@ -167,10 +166,7 @@ class FakeLLMClient(BaseLLMClient):
             elif isinstance(next_resp, dict):
                 content = next_resp.get("content", "")
                 raw_tc = next_resp.get("tool_calls", [])
-                tool_calls = [
-                    tc if isinstance(tc, ToolCall) else ToolCall(**tc)
-                    for tc in raw_tc
-                ]
+                tool_calls = [tc if isinstance(tc, ToolCall) else ToolCall(**tc) for tc in raw_tc]
             elif isinstance(next_resp, AssistantTurn):
                 content = next_resp.content
                 tool_calls = list(next_resp.tool_calls)
@@ -217,16 +213,15 @@ class OpenAILLMClient(BaseLLMClient):
         # Báo lỗi rõ nếu provider bắt buộc API key mà không có
         if self.provider in ("openai", "gemini") and not self.api_key:
             raise ValueError(
-                f"Provider '{self.provider}' bắt buộc phải cấu hình API key (qua tham số api_key hoặc biến môi trường LLM_API_KEY)."
+                f"Provider '{self.provider}' bắt buộc phải cấu hình API key "
+                "(qua tham số api_key hoặc biến môi trường LLM_API_KEY)."
             )
 
         # Cấu hình model mặc định
         if model:
             self.model = model
         else:
-            self.model = os.getenv("LLM_MODEL") or (
-                "gemini-3.8-flash" if self.provider == "gemini" else "gpt-4o-mini"
-            )
+            self.model = os.getenv("LLM_MODEL") or ("gemini-3.8-flash" if self.provider == "gemini" else "gpt-4o-mini")
 
         # Cấu hình base_url
         env_base_url = os.getenv("LLM_BASE_URL")
@@ -255,11 +250,7 @@ class OpenAILLMClient(BaseLLMClient):
         channel: str | None = None,
     ) -> LLMResponse:
         # Cố định temperature = 0 khi chạy ở chế độ eval
-        is_eval = (
-            channel == "eval"
-            or os.getenv("OPSAGENT_CHANNEL") == "eval"
-            or os.getenv("OPSAGENT_MODE") == "eval"
-        )
+        is_eval = channel == "eval" or os.getenv("OPSAGENT_CHANNEL") == "eval" or os.getenv("OPSAGENT_MODE") == "eval"
         effective_temp = 0.0 if is_eval else temperature
 
         # Chuẩn hoá danh sách messages cho OpenAI API

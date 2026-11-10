@@ -57,9 +57,7 @@ def traced_tool_call(
     )
     # deny là quyết định của policy: span kind "policy", lý do nằm ở output.error (ToolDenied: ...)
     span_kind = kind if decision == "allow" else "policy"
-    with tracer.timed(
-        span_kind, tool, agent=agent, input=input, run_id=run_id, user_id=user_id
-    ) as span:
+    with tracer.timed(span_kind, tool, agent=agent, input=input, run_id=run_id, user_id=user_id) as span:
         if decision != "allow":
             raise ToolDenied(reason or f"{tool} bị từ chối")
         yield span

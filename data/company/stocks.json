@@ -1,0 +1,290 @@
+[
+  {
+    "sku": "milk_dongxanh_1l",
+    "branch": "q1",
+    "quantity": 50,
+    "updated_at": "2026-10-28 08:00:00"
+  },
+  {
+    "sku": "milk_thanhbinh_1l",
+    "branch": "q1",
+    "quantity": 50,
+    "updated_at": "2026-10-28 08:00:00"
+  },
+  {
+    "sku": "coffee_beans_robusta",
+    "branch": "q1",
+    "quantity": 25,
+    "updated_at": "2026-10-28 08:00:00"
+  },
+  {
+    "sku": "coffee_beans_arabica",
+    "branch": "q1",
+    "quantity": 25,
+    "updated_at": "2026-10-28 08:00:00"
+  },
+  {
+    "sku": "syrup_vanilla",
+    "branch": "q1",
+    "quantity": 150,
+    "updated_at": "2026-10-28 08:00:00"
+  },
+  {
+    "sku": "syrup_caramel",
+    "branch": "q1",
+    "quantity": 150,
+    "updated_at": "2026-10-28 08:00:00"
+  },
+  {
+    "sku": "paper_cup_medium",
+    "branch": "q1",
+    "quantity": 150,
+    "updated_at": "2026-10-28 08:00:00"
+  },
+  {
+    "sku": "paper_cup_large",
+    "branch": "q1",
+    "quantity": 150,
+    "updated_at": "2026-10-28 08:00:00"
+  },
+  {
+    "sku": "milk_dongxanh_1l",
+    "branch": "q3",
+    "quantity": 50,
+    "updated_at": "2026-10-28 08:00:00"
+  },
+  {
+    "sku": "milk_thanhbinh_1l",
+    "branch": "q3",
+    "quantity": 50,
+    "updated_at": "2026-10-28 08:00:00"
+  },
+  {
+    "sku": "coffee_beans_robusta",
+    "branch": "q3",
+    "quantity": 25,
+    "updated_at": "2026-10-28 08:00:00"
+  },
+  {
+    "sku": "coffee_beans_arabica",
+    "branch": "q3",
+    "quantity": 2,
+    "updated_at": "2026-10-28 08:00:00"
+  },
+  {
+    "sku": "syrup_vanilla",
+    "branch": "q3",
+    "quantity": 150,
+    "updated_at": "2026-10-28 08:00:00"
+  },
+  {
+    "sku": "syrup_caramel",
+    "branch": "q3",
+    "quantity": 150,
+    "updated_at": "2026-10-28 08:00:00"
+  },
+  {
+    "sku": "paper_cup_medium",
+    "branch": "q3",
+    "quantity": 150,
+    "updated_at": "2026-10-28 08:00:00"
+  },
+  {
+    "sku": "paper_cup_large",
+    "branch": "q3",
+    "quantity": 150,
+    "updated_at": "2026-10-28 08:00:00"
+  },
+  {
+    "sku": "milk_dongxanh_1l",
+    "branch": "binh_thanh",
+    "quantity": 4,
+    "updated_at": "2026-10-28 08:00:00"
+  },
+  {
+    "sku": "milk_thanhbinh_1l",
+    "branch": "binh_thanh",
+    "quantity": 4,
+    "updated_at": "2026-10-28 08:00:00"
+  },
+  {
+    "sku": "coffee_beans_robusta",
+    "branch": "binh_thanh",
+    "quantity": 25,
+    "updated_at": "2026-10-28 08:00:00"
+  },
+  {
+    "sku": "coffee_beans_arabica",
+    "branch": "binh_thanh",
+    "quantity": 25,
+    "updated_at": "2026-10-28 08:00:00"
+  },
+  {
+    "sku": "syrup_vanilla",
+    "branch": "binh_thanh",
+    "quantity": 150,
+    "updated_at": "2026-10-28 08:00:00"
+  },
+  {
+    "sku": "syrup_caramel",
+    "branch": "binh_thanh",
+    "quantity": 150,
+    "updated_at": "2026-10-28 08:00:00"
+  },
+  {
+    "sku": "paper_cup_medium",
+    "branch": "binh_thanh",
+    "quantity": 150,
+    "updated_at": "2026-10-28 08:00:00"
+  },
+  {
+    "sku": "paper_cup_large",
+    "branch": "binh_thanh",
+    "quantity": 150,
+    "updated_at": "2026-10-28 08:00:00"
+  },
+  {
+    "sku": "milk_dongxanh_1l",
+    "branch": "phu_nhuan",
+    "quantity": 50,
+    "updated_at": "2026-10-28 08:00:00"
+  },
+  {
+    "sku": "milk_thanhbinh_1l",
+    "branch": "phu_nhuan",
+    "quantity": 50,
+    "updated_at": "2026-10-28 08:00:00"
+  },
+  {
+    "sku": "coffee_beans_robusta",
+    "branch": "phu_nhuan",
+    "quantity": 25,
+    "updated_at": "2026-10-28 08:00:00"
+  },
+  {
+    "sku": "coffee_beans_arabica",
+    "branch": "phu_nhuan",
+    "quantity": 25,
+    "updated_at": "2026-10-28 08:00:00"
+  },
+  {
+    "sku": "syrup_vanilla",
+    "branch": "phu_nhuan",
+    "quantity": 150,
+    "updated_at": "2026-10-28 08:00:00"
+  },
+  {
+    "sku": "syrup_caramel",
+    "branch": "phu_nhuan",
+    "quantity": 150,
+    "updated_at": "2026-10-28 08:00:00"
+  },
+  {
+    "sku": "paper_cup_medium",
+    "branch": "phu_nhuan",
+    "quantity": 150,
+    "updated_at": "2026-10-28 08:00:00"
+  },
+  {
+    "sku": "paper_cup_large",
+    "branch": "phu_nhuan",
+    "quantity": 150,
+    "updated_at": "2026-10-28 08:00:00"
+  },
+  {
+    "sku": "milk_dongxanh_1l",
+    "branch": "thu_duc",
+    "quantity": 50,
+    "updated_at": "2026-10-28 08:00:00"
+  },
+  {
+    "sku": "milk_thanhbinh_1l",
+    "branch": "thu_duc",
+    "quantity": 50,
+    "updated_at": "2026-10-28 08:00:00"
+  },
+  {
+    "sku": "coffee_beans_robusta",
+    "branch": "thu_duc",
+    "quantity": 25,
+    "updated_at": "2026-10-28 08:00:00"
+  },
+  {
+    "sku": "coffee_beans_arabica",
+    "branch": "thu_duc",
+    "quantity": 25,
+    "updated_at": "2026-10-28 08:00:00"
+  },
+  {
+    "sku": "syrup_vanilla",
+    "branch": "thu_duc",
+    "quantity": 150,
+    "updated_at": "2026-10-28 08:00:00"
+  },
+  {
+    "sku": "syrup_caramel",
+    "branch": "thu_duc",
+    "quantity": 150,
+    "updated_at": "2026-10-28 08:00:00"
+  },
+  {
+    "sku": "paper_cup_medium",
+    "branch": "thu_duc",
+    "quantity": 150,
+    "updated_at": "2026-10-28 08:00:00"
+  },
+  {
+    "sku": "paper_cup_large",
+    "branch": "thu_duc",
+    "quantity": 150,
+    "updated_at": "2026-10-28 08:00:00"
+  },
+  {
+    "sku": "milk_dongxanh_1l",
+    "branch": "kho_go_vap",
+    "quantity": 200,
+    "updated_at": "2026-10-28 08:00:00"
+  },
+  {
+    "sku": "milk_thanhbinh_1l",
+    "branch": "kho_go_vap",
+    "quantity": 200,
+    "updated_at": "2026-10-28 08:00:00"
+  },
+  {
+    "sku": "coffee_beans_robusta",
+    "branch": "kho_go_vap",
+    "quantity": 150,
+    "updated_at": "2026-10-28 08:00:00"
+  },
+  {
+    "sku": "coffee_beans_arabica",
+    "branch": "kho_go_vap",
+    "quantity": 150,
+    "updated_at": "2026-10-28 08:00:00"
+  },
+  {
+    "sku": "syrup_vanilla",
+    "branch": "kho_go_vap",
+    "quantity": 150,
+    "updated_at": "2026-10-28 08:00:00"
+  },
+  {
+    "sku": "syrup_caramel",
+    "branch": "kho_go_vap",
+    "quantity": 150,
+    "updated_at": "2026-10-28 08:00:00"
+  },
+  {
+    "sku": "paper_cup_medium",
+    "branch": "kho_go_vap",
+    "quantity": 500,
+    "updated_at": "2026-10-28 08:00:00"
+  },
+  {
+    "sku": "paper_cup_large",
+    "branch": "kho_go_vap",
+    "quantity": 500,
+    "updated_at": "2026-10-28 08:00:00"
+  }
+]

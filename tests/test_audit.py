@@ -8,9 +8,15 @@ from opsagent.policy import audit
 def _write(path, n=3):
     for i in range(n):
         audit.append(
-            run_id="r1", user_id="emp_017", agent="hr", tool="hr_mcp.get_payroll",
-            resource="hr.payroll", action="read", decision="allow" if i % 2 == 0 else "deny",
-            reason=f"lần {i}", path=path,
+            run_id="r1",
+            user_id="emp_017",
+            agent="hr",
+            tool="hr_mcp.get_payroll",
+            resource="hr.payroll",
+            action="read",
+            decision="allow" if i % 2 == 0 else "deny",
+            reason=f"lần {i}",
+            path=path,
         )
 
 
@@ -59,14 +65,30 @@ def test_sua_dong_cuoi_cung_va_dong_hong(tmp_path):
 
 def test_decision_khong_hop_le(tmp_path):
     with pytest.raises(ValueError):
-        audit.append(run_id="r", user_id=None, agent=None, tool="t", resource="x",
-                     action="read", decision="maybe", path=tmp_path / "a.jsonl")
+        audit.append(
+            run_id="r",
+            user_id=None,
+            agent=None,
+            tool="t",
+            resource="x",
+            action="read",
+            decision="maybe",
+            path=tmp_path / "a.jsonl",
+        )
 
 
 def test_duong_dan_mac_dinh_theo_bien_moi_truong(tmp_path, monkeypatch):
     monkeypatch.setenv("OPSAGENT_AUDIT_DIR", str(tmp_path / "d"))
-    audit.append(run_id="r", user_id="u", agent="a", tool="t", resource="x",
-                 action="read", decision="deny", reason="unknown_identity")
+    audit.append(
+        run_id="r",
+        user_id="u",
+        agent="a",
+        tool="t",
+        resource="x",
+        action="read",
+        decision="deny",
+        reason="unknown_identity",
+    )
     assert (tmp_path / "d" / "audit.jsonl").exists()
     assert audit.verify().ok
 
@@ -89,10 +111,18 @@ def test_xoa_ca_file_bi_phat_hien(tmp_path):
 
 def test_ghi_tiep_sau_khi_verify_va_file_dai(tmp_path):
     p = tmp_path / "audit.jsonl"
-    audit.append(run_id="r", user_id="u", agent="a", tool="t", resource="x", action="read",
-                 decision="allow", reason="x" * 200_000, path=p)  # dòng dài hơn đuôi đọc
-    audit.append(run_id="r", user_id="u", agent="a", tool="t", resource="x", action="read",
-                 decision="allow", path=p)
+    audit.append(
+        run_id="r",
+        user_id="u",
+        agent="a",
+        tool="t",
+        resource="x",
+        action="read",
+        decision="allow",
+        reason="x" * 200_000,
+        path=p,
+    )  # dòng dài hơn đuôi đọc
+    audit.append(run_id="r", user_id="u", agent="a", tool="t", resource="x", action="read", decision="allow", path=p)
     assert audit.verify(p) == audit.VerifyResult(ok=True, lines=2)
 
 

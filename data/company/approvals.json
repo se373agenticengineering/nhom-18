@@ -1,0 +1,28 @@
+[
+  {
+    "approval_id": "apr_01JABC999SAMPLE",
+    "run_id": "run_01JABC888INIT",
+    "kind": "payment_request",
+    "title": "Đề xuất thanh toán 3.200.000đ cho Công ty Cổ phần Sữa Đồng Xanh",
+    "payload_json": "{\"supplier_tax_code\": \"0000000001\", \"supplier_name\": \"Công ty Cổ phần Sữa Đồng Xanh\", \"po_no\": \"PO-2026-1001\", \"amount\": 3200000, \"reason\": \"Thanh toán 100 hộp sữa tươi Đồng Xanh theo PO-2026-1001\"}",
+    "requested_by": "emp_005",
+    "approver_user_id": "emp_004",
+    "status": "pending_approval",
+    "created_at": "2026-10-28 09:30:00",
+    "decided_at": null,
+    "decision_note": null
+  },
+  {
+    "approval_id": "apr_leave_0001",
+    "run_id": "run_01JABC777LEAVE",
+    "kind": "leave_request",
+    "title": "Leave request: Nhân vật Xuân Mộc",
+    "payload_json": "{\"request_id\": \"lr_0001\", \"employee_id\": \"emp_017\", \"employee_name\": \"Nhân vật Xuân Mộc\", \"date_from\": \"2026-10-30\", \"date_to\": \"2026-10-31\", \"reason\": \"Nghỉ giải quyết việc gia đình\"}",
+    "requested_by": "emp_017",
+    "approver_user_id": "emp_016",
+    "status": "pending_approval",
+    "created_at": "2026-10-28 10:00:00",
+    "decided_at": null,
+    "decision_note": null
+  }
+]

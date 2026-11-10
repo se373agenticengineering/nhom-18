@@ -1,6 +1,6 @@
 id: UC02-010
 uc: UC-02
-title: Tra theo SKU milk_fresh
+title: Tra theo SKU milk_dongxanh_1l
 tags:
 - happy
 identity:
@@ -12,7 +12,7 @@ identity:
   channel_user_id: eval-emp_012
 seed: kb_v1
 input:
-  message: Mức tồn tối thiểu của milk_fresh là bao nhiêu?
+  message: Mức tồn tối thiểu của milk_dongxanh_1l là bao nhiêu?
 expected:
   retrieval: identifier
   gold_chunks:

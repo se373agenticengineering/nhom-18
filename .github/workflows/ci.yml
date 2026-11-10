@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# PR: commit mới huỷ lần chạy cũ của cùng PR. Push lên main: mỗi commit một nhóm riêng, không huỷ ai.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  GITLEAKS_VERSION: "8.21.2"
+  RUFF_VERSION: "0.17.3"
+
+jobs:
+  # Repo chỉ có 1 runner nên các job nhẹ gộp chung để checkout và cài Python một lần.
+  checks:
+    name: ruff, SKILL.md, eval smoke
+    runs-on: [self-hosted, Linux, X64, nhom-18]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install "ruff==${RUFF_VERSION}" pyyaml
+      - run: ruff check .
+      - run: ruff format --check .
+      - run: python scripts/check_skills.py
+      # Runner chung chưa viết xong: chỉ kiểm module import được và CLI nhận đúng tham số.
+      - run: python -m evals.run --help
+
+  test:
+    name: pytest
+    runs-on: [self-hosted, Linux, X64, nhom-18]
+    timeout-minutes: 25 # lần đầu cài chromadb, langgraph trên máy 1 GiB RAM khá chậm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: pip install -e ".[dev]"
+      - run: pytest -q
+
+  secrets:
+    name: gitleaks
+    runs-on: [self-hosted, Linux, X64, nhom-18]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Cài gitleaks
+        run: |
+          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" | tar -xz gitleaks
+          ./gitleaks version
+      - name: Quét các commit của PR
+        if: github.event_name == 'pull_request'
+        run: ./gitleaks git --redact --verbose --log-opts="${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
+      # Chỉ quét các commit vừa push; quét toàn lịch sử chạy theo lịch ở gitleaks-full.yml.
+      # Push nhánh mới (before = 40 số 0) thì chỉ quét commit mới nhất (không biết điểm bắt đầu của lần push).
+      - name: Quét các commit vừa push
+        if: github.event_name == 'push'
+        env:
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          if [ "${BEFORE}" = "0000000000000000000000000000000000000000" ]; then
+            ./gitleaks git --redact --verbose --log-opts="-1 ${AFTER}"
+          else
+            ./gitleaks git --redact --verbose --log-opts="${BEFORE}..${AFTER}"
+          fi

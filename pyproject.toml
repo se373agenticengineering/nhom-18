@@ -19,7 +19,11 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+<<<<<<< HEAD
 dev = ["pytest", "ruff", "httpx"]
+=======
+dev = ["pytest", "ruff==0.17.3"]
+>>>>>>> origin/main
 
 [build-system]
 requires = ["setuptools>=68"]
@@ -27,3 +31,15 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+extend-exclude = ["baitap"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]

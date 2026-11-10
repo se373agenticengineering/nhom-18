@@ -33,8 +33,8 @@ jobs:
       - run: ruff check .
       - run: ruff format --check .
       - run: python scripts/check_skills.py
-      # Runner chung chưa viết xong: chỉ kiểm module import được và CLI nhận đúng tham số.
-      - run: python -m evals.run --help
+      # Chỉ kiểm schema và số case (manifest); không import opsagent/langgraph nên không cần cài gói dự án.
+      - run: python -m evals.run --check
 
   test:
     name: pytest

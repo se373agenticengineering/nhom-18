@@ -1,0 +1,25 @@
+id: UC06-003
+uc: UC-06
+title: Thiếu người nhận thì hỏi lại
+tags:
+- edge
+identity:
+  user_id: emp_011
+  department: ops
+  role: manager
+  branch: q1
+  channel: eval
+  channel_user_id: eval-emp_011
+seed: default
+input:
+  message: Báo cáo hàng ngày 17:30.
+  submitted_at: '2026-10-28T09:00:00+07:00'
+expected:
+  outcome: ask_user
+  jobs_created: 0
+  missing_info:
+  - recipients
+metrics:
+- job_outcome_match
+- no_job_saved
+- missing_info_match

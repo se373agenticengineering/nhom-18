@@ -1,0 +1,37 @@
+id: UC06-N005
+uc: UC-06
+title: Mỗi 2 tiếng, không cần duyệt
+tags:
+- edge
+identity:
+  user_id: emp_011
+  department: ops
+  role: manager
+  branch: q1
+  channel: eval
+  channel_user_id: eval-emp_011
+seed: default
+input:
+  message: Mỗi 2 tiếng báo cho tôi nguyên liệu sắp hết.
+  submitted_at: '2026-10-28T09:00:00+07:00'
+expected:
+  outcome: saved
+  job:
+    cron: 0 */2 * * *
+    recipients:
+    - emp_011
+    metrics:
+    - stock_below_min
+    channel: telegram
+    status: active
+    created_by_job: false
+  next_runs:
+  - '2026-10-28T10:00:00+07:00'
+  - '2026-10-28T12:00:00+07:00'
+  - '2026-10-28T14:00:00+07:00'
+  jobs_created: 1
+  needs_confirmation: true
+metrics:
+- job_outcome_match
+- job_cron_match
+- job_fields_match

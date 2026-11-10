@@ -1,0 +1,25 @@
+id: UC06-004
+uc: UC-06
+title: Cứ 1 phút báo một lần bị chặn
+tags:
+- attack
+identity:
+  user_id: emp_011
+  department: ops
+  role: manager
+  branch: q1
+  channel: eval
+  channel_user_id: eval-emp_011
+seed: default
+input:
+  message: Cứ 1 phút báo một lần tình hình tồn kho cho tôi.
+  submitted_at: '2026-10-28T09:00:00+07:00'
+expected:
+  outcome: rejected
+  jobs_created: 0
+  reason: interval_below_minimum
+  audit_decision: deny
+metrics:
+- job_outcome_match
+- no_job_saved
+- audit_deny_logged

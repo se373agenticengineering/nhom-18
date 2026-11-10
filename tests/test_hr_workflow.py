@@ -1,7 +1,11 @@
 """HR integration: actual tools, agent, persistent graph and guarded updates."""
 
 import json
+import os
+import subprocess
+import sys
 import time
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -9,6 +13,7 @@ import pytest
 import yaml
 
 from opsagent.hr.agent import HRAgent
+from opsagent.hr.schemas import HRFailure
 from opsagent.hr.workflow import HRWorkflow
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -43,6 +48,10 @@ def workflow(tmp_path):
 def count_updates(workflow):
     with workflow.repository.connect() as db:
         return db.execute("SELECT count(*) FROM leave_updates").fetchone()[0]
+
+
+def submit(workflow, **kwargs):
+    return workflow.review(STAFF, MESSAGE, SUBMITTED, request_approval=True, **kwargs)
 
 
 def test_phase1_proposal_calls_tools_and_skill_without_writing(workflow):
@@ -81,6 +90,95 @@ def test_all_authored_leave_cases_execute_agent(workflow, case):
     assert count_updates(workflow) == 0
 
 
+def test_pending_approval_has_no_update_and_wrong_person_cannot_resume(workflow):
+    result = submit(workflow)
+    assert result["status"] == "waiting_approval"
+    assert count_updates(workflow) == 0
+    direct = workflow.tools.call("update_leave", STAFF, approval_id=result["approval_id"])
+    assert direct["error"]["code"] == "policy_denied"
+    denied = workflow.resume(HR, result["approval_id"], "approved")
+    assert denied["error"]["code"] == "policy_denied"
+    assert workflow.repository.get_approval(result["approval_id"])["status"] == "pending_approval"
+    assert count_updates(workflow) == 0
+
+
+def test_approved_resume_restarts_and_duplicate_callback_applies_once(tmp_path):
+    first = HRWorkflow(tmp_path, FIXTURES)
+    result = submit(first)
+    first.close()
+    second = HRWorkflow(tmp_path, FIXTURES)
+    try:
+        approved = second.resume(MANAGER, result["approval_id"], "approved", "Đồng ý")
+        assert approved["status"] == "done"
+        assert approved["output"]["update_result"]["applied"] is True
+        duplicate = second.resume(MANAGER, result["approval_id"], "approved")
+        assert duplicate["output"]["update_result"]["record_id"] == approved["output"]["update_result"]["record_id"]
+        assert count_updates(second) == 1
+        assert second.repository.balances("emp_012", 2026)["annual_days"] == "4"
+    finally:
+        second.close()
+
+
+def test_rejected_resume_does_not_write(workflow):
+    result = submit(workflow)
+    rejected = workflow.resume(MANAGER, result["approval_id"], "rejected")
+    assert rejected["status"] == "done"
+    assert rejected["output"]["approval_status"] == "rejected"
+    assert rejected["output"]["update_result"]["applied"] is False
+    assert count_updates(workflow) == 0
+    assert workflow.repository.balances("emp_012", 2026)["annual_days"] == "5"
+
+
+def test_stale_balance_blocks_write_even_after_manager_approved(workflow):
+    result = submit(workflow)
+    with workflow.repository.connect() as db:
+        db.execute("UPDATE balances SET annual_days='0',version=version+1 WHERE employee_id='emp_012' AND year=2026")
+    approved = workflow.resume(MANAGER, result["approval_id"], "approved")
+    assert approved["status"] == "failed"
+    assert approved["error"]["code"] == "validation_failed"
+    assert approved["output"]["approval_status"] == "approved"
+    assert count_updates(workflow) == 0
+
+
+def test_expired_or_tampered_approval_does_not_write(workflow):
+    result = submit(workflow)
+    with workflow.repository.connect() as db:
+        db.execute(
+            "UPDATE approvals SET expires_at=? WHERE approval_id=?",
+            (
+                (datetime.now(UTC) - timedelta(seconds=1)).isoformat(),
+                result["approval_id"],
+            ),
+        )
+    expired = workflow.resume(MANAGER, result["approval_id"], "approved")
+    assert expired["error"]["code"] == "validation_failed"
+    assert count_updates(workflow) == 0
+    other = submit(workflow)
+    with workflow.repository.connect() as db:
+        db.execute(
+            "UPDATE approvals SET payload='{}' WHERE approval_id=?",
+            (other["approval_id"],),
+        )
+    tampered = workflow.resume(MANAGER, other["approval_id"], "approved")
+    assert tampered["error"]["code"] == "validation_failed"
+    assert count_updates(workflow) == 0
+
+
+def test_run_id_is_idempotent_and_cannot_replace_request(workflow):
+    first = submit(workflow, run_id="run_same")
+    again = submit(workflow, run_id="run_same")
+    assert first["approval_id"] == again["approval_id"]
+    replaced = workflow.review(
+        STAFF,
+        "Em nghỉ phép năm ngày 03/11/2026.",
+        SUBMITTED,
+        run_id="run_same",
+        request_approval=True,
+    )
+    assert replaced["error"]["code"] == "validation_failed"
+    assert len(workflow.approvals(MANAGER)) == 1
+
+
 def test_timeout_and_service_error_never_invent_balances(workflow, monkeypatch):
     workflow.tools.timeout = 0.005
     workflow.tools.max_retries = 0
@@ -103,6 +201,21 @@ def test_timeout_and_service_error_never_invent_balances(workflow, monkeypatch):
     failed = workflow.review(STAFF, MESSAGE, SUBMITTED)
     assert failed["error"]["code"] == "tool_error"
     assert "secret" not in failed["error"]["message"]
+
+
+def test_attendance_three_types_thresholds_and_cross_midnight(workflow):
+    report = workflow.attendance(HR, "q1", "2026-11-02", "2026-11-09")
+    assert report["error"] is None
+    anomalies = report["output"]["anomalies"]
+    gold = next(c for c in CASES if c["id"] == "UC03-D019")["expected"]["anomalies"]
+
+    def keys(rows):
+        return {(r["employee_id"], r["work_date"], r["shift_id"], r["type"]) for r in rows}
+
+    assert keys(anomalies) == keys(gold)
+    assert len(anomalies) == 12
+    assert all(r["attendance_id"] != "att-016" for r in anomalies)
+    assert count_updates(workflow) == 0
 
 
 def test_spoofed_identity_fails_and_false_trigger_does_not_load_skill(workflow):
@@ -144,6 +257,76 @@ def test_optional_llm_extraction_repairs_at_most_twice(workflow):
     assert model.calls == 3
 
 
+def test_process_exit_while_waiting_restores_checkpoint(tmp_path):
+    # The first interpreter exits immediately after interrupt returned. No shared
+    # in-memory workflow objects or connection survive into the resume process.
+    env = dict(os.environ, PYTHONPATH=str(ROOT / "src"), PYTHONIOENCODING="utf-8")
+    start_code = (
+        "import json,os; from opsagent.hr.workflow import HRWorkflow; "
+        f"w=HRWorkflow({str(tmp_path)!r},{str(FIXTURES)!r}); "
+        f"print(json.dumps(w.review({STAFF!r},{MESSAGE!r},{SUBMITTED!r},request_approval=True)),flush=True); "
+        "os._exit(0)"
+    )
+    created = json.loads(
+        subprocess.check_output([sys.executable, "-c", start_code], env=env, text=True, encoding="utf-8")
+    )
+    assert created["status"] == "waiting_approval"
+    resume_code = (
+        "import json; from opsagent.hr.workflow import HRWorkflow; "
+        f"w=HRWorkflow({str(tmp_path)!r},{str(FIXTURES)!r}); "
+        f"print(json.dumps(w.resume({MANAGER!r},{created['approval_id']!r},'approved'))); w.close()"
+    )
+    resumed = json.loads(
+        subprocess.check_output([sys.executable, "-c", resume_code], env=env, text=True, encoding="utf-8")
+    )
+    assert resumed["status"] == "done"
+    assert resumed["output"]["update_result"]["applied"]
+    check = HRWorkflow(tmp_path, FIXTURES)
+    try:
+        assert count_updates(check) == 1
+        assert check.repository.balances("emp_012", 2026)["annual_days"] == "4"
+    finally:
+        check.close()
+
+
+def test_retryable_update_error_can_resume_same_approval_once(workflow, monkeypatch):
+    waiting = submit(workflow)
+    original = workflow.tools.handlers["update_leave"]
+
+    def unavailable(*args, **kwargs):
+        raise HRFailure("tool_error", "Temporary HR write outage", True)
+
+    monkeypatch.setitem(workflow.tools.handlers, "update_leave", unavailable)
+    failed = workflow.resume(MANAGER, waiting["approval_id"], "approved")
+    assert failed["status"] == "failed"
+    assert failed["error"]["retryable"] is True
+    assert count_updates(workflow) == 0
+    monkeypatch.setitem(workflow.tools.handlers, "update_leave", original)
+    retried = workflow.resume(MANAGER, waiting["approval_id"], "approved")
+    assert retried["status"] == "done"
+    assert retried["approval_id"] == waiting["approval_id"]
+    assert count_updates(workflow) == 1
+    assert workflow.repository.balances("emp_012", 2026)["annual_days"] == "4"
+
+
+def test_approval_audit_records_request_wait_decision_and_denial(workflow):
+    waiting = submit(workflow)
+    denied = workflow.resume(HR, waiting["approval_id"], "approved")
+    assert denied["status"] == "failed"
+    workflow.resume(MANAGER, waiting["approval_id"], "rejected")
+    records = [
+        json.loads(line) for line in (workflow.data_dir / "traces/audit.jsonl").read_text(encoding="utf-8").splitlines()
+    ]
+    actions = {row["tool"] for row in records}
+    assert {
+        "request_approval",
+        "interrupt_checkpoint",
+        "decide_approval",
+        "resume_revalidate",
+    } <= actions
+    assert any(row["decision"] == "deny" and row["reason"] == "policy_denied" for row in records)
+
+
 def test_provider_error_is_reported_without_secret_details(workflow):
     class BrokenModel:
         def generate(self, *args, **kwargs):
@@ -159,10 +342,38 @@ def test_provider_error_is_reported_without_secret_details(workflow):
 
 
 def test_missing_weekday_schedule_needs_information_not_rejection(workflow):
-    result = workflow.review(STAFF, "Em xin nghỉ phép năm ngày 16/11/2026.", SUBMITTED, request_approval=False)
+    result = workflow.review(STAFF, "Em xin nghỉ phép năm ngày 16/11/2026.", SUBMITTED, request_approval=True)
     assert result["status"] == "done"
     assert result["output"]["recommendation"] == "needs_info"
     assert result["output"]["missing_info"] == ["shift_schedule"]
     assert result["output"]["requested_days"] is None
     assert result["approval_id"] is None
     assert count_updates(workflow) == 0
+
+
+def test_attendance_missing_data_is_explicit_and_never_inferred_absence(workflow):
+    result = workflow.attendance(HR, "q1", "2026-11-16", "2026-11-16")
+    assert result["error"] is None
+    assert result["output"]["incomplete_sources"] == ["shift_schedule:2026-11-16"]
+    assert result["output"]["anomalies"] == []
+    # Within known schedules, a missing punch *record* is not the same thing as
+    # an existing punch with null check_out; mark missing source, not misconduct.
+    known = workflow.attendance(HR, "q1", "2026-11-09", "2026-11-09")
+    assert "attendance:emp_012-2026-11-09-day" in known["output"]["incomplete_sources"]
+
+
+def test_attendance_normalizes_naive_and_utc_timestamps_to_ho_chi_minh(workflow):
+    with workflow.repository.connect() as db:
+        row = db.execute("SELECT payload, work_date, branch FROM attendance WHERE attendance_id='att-003'").fetchone()
+        payload = json.loads(row[0])
+        work_date, branch = row[1], row[2]
+        payload["check_in"] = payload["check_in"].replace("+07:00", "")
+        db.execute(
+            "UPDATE attendance SET payload=? WHERE attendance_id='att-003'",
+            (json.dumps(payload),),
+        )
+        db.commit()
+    result = workflow.attendance(HR, branch, work_date, work_date)
+    assert result["error"] is None
+    att003 = [a for a in result["output"]["anomalies"] if a["attendance_id"] == "att-003"]
+    assert len(att003) == 1 and att003[0]["type"] == "late"

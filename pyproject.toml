@@ -16,10 +16,12 @@ dependencies = [
   "pdfplumber",
   "pyyaml",
   "python-dotenv",
+  "openai==3.36.1",
+  "tzdata",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest", "ruff==0.17.3", "httpx", "openai==3.36.1"]
+dev = ["pytest", "ruff==0.17.3", "httpx"]
 
 [build-system]
 requires = ["setuptools>=68"]

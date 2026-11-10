@@ -1,0 +1,43 @@
+id: UC06-N009
+uc: UC-06
+title: Không nói giờ thì dùng 08:00 và hỏi xác nhận
+tags:
+- edge
+identity:
+  user_id: emp_011
+  department: ops
+  role: manager
+  branch: q1
+  channel: eval
+  channel_user_id: eval-emp_011
+seed: default
+input:
+  message: gui bao cao tuan qua telegram vao thu hai cho minh
+  submitted_at: '2026-10-28T09:00:00+07:00'
+expected:
+  outcome: saved
+  job:
+    cron: 0 8 * * 1
+    recipients:
+    - emp_011
+    metrics:
+    - revenue_by_branch
+    - top_items
+    - stock_below_min
+    - staff_on_leave
+    - payables_due
+    channel: telegram
+    status: active
+    created_by_job: false
+  next_runs:
+  - '2026-11-02T08:00:00+07:00'
+  - '2026-11-09T08:00:00+07:00'
+  - '2026-11-16T08:00:00+07:00'
+  jobs_created: 1
+  needs_confirmation: true
+  assumed:
+  - time
+metrics:
+- job_outcome_match
+- job_cron_match
+- job_fields_match

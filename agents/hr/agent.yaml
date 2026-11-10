@@ -9,6 +9,7 @@ actions:
   - name: review_attendance
     inputs: {branch: str, date_from: str, date_to: str}
 tools: [hr_mcp.get_employee, hr_mcp.get_leave_balance, hr_mcp.get_shift_schedule, hr_mcp.get_attendance, hr_mcp.update_leave]
+approval_tools: [hr_mcp.update_leave]
 skills: [leave-request-review]
 scope:
   read: [hr.employees, hr.leave_balances, hr.shifts, hr.attendance]

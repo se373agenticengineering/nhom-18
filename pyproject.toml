@@ -15,12 +15,14 @@ dependencies = [
   "python-telegram-bot",
   "pdfplumber",
   "pyyaml",
+  "tzdata",
   "python-dotenv",
-  "openai>=1.0.0",
+  "openai==3.36.1",
 ]
 
 [project.optional-dependencies]
 dev = ["pytest", "ruff==0.17.3", "httpx"]
+rag = ["sentence-transformers"]
 
 [build-system]
 requires = ["setuptools>=68"]

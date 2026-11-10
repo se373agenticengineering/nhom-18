@@ -231,9 +231,7 @@ class HRWorkflow:
             )
         }
 
-    def review(
-        self, identity, message, submitted_at, run_id=None, request_approval=False
-    ):
+    def review(self, identity, message, submitted_at, run_id=None, request_approval=False):
         run_id = run_id or "run_" + uuid4().hex
         identity = _identity(identity)
         with self._lock:

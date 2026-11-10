@@ -57,12 +57,7 @@ def create_app(data_dir=None, fixture_dir=None, demo=True, workflow_factory=None
         raise ValueError("Production authentication adapter is not configured.")
     fixture_dir = Path(fixture_dir or ROOT / "data/hr")
     data_dir = Path(data_dir or ROOT / "var/uc03")
-    employees = {
-        e["employee_id"]: e
-        for e in json.loads(
-            (fixture_dir / "employees.json").read_text(encoding="utf-8")
-        )
-    }
+    employees = {e["employee_id"]: e for e in json.loads((fixture_dir / "employees.json").read_text(encoding="utf-8"))}
 
     @asynccontextmanager
     async def lifespan(application):
@@ -100,10 +95,7 @@ def create_app(data_dir=None, fixture_dir=None, demo=True, workflow_factory=None
                 parsed = urlsplit(origin)
             except ValueError:
                 return Response("Origin không hợp lệ.", status_code=403)
-            if (
-                parsed.scheme != request.url.scheme
-                or parsed.netloc != request.url.netloc
-            ):
+            if parsed.scheme != request.url.scheme or parsed.netloc != request.url.netloc:
                 return Response("Origin không hợp lệ.", status_code=403)
         return await call_next(request)
 
@@ -113,18 +105,14 @@ def create_app(data_dir=None, fixture_dir=None, demo=True, workflow_factory=None
             raise HTTPException(401, "Hãy đăng nhập bằng mã demo.")
         if request.method not in {"GET", "HEAD", "OPTIONS"}:
             supplied = request.headers.get("x-csrf-token", "")
-            if not supplied or not secrets.compare_digest(
-                current["csrf_token"], supplied
-            ):
+            if not supplied or not secrets.compare_digest(current["csrf_token"], supplied):
                 raise HTTPException(403, "CSRF token không hợp lệ.")
         return current
 
     def result(value):
         if isinstance(value, dict) and value.get("error"):
             error = value["error"]
-            code = (
-                error.get("code", "internal") if isinstance(error, dict) else "internal"
-            )
+            code = error.get("code", "internal") if isinstance(error, dict) else "internal"
             status = {
                 "policy_denied": 403,
                 "not_found": 404,
@@ -169,9 +157,7 @@ def create_app(data_dir=None, fixture_dir=None, demo=True, workflow_factory=None
         return {**current, "mode": "offline_rule_engine_demo"}
 
     @application.post("/api/logout")
-    def logout(
-        request: Request, response: Response, current: Annotated[dict, Depends(session)]
-    ):
+    def logout(request: Request, response: Response, current: Annotated[dict, Depends(session)]):
         application.state.sessions.pop(request.cookies.get(COOKIE), None)
         response.delete_cookie(COOKIE, path="/")
         return {"logged_out": True}

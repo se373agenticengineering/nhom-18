@@ -35,9 +35,7 @@ class HRTools:
             self.repository.verify_identity(identity)
             if name not in self.handlers:
                 raise HRFailure("policy_denied", "Tool is outside the HR allowlist")
-            for attempt in range(
-                (self.max_retries if name != "update_leave" else 0) + 1
-            ):
+            for attempt in range((self.max_retries if name != "update_leave" else 0) + 1):
                 try:
                     if name == "update_leave":
                         # SQLite's bounded transaction runs synchronously: a timed-out
@@ -63,13 +61,9 @@ class HRTools:
                         "locked" in str(exc).lower(),
                     )
                 except (TypeError, ValueError, ValidationError):
-                    failure = HRFailure(
-                        "validation_failed", "Invalid HR tool arguments"
-                    )
+                    failure = HRFailure("validation_failed", "Invalid HR tool arguments")
                 except Exception:  # noqa: BLE001 - external tool boundary returns a safe error
-                    failure = HRFailure(
-                        "tool_error", "HR service failed; no data was inferred"
-                    )
+                    failure = HRFailure("tool_error", "HR service failed; no data was inferred")
                 if failure is not None:
                     self._record(
                         run_id,
@@ -80,20 +74,14 @@ class HRTools:
                         "deny" if failure.info.code == "policy_denied" else "error",
                     )
                     recorded_failure = True
-                if (
-                    failure is None
-                    or not failure.info.retryable
-                    or attempt == self.max_retries
-                ):
+                if failure is None or not failure.info.retryable or attempt == self.max_retries:
                     break
         except HRFailure as exc:
             failure = exc
         except (ValidationError, TypeError, ValueError):
             failure = HRFailure("policy_denied", "Invalid identity")
         except Exception:  # noqa: BLE001 - identity lookup is also an external boundary
-            failure = HRFailure(
-                "tool_error", "HR service unavailable; no data was inferred"
-            )
+            failure = HRFailure("tool_error", "HR service unavailable; no data was inferred")
         failure = failure or HRFailure("internal", "Unexpected HR tool failure")
         result = {"error": failure.info.model_dump()}
         if not recorded_failure:
@@ -109,9 +97,7 @@ class HRTools:
 
     def _record(self, run_id, name, identity, inputs, result, decision):
         if self.trace:
-            self.trace.event(
-                run_id, "tool", name, identity, input=inputs, output=result
-            )
+            self.trace.event(run_id, "tool", name, identity, input=inputs, output=result)
             self.trace.audit(
                 run_id,
                 identity,
@@ -126,25 +112,17 @@ class HRTools:
 
     def get_leave_balance(self, identity, employee_id, year):
         self.repository.authorize_employee(identity, employee_id)
-        if (
-            isinstance(year, bool)
-            or not isinstance(year, int)
-            or not 1900 <= year <= 2200
-        ):
+        if isinstance(year, bool) or not isinstance(year, int) or not 1900 <= year <= 2200:
             raise HRFailure("validation_failed", "Invalid balance year")
         return self.repository.balances(employee_id, year)
 
-    def get_shift_schedule(
-        self, identity, branch, date_from, date_to, employee_id=None
-    ):
+    def get_shift_schedule(self, identity, branch, date_from, date_to, employee_id=None):
         who = self.repository.authorize_branch(identity, branch)
         if employee_id:
             self.repository.authorize_employee(identity, employee_id)
         if who["role"] == "staff":
             employee_id = who["user_id"]
-        return {
-            "shifts": self.repository.shifts(branch, date_from, date_to, employee_id)
-        }
+        return {"shifts": self.repository.shifts(branch, date_from, date_to, employee_id)}
 
     def get_attendance(self, identity, branch, date_from, date_to, employee_id=None):
         who = self.repository.authorize_branch(identity, branch)

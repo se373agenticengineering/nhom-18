@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import sqlite3
 import warnings
@@ -40,6 +41,41 @@ def populate(conn, data, tables):
     if conn.execute("PRAGMA foreign_key_check").fetchall():
         raise ValueError("Invalid fixture references")
     conn.commit()
+
+
+def procurement_lines(raw, *, kind, skus):
+    """Validate embedded procurement JSON before any business-rule arithmetic."""
+    try:
+        lines = json.loads(raw)
+    except (json.JSONDecodeError, TypeError) as exc:
+        raise ValueError(f"{kind}: items_json must be valid JSON") from exc
+    if not isinstance(lines, list) or not lines:
+        raise ValueError(f"{kind}: items_json must be a nonempty list")
+    required = {"sku", "qty", "price"} if kind == "purchase_order" else {"sku", "qty"}
+    allowed = required | ({"name", "amount"} if kind == "purchase_order" else {"status"})
+    seen = set()
+    for line in lines:
+        if not isinstance(line, dict) or not required <= line.keys() or not line.keys() <= allowed:
+            raise ValueError(f"{kind}: invalid or missing line fields")
+        sku = line["sku"]
+        if not isinstance(sku, str) or sku not in skus or sku in seen:
+            raise ValueError(f"{kind}: unknown or duplicate line SKU")
+        seen.add(sku)
+        numeric_fields = {"qty", "price", "amount"} & line.keys()
+        for field in numeric_fields:
+            value = line[field]
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or (isinstance(value, float) and not math.isfinite(value))
+                or (value <= 0 if field == "qty" else value < 0)
+            ):
+                raise ValueError(f"{kind}: invalid finite numeric {field}")
+        if "amount" in line and line["amount"] != line["qty"] * line["price"]:
+            raise ValueError(f"{kind}: line amount mismatch")
+        if any(not isinstance(line[field], str) for field in {"name", "status"} & line.keys()):
+            raise ValueError(f"{kind}: descriptive line fields must be strings")
+    return lines
 
 
 def load_data(source):
@@ -111,12 +147,12 @@ def load_data(source):
     orders = {r["po_no"]: r for r in data["purchase_orders"]}
     received = {}
     skus = {r["sku"] for r in data["items"]}
+    order_lines = {}
     for order in orders.values():
-        lines = json.loads(order["items_json"])
+        lines = procurement_lines(order["items_json"], kind="purchase_order", skus=skus)
+        order_lines[order["po_no"]] = lines
         if not lines or sum(r["qty"] * r["price"] for r in lines) != order["total_amount"]:
             raise ValueError("Purchase order total mismatch")
-        if any(r["sku"] not in skus or r["qty"] <= 0 or r["price"] < 0 for r in lines):
-            raise ValueError("Invalid PO line")
     for receipt in data["receipts"]:
         order = orders.get(receipt["po_no"])
         if not order or receipt["receipt_date"] < order["order_date"] or receipt["branch"] != order["branch"]:
@@ -124,15 +160,11 @@ def load_data(source):
         recipient = employees.get(receipt["received_by"])
         if not recipient or recipient["branch"] not in (receipt["branch"], "kho_go_vap"):
             raise ValueError("Recipient must belong to receiving branch or warehouse")
-        lines = json.loads(receipt["items_json"])
-        if not lines:
-            raise ValueError("Receipt needs lines")
+        lines = procurement_lines(receipt["items_json"], kind="receipt", skus=skus)
         for line in lines:
             key = (receipt["po_no"], line["sku"])
-            if line["qty"] <= 0:
-                raise ValueError("Invalid received quantity")
             received[key] = received.get(key, 0) + line["qty"]
-    ordered = {(r["po_no"], line["sku"]): line["qty"] for r in orders.values() for line in json.loads(r["items_json"])}
+    ordered = {(r["po_no"], line["sku"]): line["qty"] for r in orders.values() for line in order_lines[r["po_no"]]}
     if any(k not in ordered or q > ordered[k] for k, q in received.items()):
         raise ValueError("Receipt exceeds order or contains unordered item")
     for order in orders.values():

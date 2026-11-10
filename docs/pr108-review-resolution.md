@@ -29,3 +29,9 @@ Source schema v2 replaces old catalog IDs. README has the complete migration map
 including retired SKUs without equivalents and supplier replacements that are NOT
 identity aliases. #118 must update/reindex KB content and rerun metadata consistency
 checks before #21/#19 can be accepted. This PR does not claim #19 completion.
+
+Nested procurement follow-up: validate PO/receipt items_json object shape, required
+and optional documented fields, finite numeric values, SKU references and duplicate
+lines before arithmetic. Parameter regressions reject missing fields, null/object
+payloads, nonobject lines, malformed JSON, string/bool/nonfinite quantities,
+unknown SKUs and invalid price while preserving all existing database bytes.

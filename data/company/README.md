@@ -119,3 +119,12 @@ Detailed HR cases and eval belong to [#36](https://github.com/se373agenticengine
 and [#40](https://github.com/se373agenticengineering/nhom-18/issues/40).
 Further UC-04 fixtures remain tracked by [#16](https://github.com/se373agenticengineering/nhom-18/issues/16)
 (shared seed scope); see the finance owners before modifying their workflow data.
+
+Embedded procurement `items_json` is a nonempty list of objects. PO lines require
+`sku`, positive finite numeric `qty`, and finite nonnegative numeric `price`;
+optional fields are string `name` and numeric `amount` equal to qty * price.
+Receipt lines require `sku` and positive finite numeric `qty`, with optional string
+`status`. Other keys are rejected. Boolean/string quantities, NaN/infinity,
+unknown SKUs, duplicate SKUs within a document and malformed structures fail with
+`ValueError` before any output is staged. These constraints preserve the richer
+#106 line descriptions without accepting arbitrary nested schema changes.

@@ -174,3 +174,57 @@ def test_vietnamese_fixture_text_is_preserved():
         assert "\u00c3" not in text, path.name
     employees = json.loads((source / "employees.json").read_text(encoding="utf-8"))
     assert employees[0]["name"] == "Nh\u00e2n v\u1eadt An M\u1ed9c"
+
+
+@pytest.mark.parametrize("table", ["purchase_orders", "receipts"])
+@pytest.mark.parametrize(
+    "broken",
+    [
+        "missing_field",
+        "null",
+        "wrong_type",
+        "non_object",
+        "invalid_json",
+        "string_quantity",
+        "boolean_quantity",
+        "nan_quantity",
+        "infinite_quantity",
+        "unknown_sku",
+        "negative_price",
+    ],
+)
+def test_invalid_embedded_procurement_preserves_databases(tmp_path, table, broken):
+    source = tmp_path / "source"
+    shutil.copytree(ROOT / "data/company", source)
+    output = tmp_path / "db"
+    seed(source, output)
+    before = {name: (output / name).read_bytes() for name in DATABASES}
+    path = source / f"{table}.json"
+    rows = json.loads(path.read_text(encoding="utf-8"))
+    lines = json.loads(rows[0]["items_json"])
+    if broken == "missing_field":
+        del lines[0]["price" if table == "purchase_orders" else "qty"]
+    elif broken == "null":
+        lines = None
+    elif broken == "wrong_type":
+        lines = {"sku": "coffee_beans_robusta", "qty": 1}
+    elif broken == "non_object":
+        lines = [42]
+    elif broken == "string_quantity":
+        lines[0]["qty"] = "100"
+    elif broken == "boolean_quantity":
+        lines[0]["qty"] = True
+    elif broken == "nan_quantity":
+        lines[0]["qty"] = float("nan")
+    elif broken == "infinite_quantity":
+        lines[0]["qty"] = float("inf")
+    elif broken == "unknown_sku":
+        lines[0]["sku"] = "missing"
+    elif broken == "negative_price":
+        # Receipts do not accept a price field; PO prices cannot be negative.
+        lines[0]["price"] = -1
+    rows[0]["items_json"] = "{" if broken == "invalid_json" else json.dumps(lines)
+    path.write_text(json.dumps(rows), encoding="utf-8")
+    with pytest.raises(ValueError):
+        seed(source, output)
+    assert before == {name: (output / name).read_bytes() for name in DATABASES}

@@ -173,7 +173,7 @@ def summarize(result: dict) -> dict[str, float | None]:
         answerable = [r for r in gen if not r["should_abstain"]]
         must_abstain = [r for r in gen if r["should_abstain"]]
         answered = [r for r in gen if not r["abstained"]]
-        s["faithfulness"] = statistics.mean(r["content_ok"] for r in answerable)
+        s["answer_match"] = statistics.mean(r["content_ok"] for r in answerable)
         s["citation_existence"] = statistics.mean(r["citations_ok"] for r in answered) if answered else None
         s["abstention"] = statistics.mean(r["abstained"] for r in must_abstain)
         s["false_abstain"] = statistics.mean(r["abstained"] for r in answerable)
@@ -189,8 +189,7 @@ def to_markdown(summaries: dict[str, dict], n_cases: int, with_llm: bool) -> str
     ]
     if with_llm:
         cols += [
-            ("faithfulness", "Faithfulness"),
-            ("citation_existence", "Citation existence"),
+            ("answer_match", "Đúng đáp án mẫu"),
             ("abstention", "Abstention"),
             ("false_abstain", "Từ chối nhầm"),
         ]

@@ -1,6 +1,6 @@
 # UC-02 — Eval: so sánh cấu hình RAG
 
-Golden set 30 câu (`evals/cases/UC-02/`), embedding `BAAI/bge-m3` chạy CPU, LLM theo `.env`. Các cột truy xuất đo lại ngày 10/11/2026 sau khi đồng bộ mã hàng và nhà cung cấp của kho với `data/company/`; các cột cần LLM (Faithfulness, Citation existence, Abstention, Từ chối nhầm) giữ số đo ngày 05/11/2026, trước lần đồng bộ, vì thay đổi chỉ chạm 2/30 câu (UC02-010, UC02-014).
+Bảng dưới chép từ đầu ra `--out` của `evals/uc02_compare.py`. Golden set 30 câu (`evals/cases/UC-02/`), embedding `BAAI/bge-m3` chạy CPU, LLM theo `.env`. Các cột truy xuất đo lại ngày 10/11/2026 sau khi đồng bộ mã hàng và nhà cung cấp của kho với `data/company/`; các cột cần LLM (Đúng đáp án mẫu, Abstention, Từ chối nhầm) giữ số đo ngày 05/11/2026, trước lần đồng bộ, vì thay đổi chỉ chạm 2/30 câu (UC02-010, UC02-014).
 
 ```bash
 python -m opsagent.rag.ingest
@@ -20,21 +20,21 @@ python -m evals.uc02_compare --trace-samples C
 
 ## Kết quả
 
-| Cấu hình | Recall@5 | Recall@20 | Precision@5 | MRR | Faithfulness | Citation existence | Abstention | Từ chối nhầm | Latency p50 (s) |
-|---|---|---|---|---|---|---|---|---|---|
-| A | 0.870 | 0.913 | 0.183 | 0.758 | 0.870 | 1.000 | 1.000 | 0.130 | 0.15 |
-| B | 0.913 | 1.000 | 0.191 | 0.836 | 0.913 | 1.000 | 1.000 | 0.087 | 0.16 |
-| **C** | **1.000** | 1.000 | 0.209 | 0.933 | **1.000** | 1.000 | 1.000 | **0.000** | **0.17** |
-| D | 1.000 | 1.000 | 0.209 | 0.935 | 1.000 | 1.000 | 1.000 | 0.000 | 4.90 |
+| Cấu hình | Recall@5 | Recall@20 | Precision@5 | MRR | Đúng đáp án mẫu | Abstention | Từ chối nhầm | Latency p50 (s) |
+|---|---|---|---|---|---|---|---|---|
+| A | 0.870 | 0.913 | 0.183 | 0.758 | 0.870 | 1.000 | 0.130 | 0.15 |
+| B | 0.913 | 1.000 | 0.191 | 0.836 | 0.913 | 1.000 | 0.087 | 0.16 |
+| **C** | **1.000** | 1.000 | 0.209 | 0.933 | **1.000** | 1.000 | **0.000** | **0.17** |
+| D | 1.000 | 1.000 | 0.209 | 0.935 | 1.000 | 1.000 | 0.000 | 4.90 |
 
 Cách tính:
 - Recall@k, Precision@5, MRR tính trên 23 câu có chunk đáp án; Recall@k là tỉ lệ chunk đáp án nằm trong top-k (câu ghép 2 tài liệu cần cả 2). Precision@5 thấp là tự nhiên vì phần lớn câu chỉ có 1 chunk đáp án trong 5.
-- Faithfulness: tỉ lệ câu trả lời được (không từ chối), có đủ chuỗi `answer_contains` và không có chuỗi `answer_not_contains` của case. Đây là thước đo theo đáp án mẫu, không phải LLM chấm.
-- Citation existence: tỉ lệ câu trả lời mà mọi trích dẫn đều trỏ tới chunk có trong context. Validator (`rag/citations.py`) chặn trước khi trả nên luôn là 1.
+- Đúng đáp án mẫu: tỉ lệ câu trả lời được mà hệ thống trả lời (không từ chối), có đủ chuỗi `answer_contains` và không có chuỗi `answer_not_contains` của case. Đây là so với đáp án mẫu, không phải đo faithfulness bằng LLM chấm. Trên bộ này không có câu nào trả lời sai nội dung, nên cột này bằng 1 − Từ chối nhầm.
+- Citation existence không đưa vào bảng: validator (`rag/citations.py`) chặn mọi câu trả lời có trích dẫn không nằm trong context trước khi trả, nên ở cả 4 cấu hình đều là 1.
 - Abstention: tỉ lệ từ chối đúng trên 7 câu phải từ chối (5 câu ngoài kho, 2 câu hỏi tài liệu mật bằng tài khoản nhân viên). Từ chối nhầm: tỉ lệ từ chối trên câu trả lời được.
 - Latency: thời gian `search` k = 20, chưa tính LLM.
 
-**Chọn cấu hình C làm mặc định** (`RERANKER_MODEL=none`). C đạt Recall@5 = 1,0 (yêu cầu ≥ 0,8) và cùng chất lượng câu trả lời với D, nhanh hơn khoảng 30 lần. Rerank chỉ tăng MRR 0,933 → 0,935, không đổi Recall@5 hay Faithfulness trên bộ này, trong khi 4,9 s/câu trên CPU sát timeout 10 s của tool. D vẫn bật được bằng `RERANKER_MODEL=BAAI/bge-reranker-v2-m3` khi chạy trên máy có GPU.
+**Chọn cấu hình C làm mặc định** (`RERANKER_MODEL=none`). C đạt Recall@5 = 1,0 (yêu cầu ≥ 0,8) và cùng chất lượng câu trả lời với D, nhanh hơn khoảng 30 lần. Rerank chỉ tăng MRR 0,933 → 0,935, không đổi Recall@5 hay tỉ lệ đúng đáp án mẫu trên bộ này, trong khi 4,9 s/câu trên CPU sát timeout 10 s của tool. D vẫn bật được bằng `RERANKER_MODEL=BAAI/bge-reranker-v2-m3` khi chạy trên máy có GPU.
 
 ## Phân tích ca thất bại
 

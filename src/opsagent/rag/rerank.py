@@ -35,5 +35,6 @@ class NoRerank:
 
 
 def get_reranker(name: str | None = None) -> Reranker:
+    # Pipeline mặc định không rerank (cấu hình C, docs/uc/UC-02-eval.md); DEFAULT_RERANKER chỉ dùng khi bật rerank.
     name = name or os.getenv("RERANKER_MODEL") or "none"
     return NoRerank() if name == "none" else CrossEncoderReranker(name)

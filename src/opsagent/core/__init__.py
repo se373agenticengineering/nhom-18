@@ -42,6 +42,13 @@ from opsagent.core.structured import (
     extract_json_str,
     generate_structured,
 )
+from opsagent.core.tools import (
+    RetryableToolError,
+    Tool,
+    ToolRegistry,
+    default_registry,
+    tool,
+)
 
 # Alias cho tính tương thích ngược
 LLMUsage = Usage
@@ -67,21 +74,26 @@ __all__ = [
     "OpsRequest",
     "OpsState",
     "Role",
+    "RetryableToolError",
     "ScheduledJob",
     "StructuredResult",
     "Subtask",
     "SubtaskResult",
     "SubtaskStatus",
+    "Tool",
     "ToolCall",
+    "ToolRegistry",
     "ToolResult",
     "ToolStatus",
     "UrgencyLevel",
     "Usage",
     "build_cached_prompt",
     "calculate_cost",
+    "default_registry",
     "extract_json_str",
     "generate_structured",
     "get_llm",
     "merge_dict",
     "now_vn",
+    "tool",
 ]

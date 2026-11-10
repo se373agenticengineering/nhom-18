@@ -37,7 +37,7 @@ Kiểm tra `ruff check .`, `ruff format --check .` và kiểm cấu trúc skill 
 | #38 | LangGraph thật với SQLite checkpointer, interrupt/resume, đúng quản lý, từ chối/hết hạn, restart, chống cập nhật lặp và xử lý ghi lỗi tạm thời | Đã kiểm chứng |
 | #39 | Báo cáo ba loại: quên chấm ra, đi trễ, làm thêm vượt ngưỡng; 12 nhãn trên 9 bản ghi, 11 bản ghi kiểm soát | Đạt chỉ tiêu trên fixture |
 | #40 | 30 eval, báo cáo từng case, phân tích lỗi và 11 trace mẫu thực tế | Đã kiểm chứng |
-| #34 | Tiêu chí kỹ thuật nêu trên đạt trong chế độ offline | Chờ review code/phụ thuộc, video và so sánh UC03-022; #35 đã approved |
+| #34 | Tiêu chí kỹ thuật nêu trên đạt trong chế độ offline | Chờ review code/phụ thuộc, video nghiệm thu đầy đủ và so sánh UC03-022; #35 đã approved |
 
 Các trạng thái trên là đối chiếu đầu ra trong workspace, không phải tuyên bố đã đóng issue GitHub, merge PR hoặc nộp video.
 
@@ -83,5 +83,9 @@ Không sửa nhãn vàng để làm cho các case lỗi thành pass. Report cu�
 - Live LLM chưa được đánh giá; không có số liệu token hay so sánh chất lượng/hiệu suất giữa có skill và không skill. Không tuyên bố skill làm giảm chi phí hoặc tốt hơn model ở đây.
 - Bộ dữ liệu chỉ có 18 đơn và 20 bản ghi công. Ngưỡng và lịch đều là giả lập có phiên bản, không phải quy chế lao động thực tế.
 - Timeout registry áp dụng cho tool đọc bằng worker có giới hạn. Tool ghi chạy đồng bộ trong transaction SQLite với timeout khóa DB, tránh báo timeout rồi để background thread vẫn ghi sau đó; không retry write tự động trong registry.
-- Chủ UC-04 `huynhhoangtuvan-ops` đã APPROVED đặc tả tại PR #109. Code và các phụ thuộc của PR #116 vẫn cần review/approval trước merge; chưa có video và chưa có phép so sánh UC03-022 cùng model có/không skill.
+- Chủ UC-04 `huynhhoangtuvan-ops` đã APPROVED đặc tả tại PR #109. Code và các phụ thuộc của PR #116 vẫn cần review/approval trước merge; đã có smoke video cục bộ nhưng chưa có video thuyết trình đầy đủ và chưa có phép so sánh UC03-022 cùng model có/không skill.
 - Trace mẫu tại [traces/samples/UC-03](../../traces/samples/UC-03/README.md) là bằng chứng chạy thực tế được chọn; report đầy đủ mỗi lần chạy nằm trong `evals/results/` và không commit runtime DB/session.
+
+## Smoke recording web bổ sung
+
+Ngày 10/11/2026 chạy `scripts/record_uc03_demo.py` bằng Edge headless trên runtime tạm. Bằng chứng cục bộ ở `var/demo/uc03-20261110-final/`: WebM, bốn screenshot và manifest. Luồng UI thật gồm hai đơn chờ duyệt, quản lý duyệt/từ chối, HR xem 12 cảnh báo; DB xác nhận chỉ ghi một lần, JavaScript page errors = 0. Không dùng API để giả lập click UI. Video không lời bình, không quay restart và không được coi là video nghiệm thu hoàn chỉnh. Xem [hướng dẫn ghi lại](../uc03-demo.md).

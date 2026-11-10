@@ -57,3 +57,6 @@ Phần kỹ thuật #36/#37/#90/#38/#39/#40 có bằng chứng offline; không t
 - [x] Tái tạo report và 11 trace mẫu, cập nhật spec theo APPROVED tại PR #109.
 - [ ] Người phụ trách review code và các phụ thuộc approve trước merge.
 - [ ] Video nghiệm thu và phép so sánh UC03-022 cùng model có/không skill; chưa có bằng chứng live LLM.
+
+- [x] Smoke video thực tế trên web: nhân viên gửi đơn, quản lý duyệt/từ chối, HR xem 12 cảnh báo; một HR write, không JS page error. Script tái lập và manifest, video ở runtime ignored.
+- [ ] Video nghiệm thu hoàn chỉnh có lời bình/restart theo rubric; smoke video chỉ là bằng chứng bổ sung.

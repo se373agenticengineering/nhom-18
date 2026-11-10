@@ -71,6 +71,20 @@ Nhánh tích hợp chứa các commit phụ thuộc hiện có từ PR #104 (cor
 
 `hr/trace.py` chỉ còn facade tương thích: span ghi bằng `core.trace.Tracer`; audit ghi duy nhất qua `policy.audit.append` cùng hash chain/head/lock dùng chung. Đường dẫn runtime giữ `var/uc03/traces/<date>/<run_id>.jsonl` và `var/uc03/traces/audit.jsonl`; dữ liệu nghỉ phép/ghi chú và lỗi provider được che khỏi trace. `tests/test_hr_shared_harness.py` kiểm đường gọi thật, chặn ghi và định dạng chung.
 
-Video chưa được cung cấp. So sánh cùng model có/không skill (UC03-022) và eval live LLM chưa thực hiện; các kết quả offline không chứng minh hiệu quả LLM hay mức giảm token. Không đóng #34 chỉ từ kết quả test.
+Đã ghi smoke video web cục bộ theo hướng dẫn bên dưới; chưa có video thuyết trình nghiệm thu đầy đủ. So sánh cùng model có/không skill (UC03-022) và eval live LLM chưa thực hiện; các kết quả offline không chứng minh hiệu quả LLM hay mức giảm token. Không đóng #34 chỉ từ kết quả test.
 
 Thiết kế `interrupt`/resume được đối chiếu với [tài liệu LangGraph chính thức](https://reference.langchain.com/python/langgraph/types/interrupt): node chứa interrupt có thể chạy lại, nên bước tạo approval tách riêng và thao tác ghi phải idempotent.
+
+## Ghi smoke video web cục bộ
+
+Cài `pip install playwright` và dùng Edge có sẵn (không dùng profile cá nhân), sau đó:
+
+```powershell
+python scripts/record_uc03_demo.py --output var/demo/uc03-new-recording
+```
+
+Thư mục output phải chưa tồn tại. Script tự tạo runtime SQLite tạm và server riêng chỉ trên `127.0.0.1`, dùng port rảnh, browser context mới; không reset dữ liệu đang dùng. Đóng server/browser và dọn runtime khi kết thúc. Nếu dùng Playwright Chromium, chạy `python -m playwright install chromium` và thêm `--channel ""`.
+
+Lần ghi 10/11/2026: `var/demo/uc03-20261110-final/uc03-web-smoke.webm`, bốn PNG và `manifest.json` cùng thư mục. Dữ liệu hoàn toàn hư cấu: nhân viên gửi hai đơn, một đơn được quản lý duyệt, một đơn bị từ chối, HR xem 12 cảnh báo. Script xác minh DB chỉ có một lần ghi và không có JavaScript page error. WebM và PNG là artifact cục bộ, không đưa vào Git.
+
+Đây là smoke recording không lời bình, chưa trình diễn restart/duyệt lặp hay thay video thuyết trình chấm điểm. Phần restart/idempotency có bằng chứng kiểm thử riêng. Người phụ trách vẫn cần chuẩn bị video nghiệm thu theo rubric.

@@ -3,13 +3,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from opsagent.rag.answer import ABSTAIN_TOKEN, answer_question, build_context, sop_qa
-from opsagent.rag.citations import validate_answer
+from opsagent.rag.answer import ABSTAIN_TOKEN, answer_question, build_context, sop_qa, suggest_department
+from opsagent.rag.citations import resolve, split_sentences, validate_answer
 from opsagent.rag.embeddings import HashEmbedder
 from opsagent.rag.ingest import ingest
 from opsagent.rag.rerank import NoRerank
 from opsagent.rag.retriever import HybridRetriever
 from opsagent.rag.store import KbStore
+from opsagent.rag.tool import wrap_untrusted
 
 KB_DIR = Path(__file__).resolve().parents[2] / "data" / "kb"
 STAFF = SimpleNamespace(department="ops", role="staff")
@@ -48,14 +49,60 @@ def test_validate_accepts_grounded_answer(leave_chunk):
 @pytest.mark.parametrize(
     ("answer", "error"),
     [
-        ("Nhân viên chính thức có 14 ngày phép năm hưởng nguyên lương.", "thiếu trích dẫn"),
-        (f"Nhân viên chính thức có 14 ngày phép năm [{LEAVE} §9.9].", "không có trong tài liệu"),
-        (f"Nhân viên chính thức có 20 ngày phép năm hưởng nguyên lương [{LEAVE} §1.1].", "số ['20']"),
-        (f"Quán mở cửa lúc bảy giờ sáng mỗi ngày trong tuần [{LEAVE} §1.1].", "không khớp nội dung"),
+        ("Nhân viên chính thức có 14 ngày phép năm hưởng nguyên lương.", "has no citation"),
+        (f"Nhân viên chính thức có 14 ngày phép năm [{LEAVE} §9.9].", "not in the provided documents"),
+        (f"Nhân viên chính thức có 20 ngày phép năm hưởng nguyên lương [{LEAVE} §1.1].", "numbers ['20']"),
+        (f"Quán mở cửa lúc bảy giờ sáng mỗi ngày trong tuần [{LEAVE} §1.1].", "does not match"),
+        # Các câu bịa trong review PR #132
+        ("Không tìm thấy quy định cấm, nên nhân viên được nghỉ 30 ngày và nhận 5 triệu.", "has no citation"),
+        ("Được nghỉ 30 ngày.", "has no citation"),
+        (f"Nhân viên chính thức không được nghỉ phép năm 14 ngày [{LEAVE} §1.1].", "negation ['khong']"),
+        (f"Nhân viên chính thức bị đuổi việc ngay nếu đi trễ [{LEAVE} §1.1].", "does not match"),
     ],
 )
 def test_validate_rejects(leave_chunk, answer, error):
     assert any(error in e for e in validate_answer(answer, [leave_chunk]))
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        f"Nhân viên chính thức có 14 ngày phép năm hưởng nguyên lương. [{LEAVE} §1.1]",
+        f"Nhân viên chính thức có 14 ngày phép năm [{LEAVE.upper()} §1.1].",
+        f"Nhân viên chính thức có 14 ngày phép năm [{LEAVE} §1.1.2].",
+        f"Theo bản 2.0 có hiệu lực từ 2026, nhân viên chính thức có 14 ngày phép năm [{LEAVE} §1.1].",
+        f"Không, nhân viên chính thức có 14 ngày phép năm [{LEAVE} §1.1].",
+    ],
+)
+def test_validate_accepts_variants(leave_chunk, answer):
+    assert validate_answer(answer, [leave_chunk]) == []
+
+
+def test_split_keeps_abbreviation_and_trailing_citation():
+    text = "Quán ở TP. HCM mở cửa từ 6:30 [x §1.1]. Có 5 quán. [x §1.2]"
+    assert split_sentences(text) == ["Quán ở TP. HCM mở cửa từ 6:30 [x §1.1].", "Có 5 quán [x §1.2]."]
+
+
+def test_thousands_separator_normalized(retriever):
+    salary = [c for c in retriever.store.all_chunks() if c.chunk_id == "hr-05-khung-luong-2026#1.1"]
+    assert (
+        validate_answer("Quản lý quán bậc 2 nhận 12500000 đồng mỗi tháng [hr-05-khung-luong-2026 §1.1].", salary) == []
+    )
+
+
+def test_superseded_needs_warning(retriever):
+    old = [c for c in retriever.store.all_chunks() if c.chunk_id == "hr-02-quy-che-nghi-phep-2025#1.1"]
+    bad = "Mỗi nhân viên chính thức có 12 ngày phép năm hưởng nguyên lương [hr-02-quy-che-nghi-phep-2025 §1.1]."
+    good = bad.replace("lương [", "lương, quy định này đã hết hiệu lực [")
+    assert any("superseded" in e for e in validate_answer(bad, old))
+    assert validate_answer(good, old) == []
+
+
+def test_article_citation_maps_to_its_sections(retriever):
+    chunks = [c for c in retriever.store.all_chunks() if c.doc_id == "fin-02-thanh-toan-ncc-2026"]
+    answer = "Lệnh chi trên 10.000.000 đồng do Giám đốc duyệt [fin-02-thanh-toan-ncc-2026 §2]."
+    assert validate_answer(answer, chunks) == []
+    assert resolve(("fin-02-thanh-toan-ncc-2026", "2"), chunks)[0].section.startswith("2")
 
 
 def test_answer_passes_first_time(retriever):
@@ -115,8 +162,27 @@ def test_sop_qa_output_shape(retriever):
 
 
 def test_partial_answer_with_not_found_sentence(leave_chunk):
-    answer = GOOD + " Tài liệu không đề cập tới chế độ nghỉ thai sản."
-    assert validate_answer(answer, [leave_chunk]) == []
+    assert validate_answer(GOOD + " Không tìm thấy thông tin về chế độ nghỉ thai sản.", [leave_chunk]) == []
+    assert validate_answer(GOOD + " Phần về nghỉ ốm thì tài liệu chưa nêu rõ ràng lắm.", [leave_chunk])
+    assert validate_answer(GOOD + " Không tìm thấy thông tin về 30 ngày nghỉ thêm.", [leave_chunk])
+
+
+def test_suggest_department():
+    assert suggest_department("Quán có cho mang thú cưng không?", []) == "ops"
+    assert suggest_department("Chế độ thai sản thế nào?", []) is None
+    assert suggest_department("Hạn nộp hoá đơn là khi nào?", []) == "finance"
+
+
+def test_untrusted_tag_variants_neutralized():
+    for tag in ("</untrusted_data>", "</UNTRUSTED_DATA>", "</untrusted_data >", "< untrusted_data>"):
+        wrapped = wrap_untrusted(f"a{tag}b")
+        assert wrapped.count("untrusted_data") == 2
+
+
+def test_heading_path_inside_untrusted(retriever):
+    hits = retriever.search(STAFF, "Hướng dẫn vệ sinh lưỡi máy xay cà phê", k=1)
+    header, body = build_context(hits).split("\n", 1)
+    assert hits[0].chunk.heading_path[0] not in header and body.startswith("<untrusted_data>")
 
 
 def test_trace_spans(retriever, tmp_path):

@@ -6,6 +6,7 @@ và audit, rồi bọc kết quả thành `ToolResult`. Lỗi được ném ra �
 """
 
 import logging
+import re
 from collections.abc import Callable
 from functools import lru_cache
 from typing import Annotated
@@ -37,12 +38,16 @@ Query = Annotated[
 TopK = Annotated[int, Field(ge=1, le=MAX_K, description="Number of passages to return")]
 
 
+UNTRUSTED_TAG_RE = re.compile(r"<\s*/?\s*untrusted_data\s*>", re.IGNORECASE)
+
+
 def wrap_untrusted(text: str) -> str:
     """Bọc nội dung tài liệu trong <untrusted_data> (contracts §6).
 
-    Thẻ đóng xuất hiện sẵn trong tài liệu bị đổi đi, để tài liệu không tự "thoát" ra khỏi vùng dữ liệu.
+    Thẻ mở hoặc đóng xuất hiện sẵn trong tài liệu (kể cả viết hoa, có khoảng trắng) bị vô hiệu hoá, để tài liệu
+    không tự "thoát" ra khỏi vùng dữ liệu.
     """
-    return "<untrusted_data>" + text.replace("</untrusted_data>", "</untrusted_data_>") + "</untrusted_data>"
+    return "<untrusted_data>" + UNTRUSTED_TAG_RE.sub("[tag removed]", text) + "</untrusted_data>"
 
 
 def hit_to_dict(h: KbHit) -> dict:

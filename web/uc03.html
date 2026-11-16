@@ -20,14 +20,16 @@
 </head>
 <body>
 <main>
-  <header><div><div class="small">CÀ PHÊ GỖ MỘC · UC-03</div><h1>Nhân sự</h1><div class="small">Đề xuất đơn nghỉ phép</div></div><div id="account">Chưa đăng nhập</div></header>
+  <header><div><div class="small">CÀ PHÊ GỖ MỘC · UC-03</div><h1>Nhân sự</h1><div class="small">Đơn nghỉ phép & rà soát chấm công</div></div><div id="account">Chưa đăng nhập</div></header>
   <div class="notice"><strong>Bản demo cục bộ · Dữ liệu hoàn toàn hư cấu.</strong><br>Đề xuất chạy bằng bộ quy tắc offline, không phải kết quả live LLM. Các mã đăng nhập dưới đây chỉ để diễn tập, không phải cơ chế xác thực production.</div>
   <section id="login-panel"><h2>Chọn vai trò diễn tập</h2><form id="login-form"><label for="code">Mã demo</label><select id="code"><option value="nhanvien-012">Nhân viên Quỳnh Mộc · còn 5 ngày phép</option><option value="nhanvien-014">Nhân viên Thảo Mộc · còn 1 ngày phép</option><option value="nhanvien-015">Nhân viên Uyên Mộc · hết phép</option><option value="quanly-q1">Quản lý quán Quận 1 · duyệt đơn</option><option value="nhansu">Quản lý nhân sự · rà soát công</option><option value="quanly-kho">Quản lý kho · thử phạm vi quyền khác</option><option value="giamdoc">Giám đốc · diễn tập quyền</option></select><button>Đăng nhập demo</button></form></section>
   <div id="status" role="status" aria-live="polite"></div>
   <div id="workspace" hidden>
     <div class="layout">
-      <section><h2>Gửi đơn nghỉ phép</h2><form id="leave-form"><label for="message">Nội dung yêu cầu</label><textarea id="message" required>Cho em nghỉ phép năm ngày 02/11/2026 để giải quyết việc riêng.</textarea><label for="submitted">Thời điểm gửi (giờ Việt Nam)</label><input type="datetime-local" id="submitted" value="2026-10-31T09:00" required><button>Xem đề xuất</button></form><pre id="leave-result" hidden></pre></section>
+      <section><h2>Gửi đơn nghỉ phép</h2><form id="leave-form"><label for="message">Nội dung yêu cầu</label><textarea id="message" required>Cho em nghỉ phép năm ngày 02/11/2026 để giải quyết việc riêng.</textarea><label for="submitted">Thời điểm gửi (giờ Việt Nam)</label><input type="datetime-local" id="submitted" value="2026-10-31T09:00" required><label><input type="checkbox" id="request-approval">Gửi quản lý duyệt sau khi có đề xuất</label><button>Xem đề xuất / gửi duyệt</button></form><pre id="leave-result" hidden></pre></section>
+      <section><h2>Đơn chờ quyết định</h2><p class="small">Chỉ người quản lý được chỉ định mới có quyền duyệt. Đề xuất và quyết định duyệt là hai bước riêng.</p><button id="refresh" type="button">Tải hàng đợi</button><div id="approvals">Chưa tải hàng đợi.</div></section>
     </div>
+    <section><h2>Rà soát chấm công</h2><p class="small">Quên chấm ra, trễ quá 10 phút, làm thêm quá 120 phút. Kết quả cần HR xác minh.</p><form id="attendance-form"><div class="layout"><div><label for="branch">Chi nhánh</label><select id="branch"><option value="q1">Quán Quận 1</option><option value="kho_go_vap">Kho Gò Vấp</option></select></div><div><label for="from">Từ ngày</label><input id="from" type="date" value="2026-11-02" required><label for="to">Đến ngày</label><input id="to" type="date" value="2026-11-09" required></div></div><button>Rà soát</button></form><div class="table-wrap"><table id="attendance-table" hidden><thead><tr><th>Nhân viên</th><th>Ngày làm</th><th>Bất thường</th><th>Ca / bằng chứng</th></tr></thead><tbody></tbody></table></div><pre id="attendance-result" hidden></pre></section>
     <button id="logout" class="secondary">Đăng xuất</button>
   </div>
 </main>
@@ -46,11 +48,33 @@ async function api(path, options={}) {
   return data;
 }
 function showJson(id, data) { $(id).hidden = false; $(id).textContent = JSON.stringify(data, null, 2); }
-function clearWorkspace() { for (const id of ['leave-result']) { $(id).textContent=''; $(id).hidden=true; } }
+function clearWorkspace() { for (const id of ['leave-result','attendance-result']) { $(id).textContent=''; $(id).hidden=true; } $('approvals').replaceChildren(); $('attendance-table').querySelector('tbody').replaceChildren(); $('attendance-table').hidden=true; }
 function signedIn(me) { clearWorkspace(); csrf = me.csrf_token; activeIdentity = me.identity; $('login-panel').hidden=true; $('workspace').hidden=false; $('account').textContent = `${me.name} · ${me.identity.user_id} · ${me.identity.role}`; }
 async function run(button, action) { button.disabled=true; status('Đang xử lý…'); try { await action(); } catch(error) { status(error.message); } finally { button.disabled=false; } }
 $('login-form').addEventListener('submit', event => { event.preventDefault(); run(event.submitter, async()=>{ signedIn(await api('/api/login',{method:'POST',body:JSON.stringify({code:$('code').value})})); status('Đã đăng nhập phiên demo.'); }); });
-$('leave-form').addEventListener('submit', event=>{ event.preventDefault(); run(event.submitter,async()=>{const data=await api('/api/leave',{method:'POST',body:JSON.stringify({message:$('message').value,submitted_at:$('submitted').value+':00+07:00'})}); showJson('leave-result',data); status(`Đã xử lý yêu cầu · Mã chạy: ${data.run_id || 'xem kết quả'}`);}); });
+$('leave-form').addEventListener('submit', event=>{ event.preventDefault(); run(event.submitter,async()=>{const data=await api('/api/leave',{method:'POST',body:JSON.stringify({message:$('message').value,submitted_at:$('submitted').value+':00+07:00',request_approval:$('request-approval').checked})}); showJson('leave-result',data); status(`Đã xử lý yêu cầu · Mã chạy: ${data.run_id || 'xem kết quả'}`);}); });
+async function loadApprovals() {
+  const response = await api('/api/approvals'); const items = Array.isArray(response) ? response : (response.approvals || []);
+  $('approvals').replaceChildren();
+  if (!items.length) { $('approvals').textContent='Không có đơn trong phạm vi được phép xem.'; return; }
+  for (const item of items) {
+    const row=document.createElement('div'); row.className='approval';
+    const title=document.createElement('strong'); title.textContent=item.title || item.approval_id; row.append(title);
+    const detail=document.createElement('pre'); detail.textContent=JSON.stringify(item,null,2); row.append(detail);
+    if (item.status==='pending_approval' && item.approver_user_id===activeIdentity?.user_id) for (const [decision,label] of [['approved','Duyệt'],['rejected','Từ chối']]) {
+      const button=document.createElement('button'); button.textContent=label; if(decision==='rejected') button.className='secondary';
+      button.onclick=()=>run(button,async()=>{const result=await api('/api/approvals/'+encodeURIComponent(item.approval_id)+'/decision',{method:'POST',body:JSON.stringify({decision,note:'Quyết định trong demo web'})}); showJson('leave-result',result); status('Đã ghi nhận quyết định; xem kết quả cập nhật HR.'); await loadApprovals();}); row.append(button);
+    }
+    $('approvals').append(row);
+  }
+}
+$('refresh').onclick=()=>run($('refresh'),async()=>{await loadApprovals();status('Đã tải hàng đợi.');});
+$('attendance-form').addEventListener('submit',event=>{event.preventDefault();run(event.submitter,async()=>{
+ const data=await api('/api/attendance',{method:'POST',body:JSON.stringify({branch:$('branch').value,date_from:$('from').value,date_to:$('to').value})});
+ const report=data.output || data; const anomalies=report.anomalies || []; const body=$('attendance-table').querySelector('tbody'); body.replaceChildren();
+ for(const item of anomalies) {const row=document.createElement('tr');for(const value of [item.employee_id,item.work_date,item.type,item.shift_id || JSON.stringify(item.evidence_refs || [])]){const cell=document.createElement('td');cell.textContent=value;row.append(cell);} body.append(row);}
+ $('attendance-table').hidden=false;showJson('attendance-result',data);status(report.summary || `Có ${anomalies.length} cảnh báo cần xác minh.`);
+});});
 $('logout').onclick=()=>run($('logout'),async()=>{await api('/api/logout',{method:'POST'});csrf='';activeIdentity=null;clearWorkspace();$('workspace').hidden=true;$('login-panel').hidden=false;$('account').textContent='Chưa đăng nhập';status('Đã đăng xuất.');});
 api('/api/me').then(signedIn).catch(()=>{});
 </script>

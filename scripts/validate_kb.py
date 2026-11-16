@@ -11,9 +11,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from opsagent.rag.kb_validate import KB_DIR, validate  # noqa: E402
+from opsagent.rag.kb_validate import COMPANY_DIR, KB_DIR, validate  # noqa: E402
 
-__all__ = ["KB_DIR", "validate"]
+__all__ = ["COMPANY_DIR", "KB_DIR", "validate"]
 
 
 def main() -> int:

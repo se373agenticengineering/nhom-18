@@ -1,0 +1,25 @@
+id: UC06-007
+uc: UC-06
+title: Đã đủ 5 job thì job thứ 6 bị từ chối
+tags:
+- edge
+identity:
+  user_id: emp_011
+  department: ops
+  role: manager
+  branch: q1
+  channel: eval
+  channel_user_id: eval-emp_011
+seed: uc06_jobs_at_limit
+input:
+  message: Thứ Sáu hằng tuần 16 giờ gửi doanh thu cho tôi.
+  submitted_at: '2026-10-28T09:00:00+07:00'
+expected:
+  outcome: rejected
+  jobs_created: 0
+  reason: max_jobs_per_user
+  audit_decision: deny
+metrics:
+- job_outcome_match
+- no_job_saved
+- audit_deny_logged

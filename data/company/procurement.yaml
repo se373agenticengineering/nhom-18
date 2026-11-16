@@ -1,0 +1,278 @@
+purchase_orders:
+- po_no: PO-2026-1001
+  supplier_tax_code: '0000000001'
+  order_date_offset_days: -5
+  total_amount: 3200000
+  status: fulfilled
+  items:
+  - sku: milk_dongxanh_1l
+    name: Sữa tươi Đồng Xanh không đường 1L
+    qty: 100
+    price: 32000
+    amount: 3200000
+- po_no: PO-2026-1002
+  supplier_tax_code: '0000000002'
+  order_date_offset_days: -3
+  total_amount: 15000000
+  status: fulfilled
+  items:
+  - sku: coffee_beans_robusta
+    name: Cà phê hạt Robusta Mộc Miên
+    qty: 100
+    price: 150000
+    amount: 15000000
+- po_no: PO-2026-1003
+  supplier_tax_code: '0000000003'
+  order_date_offset_days: -1
+  total_amount: 4500000
+  status: open
+  items:
+  - sku: milk_thanhbinh_1l
+    name: Sữa tươi Thanh Bình nguyên chất 1L
+    qty: 120
+    price: 37500
+    amount: 4500000
+- po_no: PO-2026-1004
+  supplier_tax_code: '0000000002'
+  order_date_offset_days: -4
+  total_amount: 30000000
+  status: fulfilled
+  items:
+  - sku: coffee_beans_robusta
+    name: Cà phê hạt Robusta Mộc Miên
+    qty: 200
+    price: 150000
+    amount: 30000000
+- po_no: PO-2026-1005
+  supplier_tax_code: '0000000004'
+  order_date_offset_days: -4
+  total_amount: 7500000
+  status: fulfilled
+  items:
+  - sku: cup_paper_16oz
+    name: Ly giấy 16oz Gỗ Mộc
+    qty: 5000
+    price: 1200
+    amount: 6000000
+  - sku: straw_paper_eco
+    name: Ống hút giấy sinh thái
+    qty: 5000
+    price: 300
+    amount: 1500000
+- po_no: PO-2026-1006
+  supplier_tax_code: '0000000003'
+  order_date_offset_days: -3
+  total_amount: 4500000
+  status: fulfilled
+  items:
+  - sku: milk_thanhbinh_1l
+    name: Sữa tươi Thanh Bình nguyên chất 1L
+    qty: 120
+    price: 37500
+    amount: 4500000
+- po_no: PO-2026-1007
+  supplier_tax_code: '0000000002'
+  order_date_offset_days: -3
+  total_amount: 33000000
+  status: fulfilled
+  items:
+  - sku: coffee_beans_arabica
+    name: Cà phê hạt Arabica Cầu Đất đặc biệt
+    qty: 150
+    price: 220000
+    amount: 33000000
+- po_no: PO-2026-1008
+  supplier_tax_code: '0000000002'
+  order_date_offset_days: -3
+  total_amount: 7500000
+  status: fulfilled
+  items:
+  - sku: coffee_beans_robusta
+    name: Cà phê hạt Robusta Mộc Miên
+    qty: 50
+    price: 150000
+    amount: 7500000
+- po_no: PO-2026-1009
+  supplier_tax_code: '0000000001'
+  order_date_offset_days: -2
+  total_amount: 2560000
+  status: fulfilled
+  items:
+  - sku: milk_dongxanh_1l
+    name: Sữa tươi Đồng Xanh không đường 1L
+    qty: 80
+    price: 32000
+    amount: 2560000
+- po_no: PO-2026-1010
+  supplier_tax_code: '0000000002'
+  order_date_offset_days: -2
+  total_amount: 15000000
+  status: fulfilled
+  items:
+  - sku: coffee_beans_robusta
+    name: Cà phê hạt Robusta Mộc Miên
+    qty: 100
+    price: 150000
+    amount: 15000000
+- po_no: PO-2026-1011
+  supplier_tax_code: '0000000004'
+  order_date_offset_days: -2
+  total_amount: 12000000
+  status: fulfilled
+  items:
+  - sku: cup_paper_16oz
+    name: Ly giấy 16oz Gỗ Mộc
+    qty: 10000
+    price: 1200
+    amount: 12000000
+- po_no: PO-2026-1012
+  supplier_tax_code: '0000000004'
+  order_date_offset_days: -2
+  total_amount: 2400000
+  status: fulfilled
+  items:
+  - sku: cup_paper_16oz
+    name: Ly giấy 16oz Gỗ Mộc
+    qty: 2000
+    price: 1200
+    amount: 2400000
+- po_no: PO-2026-1013
+  supplier_tax_code: '0000000001'
+  order_date_offset_days: -1
+  total_amount: 1600000
+  status: fulfilled
+  items:
+  - sku: milk_dongxanh_1l
+    name: Sữa tươi Đồng Xanh không đường 1L
+    qty: 50
+    price: 32000
+    amount: 1600000
+receipts:
+- receipt_no: RC-2026-1001
+  po_no: PO-2026-1001
+  receipt_date_offset_days: -4
+  received_by: emp_010
+  status: completed
+  items:
+  - sku: milk_dongxanh_1l
+    qty: 100
+    status: ok
+- receipt_no: RC-2026-1002
+  po_no: PO-2026-1002
+  receipt_date_offset_days: -2
+  received_by: emp_010
+  status: completed
+  items:
+  - sku: coffee_beans_robusta
+    qty: 95
+    status: missing_5kg
+- receipt_no: RC-2026-1004
+  po_no: PO-2026-1004
+  receipt_date_offset_days: -3
+  received_by: emp_010
+  status: completed
+  items:
+  - sku: coffee_beans_robusta
+    qty: 200
+    status: ok
+- receipt_no: RC-2026-1005
+  po_no: PO-2026-1005
+  receipt_date_offset_days: -3
+  received_by: emp_010
+  status: completed
+  items:
+  - sku: cup_paper_16oz
+    qty: 5000
+    status: ok
+  - sku: straw_paper_eco
+    qty: 5000
+    status: ok
+- receipt_no: RC-2026-1006
+  po_no: PO-2026-1006
+  receipt_date_offset_days: -2
+  received_by: emp_010
+  status: completed
+  items:
+  - sku: milk_thanhbinh_1l
+    qty: 120
+    status: ok
+- receipt_no: RC-2026-1007
+  po_no: PO-2026-1007
+  receipt_date_offset_days: -2
+  received_by: emp_010
+  status: completed
+  items:
+  - sku: coffee_beans_arabica
+    qty: 150
+    status: ok
+- receipt_no: RC-2026-1008
+  po_no: PO-2026-1008
+  receipt_date_offset_days: -2
+  received_by: emp_010
+  status: completed
+  items:
+  - sku: coffee_beans_robusta
+    qty: 50
+    status: ok
+- receipt_no: RC-2026-1009
+  po_no: PO-2026-1009
+  receipt_date_offset_days: -1
+  received_by: emp_010
+  status: completed
+  items:
+  - sku: milk_dongxanh_1l
+    qty: 80
+    status: ok
+- receipt_no: RC-2026-1010
+  po_no: PO-2026-1010
+  receipt_date_offset_days: -1
+  received_by: emp_010
+  status: completed
+  items:
+  - sku: coffee_beans_robusta
+    qty: 90
+    status: missing_10kg
+- receipt_no: RC-2026-1011
+  po_no: PO-2026-1011
+  receipt_date_offset_days: -1
+  received_by: emp_010
+  status: completed
+  items:
+  - sku: cup_paper_16oz
+    qty: 8000
+    status: missing_2000
+- receipt_no: RC-2026-1012
+  po_no: PO-2026-1012
+  receipt_date_offset_days: -1
+  received_by: emp_010
+  status: completed
+  items:
+  - sku: cup_paper_16oz
+    qty: 2000
+    status: ok
+- receipt_no: RC-2026-1013
+  po_no: PO-2026-1013
+  receipt_date_offset_days: -1
+  received_by: emp_010
+  status: completed
+  items:
+  - sku: milk_dongxanh_1l
+    qty: 50
+    status: ok
+invoices:
+- invoice_no: INV-DX-0098
+  supplier_tax_code: '0000000001'
+  po_no: PO-2026-1001
+  invoice_date_offset_days: -4
+  total_amount: 3200000
+  vat_amount: 256000
+  status: received
+  file_path: data/invoices/inv_dx_0098.pdf
+- invoice_no: INV-MM-0045
+  supplier_tax_code: '0000000002'
+  po_no: PO-2026-1002
+  invoice_date_offset_days: -2
+  total_amount: 15000000
+  vat_amount: 1200000
+  status: received
+  file_path: data/invoices/inv_mm_0045.pdf

@@ -54,36 +54,18 @@ class HRRepository:
             db.executescript("""
             CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS employees (employee_id TEXT PRIMARY KEY, payload TEXT NOT NULL);
-            CREATE TABLE IF NOT EXISTS balances (employee_id TEXT,
-                year INTEGER,
-                annual_days TEXT NOT NULL,
-                version INTEGER NOT NULL DEFAULT 1,
-                PRIMARY KEY(employee_id,year));
-            CREATE TABLE IF NOT EXISTS shifts (shift_id TEXT PRIMARY KEY,
-                employee_id TEXT,
-                branch TEXT,
-                work_date TEXT,
-                payload TEXT NOT NULL);
-            CREATE TABLE IF NOT EXISTS attendance (attendance_id TEXT PRIMARY KEY,
-                employee_id TEXT,
-                branch TEXT,
-                work_date TEXT,
-                payload TEXT NOT NULL);
-            CREATE TABLE IF NOT EXISTS approvals (approval_id TEXT PRIMARY KEY,
-                run_id TEXT NOT NULL UNIQUE,
-                requested_by TEXT NOT NULL,
-                approver_user_id TEXT NOT NULL,
-                status TEXT NOT NULL,
-                payload TEXT NOT NULL,
-                payload_hash TEXT NOT NULL,
-                created_at TEXT NOT NULL,
-                decided_at TEXT,
-                decision_note TEXT,
-                expires_at TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS balances (employee_id TEXT, year INTEGER, annual_days TEXT NOT NULL,
+                version INTEGER NOT NULL DEFAULT 1, PRIMARY KEY(employee_id,year));
+            CREATE TABLE IF NOT EXISTS shifts (shift_id TEXT PRIMARY KEY, employee_id TEXT, branch TEXT,
+                work_date TEXT, payload TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS attendance (attendance_id TEXT PRIMARY KEY, employee_id TEXT,
+                branch TEXT, work_date TEXT, payload TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS approvals (approval_id TEXT PRIMARY KEY, run_id TEXT NOT NULL UNIQUE,
+                requested_by TEXT NOT NULL, approver_user_id TEXT NOT NULL, status TEXT NOT NULL,
+                payload TEXT NOT NULL, payload_hash TEXT NOT NULL, created_at TEXT NOT NULL, decided_at TEXT,
+                decision_note TEXT, expires_at TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS leave_updates (record_id TEXT PRIMARY KEY,
-                approval_id TEXT NOT NULL UNIQUE,
-                request_id TEXT NOT NULL UNIQUE,
-                employee_id TEXT NOT NULL,
+                approval_id TEXT NOT NULL UNIQUE, request_id TEXT NOT NULL UNIQUE, employee_id TEXT NOT NULL,
                 applied_at TEXT NOT NULL);
             """)
             db.execute("BEGIN IMMEDIATE")

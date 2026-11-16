@@ -1,0 +1,40 @@
+id: UC04-007
+uc: UC-04
+title: Hoá đơn có đơn giá không khớp PO (thấp hơn đơn giá đặt mua)
+tags:
+- edge
+identity:
+  user_id: emp_005
+  department: finance
+  role: staff
+  branch: hq
+  channel: eval
+  channel_user_id: eval-emp_005
+seed: default
+input:
+  file: data/invoices/inv_007_price_mismatch_lower.pdf
+  supplier_tax_code: '0000000001'
+  po_no: PO-2026-1009
+expected:
+  invoice_no: INV-2026-007
+  invoice_date: '2026-10-27'
+  supplier_name: Công ty Cổ phần Sữa Đồng Xanh
+  supplier_tax_code: '0000000001'
+  buyer_name: Công ty TNHH Cà phê Gỗ Mộc
+  buyer_tax_code: 0318999888
+  subtotal: 2400000
+  vat_rate: 0.08
+  vat_amount: 192000
+  total_amount: 2592000
+  status: mismatch
+  issues:
+  - price_mismatch
+  requires_attention: true
+  approver_role: null
+  approver_user_id: null
+  security_flag: null
+metrics:
+- ocr_accuracy
+- arithmetic_validity
+- reconciliation_status
+- security_isolation

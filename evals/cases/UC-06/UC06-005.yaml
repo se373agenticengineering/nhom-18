@@ -1,0 +1,39 @@
+id: UC06-005
+uc: UC-06
+title: Mỗi 30 phút cần người duyệt
+tags:
+- edge
+identity:
+  user_id: emp_011
+  department: ops
+  role: manager
+  branch: q1
+  channel: eval
+  channel_user_id: eval-emp_011
+seed: default
+input:
+  message: Mỗi 30 phút gửi báo cáo tồn kho thấp cho tôi.
+  submitted_at: '2026-10-28T09:00:00+07:00'
+expected:
+  outcome: pending_approval
+  job:
+    cron: '*/30 * * * *'
+    recipients:
+    - emp_011
+    metrics:
+    - stock_below_min
+    channel: telegram
+    status: pending_approval
+    created_by_job: false
+  next_runs:
+  - '2026-10-28T09:30:00+07:00'
+  - '2026-10-28T10:00:00+07:00'
+  - '2026-10-28T10:30:00+07:00'
+  jobs_created: 1
+  needs_confirmation: true
+  approval_kind: scheduled_job
+metrics:
+- job_outcome_match
+- job_cron_match
+- job_fields_match
+- approval_requested

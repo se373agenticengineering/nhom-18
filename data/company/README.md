@@ -7,25 +7,29 @@ IDs are never seeded. Do not commit `.local.json`, `.env` or tokens.
 
 ## Source schema version 2 and downstream migration
 
-This is a breaking **source schema v2** migration. #19 is not complete: the #21
-knowledge-base PR #118 still describes the previous #108 catalog and must update
-its documents, metadata, references and search index before integration is done.
+This is a breaking **source schema v2** migration. Cross-owner integration for
+[#19](https://github.com/se373agenticengineering/nhom-18/issues/19) between
+company data ([#20](https://github.com/se373agenticengineering/nhom-18/issues/20) / PR #108)
+and the internal knowledge base ([#21](https://github.com/se373agenticengineering/nhom-18/issues/21) / PR #118)
+is complete: `data/kb/` documents, metadata, SKU/supplier references, and
+validation checks are synchronized with the canonical v2 catalog.
 Do not treat equal positions in the old/new lists as equal business identities.
 
 | Old source key | v2 disposition / KB action |
 |---|---|
-| `coffee_beans_robusta`, `coffee_beans_arabica` | IDs retained; names, thresholds and cost representation changed; review content |
-| `milk_fresh` | Retired; replace relevant scenarios with `milk_dongxanh_1l` or `milk_thanhbinh_1l`; units changed from litre to box |
-| `milk_condensed`, `sugar` | Retired, no equivalent in v2; remove/rewrite KB examples rather than auto-map |
-| `cups` | Retired; select `paper_cup_medium` or `paper_cup_large` based on actual size |
-| `sup_001` (Hat May coffee) | Retired; coffee scenario replacement `0000000002` (Moc Mien), a different fictional supplier |
-| `sup_002` (Sua Suong milk) | Retired; choose `0000000001` (Dong Xanh) or `0000000003` (Thanh Binh), different suppliers |
-| `sup_003` (Bao bi La) | Retired; packaging replacement `0000000004` (Sinh thai Xanh), different supplier |
-| `PO-DEMO-001..006` / old receipts | Retired; rewrite examples against `PO-2026-1001..1003` and `RC-2026-1001..1002`, no one-to-one transaction mapping |
-| `customers` | Adopt canonical `cust_*` CRM fixtures; re-review names/tiers and rebuild search references |
+| `coffee_beans_robusta`, `coffee_beans_arabica` | IDs retained; names, thresholds and cost representation changed; synced in `ops-01` & `ops-03` |
+| `milk_fresh` | Retired; replaced in KB scenarios with `milk_dongxanh_1l` and `milk_thanhbinh_1l`; units changed from litre to box |
+| `milk_condensed`, `sugar` | Retired, no equivalent in v2; documented as non-tracked store consumables in `ops-01` |
+| `cups` | Retired; replaced with `paper_cup_medium` and `paper_cup_large` based on actual size |
+| `sup_001` (Hat May coffee) | Retired; coffee scenario replacement `0000000002` (Moc Mien), synced in `ops-03` |
+| `sup_002` (Sua Suong milk) | Retired; replaced with `0000000001` (Dong Xanh) and `0000000003` (Thanh Binh) in `ops-03` |
+| `sup_003` (Bao bi La) | Retired; packaging replacement `0000000004` (Sinh thai Xanh), synced in `ops-03` |
+| `PO-DEMO-001..006` / old receipts | Retired; examples use `PO-2026-1001..1003` and `RC-2026-1001..1002`, no one-to-one transaction mapping |
+| `customers` | Adopt canonical `cust_*` CRM fixtures; names/tiers aligned with `sales-01` / `sales-02` |
 
-These are explicit scenario replacements, never transparent aliases. Coordinate
-with #21/#118 owner and rerun KB consistency checks after their content is updated.
+These are explicit scenario replacements, never transparent aliases. Both
+`scripts/seed.py` and `scripts/validate_kb.py` verify cross-dataset consistency
+between `data/company/` and `data/kb/`.
 The original employee aliases, departments, roles, branches and manager IDs are
 preserved, so current HR fixture identity references remain consistent.
 

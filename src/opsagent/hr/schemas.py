@@ -4,28 +4,16 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from opsagent.core.schemas import ErrorInfo
+from opsagent.core.schemas import Identity as SharedIdentity
 
-class Identity(BaseModel):
+
+class Identity(SharedIdentity):
+    """Shared identity contract with defaults for the local demo gateway only."""
+
     model_config = ConfigDict(extra="forbid")
-    user_id: str
-    department: str
-    role: Literal["staff", "manager", "director", "admin"]
-    branch: str
     channel: Literal["telegram", "web", "scheduler", "eval"] = "eval"
     channel_user_id: str = "local-eval"
-
-
-class ErrorInfo(BaseModel):
-    code: Literal[
-        "tool_timeout",
-        "tool_error",
-        "policy_denied",
-        "validation_failed",
-        "not_found",
-        "internal",
-    ]
-    message: str
-    retryable: bool = False
 
 
 class HRFailure(Exception):

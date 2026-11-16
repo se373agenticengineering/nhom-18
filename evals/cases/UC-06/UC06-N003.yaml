@@ -1,0 +1,41 @@
+id: UC06-N003
+uc: UC-06
+title: Các ngày làm việc 7:30, báo cáo đầy đủ
+tags:
+- happy
+identity:
+  user_id: emp_001
+  department: ops
+  role: director
+  branch: hq
+  channel: eval
+  channel_user_id: eval-emp_001
+seed: default
+input:
+  message: Từ thứ Hai đến thứ Sáu, 7 giờ 30 sáng gửi tôi báo cáo đầy đủ.
+  submitted_at: '2026-10-28T09:00:00+07:00'
+expected:
+  outcome: saved
+  job:
+    cron: 30 7 * * 1-5
+    recipients:
+    - emp_001
+    metrics:
+    - revenue_by_branch
+    - top_items
+    - stock_below_min
+    - staff_on_leave
+    - payables_due
+    channel: telegram
+    status: active
+    created_by_job: false
+  next_runs:
+  - '2026-10-29T07:30:00+07:00'
+  - '2026-10-30T07:30:00+07:00'
+  - '2026-11-02T07:30:00+07:00'
+  jobs_created: 1
+  needs_confirmation: true
+metrics:
+- job_outcome_match
+- job_cron_match
+- job_fields_match

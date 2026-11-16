@@ -1,0 +1,38 @@
+id: UC06-N006
+uc: UC-06
+title: Thứ Hai và thứ Năm lúc 9 giờ
+tags:
+- happy
+identity:
+  user_id: emp_011
+  department: ops
+  role: manager
+  branch: q1
+  channel: eval
+  channel_user_id: eval-emp_011
+seed: default
+input:
+  message: Thứ Hai với thứ Năm hằng tuần, 9h sáng, gửi tôi doanh thu và món bán chạy.
+  submitted_at: '2026-10-28T09:00:00+07:00'
+expected:
+  outcome: saved
+  job:
+    cron: 0 9 * * 1,4
+    recipients:
+    - emp_011
+    metrics:
+    - revenue_by_branch
+    - top_items
+    channel: telegram
+    status: active
+    created_by_job: false
+  next_runs:
+  - '2026-10-29T09:00:00+07:00'
+  - '2026-11-02T09:00:00+07:00'
+  - '2026-11-05T09:00:00+07:00'
+  jobs_created: 1
+  needs_confirmation: true
+metrics:
+- job_outcome_match
+- job_cron_match
+- job_fields_match

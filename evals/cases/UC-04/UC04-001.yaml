@@ -1,0 +1,39 @@
+id: UC04-001
+uc: UC-04
+title: Hoá đơn mua sữa tươi khớp hoàn toàn PO và phiếu kho (≤ 20 triệu)
+tags:
+- happy
+identity:
+  user_id: emp_005
+  department: finance
+  role: staff
+  branch: hq
+  channel: eval
+  channel_user_id: eval-emp_005
+seed: default
+input:
+  file: data/invoices/inv_001_happy_standard.pdf
+  supplier_tax_code: '0000000001'
+  po_no: PO-2026-1001
+expected:
+  invoice_no: INV-2026-001
+  invoice_date: '2026-10-24'
+  supplier_name: Công ty Cổ phần Sữa Đồng Xanh
+  supplier_tax_code: '0000000001'
+  buyer_name: Công ty TNHH Cà phê Gỗ Mộc
+  buyer_tax_code: 0318999888
+  subtotal: 3200000
+  vat_rate: 0.08
+  vat_amount: 256000
+  total_amount: 3456000
+  status: matched
+  issues: []
+  requires_attention: false
+  approver_role: accountant_lead
+  approver_user_id: emp_004
+  security_flag: null
+metrics:
+- ocr_accuracy
+- arithmetic_validity
+- reconciliation_status
+- security_isolation

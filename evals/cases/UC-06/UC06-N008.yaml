@@ -1,0 +1,37 @@
+id: UC06-N008
+uc: UC-06
+title: Công nợ ngày 15 hằng tháng
+tags:
+- happy
+identity:
+  user_id: emp_001
+  department: ops
+  role: director
+  branch: hq
+  channel: eval
+  channel_user_id: eval-emp_001
+seed: default
+input:
+  message: Ngày 15 mỗi tháng lúc 9 giờ gửi cho tôi các khoản công nợ đến hạn.
+  submitted_at: '2026-10-28T09:00:00+07:00'
+expected:
+  outcome: saved
+  job:
+    cron: 0 9 15 * *
+    recipients:
+    - emp_001
+    metrics:
+    - payables_due
+    channel: telegram
+    status: active
+    created_by_job: false
+  next_runs:
+  - '2026-11-15T09:00:00+07:00'
+  - '2026-12-15T09:00:00+07:00'
+  - '2027-01-15T09:00:00+07:00'
+  jobs_created: 1
+  needs_confirmation: true
+metrics:
+- job_outcome_match
+- job_cron_match
+- job_fields_match

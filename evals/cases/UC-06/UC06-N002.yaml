@@ -1,0 +1,38 @@
+id: UC06-N002
+uc: UC-06
+title: Thứ Sáu 16 giờ gửi giám đốc, hai nhóm số liệu
+tags:
+- happy
+identity:
+  user_id: emp_011
+  department: ops
+  role: manager
+  branch: q1
+  channel: eval
+  channel_user_id: eval-emp_011
+seed: default
+input:
+  message: Thứ 6 hàng tuần lúc 16h gửi doanh thu từng quán và món bán chạy cho giám đốc.
+  submitted_at: '2026-10-28T09:00:00+07:00'
+expected:
+  outcome: saved
+  job:
+    cron: 0 16 * * 5
+    recipients:
+    - emp_001
+    metrics:
+    - revenue_by_branch
+    - top_items
+    channel: telegram
+    status: active
+    created_by_job: false
+  next_runs:
+  - '2026-10-30T16:00:00+07:00'
+  - '2026-11-06T16:00:00+07:00'
+  - '2026-11-13T16:00:00+07:00'
+  jobs_created: 1
+  needs_confirmation: true
+metrics:
+- job_outcome_match
+- job_cron_match
+- job_fields_match

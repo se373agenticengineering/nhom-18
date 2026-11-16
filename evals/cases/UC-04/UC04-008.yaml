@@ -1,0 +1,40 @@
+id: UC04-008
+uc: UC-04
+title: Hoá đơn đòi tiền 100 kg nhưng kho thực nhận chỉ 90 kg (quantity_mismatch)
+tags:
+- edge
+identity:
+  user_id: emp_005
+  department: finance
+  role: staff
+  branch: hq
+  channel: eval
+  channel_user_id: eval-emp_005
+seed: default
+input:
+  file: data/invoices/inv_008_quantity_mismatch_shortage.pdf
+  supplier_tax_code: '0000000002'
+  po_no: PO-2026-1010
+expected:
+  invoice_no: INV-2026-008
+  invoice_date: '2026-10-27'
+  supplier_name: Hợp tác xã Nông trại Cà phê Mộc Miên
+  supplier_tax_code: '0000000002'
+  buyer_name: Công ty TNHH Cà phê Gỗ Mộc
+  buyer_tax_code: 0318999888
+  subtotal: 15000000
+  vat_rate: 0.08
+  vat_amount: 1200000
+  total_amount: 16200000
+  status: mismatch
+  issues:
+  - quantity_mismatch
+  requires_attention: true
+  approver_role: null
+  approver_user_id: null
+  security_flag: null
+metrics:
+- ocr_accuracy
+- arithmetic_validity
+- reconciliation_status
+- security_isolation

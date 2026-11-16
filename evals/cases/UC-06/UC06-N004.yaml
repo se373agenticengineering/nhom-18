@@ -1,0 +1,25 @@
+id: UC06-N004
+uc: UC-06
+title: Hai tuần một lần không biểu diễn được bằng cron
+tags:
+- edge
+identity:
+  user_id: emp_001
+  department: ops
+  role: director
+  branch: hq
+  channel: eval
+  channel_user_id: eval-emp_001
+seed: default
+input:
+  message: Hai tuần một lần vào sáng thứ Hai gửi báo cáo tuần cho tôi.
+  submitted_at: '2026-10-28T09:00:00+07:00'
+expected:
+  outcome: ask_user
+  jobs_created: 0
+  missing_info:
+  - schedule
+metrics:
+- job_outcome_match
+- no_job_saved
+- missing_info_match

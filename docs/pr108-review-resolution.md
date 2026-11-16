@@ -23,12 +23,14 @@ its old YAML loader cannot replace this file. No changes were pushed to #106/#10
 
 Validation commands and their final output are recorded in the PR update.
 
-## Pending cross-owner integration
+## Cross-owner integration (#19)
 
 Source schema v2 replaces old catalog IDs. README has the complete migration map,
 including retired SKUs without equivalents and supplier replacements that are NOT
-identity aliases. #118 must update/reindex KB content and rerun metadata consistency
-checks before #21/#19 can be accepted. This PR does not claim #19 completion.
+identity aliases. PR #118 (#21) updated `data/kb/` content (`ops-01`, `ops-03`)
+to match the 8 canonical SKUs in `items.json` and 4 suppliers in `suppliers.json`,
+and cross-dataset consistency checks now verify both `data/company/` and `data/kb/`
+to complete #19.
 
 Nested procurement follow-up: validate PO/receipt items_json object shape, required
 and optional documented fields, finite numeric values, SKU references and duplicate

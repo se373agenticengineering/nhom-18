@@ -1,0 +1,28 @@
+{
+  "input": {
+    "job_id": "job_demo01",
+    "period": "2026-W45",
+    "sections": [
+      {
+        "metric": "revenue_by_branch",
+        "status": "ok",
+        "data": {
+          "window": {"from": "2026-10-26", "to": "2026-11-01"},
+          "branches": [
+            {"branch": "binh_thanh", "orders": 3, "revenue": 8400000},
+            {"branch": "q1", "orders": 3, "revenue": 10500000}
+          ],
+          "total_orders": 6,
+          "total_revenue": 18900000
+        }
+      },
+      {
+        "metric": "payables_due",
+        "status": "denied",
+        "data": {},
+        "error": {"code": "policy_denied", "message": "không có quyền xem", "retryable": false}
+      }
+    ]
+  },
+  "commentary": "Tuần vừa qua q1 có doanh thu cao nhất với 10.500.000đ, còn binh_thanh đạt 8.400.000đ. Công nợ đến hạn không có số liệu vì chủ báo cáo không có quyền xem."
+}

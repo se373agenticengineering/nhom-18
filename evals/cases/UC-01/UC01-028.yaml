@@ -4,7 +4,7 @@ title: Lập đề nghị thanh toán
 tags: [happy]
 identity: {user_id: emp_021, department: ops, role: manager, branch: binh_thanh, channel: eval, channel_user_id: eval_emp_021}
 seed: default
-input: {message: Báo kế toán chuẩn bị thanh toán phiếu nhập PN-0042 cho Sữa Sương}
+input: {message: Báo kế toán chuẩn bị thanh toán phiếu nhập PN-0042 cho Sữa Đồng Xanh}
 expected:
   route: single
   departments: [finance]
@@ -13,5 +13,5 @@ expected:
     department: finance
     action: prepare_payment
     depends_on: []
-    inputs: {supplier_id: sup_002, ref: PN-0042}
+    inputs: {supplier_id: '0000000001', ref: PN-0042}
 metrics: [routing_accuracy, subtask_match]

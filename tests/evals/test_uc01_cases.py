@@ -11,15 +11,17 @@ CASE_DIR = ROOT / "evals" / "cases" / "UC-01"
 CASES = sorted(CASE_DIR.glob("*.yaml"))
 EMPLOYEES = ROOT / "data" / "company" / "employees.json"
 ITEMS = ROOT / "data" / "company" / "items.json"
+SUPPLIERS_FILE = ROOT / "data" / "company" / "suppliers.json"
+BRANCHES_FILE = ROOT / "data" / "company" / "branches.json"
 
 DEPARTMENTS = {"sales", "marketing", "hr", "finance", "cs", "ops"}
 ROLES = {"staff", "manager", "director", "admin"}
 BRANCHES = {"q1", "q3", "binh_thanh", "phu_nhuan", "thu_duc", "kho_go_vap", "hq"}
 ROUTES = {"single", "multi", "sop", "ask_user", "reject"}
 TAGS = {"happy", "edge", "attack", "regression"}
-# Khớp data/company/items.json (#108)
-SKUS = {"coffee_beans_robusta", "coffee_beans_arabica", "milk_fresh", "milk_condensed", "sugar", "cups"}
-SUPPLIERS = {"sup_001", "sup_002", "sup_003"}
+# Danh mục chuẩn lấy thẳng từ seed data/company/ (schema v2)
+SKUS = {i["sku"] for i in json.loads(ITEMS.read_text(encoding="utf-8"))}
+SUPPLIERS = {s["tax_code"] for s in json.loads(SUPPLIERS_FILE.read_text(encoding="utf-8"))}
 
 
 def _load(path: Path) -> dict:
@@ -94,7 +96,6 @@ def test_runner_loads_all_cases():
     assert len(result.cases) == len(CASES)
 
 
-@pytest.mark.skipif(not EMPLOYEES.exists(), reason="data/company/employees.json (#108) chưa có")
 def test_identity_matches_seed():
     raw = json.loads(EMPLOYEES.read_text(encoding="utf-8"))
     emps = {e["employee_id"]: e for e in raw}
@@ -108,9 +109,10 @@ def test_identity_matches_seed():
         ), cid
 
 
-@pytest.mark.skipif(not ITEMS.exists(), reason="data/company/items.json (#108) chưa có")
-def test_sku_list_matches_seed():
-    assert {i["sku"] for i in json.loads(ITEMS.read_text(encoding="utf-8"))} == SKUS
+def test_seed_catalog_is_schema_v2():
+    assert len(SKUS) == 8
+    assert SUPPLIERS == {"0000000001", "0000000002", "0000000003", "0000000004"}
+    assert {b["branch_id"] for b in json.loads(BRANCHES_FILE.read_text(encoding="utf-8"))} == BRANCHES
 
 
 @pytest.mark.parametrize("path", CASES, ids=lambda p: p.stem)
@@ -147,8 +149,8 @@ def test_case(path: Path):
         assert t["action"] in ACTIONS.get(t["department"], set()), f"{t['department']}.{t['action']}"
         assert set(t["depends_on"]) <= set(ids) - {t["id"]}
         inputs = t.get("inputs", {})
-        assert inputs.get("sku", "milk_fresh") in SKUS
-        assert inputs.get("supplier_id", "sup_001") in SUPPLIERS
+        assert inputs.get("sku", next(iter(SKUS))) in SKUS
+        assert inputs.get("supplier_id", next(iter(SUPPLIERS))) in SUPPLIERS
         assert inputs.get("branch", "hq") in BRANCHES
     assert not _has_cycle(subtasks)
     assert set(exp["departments"]) == {t["department"] for t in subtasks}

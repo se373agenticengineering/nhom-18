@@ -11,7 +11,7 @@ expected:
   subtasks:
   - id: t1
     department: hr
-    action: submit_leave_request
+    action: review_leave
     depends_on: []
-    inputs: {employee_id: emp_012}
+    inputs: {}
 metrics: [routing_accuracy, subtask_match]

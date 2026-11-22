@@ -4,7 +4,7 @@ title: Tồn kho vật tư
 tags: [happy]
 identity: {user_id: emp_012, department: ops, role: staff, branch: q1, channel: eval, channel_user_id: eval_emp_012}
 seed: default
-input: {message: 'Ly giấy ở quán Q1 còn mấy cái?'}
+input: {message: 'Ly giấy size M ở quán Q1 còn mấy cái?'}
 expected:
   route: single
   departments: [ops]
@@ -13,5 +13,5 @@ expected:
     department: ops
     action: get_stock
     depends_on: []
-    inputs: {sku: cups, branch: q1}
+    inputs: {sku: paper_cup_medium, branch: q1}
 metrics: [routing_accuracy, subtask_match]

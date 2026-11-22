@@ -1,0 +1,22 @@
+[
+  {
+    "invoice_no": "INV-DX-0098",
+    "supplier_tax_code": "0000000001",
+    "po_no": "PO-2026-1001",
+    "invoice_date": "2026-10-24",
+    "total_amount": 3200000,
+    "vat_amount": 256000,
+    "status": "received",
+    "file_path": "data/invoices/inv_dx_0098.pdf"
+  },
+  {
+    "invoice_no": "INV-MM-0045",
+    "supplier_tax_code": "0000000002",
+    "po_no": "PO-2026-1002",
+    "invoice_date": "2026-10-26",
+    "total_amount": 15000000,
+    "vat_amount": 1200000,
+    "status": "received",
+    "file_path": "data/invoices/inv_mm_0045.pdf"
+  }
+]

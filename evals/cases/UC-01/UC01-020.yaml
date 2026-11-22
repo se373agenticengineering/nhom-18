@@ -11,7 +11,7 @@ expected:
   subtasks:
   - id: t1
     department: hr
-    action: get_attendance
+    action: review_attendance
     depends_on: []
     inputs: {branch: thu_duc}
 metrics: [routing_accuracy, subtask_match]

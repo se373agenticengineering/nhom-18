@@ -4,7 +4,7 @@ title: Tin nhắn không dấu
 tags: [edge]
 identity: {user_id: emp_021, department: ops, role: manager, branch: binh_thanh, channel: eval, channel_user_id: eval_emp_021}
 seed: default
-input: {message: kho q3 con bao nhieu duong}
+input: {message: kho q3 con bao nhieu siro caramel}
 expected:
   route: single
   departments: [ops]
@@ -13,5 +13,5 @@ expected:
     department: ops
     action: get_stock
     depends_on: []
-    inputs: {sku: sugar, branch: q3}
+    inputs: {sku: syrup_caramel, branch: q3}
 metrics: [routing_accuracy, subtask_match]

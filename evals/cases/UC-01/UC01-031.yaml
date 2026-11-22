@@ -4,7 +4,7 @@ title: Công nợ nhà cung cấp
 tags: [happy]
 identity: {user_id: emp_001, department: ops, role: director, branch: hq, channel: eval, channel_user_id: eval_emp_001}
 seed: default
-input: {message: 'Tháng này mình còn nợ Sữa Sương bao nhiêu?'}
+input: {message: 'Tháng này mình còn nợ Sữa Đồng Xanh bao nhiêu?'}
 expected:
   route: single
   departments: [finance]
@@ -13,5 +13,5 @@ expected:
     department: finance
     action: list_payables_due
     depends_on: []
-    inputs: {supplier_id: sup_002}
+    inputs: {supplier_id: '0000000001'}
 metrics: [routing_accuracy, subtask_match]

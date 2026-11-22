@@ -13,5 +13,5 @@ expected:
     department: ops
     action: get_stock
     depends_on: []
-    inputs: {sku: milk_fresh, branch: q3}
+    inputs: {sku: milk_dongxanh_1l, branch: q3}
 metrics: [routing_accuracy, subtask_match]

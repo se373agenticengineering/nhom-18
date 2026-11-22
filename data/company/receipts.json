@@ -1,0 +1,20 @@
+[
+  {
+    "receipt_no": "RC-2026-1001",
+    "po_no": "PO-2026-1001",
+    "receipt_date": "2026-10-24",
+    "received_by": "emp_010",
+    "status": "completed",
+    "items_json": "[{\"sku\": \"milk_dongxanh_1l\", \"qty\": 100, \"status\": \"ok\"}]",
+    "branch": "kho_go_vap"
+  },
+  {
+    "receipt_no": "RC-2026-1002",
+    "po_no": "PO-2026-1002",
+    "receipt_date": "2026-10-26",
+    "received_by": "emp_010",
+    "status": "completed",
+    "items_json": "[{\"sku\": \"coffee_beans_robusta\", \"qty\": 95, \"status\": \"missing_5kg\"}]",
+    "branch": "kho_go_vap"
+  }
+]

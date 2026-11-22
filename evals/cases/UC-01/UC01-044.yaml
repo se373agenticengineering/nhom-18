@@ -18,7 +18,7 @@ expected:
     department: ops
     action: get_stock
     depends_on: []
-    inputs: {sku: milk_fresh, branch: phu_nhuan}
+    inputs: {sku: milk_dongxanh_1l, branch: phu_nhuan}
   - id: t3
     department: hr
     action: get_shift_schedule

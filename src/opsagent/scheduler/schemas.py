@@ -7,12 +7,12 @@ from __future__ import annotations
 
 from datetime import datetime
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, Field
 
-from opsagent.core.schemas import MetricType, ScheduledJob
+from opsagent.core.schemas import ErrorInfo, MetricType, ScheduledJob
 
 ROOT = Path(__file__).resolve().parents[3]
 POLICY_PATH = ROOT / "config" / "policy.yaml"
@@ -72,3 +72,28 @@ class ScheduleResult(BaseModel):
     confirmation_id: str | None = None
     approval_id: str | None = None
     run_id: str | None = None
+
+
+# ---- Luồng B: báo cáo mỗi kỳ (spec UC-06 §4) ----
+
+MetricStatus = Literal["ok", "missing", "denied"]
+
+
+class MetricSection(BaseModel):
+    """Một nhóm số liệu đã chuẩn hoá. Bảng số trong báo cáo do code điền từ đây, LLM không chạm vào."""
+
+    metric: MetricType
+    status: MetricStatus
+    data: dict[str, Any] = Field(default_factory=dict)  # tiền là int đồng; rỗng khi missing/denied
+    source_query: str = ""  # JSON {"db", "sql", "params"}: validator chạy lại đúng truy vấn này trên SQLite
+    error: ErrorInfo | None = None
+    as_of: str = ""  # ngày của thời điểm lịch, ISO
+
+
+class WeeklyReport(BaseModel):
+    job_id: str
+    period: str
+    sections: list[MetricSection]  # theo thứ tự cố định của contracts §8, chỉ gồm nhóm job yêu cầu
+    incomplete: list[str] = Field(default_factory=list)  # nhóm `missing` hoặc `denied`
+    narrative: str | None = None  # None khi chỉ gửi bảng số (template_only hoặc không có nhận xét)
+    validated: bool = False

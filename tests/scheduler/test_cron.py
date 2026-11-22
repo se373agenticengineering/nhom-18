@@ -99,3 +99,17 @@ def test_previous_fire_gives_the_scheduled_time_for_a_late_run():
 )
 def test_describe(expr, text):
     assert cron.describe(expr) == text
+
+
+@pytest.mark.parametrize(
+    ("expr", "unit"),
+    [
+        ("0 8 * * 1", "week"),
+        ("0 8 1 * *", "month"),
+        ("0 8 * * *", "day"),
+        ("0 9 * * 1,4", "day"),
+        ("*/30 * * * *", "minute"),
+    ],
+)
+def test_period_unit_matches_the_period_key(expr, unit):
+    assert cron.period_unit(expr) == unit

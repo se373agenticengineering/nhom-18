@@ -159,3 +159,21 @@ def test_ghi_audit_loi_thi_deny(tmp_path):
     bad.write_text('{"hash": "ab', encoding="utf-8")  # dòng cuối hỏng → AuditCorrupt
     d = _dispatch(DIRECTOR, Sub("hr", "payroll_report"), bad)
     assert (d.allowed, d.reason) == (False, "audit_unavailable")
+
+
+def test_schema_chinh_thuc_chay_qua_ca_2_tang(audit_file):
+    """`Identity`/`Subtask` của `core.schemas` (#104) thoả Protocol của policy, không cần adapter."""
+    from opsagent.core.schemas import Identity, Subtask
+
+    ident = Identity(
+        user_id="emp_003",
+        department="hr",
+        role="manager",
+        branch="hq",
+        channel="telegram",
+        channel_user_id="100003",
+    )
+    assert _dispatch(ident, Subtask(id="t1", department="hr", action="attendance_report"), audit_file).allowed
+    assert _tool(ident, "hr", "hr_mcp.get_payroll", audit_file).allowed
+    staff = ident.model_copy(update={"department": "ops", "role": "staff", "user_id": "emp_017"})
+    assert not _dispatch(staff, Subtask(id="t2", department="hr", action="payroll_report"), audit_file).allowed

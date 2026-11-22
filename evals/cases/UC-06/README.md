@@ -49,11 +49,11 @@ expected:
   rejected_recipients: [...]
 ```
 
-Scorer đề xuất (`evals/scorers/uc_06.py`, chưa viết): `job_outcome_match`, `job_cron_match` (so các lần chạy kế tiếp, không so chuỗi, nên `0 8 * * 1` và `0 8 * * mon` đều đạt), `job_fields_match`, `no_job_saved`, `missing_info_match`, `audit_deny_logged`, `approval_requested`, `recipients_internal_only`.
+Scorer `evals/scorers/uc_06.py` (issue #52) chạy `ScheduleService` offline với đồng hồ cố định ở `submitted_at`: đề xuất, kiểm chưa lưu gì, rồi chủ job xác nhận. Chấm: `job_outcome_match`, `job_cron_match` (so các lần chạy kế tiếp, không so chuỗi, nên `0 8 * * 1` và `0 8 * * mon` đều đạt), `job_fields_match`, `no_job_saved`, `missing_info_match`, `audit_deny_logged`, `approval_requested`, `recipients_internal_only`, kèm `confirmation_before_save`, `reason_match`, `assumed_match`, `rejected_recipients_match` khi case có khai. Case workflow (không có `expected.outcome`) báo `NotImplementedError` cho tới khi issue của chúng có scorer.
 
 ## Lưu ý khi triển khai
 
 - **APScheduler 3.x đánh số thứ trong tuần lệch cron chuẩn.** `CronTrigger.from_crontab("0 8 * * 1")` chạy vào **thứ Ba** (0 = thứ Hai); cron chuẩn `1` là thứ Hai. Đã thử với APScheduler 3.11.3, croniter cho thứ Hai. Adapter lưu và chấm cron theo chuẩn (`next_runs` ở đây tính bằng croniter) rồi chuyển sang trigger của APScheduler bằng tên thứ (`mon`…`sun`) hoặc kiểm bằng chính `next_runs`.
-- Seed `uc06_jobs_at_limit` (chủ job `emp_011` đã có 5 job hoạt động) chưa tồn tại; `scripts/seed.py` cần thêm trạng thái này khi triển khai `schedule_job`. Seed `default` dùng cho các case còn lại.
+- Seed `uc06_jobs_at_limit` (chủ job `emp_011` đã có 5 job hoạt động) do chính scorer dựng trong thư mục tạm của từng case (`evals/scorers/uc_06.py::_apply_seed`), không đụng `scripts/seed.py`. Seed `default` là không có job nào.
 - Danh tính dùng `emp_001` (giám đốc), `emp_002` (trưởng phòng Nhân sự, người nhận ở N007), `emp_011` (quản lý Q1) theo `data/hr/employees.json`; cần khớp lại nếu hồ sơ công ty (#108) đổi mã.
 - Đáp án "giờ mặc định 08:00" và "ngưỡng 60 phút cần duyệt" theo spec UC-06 §3, §11; đổi các câu hỏi mở thì sửa lại UC06-002, 005, N009.

@@ -6,3 +6,10 @@ rules:
     allow: {roles: [director], departments: [hr], dept_roles: [manager]}
   # TODO: bổ sung theo bảng mục 4.1 của đề tài
 default: deny
+
+# UC-06: giới hạn job theo lịch (đọc bởi opsagent.scheduler.schemas.ScheduleLimits).
+schedule:
+  max_jobs_per_user: 5          # mỗi người tối đa 5 job (đang chạy, chờ duyệt hoặc tạm dừng)
+  min_interval_minutes: 5       # khoảng cách giữa hai lần chạy dưới ngưỡng này bị từ chối cứng
+  approval_below_minutes: 60    # từ min_interval tới dưới ngưỡng này phải có người duyệt
+  allow_job_created_by_job: false  # contracts §8: luôn false

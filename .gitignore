@@ -16,9 +16,11 @@ venv/
 *.sqlite
 *.db
 .chroma/
+var/
 traces/
 audit/
 evals/results/
+var/
 
 # node
 node_modules/
@@ -26,3 +28,7 @@ web/dist/
 
 # bài tập tuần nằm ở nhánh baitap/*, không đưa vào main
 baitap/
+
+# Local Telegram identity mapping (commit only the example)
+data/company/telegram_mapping.local.json
+var/

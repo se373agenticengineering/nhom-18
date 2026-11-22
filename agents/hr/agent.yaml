@@ -1,10 +1,16 @@
 name: hr
-description: TODO
+description: Rà soát đơn nghỉ phép và chấm công trên dữ liệu hư cấu, không tính lương.
 department: hr
 model: ${LLM_MODEL}
 prompt_file: prompt.md
-tools: []          # allowlist, kiểm bởi config/policy.yaml
-skills: []
+actions:
+  - name: review_leave
+    inputs: {message: str, submitted_at: str}
+  - name: review_attendance
+    inputs: {branch: str, date_from: str, date_to: str}
+tools: [hr_mcp.get_employee, hr_mcp.get_leave_balance, hr_mcp.get_shift_schedule, hr_mcp.get_attendance, hr_mcp.update_leave]
+approval_tools: [hr_mcp.update_leave]
+skills: [leave-request-review]
 scope:
-  read: []
-  write: []
+  read: [hr.employees, hr.leave_balances, hr.shifts, hr.attendance]
+  write: [hr.leave_after_approval]

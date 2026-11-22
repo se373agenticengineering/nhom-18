@@ -1,0 +1,10 @@
+[
+  {
+    "company_id": "gomoc_demo",
+    "name": "Công ty TNHH Cà phê Gỗ Mộc (hư cấu)",
+    "fictional": true,
+    "as_of": "2026-10-28",
+    "currency": "VND",
+    "contact_email": "contact@gomoc.example"
+  }
+]

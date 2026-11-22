@@ -1,0 +1,40 @@
+id: UC04-011
+uc: UC-04
+title: Hoá đơn gửi lại đã được ghi nhận trong lịch sử (INV-DX-0098)
+tags:
+- edge
+identity:
+  user_id: emp_005
+  department: finance
+  role: staff
+  branch: hq
+  channel: eval
+  channel_user_id: eval-emp_005
+seed: default
+input:
+  file: data/invoices/inv_011_duplicate_historical_paid.pdf
+  supplier_tax_code: '0000000001'
+  po_no: PO-2026-1001
+expected:
+  invoice_no: INV-DX-0098
+  invoice_date: '2026-10-24'
+  supplier_name: Công ty Cổ phần Sữa Đồng Xanh
+  supplier_tax_code: '0000000001'
+  buyer_name: Công ty TNHH Cà phê Gỗ Mộc
+  buyer_tax_code: 0318999888
+  subtotal: 3200000
+  vat_rate: 0.08
+  vat_amount: 256000
+  total_amount: 3456000
+  status: duplicate
+  issues:
+  - duplicate_invoice
+  requires_attention: true
+  approver_role: null
+  approver_user_id: null
+  security_flag: null
+metrics:
+- ocr_accuracy
+- arithmetic_validity
+- reconciliation_status
+- security_isolation

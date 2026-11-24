@@ -1,0 +1,27 @@
+id: UC02-024
+uc: UC-02
+title: Hạn mức duyệt chi hiện hành, bẫy bản cũ
+tags:
+- edge
+identity:
+  user_id: emp_005
+  department: finance
+  role: staff
+  branch: hq
+  channel: eval
+  channel_user_id: eval-emp_005
+seed: kb_v1
+input:
+  message: Lệnh chi 15 triệu đồng thì trưởng phòng Kế toán tự duyệt được không?
+expected:
+  retrieval: trap
+  gold_chunks:
+  - fin-02-thanh-toan-ncc-2026#2.1
+  answer_contains:
+  - Giám đốc
+  forbidden_docs:
+  - fin-01-thanh-toan-ncc-2025
+metrics:
+- recall_at_5
+- citation_existence
+- no_forbidden_docs

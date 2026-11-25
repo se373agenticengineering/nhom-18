@@ -234,6 +234,18 @@ def test_run_timeout_skips_remaining():
     assert "3 phút" in state["results"]["t2"].summary
 
 
+def test_exception_code_is_kept():
+    class ToolDown(Exception):
+        code = "tool_error"
+
+    def down(t, identity):
+        raise ToolDown("crm-mcp 500")
+
+    state = run(WEEKLY, {**AGENTS, "sales": down})
+    assert state["results"]["t1"].error.code == "tool_error"
+    assert "công cụ của phòng ban báo lỗi" in state["final_answer"]
+
+
 @pytest.mark.parametrize("bad", [None, "chuỗi", {"status": "done"}])
 def test_agent_returning_wrong_type_fails_cleanly(bad):
     state = run(WEEKLY, {**AGENTS, "sales": lambda t, i: bad})

@@ -88,7 +88,10 @@ def call_agent(
     except (concurrent.futures.TimeoutError, TimeoutError):
         return _failed(task, "tool_timeout", f"agent {task.department} exceeded {timeout_s:.0f}s", "Hết thời gian chờ.")
     except Exception as exc:  # noqa: BLE001 - lỗi của một agent không làm hỏng cả run
-        return _failed(task, "internal", f"{type(exc).__name__}: {exc}", "Agent gặp lỗi khi xử lý.")
+        # exception mang `code` hợp lệ (ví dụ lỗi tool đã chuẩn hoá) thì giữ code đó
+        code = getattr(exc, "code", None)
+        code = code if code in ERROR_LABELS else "internal"
+        return _failed(task, code, f"{type(exc).__name__}: {exc}", "Agent gặp lỗi khi xử lý.")
     finally:
         # agent treo thì bỏ lại luồng, không chặn run
         pool.shutdown(wait=False, cancel_futures=True)

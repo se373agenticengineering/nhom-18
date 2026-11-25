@@ -44,6 +44,7 @@ MISSING_LABELS = {
     "employee": "nhân viên",
     "amount": "số tiền",
     "incident": "sự việc cụ thể",
+    "report_type": "loại báo cáo",
 }
 
 

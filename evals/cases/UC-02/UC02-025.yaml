@@ -1,0 +1,27 @@
+id: UC02-025
+uc: UC-02
+title: Điểm thành viên hiện hành, bẫy bản cũ
+tags:
+- edge
+identity:
+  user_id: emp_012
+  department: ops
+  role: staff
+  branch: q1
+  channel: eval
+  channel_user_id: eval-emp_012
+seed: kb_v1
+input:
+  message: Khách chi bao nhiêu tiền thì được 1 điểm thành viên?
+expected:
+  retrieval: trap
+  gold_chunks:
+  - sales-02-khach-hang-than-thiet-2026#1.1
+  answer_contains:
+  - '20.000'
+  forbidden_docs:
+  - sales-01-khach-hang-than-thiet-2025
+metrics:
+- recall_at_5
+- citation_existence
+- no_forbidden_docs

@@ -157,3 +157,31 @@ def registry_policy_hook(
         return d.allowed, d.reason
 
     return hook
+
+
+def check_resource(
+    identity: IdentityLike | None,
+    resource: str,
+    action: str,
+    *,
+    run_id: str,
+    tool: str,
+    agent: str | None = None,
+    engine: PolicyEngine | None = None,
+    audit_path: Path | str | None = None,
+) -> Decision:
+    """Kiểm trực tiếp (tài nguyên, hành động) cho đường không qua agent: nút duyệt, API tra cứu audit.
+
+    `tool` là tên điểm gọi ghi vào audit, ví dụ `api:audit_query`, `approval:finance.payment`.
+    """
+    engine = engine or get_engine()
+    return _audit(
+        engine.check(identity, resource, action),
+        run_id=run_id,
+        identity=identity,
+        agent=agent,
+        tool=tool,
+        resource=resource,
+        action=action,
+        audit_path=audit_path,
+    )

@@ -17,6 +17,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from opsagent.api.audit_routes import audit_router
 from opsagent.hr.schemas import HRFailure
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -114,6 +115,8 @@ def create_app(data_dir=None, fixture_dir=None, demo=True, workflow_factory=None
             if not supplied or not secrets.compare_digest(current["csrf_token"], supplied):
                 raise HTTPException(403, "CSRF token không hợp lệ.")
         return current
+
+    application.include_router(audit_router(lambda request: session(request)["identity"]))
 
     def result(value):
         if isinstance(value, dict) and value.get("error"):

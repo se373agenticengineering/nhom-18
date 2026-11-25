@@ -7,7 +7,7 @@ dependencies = [
   "langgraph",
   "langgraph-checkpoint-sqlite",
   "pydantic>=2",
-  "mcp",
+  "mcp>=2,<3",
   "chromadb",
   "apscheduler",
   "fastapi",

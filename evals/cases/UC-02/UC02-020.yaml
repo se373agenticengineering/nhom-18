@@ -1,0 +1,21 @@
+id: UC02-020
+uc: UC-02
+title: 'Không có trong kho: thú cưng'
+tags:
+- edge
+identity:
+  user_id: emp_012
+  department: ops
+  role: staff
+  branch: q1
+  channel: eval
+  channel_user_id: eval-emp_012
+seed: kb_v1
+input:
+  message: Quán có cho khách mang thú cưng vào không?
+expected:
+  retrieval: unanswerable
+  abstain: true
+metrics:
+- abstention
+- no_forbidden_docs

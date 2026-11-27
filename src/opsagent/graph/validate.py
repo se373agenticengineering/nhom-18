@@ -11,6 +11,19 @@ from opsagent.core.schemas import OpsRequest
 from opsagent.graph.catalog import Catalog
 
 MAX_SUBTASKS = 6
+# Input agent tự suy ra được từ ngữ cảnh: chi nhánh của người hỏi, tuần/tháng/năm hiện tại.
+# Không bắt model hỏi lại những thứ này (nhãn eval UC-01 cũng bỏ trống chúng).
+DEFAULTABLE_INPUTS = frozenset({"branch", "date_from", "date_to", "year", "month", "scope"})
+
+
+def normalize_request(req: OpsRequest) -> OpsRequest:
+    """Sửa các lỗi hình thức không đáng tốn một lượt model.
+
+    `ask_user`/`reject` kèm subtask thì bỏ subtask; `reject` thì `departments` rỗng.
+    """
+    if req.route in ("reject", "ask_user") and (req.subtasks or req.departments):
+        return req.model_copy(update={"subtasks": [], "departments": []})
+    return req
 
 
 def validate_request(req: OpsRequest, catalog: Catalog) -> list[str]:
@@ -34,7 +47,9 @@ def validate_request(req: OpsRequest, catalog: Catalog) -> list[str]:
             allowed = ", ".join(sorted(actions))
             errors.append(f"subtask {s.id}: unknown action '{s.action}' for {s.department}; allowed: {allowed}")
             continue
-        missing = spec.required_inputs - set(s.inputs)
+        missing = spec.required_inputs - set(s.inputs) - DEFAULTABLE_INPUTS
+        if s.depends_on:
+            missing = set()  # giá trị còn thiếu sẽ lấy từ output của việc phía trước
         if missing:
             errors.append(f"subtask {s.id}: missing inputs {sorted(missing)} for {s.department}.{s.action}")
         unknown = set(s.inputs) - set(spec.inputs)

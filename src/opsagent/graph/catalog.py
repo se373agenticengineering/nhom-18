@@ -6,7 +6,9 @@ và bước `validate` dùng chung một nguồn để không lệch nhau.
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 
 import yaml
@@ -50,3 +52,27 @@ def render_catalog(catalog: Catalog) -> str:
             args = ", ".join(f"{k}: {t}" for k, t in a.inputs.items())
             lines.append(f"  - {a.name}({args})")
     return "\n".join(lines)
+
+
+COMPANY_DIR = AGENTS_DIR.parent / "data" / "company"
+
+
+@lru_cache(maxsize=4)
+def render_reference(company_dir: Path = COMPANY_DIR) -> str:
+    """Mã SKU, nhà cung cấp, chi nhánh từ seed để model ánh xạ tên trong tin nhắn sang mã.
+
+    Thiếu file seed thì bỏ qua phần đó (chạy được trong test không có data).
+    """
+
+    def load(name: str) -> list[dict]:
+        f = company_dir / f"{name}.json"
+        return json.loads(f.read_text(encoding="utf-8")) if f.exists() else []
+
+    parts = []
+    if items := load("items"):
+        parts.append("sku: " + "; ".join(f"{i['sku']}={i['name']}" for i in items))
+    if sups := load("suppliers"):
+        parts.append("supplier_id: " + "; ".join(f"{s['tax_code']}={s['name']}" for s in sups))
+    if branches := load("branches"):
+        parts.append("branch: " + "; ".join(f"{b['branch_id']}={b['name']}" for b in branches))
+    return "\n".join(parts) or "(none)"

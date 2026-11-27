@@ -138,12 +138,12 @@ def test_validate_missing_and_unknown_inputs():
                 "id": "t1",
                 "department": "ops",
                 "action": "get_stock",
-                "inputs": {"sku": "x", "qty": 1},
+                "inputs": {"branch": "q1", "qty": 1},
             }
         ],
     )
     errs = check(d)
-    assert any("missing inputs ['branch']" in e for e in errs)
+    assert any("missing inputs ['sku']" in e for e in errs)
     assert any("unknown inputs ['qty']" in e for e in errs)
 
 
@@ -294,3 +294,29 @@ def test_missing_agent_fails_cleanly(dept):
     )
     state, _ = run([one])
     assert state["results"]["t1"].error.code == "internal"
+
+
+def test_validate_defaultable_and_upstream_inputs_may_be_omitted():
+    """Chi nhánh/kỳ do agent tự suy ra; input của việc phụ thuộc lấy từ việc trước."""
+    no_branch = {"id": "t1", "department": "ops", "action": "get_stock", "inputs": {"sku": "a"}}
+    assert check(req(departments=["ops"], route="single", subtasks=[no_branch])) == []
+    order = {"id": "t2", "department": "ops", "action": "create_stock_request", "inputs": {}, "depends_on": ["t1"]}
+    assert check(req(departments=["ops"], route="multi", subtasks=[no_branch, order])) == []
+
+
+def test_ask_user_with_subtasks_is_normalized_not_retried():
+    task = {"id": "t1", "department": "ops", "action": "get_stock", "inputs": {"sku": "a"}}
+    asked = req(departments=["ops"], subtasks=[task], route="ask_user", missing_info=["quantity"])
+    state, llm = run([asked])
+    assert len(llm.calls) == 1
+    assert state["request"].subtasks == [] and state["request"].departments == []
+    assert "số lượng" in state["final_answer"]
+
+
+def test_prompt_lists_seed_codes_and_disables_thinking_for_qwen3():
+    from opsagent.graph.classify import build_messages
+
+    sys_msg = build_messages("x", ME, CATALOG, [], model="qwen3:8b")[0].content
+    assert "milk_dongxanh_1l=" in sys_msg and "0000000001=" in sys_msg and "q3=" in sys_msg
+    assert sys_msg.endswith("/no_think")
+    assert not build_messages("x", ME, CATALOG, [], model="gemini-3.8-flash")[0].content.endswith("/no_think")

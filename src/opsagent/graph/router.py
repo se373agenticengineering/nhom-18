@@ -26,7 +26,7 @@ from opsagent.core.schemas import (
 from opsagent.graph.catalog import Catalog, load_catalog
 from opsagent.graph.classify import classify
 from opsagent.graph.dispatch import SUBTASK_TIMEOUT_S, add_dispatch_nodes, check_policy, run_agent
-from opsagent.graph.validate import validate_request
+from opsagent.graph.validate import normalize_request, validate_request
 
 MAX_CORRECTIONS = 2
 
@@ -90,9 +90,11 @@ def build_router(
         if state.get("llm_failed"):
             return {}
         req = state.get("request")
+        if req is not None:
+            req = normalize_request(req)
         feedback = list(state.get("feedback") or []) if req is None else validate_request(req, cat)
         if not feedback:
-            return {"feedback": []}
+            return {"feedback": [], "request": req}
         retries = state.get("llm_retries", 0)
         if retries < MAX_CORRECTIONS:
             return {"feedback": feedback, "retry": True, "llm_retries": retries + 1}

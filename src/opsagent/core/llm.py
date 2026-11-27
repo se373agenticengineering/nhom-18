@@ -236,9 +236,12 @@ class OpenAILLMClient(BaseLLMClient):
         else:
             self.base_url = None
 
+        # Mặc định của SDK là 600s và tự thử lại 2 lần: một lời gọi treo có thể giữ run hơn 30 phút.
         self.client = openai.OpenAI(
             api_key=self.api_key or "local-key",
             base_url=self.base_url,
+            timeout=float(os.getenv("LLM_TIMEOUT_S", "60")),
+            max_retries=int(os.getenv("LLM_MAX_RETRIES", "1")),
         )
 
     def generate(

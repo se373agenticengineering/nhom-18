@@ -1,0 +1,22 @@
+id: UC01-039
+uc: UC-01
+title: Kiểm kho rồi đặt hàng
+tags: [happy]
+identity: {user_id: emp_021, department: ops, role: manager, branch: binh_thanh, channel: eval, channel_user_id: eval_emp_021}
+seed: default
+input: {message: 'Kiểm tra hạt Arabica ở kho Gò Vấp, nếu thiếu thì đặt 20 kg'}
+expected:
+  route: multi
+  departments: [ops]
+  subtasks:
+  - id: t1
+    department: ops
+    action: get_stock
+    depends_on: []
+    inputs: {sku: coffee_beans_arabica, branch: kho_go_vap}
+  - id: t2
+    department: ops
+    action: create_stock_request
+    depends_on: [t1]
+    inputs: {sku: coffee_beans_arabica, branch: kho_go_vap, qty: 20}
+metrics: [routing_accuracy, subtask_match]

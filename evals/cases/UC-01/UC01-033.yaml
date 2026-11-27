@@ -1,0 +1,17 @@
+id: UC01-033
+uc: UC-01
+title: Doanh thu tháng
+tags: [happy]
+identity: {user_id: emp_001, department: ops, role: director, branch: hq, channel: eval, channel_user_id: eval_emp_001}
+seed: default
+input: {message: Tổng doanh thu tháng 10 toàn chuỗi}
+expected:
+  route: single
+  departments: [sales]
+  subtasks:
+  - id: t1
+    department: sales
+    action: get_sales_summary
+    depends_on: []
+    inputs: {date_from: '2026-10-01', date_to: '2026-10-31'}
+metrics: [routing_accuracy, subtask_match]

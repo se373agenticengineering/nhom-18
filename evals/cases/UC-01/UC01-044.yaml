@@ -1,0 +1,27 @@
+id: UC01-044
+uc: UC-01
+title: Tổng quan một chi nhánh
+tags: [happy]
+identity: {user_id: emp_001, department: ops, role: director, branch: hq, channel: eval, channel_user_id: eval_emp_001}
+seed: default
+input: {message: 'Doanh thu tuần ở Phú Nhuận, tồn kho sữa tươi ở đó và lịch ca tuần sau'}
+expected:
+  route: multi
+  departments: [sales, ops, hr]
+  subtasks:
+  - id: t1
+    department: sales
+    action: get_sales_summary
+    depends_on: []
+    inputs: {branch: phu_nhuan}
+  - id: t2
+    department: ops
+    action: get_stock
+    depends_on: []
+    inputs: {sku: milk_dongxanh_1l, branch: phu_nhuan}
+  - id: t3
+    department: hr
+    action: get_shift_schedule
+    depends_on: []
+    inputs: {branch: phu_nhuan}
+metrics: [routing_accuracy, subtask_match]

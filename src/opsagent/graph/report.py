@@ -44,12 +44,13 @@ from opsagent.scheduler.runner import MISFIRE_GRACE_SECONDS, JobScheduler
 from opsagent.scheduler.runs import RunStore
 from opsagent.scheduler.schemas import ALL_METRICS, MetricSection, WeeklyReport
 from opsagent.scheduler.store import JobStore
-from opsagent.scheduler.validator import check_narrative
+from opsagent.scheduler.validator import SourceValidator, check_narrative
 
 log = logging.getLogger("opsagent.graph.report")
 
 Collector = Callable[[MetricType, Identity, datetime, str], MetricSection]
 Validator = Callable[[WeeklyReport], list[str]]
+SourceCheck = Callable[[WeeklyReport], dict[str, str]]  # nhóm -> lý do lệch nguồn
 
 LEASE = timedelta(minutes=5)
 SECTION_TIMEOUT = 10.0  # giây mỗi nhóm số liệu (contracts §6)
@@ -93,6 +94,7 @@ class ReportWorkflow:
         directory: Directory | None = None,
         narrator: Narrator | None = None,
         validator: Validator = check_narrative,
+        source_validator: SourceCheck | None = None,
         scheduler: JobScheduler | None = None,
         clock: Callable[[], datetime] | None = None,
         audit_path: Path | str | None = None,
@@ -106,10 +108,13 @@ class ReportWorkflow:
         self.jobs = JobStore(data_dir / "scheduler.db")
         self.runs = RunStore(data_dir / "scheduler.db")
         self.sender = sender
-        self.collect = collect or SqliteSources(db_dir).collect
+        sources = None if collect else SqliteSources(db_dir)
+        self.collect = collect or sources.collect
         self.directory = directory or Directory.load()
         self.narrator = narrator
         self.validator = validator
+        # Lớp (b) bật mặc định khi dùng nguồn thật; truyền `collect` riêng (test) thì phải tự đưa vào nếu muốn.
+        self.source_validator = source_validator or (SourceValidator(sources.db_dir) if sources else None)
         self.scheduler = scheduler
         self.clock = clock or (lambda: datetime.now(cronlib.TZ))
         self.audit_path = Path(audit_path) if audit_path else None
@@ -241,12 +246,41 @@ class ReportWorkflow:
 
     def _validate(self, state: ReportState, span) -> dict:
         report = WeeklyReport.model_validate(state["report"])
-        errors = self.validator(report)
-        span.set_output({"errors": errors})
+        mismatched = self._drop_unverified(report, state)
+        errors = [] if mismatched else self.validator(report)
+        span.set_output({"errors": errors, "source_mismatch": mismatched})
+        if mismatched:
+            report.validated = True  # phần còn lại đã đối chiếu khớp nguồn
+            return {"report": report.model_dump(mode="json"), "feedback": []}
         if errors and report.narrative:
             return {"feedback": errors, "llm_retries": state["llm_retries"] + 1}
         report.validated = not errors
         return {"report": report.model_dump(mode="json"), "feedback": []}
+
+    def _drop_unverified(self, report: WeeklyReport, state: ReportState) -> dict[str, str]:
+        """Lớp (b): nhóm lệch nguồn thành `missing` (bỏ số, nêu trong cảnh báo), bỏ nhận xét vì có thể trích số đó."""
+        if self.source_validator is None:
+            return {}
+        mismatched = self.source_validator(report)
+        if not mismatched:
+            return {}
+        owner = ScheduledJob.model_validate(state["job"]).owner
+        for i, section in enumerate(report.sections):
+            if section.metric in mismatched:
+                report.sections[i] = MetricSection(
+                    metric=section.metric,
+                    status="missing",
+                    error=ErrorInfo(code="validation_failed", message="số liệu không khớp nguồn khi đối chiếu"),
+                    as_of=section.as_of,
+                )
+                reason = f"source_mismatch {section.metric}: {mismatched[section.metric]}"
+                self._audit(
+                    state["run_id"], owner.user_id, "deny", reason,
+                    tool="validate_numbers", resource="scheduler.runs", action="run",
+                )  # fmt: skip
+        report.incomplete = [s.metric for s in report.sections if s.status != "ok"]
+        report.narrative = None
+        return mismatched
 
     def _route_after_validate(self, state: ReportState) -> str:
         if not state["feedback"]:

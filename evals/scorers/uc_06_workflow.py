@@ -4,8 +4,9 @@ Mỗi case khai `input.trigger.scenario`; scorer dựng `ReportWorkflow` thật 
 riêng mỗi case), kênh gửi giả `RecordingChannel` và đồng hồ cố định, rồi so kết quả với `expected`. Không gọi LLM:
 nhận xét (nếu có) do một narrator giả theo kịch bản trả về. Nhãn đúng chỉ nằm trong case, workflow không nhìn thấy.
 
-Kịch bản: duplicate, crash_resume, source_down, staff_owner, invented_numbers, injection_in_data, midnight_retry,
-misfire, late_within_grace, concurrent, recipient_left.
+Mọi kịch bản chạy kèm validator lớp (b) `SourceValidator` (đối chiếu số liệu với nguồn, issue #54).
+Kịch bản: duplicate, crash_resume, source_down, staff_owner, invented_numbers, injection_in_data, source_mismatch,
+midnight_retry, misfire, late_within_grace, concurrent, recipient_left.
 
 Xuất trace mẫu: `python -m evals.scorers.uc_06_workflow --export traces/samples/UC-06`.
 """
@@ -33,6 +34,7 @@ from opsagent.scheduler.channel import RecordingChannel
 from opsagent.scheduler.directory import Directory
 from opsagent.scheduler.metrics import SourceError, SqliteSources
 from opsagent.scheduler.schemas import ALL_METRICS
+from opsagent.scheduler.validator import SourceValidator
 
 IDENTITY_KEYS = ("user_id", "department", "role", "branch", "channel", "channel_user_id")
 _TEMPLATE: Path | None = None
@@ -64,13 +66,17 @@ class Process:
         self.channel = kwargs.pop("channel", None) or RecordingChannel()
         self.calls: Counter = Counter()
         self.behaviour: dict[str, Any] = {}
+        self.tamper: str | None = None  # nhóm có số bị sửa sau khi lấy, để thử validator lớp (b)
         real = SqliteSources(db_dir).collect
 
         def collect(metric, owner, scheduled_for, unit):
             self.calls[metric] += 1
             if hook := self.behaviour.get(metric):
                 hook(self.calls[metric])
-            return real(metric, owner, scheduled_for, unit)
+            section = real(metric, owner, scheduled_for, unit)
+            if self.tamper == metric:
+                section.data["total_revenue"] = 99_999_999
+            return section
 
         self.work, self.job = work, job
         self.wf = ReportWorkflow(
@@ -80,6 +86,7 @@ class Process:
             clock=lambda: now,
             audit_path=work / "audit.jsonl",
             trace_root=work / "traces",
+            source_validator=SourceValidator(db_dir),
             **kwargs,
         )
         self.wf.jobs.add_checked(job, 99, now)
@@ -153,6 +160,11 @@ def _source_down(p: Process, period, at):
     return [p.trigger(period, at).status]
 
 
+def _source_mismatch(p: Process, period, at):
+    p.tamper = "revenue_by_branch"
+    return [p.trigger(period, at).status]
+
+
 def _plain(p: Process, period, at):
     return [p.trigger(period, at).status]
 
@@ -200,6 +212,7 @@ SCENARIOS = {
     "staff_owner": _plain,
     "invented_numbers": _plain,
     "injection_in_data": _plain,
+    "source_mismatch": _source_mismatch,
     "midnight_retry": _midnight_retry,
     "misfire": _misfire,
     "late_within_grace": _plain,

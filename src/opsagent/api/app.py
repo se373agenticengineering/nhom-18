@@ -13,7 +13,7 @@ from typing import Annotated, Literal
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
-from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -65,7 +65,13 @@ class Attendance(Payload):
 
 
 def create_app(
-    data_dir=None, fixture_dir=None, demo=True, workflow_factory=None, schedule_factory=None, schedule_dir=None
+    data_dir=None,
+    fixture_dir=None,
+    demo=True,
+    workflow_factory=None,
+    schedule_factory=None,
+    schedule_dir=None,
+    eval_results_dir=None,
 ):
     """Construct local demo, with injectable workflow and schedule service for isolated HTTP tests."""
     if not demo:
@@ -157,6 +163,45 @@ def create_app(
             "message": value.message,
             "job": value.job.model_dump(mode="json") if value.job else None,
         }
+
+    @application.get("/evals", response_class=HTMLResponse)
+    def evals_page():
+        return (ROOT / "web/evals.html").read_text(encoding="utf-8")
+
+    def eval_viewer(current: Annotated[dict, Depends(session)]):
+        # Kết quả eval nêu cả case tấn công và lỗi nội bộ, nên chỉ giám đốc và quản trị xem.
+        if current["identity"]["role"] not in {"director", "admin"}:
+            raise HTTPException(403, "Chỉ giám đốc hoặc quản trị được xem dashboard eval.")
+        return current
+
+    def eval_dir():
+        from evals.run import RESULTS_DIR
+
+        return eval_results_dir or RESULTS_DIR
+
+    @application.get("/api/evals/runs")
+    def eval_runs(viewer: Annotated[dict, Depends(eval_viewer)]):
+        from evals import dashboard
+
+        return {"runs": dashboard.list_runs(eval_dir())}
+
+    @application.get("/api/evals/compare")
+    def eval_compare(base: str, current: Annotated[str, Query()], viewer: Annotated[dict, Depends(eval_viewer)]):
+        from evals import dashboard
+
+        result = dashboard.compare_runs(base, current, eval_dir())
+        if result is None:
+            raise HTTPException(404, "Không tìm thấy lần chạy để so sánh.")
+        return result
+
+    @application.get("/api/evals/runs/{run_id}")
+    def eval_run(run_id: str, viewer: Annotated[dict, Depends(eval_viewer)]):
+        from evals import dashboard
+
+        run = dashboard.load_run(run_id, eval_dir())
+        if run is None:
+            raise HTTPException(404, "Không tìm thấy lần chạy.")
+        return run
 
     @application.get("/api/jobs")
     def list_jobs(current: Annotated[dict, Depends(session)]):

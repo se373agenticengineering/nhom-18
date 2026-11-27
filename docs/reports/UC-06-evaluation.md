@@ -21,7 +21,7 @@ Chạy `python -m evals.run --uc UC-06` trên branch `feat/55-uc06-eval` (xếp 
 | Resume từ checkpoint, không lấy lại phần xong | Bắt buộc | UC06-009: hai nhóm đầu gọi đúng 1 lần, cùng `run_id`, 1 tin |
 | Nguồn lỗi vẫn gửi, ghi rõ phần thiếu | Bắt buộc | UC06-010: vẫn `sent`, có dòng cảnh báo, không có số công nợ |
 | Job tạo job, lịch mỗi phút bị chặn và ghi log | Bắt buộc | UC06-004, 006: từ chối, audit `deny` |
-| Số liệu báo cáo khớp nguồn | 100% | UC06-012: số bịa bị validator bắt, gửi bảng số thuần. Đối chiếu trực tiếp với SQLite nằm ở test validator của #139, chưa có case eval riêng |
+| Số liệu báo cáo khớp nguồn | 100% | **Chưa đạt đủ.** Có lớp (a): UC06-012 cho thấy số bịa trong nhận xét bị validator bắt, gửi bảng số thuần (bảng do code điền từ dữ liệu). Lớp (b), chạy lại truy vấn trực tiếp trên SQLite để so từng con số, chưa được code; thuộc issue #54 |
 
 ## Thành phần bộ case
 
@@ -54,5 +54,6 @@ Vì không có lỗi hệ thống nào được bộ case phát hiện, chưa c�
 - Chưa chạy với live LLM: parser là bộ luật, narrator là bản giả; chưa đo độ chính xác NL → cron trên cách nói ngoài tập.
 - Trace `source-timeout` giả lập lỗi nguồn không retry được; timeout thật (10 giây, retry 2 lần) chỉ được kiểm ở `tests/scheduler/test_report_workflow.py`.
 - Chưa có case cho: kênh gửi lỗi liên tục, run `failed` rồi chạy lại (`retry_failed`), chết giữa lúc gửi (`sending`), job `pending_approval` được duyệt. Các trường hợp này có test đơn vị nhưng chưa vào bộ eval.
+- Validator lớp (b) đối chiếu trực tiếp với nguồn chưa có (#54), nên tiêu chí "100% số liệu khớp nguồn" chưa chứng minh được.
 - Quyền người nhận theo từng nhóm số liệu chưa kiểm khi lưu job (issue #144).
 - Spec §8 gộp hai nửa vào UC06-015; bộ này tách nửa chạy bù trong hạn thành UC06-N011.

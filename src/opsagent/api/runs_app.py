@@ -1,0 +1,139 @@
+"""Backend FastAPI + SSE cho run của agent (`/runs`). API chỉ gọi `RunService`.
+
+Tạm chạy riêng với app demo UC-03 (`opsagent.api.app`); bước sau (#68) gộp hai app, phiên đăng nhập
+của UC-03 làm `identity_provider` và các route HR đi qua `RunService`.
+
+Chạy (dev): OPSAGENT_DEV=1 uvicorn opsagent.api.runs_app:app --reload --app-dir src
+
+Chế độ dev (`dev=True`): danh tính lấy từ body, echo agent làm mặc định, chỉ nhận request từ máy local,
+ai cũng xem được mọi run.
+Ngoài dev phải truyền `service` (agent thật) và `identity_provider` (gateway/phiên đăng nhập tạo `Identity`);
+chỉ chủ run và vai trò `RUN_VIEWER_ROLES` xem được run, người khác nhận 404 như run không tồn tại.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import HTMLResponse, PlainTextResponse, StreamingResponse
+from pydantic import BaseModel, Field
+
+from opsagent.core.schemas import Identity
+from opsagent.service import RunRecord, RunService, dev_identity
+
+_INDEX = Path(__file__).with_name("static") / "index.html"
+# Địa chỉ máy gọi (socket), không phải header Host do client tự gửi. "testclient" là địa chỉ của TestClient.
+_LOCAL_CLIENTS = {"127.0.0.1", "::1", "testclient"}
+RUN_VIEWER_ROLES = frozenset({"admin", "director"})  # xem được run của người khác (màn hình quản trị)
+
+IdentityProvider = Callable[[Request], Identity]
+
+
+class RunCreate(BaseModel):
+    message: str = Field(min_length=1, max_length=4000)
+    identity: Identity | None = None  # chỉ nhận ở chế độ dev; ngoài dev danh tính do identity_provider gắn
+    inputs: dict[str, Any] = Field(default_factory=dict)  # tham số phụ của kênh, vd submitted_at (UC-03)
+
+
+class RunCreated(BaseModel):
+    run_id: str
+    events_url: str
+
+
+def create_app(
+    service: RunService | None = None,
+    *,
+    dev: bool = False,
+    identity_provider: IdentityProvider | None = None,
+    heartbeat_s: float = 15.0,
+) -> FastAPI:
+    if not dev and (service is None or identity_provider is None):
+        raise ValueError("Ngoài chế độ dev phải truyền `service` và `identity_provider`.")
+    svc = service or RunService(allow_echo=True)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        yield
+        svc.close()
+
+    app = FastAPI(title="Gỗ Mộc Ops Agent", version="0.1.0", lifespan=lifespan)
+    app.state.service = svc
+
+    if dev:
+
+        @app.middleware("http")
+        async def local_only(request: Request, call_next: Callable) -> Any:
+            if request.client is None or request.client.host not in _LOCAL_CLIENTS:
+                return PlainTextResponse("Chế độ dev chỉ nhận request từ máy local.", status_code=403)
+            return await call_next(request)
+
+    def _identity(body: RunCreate, request: Request) -> Identity:
+        if identity_provider is not None:
+            if body.identity is not None:
+                raise HTTPException(status_code=400, detail="Không được tự khai identity; danh tính do gateway gắn.")
+            return identity_provider(request)
+        return body.identity or dev_identity()
+
+    def _get(run_id: str, request: Request) -> RunRecord:
+        record = svc.get_run(run_id)
+        if record is not None and identity_provider is not None:
+            viewer = identity_provider(request)
+            if viewer.user_id != record.identity.user_id and viewer.role not in RUN_VIEWER_ROLES:
+                record = None  # 404 thay vì 403 để không lộ run_id nào tồn tại
+        if record is None:
+            raise HTTPException(status_code=404, detail=f"Không có run {run_id}")
+        return record
+
+    @app.get("/", response_class=HTMLResponse)
+    def index() -> str:
+        return _INDEX.read_text(encoding="utf-8")
+
+    @app.post("/runs", status_code=202, response_model=RunCreated)
+    def create_run(body: RunCreate, request: Request) -> RunCreated:
+        run_id = svc.start_run(body.message, _identity(body, request), body.inputs)
+        return RunCreated(run_id=run_id, events_url=f"/runs/{run_id}/events")
+
+    @app.get("/runs/{run_id}", response_model=RunRecord)
+    def get_run(run_id: str, request: Request) -> RunRecord:
+        return _get(run_id, request)
+
+    @app.get("/runs/{run_id}/events")
+    async def run_events(run_id: str, request: Request) -> StreamingResponse:
+        _get(run_id, request)
+        # EventSource tự gửi Last-Event-ID khi nối lại → chỉ phát các sự kiện sau id đó
+        last_id = request.headers.get("last-event-id", "")
+        after = int(last_id) + 1 if last_id.isdigit() else 0
+
+        async def stream() -> AsyncIterator[str]:
+            batches = svc.events(run_id, after=after, timeout=heartbeat_s)
+            while True:
+                # bus chờ bằng threading.Condition → chạy ở thread để không chặn event loop
+                batch = await asyncio.to_thread(next, batches, None)
+                if batch is None:
+                    return
+                if not batch:
+                    yield ": heartbeat\n\n"
+                for ev in batch:
+                    yield f"id: {ev.seq}\nevent: {ev.type}\ndata: {ev.model_dump_json()}\n\n"
+
+        return StreamingResponse(
+            stream(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+
+    return app
+
+
+def _module_app() -> FastAPI | None:
+    """App cho `uvicorn opsagent.api.runs_app:app`; chưa có gateway thật nên chỉ dựng ở chế độ dev."""
+    return create_app(dev=True) if os.environ.get("OPSAGENT_DEV") == "1" else None
+
+
+app = _module_app()

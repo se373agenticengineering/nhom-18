@@ -1,0 +1,22 @@
+id: UC02-021
+uc: UC-02
+title: Câu hỏi sai chính tả
+tags:
+- edge
+identity:
+  user_id: emp_012
+  department: ops
+  role: staff
+  branch: q1
+  channel: eval
+  channel_user_id: eval-emp_012
+seed: kb_v1
+input:
+  message: chính sach doi mon khi khach nhạn sai mon
+expected:
+  retrieval: unaccented
+  gold_chunks:
+  - cs-02-doi-tra-hoan-tien#1.1
+metrics:
+- recall_at_5
+- citation_existence

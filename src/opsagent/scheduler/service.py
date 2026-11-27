@@ -31,6 +31,7 @@ from opsagent.scheduler import cron as cronlib
 from opsagent.scheduler.directory import Directory
 from opsagent.scheduler.parser import parse_request
 from opsagent.scheduler.runner import JobScheduler
+from opsagent.scheduler.runs import JobRun, RunStore
 from opsagent.scheduler.schemas import JobDraft, ScheduleLimits, ScheduleResult
 from opsagent.scheduler.store import ApprovalStore, JobStore
 
@@ -97,6 +98,7 @@ class ScheduleService:
     ):
         data_dir = Path(data_dir)
         self.store = JobStore(data_dir / "scheduler.db")
+        self.runs = RunStore(data_dir / "scheduler.db")
         self.approvals = ApprovalStore(data_dir / "approvals.db")
         self.directory = directory or Directory.load()
         self.limits = limits or ScheduleLimits.load()
@@ -429,6 +431,65 @@ class ScheduleService:
                 f"sch_{uuid4().hex[:12]}", identity, "deny", "not_allowed", tool="schedule_job.manage", action="update"
             )
         return job if allowed else None
+
+    # ---- xem danh sách cho trang quản lý job (chỉ đọc) ------------------------------------------------------------
+
+    def _run_view(self, run: JobRun, job: ScheduledJob) -> dict:
+        return {
+            "run_id": run.run_id,
+            "period": run.period,
+            "status": run.status,
+            "scheduled_for": run.scheduled_for.isoformat(),
+            "started_at": run.started_at.isoformat(),
+            "finished_at": run.finished_at.isoformat() if run.finished_at else None,
+            "sections_done": run.sections_done,
+            "error": run.error,
+            "deliveries": [
+                {"user_id": u, "name": self._name(u), "status": s}
+                for u, s in self.runs.deliveries(job.job_id, run.period).items()
+            ],
+        }
+
+    def _job_view(self, job: ScheduledJob) -> dict:
+        last = self.runs.list_runs(job.job_id, 1)
+        approver = None
+        if job.status == "pending_approval":
+            approver = next(
+                (a.approver_user_id for a in self.approvals.list(kind="scheduled_job") if a.status == "pending_approval"
+                 and a.payload.get("job_id") == job.job_id),
+                None,
+            )  # fmt: skip
+        return {
+            "job_id": job.job_id,
+            "owner": {"user_id": job.owner.user_id, "name": self._name(job.owner.user_id)},
+            "cron": job.cron,
+            "schedule_text": cronlib.describe(job.cron),
+            "recipients": [{"user_id": r, "name": self._name(r)} for r in job.recipients],
+            "metrics": job.metrics,
+            "channel": job.channel,
+            "status": job.status,
+            "approver": {"user_id": approver, "name": self._name(approver)} if approver else None,
+            "next_runs": [t.isoformat() for t in cronlib.next_runs(job.cron, self.clock(), 3)]
+            if job.status == "active"
+            else [],
+            "last_run": self._run_view(last[0], job) if last else None,
+        }
+
+    def list_jobs(self, identity: Identity) -> list[dict]:
+        """Job mà người này được quản lý: của chính họ, hoặc tất cả nếu là giám đốc. Job không xem được job khác."""
+        if identity.channel == "scheduler":
+            return []
+        jobs = self.store.list() if identity.role == "director" else self.store.list(owner_id=identity.user_id)
+        return [self._job_view(j) for j in jobs]
+
+    def list_runs(self, identity: Identity, job_id: str, limit: int = 20) -> list[dict] | None:
+        """Lịch sử chạy của một job, hoặc None nếu không được xem (cùng quyền với tạm dừng, xoá)."""
+        job = self.store.get(job_id)
+        if job is None or identity.channel == "scheduler":
+            return None
+        if identity.user_id != job.owner.user_id and identity.role != "director":
+            return None
+        return [self._run_view(r, job) for r in self.runs.list_runs(job_id, limit)]
 
     def pause(self, identity: Identity, job_id: str) -> ScheduleResult:
         job = self._manageable(identity, job_id)

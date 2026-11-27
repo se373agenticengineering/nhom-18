@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Gỗ Mộc · Báo cáo theo lịch</title>
+  <style>
+    :root { color-scheme: light; font-family: system-ui,sans-serif; color:#233d31; background:#f5f4ee; }
+    * { box-sizing:border-box; } body { margin:0; } main { max-width:1180px; margin:auto; padding:32px 22px; }
+    header { display:flex; justify-content:space-between; align-items:center; gap:20px; border-bottom:1px solid #c9d2c8; padding-bottom:22px; }
+    h1 { font-size:30px; margin:4px 0; } h2 { font-size:21px; margin-top:0; } .small { font-size:14px; color:#516359; }
+    .notice { background:#e8eadf; padding:14px 18px; line-height:1.55; border-left:4px solid #527455; margin:22px 0; }
+    section { border:1px solid #cad2c5; padding:24px; background:#fffefa; margin-bottom:22px; }
+    label { display:block; font-weight:600; margin:14px 0 7px; } select,button { font:inherit; } select { width:100%; border:1px solid #a8b6a8; padding:11px; border-radius:4px; background:white; color:#233d31; }
+    button { padding:8px 14px; border:1px solid #28543c; border-radius:4px; background:#28543c; color:white; cursor:pointer; margin:4px 6px 0 0; }
+    button.secondary { background:transparent; color:#28543c; } button.danger { background:transparent; color:#9a2b1f; border-color:#9a2b1f; } button:disabled { opacity:.5; cursor:not-allowed; }
+    #status { min-height:24px; margin:16px 0; font-weight:600; } .table-wrap { overflow-x:auto; } [hidden] { display:none !important; }
+    table { width:100%; border-collapse:collapse; font-size:14px; } th,td { text-align:left; padding:10px 8px; border-bottom:1px solid #d8dfd3; vertical-align:top; }
+    .badge { display:inline-block; padding:2px 9px; border-radius:12px; font-size:13px; font-weight:600; white-space:nowrap; }
+    .active,.sent { background:#dcebd9; color:#1f5a2f; } .pending_approval,.running { background:#f3e8c6; color:#6b5300; }
+    .paused,.skipped_misfire { background:#e3e6e0; color:#4a5a50; } .failed { background:#f5d9d4; color:#8a2417; }
+    ul.plain { margin:4px 0; padding-left:18px; } .runs td { background:#f6f8f2; }
+    @media(max-width:760px) { header { align-items:start; flex-direction:column; } main { padding:22px 14px; } section { padding:18px; } }
+  </style>
+</head>
+<body>
+<main>
+  <header><div><div class="small">CÀ PHÊ GỖ MỘC · UC-06</div><h1>Báo cáo theo lịch</h1><div class="small">Danh sách job, lần chạy gần nhất, tạm dừng, tiếp tục và xoá</div></div><div id="account">Chưa đăng nhập</div></header>
+  <div class="notice"><strong>Bản demo cục bộ · Dữ liệu hoàn toàn hư cấu.</strong><br>Bạn chỉ thấy job của mình; giám đốc thấy tất cả. Job đang chờ duyệt chưa thể tạm dừng, tiếp tục: phải chờ người duyệt quyết định. Mã đăng nhập chỉ để diễn tập, không phải xác thực production.</div>
+  <section id="login-panel"><h2>Chọn vai trò diễn tập</h2><form id="login-form"><label for="code">Mã demo</label><select id="code"><option value="quanly-q1">Quản lý quán Quận 1</option><option value="giamdoc">Giám đốc · xem mọi job</option><option value="nhansu">Quản lý nhân sự</option><option value="nhanvien-012">Nhân viên Quỳnh Mộc</option></select><button>Đăng nhập demo</button></form></section>
+  <div id="status" role="status" aria-live="polite"></div>
+  <div id="workspace" hidden>
+    <section>
+      <h2>Job của bạn</h2>
+      <button id="refresh" type="button" class="secondary">Tải lại</button>
+      <button id="logout" type="button" class="secondary">Đăng xuất</button>
+      <div class="table-wrap"><table id="jobs" hidden>
+        <thead><tr><th>Lịch</th><th>Người nhận</th><th>Số liệu</th><th>Trạng thái</th><th>Lần chạy gần nhất</th><th>Lần chạy tới</th><th>Thao tác</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+      <p id="empty" class="small" hidden>Chưa có job nào. Hãy nhắn "mỗi sáng thứ Hai gửi báo cáo tuần cho tôi" cho trợ lý để tạo job.</p>
+    </section>
+  </div>
+</main>
+<script>
+'use strict';
+let csrf = ''; let me = null;
+const $ = id => document.getElementById(id);
+const JOB_STATUS = {active:'Đang chạy', pending_approval:'Chờ duyệt', paused:'Tạm dừng'};
+const RUN_STATUS = {sent:'Đã gửi', failed:'Lỗi', running:'Đang chạy', skipped_misfire:'Bỏ lỡ lịch'};
+const DELIVERY = {sent:'đã gửi', pending:'chưa gửi', sending:'không rõ đã gửi chưa'};
+const METRIC = {revenue_by_branch:'Doanh thu', top_items:'Món bán chạy', stock_below_min:'Tồn kho thấp', staff_on_leave:'Nghỉ phép', payables_due:'Công nợ'};
+function status(message) { $('status').textContent = message; }
+function el(tag, text, cls) { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; }
+function badge(map, key) { return el('span', map[key] || key, 'badge ' + key); }
+function when(iso) { return iso ? new Date(iso).toLocaleString('vi-VN', {timeZone:'Asia/Ho_Chi_Minh', dateStyle:'short', timeStyle:'short'}) : '—'; }
+async function api(path, options = {}) {
+  const headers = {'Content-Type':'application/json', ...options.headers};
+  if (csrf) headers['X-CSRF-Token'] = csrf;
+  const response = await fetch(path, {...options, headers});
+  const text = await response.text(); let data;
+  try { data = JSON.parse(text); } catch { data = {detail:text}; }
+  if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail || data));
+  return data;
+}
+async function run(button, action) { if (button) button.disabled = true; status('Đang xử lý…'); try { await action(); } catch (error) { status(error.message); } finally { if (button) button.disabled = false; } }
+
+function lastRunCell(job) {
+  const cell = el('td'); const r = job.last_run;
+  if (!r) { cell.textContent = 'Chưa chạy'; return cell; }
+  cell.append(badge(RUN_STATUS, r.status), el('div', `Kỳ ${r.period}`, 'small'), el('div', when(r.started_at), 'small'));
+  if (r.error) cell.append(el('div', r.error, 'small'));
+  return cell;
+}
+function runsRow(runs) {
+  const row = el('tr', undefined, 'runs'); const cell = el('td'); cell.colSpan = 7;
+  if (!runs.length) { cell.textContent = 'Job này chưa có lần chạy nào.'; row.append(cell); return row; }
+  const table = el('table'); const head = el('tr');
+  for (const h of ['Kỳ', 'Trạng thái', 'Theo lịch lúc', 'Hoàn tất', 'Nhóm đã lấy', 'Người nhận', 'Lỗi']) head.append(el('th', h));
+  table.append(head);
+  for (const r of runs) {
+    const tr = el('tr'); const status = el('td'); status.append(badge(RUN_STATUS, r.status));
+    const who = el('td'); const list = el('ul', undefined, 'plain');
+    for (const d of r.deliveries) list.append(el('li', `${d.name}: ${DELIVERY[d.status] || d.status}`));
+    who.append(list);
+    tr.append(el('td', r.period), status, el('td', when(r.scheduled_for)), el('td', when(r.finished_at)),
+      el('td', r.sections_done.map(m => METRIC[m] || m).join(', ') || '—'), who, el('td', r.error || '—'));
+    table.append(tr);
+  }
+  cell.append(table); row.append(cell); return row;
+}
+function actionButtons(job, reload) {
+  const cell = el('td'); const waiting = job.status === 'pending_approval';
+  const add = (label, cls, handler, disabled, title) => {
+    const b = el('button', label, cls); b.disabled = !!disabled; if (title) b.title = title; b.onclick = () => run(b, handler); cell.append(b);
+  };
+  add('Lịch sử', 'secondary', async () => {
+    const next = cell.parentElement.nextElementSibling;
+    if (next && next.classList.contains('runs')) { next.remove(); status(''); return; }
+    const data = await api('/api/jobs/' + encodeURIComponent(job.job_id) + '/runs');
+    cell.parentElement.after(runsRow(data.runs)); status(`Có ${data.runs.length} lần chạy.`);
+  });
+  if (job.status === 'paused') add('Tiếp tục', '', async () => { const r = await api('/api/jobs/' + encodeURIComponent(job.job_id) + '/resume', {method:'POST'}); status(r.message); await reload(); });
+  else add('Tạm dừng', 'secondary', async () => { const r = await api('/api/jobs/' + encodeURIComponent(job.job_id) + '/pause', {method:'POST'}); status(r.message); await reload(); },
+    waiting, waiting ? 'Đang chờ duyệt, chưa thể tạm dừng.' : '');
+  add('Xoá', 'danger', async () => {
+    if (!confirm('Xoá job này? Không hoàn tác được.')) { status(''); return; }
+    const r = await api('/api/jobs/' + encodeURIComponent(job.job_id), {method:'DELETE'}); status(r.message); await reload();
+  });
+  return cell;
+}
+async function load() {
+  const {jobs} = await api('/api/jobs'); const body = $('jobs').querySelector('tbody'); body.replaceChildren();
+  $('jobs').hidden = !jobs.length; $('empty').hidden = !!jobs.length;
+  for (const job of jobs) {
+    const row = el('tr');
+    const when1 = el('td'); when1.append(el('strong', job.schedule_text), el('div', `Chủ job: ${job.owner.name}`, 'small'));
+    const people = el('td'); const list = el('ul', undefined, 'plain'); for (const r of job.recipients) list.append(el('li', r.name)); people.append(list);
+    const state = el('td'); state.append(badge(JOB_STATUS, job.status));
+    if (job.approver) state.append(el('div', `Chờ ${job.approver.name} duyệt`, 'small'));
+    const next = el('td'); for (const t of job.next_runs.slice(0, 2)) next.append(el('div', when(t), 'small')); if (!job.next_runs.length) next.textContent = '—';
+    row.append(when1, people, el('td', job.metrics.map(m => METRIC[m] || m).join(', ')), state, lastRunCell(job), next, actionButtons(job, load));
+    body.append(row);
+  }
+}
+function signedIn(data) { csrf = data.csrf_token; me = data.identity; $('login-panel').hidden = true; $('workspace').hidden = false; $('account').textContent = `${data.name} · ${me.user_id} · ${me.role}`; return load(); }
+$('login-form').addEventListener('submit', event => { event.preventDefault(); run(event.submitter, async () => { await signedIn(await api('/api/login', {method:'POST', body:JSON.stringify({code:$('code').value})})); status('Đã đăng nhập phiên demo.'); }); });
+$('refresh').onclick = () => run($('refresh'), async () => { await load(); status('Đã tải lại.'); });
+$('logout').onclick = () => run($('logout'), async () => { await api('/api/logout', {method:'POST'}); csrf = ''; me = null; $('jobs').querySelector('tbody').replaceChildren(); $('workspace').hidden = true; $('login-panel').hidden = false; $('account').textContent = 'Chưa đăng nhập'; status('Đã đăng xuất.'); });
+api('/api/me').then(signedIn).catch(() => {});
+</script>
+</body>
+</html>

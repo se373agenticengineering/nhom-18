@@ -136,6 +136,15 @@ class RunStore:
             ).fetchone()
         return _to_run(row) if row else None
 
+    def list_runs(self, job_id: str, limit: int = 10) -> list[JobRun]:
+        """Các lần chạy của một job, mới nhất trước (cho trang quản lý job)."""
+        with self._db() as db:
+            rows = db.execute(
+                f"SELECT {_COLUMNS} FROM job_runs WHERE job_id=? ORDER BY started_at DESC, rowid DESC LIMIT ?",
+                (job_id, limit),
+            ).fetchall()
+        return [_to_run(r) for r in rows]
+
     def get_by_run_id(self, run_id: str) -> JobRun | None:
         with self._db() as db:
             row = db.execute(f"SELECT {_COLUMNS} FROM job_runs WHERE run_id=?", (run_id,)).fetchone()

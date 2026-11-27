@@ -52,3 +52,27 @@ def test_unknown_seed_is_an_error(tmp_path):
         assert "khong_co" in str(exc)
     else:
         raise AssertionError("seed lạ phải báo lỗi, không được bỏ qua")
+
+
+def test_workflow_cases_pass_through_the_shared_runner():
+    cases = [c for c in load() if "trigger" in c["input"]]
+    assert {c["id"] for c in cases} >= {f"UC06-{n:03d}" for n in range(8, 18)}
+    failed = [
+        (r["case_id"], r["error"] or {k: v for k, v in r["scores"].items() if not v})
+        for r in run_cases(cases)
+        if not r["passed"]
+    ]
+    assert failed == []
+
+
+def test_unknown_workflow_scenario_is_an_error(tmp_path):
+    from evals.scorers import uc_06_workflow
+
+    case = next(c for c in load() if "trigger" in c["input"])
+    bad = {**case, "input": {"trigger": {**case["input"]["trigger"], "scenario": "khong_co"}}}
+    try:
+        uc_06_workflow.run_case(bad, tmp_path)
+    except ValueError as exc:
+        assert "khong_co" in str(exc)
+    else:
+        raise AssertionError("kịch bản lạ phải báo lỗi, không được bỏ qua")

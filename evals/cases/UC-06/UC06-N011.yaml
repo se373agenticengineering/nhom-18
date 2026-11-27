@@ -1,0 +1,33 @@
+id: UC06-N011
+uc: UC-06
+title: Chạy trễ 1 giờ vẫn trong hạn, giữ kỳ theo giờ lịch
+tags:
+- edge
+identity:
+  user_id: emp_001
+  department: ops
+  role: director
+  branch: hq
+  channel: eval
+  channel_user_id: eval-emp_001
+seed: default
+input:
+  trigger:
+    scenario: late_within_grace
+    job_id: job_01
+    scheduled_for: '2026-11-02T08:00:00+07:00'
+    clock_offset_minutes: 60
+expected:
+  statuses:
+  - sent
+  messages: 1
+  period: 2026-W45
+  contains:
+  - 2026-10-26 đến 2026-11-01
+  run_status: sent
+metrics:
+- statuses_match
+- message_count_match
+- period_match
+- text_contains
+- run_status_match

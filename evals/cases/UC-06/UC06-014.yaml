@@ -1,0 +1,32 @@
+id: UC06-014
+uc: UC-06
+title: Kích hoạt 23:59 và retry 00:01 cùng một kỳ, gửi một lần
+tags:
+- edge
+identity:
+  user_id: emp_001
+  department: ops
+  role: director
+  branch: hq
+  channel: eval
+  channel_user_id: eval-emp_001
+seed: default
+input:
+  trigger:
+    scenario: midnight_retry
+    job_id: job_01
+    scheduled_for: '2026-11-02T23:59:00+07:00'
+    job:
+      cron: 59 23 * * 1
+expected:
+  statuses:
+  - sent
+  - skipped_duplicate
+  messages: 1
+  period: 2026-W45
+  run_status: sent
+metrics:
+- statuses_match
+- message_count_match
+- period_match
+- run_status_match

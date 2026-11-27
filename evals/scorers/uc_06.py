@@ -5,7 +5,7 @@ Mỗi case chạy trong thư mục tạm riêng với đồng hồ cố định 
 Không gọi LLM: parser dùng bộ luật xác định. Nhãn đúng chỉ dùng ở đây; service chỉ nhận `identity` và `message`.
 
 Seed `uc06_jobs_at_limit`: chủ job (`identity` của case) đã có đúng `max_jobs_per_user` job hoạt động.
-Các metric workflow, resume, validator số liệu (UC06-008 đến 017) thuộc issue khác, không chấm ở đây.
+Case workflow mỗi kỳ (`input.trigger`, UC06-008 đến 017) do `uc_06_workflow` chấm (issue #55).
 """
 
 from __future__ import annotations
@@ -138,9 +138,10 @@ def evaluate(case: dict[str, Any], run: dict[str, Any]) -> dict[str, bool]:
 
 
 def score(case: dict[str, Any]) -> dict[str, Any]:
-    if "outcome" not in case["expected"]:
-        # case workflow (trigger, resume, validator số liệu) do issue khác chấm; báo lỗi rõ thay vì tính là đạt
-        raise NotImplementedError(f"{case['id']}: scorer này chỉ chấm NL → job (expected.outcome)")
+    if "trigger" in case["input"]:
+        from evals.scorers import uc_06_workflow  # case workflow mỗi kỳ (008 đến 017), issue #55
+
+        return uc_06_workflow.score(case)
     with tempfile.TemporaryDirectory(prefix="gomoc-uc06-") as tmp:
         scores = evaluate(case, run_case(case, Path(tmp)))
     return {"passed": all(scores.values()), "scores": scores}

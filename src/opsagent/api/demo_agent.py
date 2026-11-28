@@ -17,6 +17,7 @@ from contextlib import closing
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from opsagent.api.approvals import ApprovalService
 from opsagent.core.llm import BaseLLMClient, LLMResponse, Usage, get_llm
 from opsagent.core.schemas import Identity, Message, OpsRequest, Subtask, SubtaskResult, now_vn
 from opsagent.core.trace import Tracer
@@ -627,8 +628,14 @@ def create_demo_backend_app(
         kb_dir=kb_dir,
     )
     service = RunService(agent=agent)
+    approval_service = ApprovalService(
+        approvals_db=resolved_db_dir / "approvals.db",
+        hr_workflow=hr_workflow,
+        audit_path=audit_path,
+    )
     return create_app(
         service,
         identity_provider=gateway_identity_provider(gw, internal_secret=internal_secret),
         heartbeat_s=heartbeat_s,
+        approval_service=approval_service,
     )

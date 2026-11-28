@@ -8,6 +8,7 @@ Bot hoàn toàn là adapter mỏng:
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any
 
@@ -17,6 +18,8 @@ from telegram.ext import ContextTypes
 
 from opsagent.bot.client import ApiError, InternalApiClient
 from opsagent.bot.notify import (
+    ChatMessenger,
+    SendError,
     build_approval_keyboard,
     format_approval_text,
     parse_approval_callback,
@@ -77,9 +80,12 @@ class TelegramBotHandlers:
         self,
         gateway: TelegramGateway,
         api: InternalApiClient,
+        *,
+        notifier: ChatMessenger | None = None,
     ) -> None:
         self.gateway = gateway
         self.api = api
+        self.notifier = notifier
 
     def _resolve_user(self, user: Any, message_text: str | None = None) -> Identity:
         uid = getattr(user, "id", None)
@@ -235,6 +241,11 @@ class TelegramBotHandlers:
                 approval = await self.api.get_approval(identity.channel_user_id, approval_id)
                 if approval.get("approver_user_id") == identity.user_id:
                     reply_markup = build_approval_keyboard(approval_id)
+                elif self.notifier is not None:
+                    try:
+                        await asyncio.to_thread(self.notifier.notify_approval, identity, approval)
+                    except SendError as exc:
+                        log.warning("Không gửi được thông báo duyệt %s: %s", approval_id, exc)
             except ApiError as exc:
                 log.warning("Không lấy được chi tiết approval %s: %s", approval_id, exc)
 
@@ -278,3 +289,16 @@ class TelegramBotHandlers:
         if query.message is not None:
             updated_text = f"{format_approval_text(updated)}\n\n{label} bởi `{identity.user_id}`."
             await _safe_edit(query.message, updated_text, reply_markup=None)
+
+        requester = updated.get("requested_by")
+        if self.notifier is not None and requester and requester != identity.user_id:
+            try:
+                await asyncio.to_thread(
+                    self.notifier.send,
+                    identity,
+                    requester,
+                    f"{label} yêu cầu `{approval_id}` ({updated.get('title', '')}) bởi `{identity.user_id}`.",
+                    run_id=updated.get("run_id"),
+                )
+            except SendError as exc:
+                log.warning("Không báo được kết quả duyệt cho %s: %s", requester, exc)

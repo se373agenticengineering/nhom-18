@@ -1,0 +1,266 @@
+"""Test quy trình Duyệt / Từ chối inline (#65, contracts §5) cho cả leave_request và payment_request."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import sqlite3
+from contextlib import closing
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+
+from opsagent.api.approvals import ApprovalService
+from opsagent.api.runs_app import create_app
+from opsagent.bot.client import InternalApiClient
+from opsagent.bot.handlers import TelegramBotHandlers
+from opsagent.bot.notify import build_approval_keyboard, parse_approval_callback
+from opsagent.gateway.telegram import TelegramGateway, gateway_identity_provider
+from opsagent.policy import audit
+from opsagent.service import RunService
+from scripts.seed import seed
+
+
+@dataclass
+class FakeUser:
+    id: int
+    first_name: str = "User"
+    last_name: str = ""
+    username: str = "user"
+
+
+@dataclass
+class FakeSentMessage:
+    text: str
+    reply_markup: Any = None
+    edits: list[tuple[str, Any]] = field(default_factory=list)
+
+    async def edit_text(self, text: str, reply_markup: Any = None) -> None:
+        self.text = text
+        self.reply_markup = reply_markup
+        self.edits.append((text, reply_markup))
+
+    async def reply_text(self, text: str, reply_markup: Any = None) -> FakeSentMessage:
+        return FakeSentMessage(text=text, reply_markup=reply_markup)
+
+
+@dataclass
+class FakeIncomingMessage:
+    text: str
+    replies: list[FakeSentMessage] = field(default_factory=list)
+
+    async def reply_text(self, text: str, reply_markup: Any = None) -> FakeSentMessage:
+        sent = FakeSentMessage(text=text, reply_markup=reply_markup)
+        self.replies.append(sent)
+        return sent
+
+
+@dataclass
+class FakeCallbackQuery:
+    data: str
+    from_user: FakeUser
+    message: FakeSentMessage | None = None
+    answers: list[tuple[str, bool]] = field(default_factory=list)
+
+    async def answer(self, text: str = "", show_alert: bool = False) -> None:
+        self.answers.append((text, show_alert))
+
+
+@dataclass
+class FakeUpdate:
+    effective_user: FakeUser | None = None
+    effective_message: FakeIncomingMessage | None = None
+    callback_query: FakeCallbackQuery | None = None
+
+
+@dataclass
+class FakeContext:
+    args: list[str] = field(default_factory=list)
+
+
+def test_callback_data_roundtrip_and_64_byte_guard() -> None:
+    hr_id = "apr_" + "a1b2c3d4" * 4
+    kb = build_approval_keyboard(hr_id)
+    buttons = kb.inline_keyboard[0]
+    assert buttons[0].text == "✅ Duyệt"
+    assert buttons[1].text == "❌ Từ chối"
+    assert len(buttons[0].callback_data.encode("utf-8")) <= 64
+    assert parse_approval_callback(buttons[0].callback_data) == ("approved", hr_id)
+    assert parse_approval_callback(buttons[1].callback_data) == ("rejected", hr_id)
+    assert parse_approval_callback("invalid:payload") is None
+
+    with pytest.raises(ValueError, match="quá dài"):
+        build_approval_keyboard("apr_" + "x" * 60)
+
+
+@pytest.fixture()
+def approval_env(tmp_path: Path) -> dict[str, Any]:
+    db_dir = tmp_path / "var"
+    seed(output=db_dir)
+    mapping_path = tmp_path / "telegram_mapping.local.json"
+    mapping_path.write_text(
+        json.dumps(
+            {
+                "mappings": {
+                    "1001": "emp_001",
+                    "1004": "emp_004",
+                    "1005": "emp_005",
+                    "1016": "emp_016",
+                    "1017": "emp_017",
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    audit_path = tmp_path / "audit.jsonl"
+    resumed_calls: list[tuple[str, str, str]] = []
+
+    gw = TelegramGateway(db_path=db_dir / "hr.db", mapping_path=mapping_path, audit_path=audit_path)
+    apr_svc = ApprovalService(
+        approvals_db=db_dir / "approvals.db",
+        on_resume=lambda apr, ident, dec, note: resumed_calls.append((apr["approval_id"], ident.user_id, dec)),
+        audit_path=audit_path,
+    )
+    app = create_app(
+        RunService(allow_echo=True),
+        identity_provider=gateway_identity_provider(gw, internal_secret="apr-sec"),
+        approval_service=apr_svc,
+    )
+    api = InternalApiClient(
+        base_url="http://testserver",
+        gateway_secret="apr-sec",
+        transport=httpx.ASGITransport(app=app),
+    )
+    handlers = TelegramBotHandlers(gw, api)
+    return {
+        "db_dir": db_dir,
+        "audit_path": audit_path,
+        "resumed": resumed_calls,
+        "handlers": handlers,
+        "api": api,
+    }
+
+
+def test_approvals_command_renders_inline_buttons_only_for_approver(approval_env: dict[str, Any]) -> None:
+    handlers: TelegramBotHandlers = approval_env["handlers"]
+
+    async def _run() -> None:
+        req_msg = FakeIncomingMessage("/approvals")
+        await handlers.approvals_command(
+            FakeUpdate(effective_user=FakeUser(1005, "Giang"), effective_message=req_msg),
+            FakeContext(),
+        )
+        assert len(req_msg.replies) == 1
+        assert "apr_01JABC999SAMPLE" in req_msg.replies[0].text
+        assert req_msg.replies[0].reply_markup is None
+
+        apr_msg = FakeIncomingMessage("/approvals")
+        await handlers.approvals_command(
+            FakeUpdate(effective_user=FakeUser(1004, "Dung"), effective_message=apr_msg),
+            FakeContext(),
+        )
+        assert len(apr_msg.replies) == 1
+        assert "Lệnh chi thanh toán" in apr_msg.replies[0].text
+        assert apr_msg.replies[0].reply_markup is not None
+
+    asyncio.run(_run())
+
+
+def test_non_approver_or_stranger_click_rejected_without_changing_db(approval_env: dict[str, Any]) -> None:
+    handlers: TelegramBotHandlers = approval_env["handlers"]
+    db_dir: Path = approval_env["db_dir"]
+    resumed: list = approval_env["resumed"]
+    audit_path: Path = approval_env["audit_path"]
+
+    async def _run() -> None:
+        card = FakeSentMessage(text="Thẻ duyệt", reply_markup=build_approval_keyboard("apr_01JABC999SAMPLE"))
+
+        q_dir = FakeCallbackQuery(
+            data="apr:a:apr_01JABC999SAMPLE",
+            from_user=FakeUser(1001, "An Director"),
+            message=card,
+        )
+        await handlers.handle_approval_callback(FakeUpdate(callback_query=q_dir), FakeContext())
+        assert q_dir.answers[-1][1] is True
+        assert "Chỉ người duyệt được chỉ định" in q_dir.answers[-1][0]
+
+        q_stranger = FakeCallbackQuery(
+            data="apr:a:apr_01JABC999SAMPLE",
+            from_user=FakeUser(7777777, "Trần Minh Khoa – Giám đốc"),
+            message=card,
+        )
+        await handlers.handle_approval_callback(FakeUpdate(callback_query=q_stranger), FakeContext())
+        assert q_stranger.answers[-1][1] is True
+        assert "unknown_identity" in q_stranger.answers[-1][0]
+
+    asyncio.run(_run())
+
+    assert resumed == []
+    with closing(sqlite3.connect(db_dir / "approvals.db")) as conn:
+        status = conn.execute("SELECT status FROM approvals WHERE approval_id = 'apr_01JABC999SAMPLE'").fetchone()[0]
+    assert status == "pending_approval"
+
+    entries = [json.loads(line) for line in audit_path.read_text(encoding="utf-8").splitlines()]
+    assert any(e["decision"] == "deny" and e["reason"] == "not_designated_approver" for e in entries)
+    assert any(e["decision"] == "deny" and e["reason"] == "unknown_identity" for e in entries)
+
+
+def test_approve_payment_request_and_reject_leave_request_inline(approval_env: dict[str, Any]) -> None:
+    handlers: TelegramBotHandlers = approval_env["handlers"]
+    db_dir: Path = approval_env["db_dir"]
+    resumed: list = approval_env["resumed"]
+    audit_path: Path = approval_env["audit_path"]
+
+    async def _run() -> None:
+        pay_card = FakeSentMessage(
+            text="Đề xuất thanh toán", reply_markup=build_approval_keyboard("apr_01JABC999SAMPLE")
+        )
+        q_pay = FakeCallbackQuery(
+            data="apr:a:apr_01JABC999SAMPLE",
+            from_user=FakeUser(1004, "Dung"),
+            message=pay_card,
+        )
+        await handlers.handle_approval_callback(FakeUpdate(callback_query=q_pay), FakeContext())
+        assert q_pay.answers[-1][1] is False
+        assert "Đã duyệt" in q_pay.answers[-1][0]
+        assert pay_card.reply_markup is None
+        assert "Đã duyệt bởi `emp_004`" in pay_card.text
+
+        q_conflict = FakeCallbackQuery(
+            data="apr:r:apr_01JABC999SAMPLE",
+            from_user=FakeUser(1004, "Dung"),
+            message=pay_card,
+        )
+        await handlers.handle_approval_callback(FakeUpdate(callback_query=q_conflict), FakeContext())
+        assert q_conflict.answers[-1][1] is True
+        assert "approved" in q_conflict.answers[-1][0]
+
+        leave_card = FakeSentMessage(text="Đơn nghỉ phép", reply_markup=build_approval_keyboard("apr_leave_0001"))
+        q_leave = FakeCallbackQuery(
+            data="apr:r:apr_leave_0001",
+            from_user=FakeUser(1016, "Quan ly Q1"),
+            message=leave_card,
+        )
+        await handlers.handle_approval_callback(FakeUpdate(callback_query=q_leave), FakeContext())
+        assert q_leave.answers[-1][1] is False
+        assert "Đã từ chối" in q_leave.answers[-1][0]
+        assert leave_card.reply_markup is None
+
+    asyncio.run(_run())
+
+    with closing(sqlite3.connect(db_dir / "approvals.db")) as conn:
+        pay_status = conn.execute("SELECT status FROM approvals WHERE approval_id = 'apr_01JABC999SAMPLE'").fetchone()[
+            0
+        ]
+        leave_status = conn.execute("SELECT status FROM approvals WHERE approval_id = 'apr_leave_0001'").fetchone()[0]
+    assert pay_status == "approved"
+    assert leave_status == "rejected"
+    assert resumed == [
+        ("apr_01JABC999SAMPLE", "emp_004", "approved"),
+        ("apr_leave_0001", "emp_016", "rejected"),
+    ]
+    vr = audit.verify(path=audit_path)
+    assert vr.ok and vr.lines >= 2

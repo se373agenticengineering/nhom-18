@@ -1,4 +1,4 @@
-"""Khởi tạo `python-telegram-bot` v21+ Application (long polling) và CLI chạy bot (#64)."""
+"""Khởi tạo `python-telegram-bot` v21+ Application (long polling) và CLI chạy bot (#64, #65)."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from typing import Any
 from telegram.ext import (
     Application,
     ApplicationBuilder,
+    CallbackQueryHandler,
     CommandHandler,
     MessageHandler,
     filters,
@@ -15,6 +16,7 @@ from telegram.ext import (
 
 from opsagent.bot.client import InternalApiClient
 from opsagent.bot.handlers import TelegramBotHandlers
+from opsagent.bot.notify import CALLBACK_PREFIX
 from opsagent.gateway.telegram import TelegramGateway
 
 
@@ -36,6 +38,9 @@ def build_telegram_app(
     app.add_handler(CommandHandler("start", handlers.start_command))
     app.add_handler(CommandHandler("help", handlers.help_command))
     app.add_handler(CommandHandler("status", handlers.status_command))
+    app.add_handler(CommandHandler("approvals", handlers.approvals_command))
+    app.add_handler(CommandHandler("duyet", handlers.approvals_command))
+    app.add_handler(CallbackQueryHandler(handlers.handle_approval_callback, pattern=f"^{CALLBACK_PREFIX}:"))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handlers.handle_message))
     return app, handlers
 

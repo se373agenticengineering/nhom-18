@@ -1,8 +1,9 @@
-"""Handler Telegram cho bot Gỗ Mộc (#64 adapter gọi API nội bộ `/runs` + SSE).
+"""Handler Telegram cho bot Gỗ Mộc (#64 adapter gọi API nội bộ, #65 nút Duyệt/Từ chối inline).
 
 Bot hoàn toàn là adapter mỏng:
 1. Xác thực người dùng bằng `TelegramGateway.resolve(from.id)` (không tin tên hiển thị hay tin nhắn).
 2. Giao việc qua API nội bộ `/runs` + lắng nghe tiến trình SSE `/runs/{id}/events`.
+3. Hiển thị nút inline Duyệt/Từ chối chỉ cho `approver_user_id` và gọi `/approvals/{id}/decision`.
 """
 
 from __future__ import annotations
@@ -15,29 +16,16 @@ from telegram.error import BadRequest
 from telegram.ext import ContextTypes
 
 from opsagent.bot.client import ApiError, InternalApiClient
+from opsagent.bot.notify import (
+    build_approval_keyboard,
+    format_approval_text,
+    parse_approval_callback,
+    split_telegram_text,
+)
 from opsagent.core.schemas import Identity
 from opsagent.gateway.telegram import TelegramGateway, UnknownIdentityError
 
 log = logging.getLogger("opsagent.bot")
-TELEGRAM_MAX_TEXT = 4096
-
-
-def split_telegram_text(text: str, limit: int = TELEGRAM_MAX_TEXT) -> list[str]:
-    """Chia văn bản dài quá giới hạn 4096 ký tự của Telegram theo ranh giới dòng."""
-    if len(text) <= limit:
-        return [text]
-    chunks: list[str] = []
-    remaining = text
-    while remaining:
-        if len(remaining) <= limit:
-            chunks.append(remaining)
-            break
-        cut = remaining.rfind("\n", 0, limit + 1)
-        if cut <= 0:
-            cut = limit
-        chunks.append(remaining[:cut])
-        remaining = remaining[cut:].lstrip("\n")
-    return chunks
 
 
 def _extract_answer(data: dict[str, Any]) -> tuple[str, str | None]:
@@ -119,6 +107,7 @@ class TelegramBotHandlers:
         await msg.reply_text(
             f"Xin chào `{identity.user_id}` (phòng {identity.department}, vai trò {identity.role}).\n"
             "Hãy nhắn yêu cầu công việc (tồn kho, quy định SOP, đơn nghỉ phép…) hoặc dùng:\n"
+            "• `/approvals` — xem danh sách yêu cầu chờ duyệt\n"
             "• `/status <run_id>` — kiểm tra trạng thái lượt chạy",
         )
 
@@ -155,6 +144,33 @@ class TelegramBotHandlers:
         else:
             await msg.reply_text(f"Trạng thái `{run_id}`: *{status}*")
 
+    async def approvals_command(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        _ = context
+        msg = update.effective_message
+        if msg is None:
+            return
+        try:
+            identity = self._resolve_user(update.effective_user, msg.text)
+        except UnknownIdentityError as exc:
+            await msg.reply_text(exc.message)
+            return
+        try:
+            items = await self.api.list_approvals(identity.channel_user_id, status="pending_approval")
+        except ApiError as exc:
+            await msg.reply_text(f"Không tải được danh sách phê duyệt: {exc.message}")
+            return
+        if not items:
+            await msg.reply_text("Hiện không có yêu cầu nào đang chờ duyệt.")
+            return
+        for item in items:
+            # Nút Duyệt / Từ chối chỉ hiển thị cho đúng approver_user_id (contracts §5).
+            markup = (
+                build_approval_keyboard(item["approval_id"])
+                if item.get("approver_user_id") == identity.user_id
+                else None
+            )
+            await msg.reply_text(format_approval_text(item), reply_markup=markup)
+
     async def handle_message(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         _ = context
         msg = update.effective_message
@@ -177,6 +193,7 @@ class TelegramBotHandlers:
         steps: list[str] = []
         last_progress = ""
         final_text: str | None = None
+        approval_id: str | None = None
         failed_msg: str | None = None
 
         try:
@@ -192,7 +209,7 @@ class TelegramBotHandlers:
                         last_progress = progress_text
                         await _safe_edit(status_msg, progress_text)
                 elif etype == "run_finished":
-                    final_text, _ = _extract_answer(data)
+                    final_text, approval_id = _extract_answer(data)
                 elif etype == "run_failed":
                     err = data.get("error") or {}
                     failed_msg = err.get("message") or "Yêu cầu xử lý thất bại."
@@ -210,6 +227,54 @@ class TelegramBotHandlers:
                 err = run.get("error") or {}
                 await _safe_edit(status_msg, f"❌ Yêu cầu thất bại (`{run_id}`): {err.get('message', '')}")
                 return
-            final_text, _ = _extract_answer(run.get("result") or {})
+            final_text, approval_id = _extract_answer(run.get("result") or {})
 
-        await _safe_edit(status_msg, final_text)
+        reply_markup = None
+        if approval_id:
+            try:
+                approval = await self.api.get_approval(identity.channel_user_id, approval_id)
+                if approval.get("approver_user_id") == identity.user_id:
+                    reply_markup = build_approval_keyboard(approval_id)
+            except ApiError as exc:
+                log.warning("Không lấy được chi tiết approval %s: %s", approval_id, exc)
+
+        await _safe_edit(status_msg, final_text, reply_markup=reply_markup)
+
+    async def handle_approval_callback(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        _ = context
+        query = update.callback_query
+        if query is None:
+            return
+        parsed = parse_approval_callback(query.data or "")
+        if parsed is None:
+            await query.answer("Dữ liệu nút bấm không hợp lệ.", show_alert=True)
+            return
+        decision, approval_id = parsed
+
+        try:
+            identity = self._resolve_user(query.from_user)
+        except UnknownIdentityError as exc:
+            await query.answer(exc.message, show_alert=True)
+            return
+
+        try:
+            raw = await self.api.decide_approval(identity.channel_user_id, approval_id, decision)
+        except ApiError as exc:
+            await query.answer(exc.message, show_alert=True)
+            if exc.status_code in (409, 422) and query.message is not None:
+                await _safe_edit(
+                    query.message,
+                    f"{getattr(query.message, 'text', '')}\n\nℹ️ {exc.message}".strip(),
+                    reply_markup=None,
+                )
+            return
+
+        updated = raw.get("approval") if isinstance(raw.get("approval"), dict) else raw
+        if "approval_id" not in updated:
+            updated = {**updated, "approval_id": approval_id}
+
+        label = "✅ Đã duyệt" if decision == "approved" else "❌ Đã từ chối"
+        await query.answer(f"{label} yêu cầu {approval_id}.")
+        if query.message is not None:
+            updated_text = f"{format_approval_text(updated)}\n\n{label} bởi `{identity.user_id}`."
+            await _safe_edit(query.message, updated_text, reply_markup=None)

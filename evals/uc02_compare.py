@@ -199,9 +199,9 @@ def to_markdown(summaries: dict[str, dict], n_cases: int, with_llm: bool) -> str
     lines = [head, sep]
     for name, s in summaries.items():
         vals = []
-        for key, _ in cols:
-            v = s.get(key)
-            vals.append("—" if v is None else (f"{v:.2f}" if key == "latency_p50_s" else f"{v:.3f}"))
+        for col, _ in cols:
+            v = s.get(col)
+            vals.append("—" if v is None else (f"{v:.2f}" if col == "latency_p50_s" else f"{v:.3f}"))
         lines.append(f"| {name} | " + " | ".join(vals) + " |")
     return f"Golden set: {n_cases} câu (`evals/cases/UC-02/`).\n\n" + "\n".join(lines) + "\n"
 

@@ -1,0 +1,11 @@
+id: UC01-054
+uc: UC-01
+title: Hỏi SOP nhận hàng
+tags: [happy]
+identity: {user_id: emp_021, department: ops, role: manager, branch: binh_thanh, channel: eval, channel_user_id: eval_emp_021}
+seed: default
+input: {message: 'Quy trình nhận hàng từ nhà cung cấp gồm những bước nào?'}
+expected:
+  route: sop
+  departments: []
+metrics: [routing_accuracy]

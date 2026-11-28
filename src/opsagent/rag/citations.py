@@ -18,7 +18,10 @@ THOUSANDS_RE = re.compile(r"(?<![\d.,])\d{1,3}(?:([.,])\d{3})(?:\1\d{3})*(?![\d.
 # Viết tắt hay gặp mà dấu chấm không kết thúc câu.
 ABBREVIATIONS = ("TP.", "Q.", "P.", "TS.", "ThS.", "vd.", "VD.")
 # Câu duy nhất được phép không có trích dẫn: báo phần không tìm thấy, đúng mẫu trong prompt và không chứa số.
-NOT_FOUND_RE = re.compile(r"^khong tim thay thong tin ve\b")
+NOT_FOUND_RE = re.compile(r"khong tim thay thong tin ve [^,;:]+?\.?")
+# Có các từ nối này thì câu đã kèm thêm một ý khác ngoài việc báo không tìm thấy.
+CONNECTIVES = frozenset("nen vi nhung neu vay tuy".split())
+LIST_MARKER_RE = re.compile(r"^\s*(?:\d{1,2}[.)]|[-*•])\s+")
 NEGATIONS = ("khong", "chua", "cam")
 MIN_CLAIM_WORDS = 5
 # Câu "không khớp" khi vừa ít cặp âm tiết trùng với đoạn được trích, vừa có nhiều từ nội dung không có trong đoạn.
@@ -59,12 +62,23 @@ def split_sentences(text: str) -> list[str]:
     sentences, start = [], 0
     for m in re.finditer(r"[.!?](?=\s)|\n+", text):
         piece = text[start : m.end()]
-        if m.group().startswith(".") and piece.rstrip().endswith(ABBREVIATIONS):
-            continue
+        if m.group().startswith(".") and (
+            piece.rstrip().endswith(ABBREVIATIONS) or re.fullmatch(r"\s*\d{1,2}\.", piece)
+        ):
+            continue  # viết tắt, hoặc số thứ tự đầu dòng của danh sách "1. ..."
         sentences.append(piece.strip())
         start = m.end()
     sentences.append(text[start:].strip())
-    return [s for s in sentences if s]
+    return [LIST_MARKER_RE.sub("", s) for s in sentences if s]
+
+
+def is_not_found(sentence: str) -> bool:
+    """Câu chỉ báo không tìm thấy, đúng mẫu "Không tìm thấy thông tin về <chủ đề>.", không số, không kèm ý khác."""
+    plain = " ".join(_plain(sentence).split())
+    if not NOT_FOUND_RE.fullmatch(plain) or NUMBER_RE.search(plain):
+        return False
+    topic = plain.removeprefix("khong tim thay thong tin ve ").rstrip(".").split()
+    return not CONNECTIVES.intersection(topic)
 
 
 def _plain(text: str) -> str:
@@ -105,7 +119,7 @@ def validate_answer(answer: str, context: list[KbChunk]) -> list[str]:
         claim = CITATION_RE.sub(" ", sentence)
         has_number = bool(NUMBER_RE.search(claim))
         if not refs:
-            if NOT_FOUND_RE.match(_plain(sentence).strip()) and not has_number:
+            if is_not_found(sentence):
                 continue
             if has_number or len(claim.split()) >= MIN_CLAIM_WORDS:
                 errors.append(f"sentence has no citation: {sentence[:80]!r}")

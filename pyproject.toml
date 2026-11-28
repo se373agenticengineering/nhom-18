@@ -7,7 +7,7 @@ dependencies = [
   "langgraph",
   "langgraph-checkpoint-sqlite",
   "pydantic>=2",
-  "mcp",
+  "mcp>=2,<3",
   "chromadb",
   "apscheduler",
   "fastapi",
@@ -32,7 +32,7 @@ build-backend = "setuptools.build_meta"
 where = ["src"]
 
 [tool.setuptools.package-data]
-opsagent = ["rag/prompts/*.md"]
+opsagent = ["api/static/*.html", "rag/prompts/*.md"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

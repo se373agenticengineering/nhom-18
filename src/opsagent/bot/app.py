@@ -1,0 +1,48 @@
+"""Khởi tạo `python-telegram-bot` v21+ Application (long polling) và CLI chạy bot (#64)."""
+
+from __future__ import annotations
+
+import os
+from typing import Any
+
+from telegram.ext import (
+    Application,
+    ApplicationBuilder,
+    CommandHandler,
+    MessageHandler,
+    filters,
+)
+
+from opsagent.bot.client import InternalApiClient
+from opsagent.bot.handlers import TelegramBotHandlers
+from opsagent.gateway.telegram import TelegramGateway
+
+
+def build_telegram_app(
+    token: str,
+    *,
+    gateway: TelegramGateway | None = None,
+    api: InternalApiClient | None = None,
+) -> tuple[Application, TelegramBotHandlers]:
+    """Dựng `Application` với long polling và các handler adapter Telegram."""
+    gw = gateway or TelegramGateway()
+    api_client = api or InternalApiClient(
+        base_url=os.getenv("OPSAGENT_API_URL", "http://127.0.0.1:8000"),
+        gateway_secret=os.getenv("OPSAGENT_GATEWAY_SECRET") or None,
+    )
+
+    handlers = TelegramBotHandlers(gw, api_client)
+    app = ApplicationBuilder().token(token).build()
+    app.add_handler(CommandHandler("start", handlers.start_command))
+    app.add_handler(CommandHandler("help", handlers.help_command))
+    app.add_handler(CommandHandler("status", handlers.status_command))
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handlers.handle_message))
+    return app, handlers
+
+
+def run_polling(token: str | None = None, **kwargs: Any) -> None:
+    bot_token = token or os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
+    if not bot_token:
+        raise RuntimeError("Thiếu biến môi trường TELEGRAM_BOT_TOKEN.")
+    app, _ = build_telegram_app(bot_token, **kwargs)
+    app.run_polling()

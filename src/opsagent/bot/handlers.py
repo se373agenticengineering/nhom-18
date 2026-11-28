@@ -1,0 +1,215 @@
+"""Handler Telegram cho bot Gỗ Mộc (#64 adapter gọi API nội bộ `/runs` + SSE).
+
+Bot hoàn toàn là adapter mỏng:
+1. Xác thực người dùng bằng `TelegramGateway.resolve(from.id)` (không tin tên hiển thị hay tin nhắn).
+2. Giao việc qua API nội bộ `/runs` + lắng nghe tiến trình SSE `/runs/{id}/events`.
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Any
+
+from telegram import Update
+from telegram.error import BadRequest
+from telegram.ext import ContextTypes
+
+from opsagent.bot.client import ApiError, InternalApiClient
+from opsagent.core.schemas import Identity
+from opsagent.gateway.telegram import TelegramGateway, UnknownIdentityError
+
+log = logging.getLogger("opsagent.bot")
+TELEGRAM_MAX_TEXT = 4096
+
+
+def split_telegram_text(text: str, limit: int = TELEGRAM_MAX_TEXT) -> list[str]:
+    """Chia văn bản dài quá giới hạn 4096 ký tự của Telegram theo ranh giới dòng."""
+    if len(text) <= limit:
+        return [text]
+    chunks: list[str] = []
+    remaining = text
+    while remaining:
+        if len(remaining) <= limit:
+            chunks.append(remaining)
+            break
+        cut = remaining.rfind("\n", 0, limit + 1)
+        if cut <= 0:
+            cut = limit
+        chunks.append(remaining[:cut])
+        remaining = remaining[cut:].lstrip("\n")
+    return chunks
+
+
+def _extract_answer(data: dict[str, Any]) -> tuple[str, str | None]:
+    """Rút gọn câu trả lời tiếng Việt và `approval_id` (nếu có) từ sự kiện `run_finished`."""
+    approval_id = data.get("approval_id")
+    if not approval_id and isinstance(data.get("pending_approvals"), list) and data["pending_approvals"]:
+        approval_id = data["pending_approvals"][0]
+
+    answer = data.get("answer")
+    if isinstance(answer, str) and answer.strip():
+        return answer.strip(), approval_id
+
+    output = data.get("output")
+    if isinstance(output, dict):
+        if isinstance(output.get("summary"), str) and output["summary"].strip():
+            return output["summary"].strip(), approval_id
+        if "recommendation" in output:
+            rec = output.get("recommendation")
+            days = output.get("requested_days")
+            reason = output.get("reason") or output.get("explanation") or ""
+            text = f"Đề xuất đơn nghỉ phép: {rec}"
+            if days is not None:
+                text += f" ({days} ngày)"
+            if reason:
+                text += f" — {reason}"
+            return text, approval_id
+        if "anomalies" in output:
+            return f"Hoàn tất rà soát chấm công: phát hiện {len(output['anomalies'])} bất thường.", approval_id
+
+    return "Đã xử lý xong yêu cầu.", approval_id
+
+
+async def _safe_edit(message: Any, text: str, reply_markup: Any = None) -> None:
+    chunks = split_telegram_text(text)
+    try:
+        await message.edit_text(chunks[0], reply_markup=reply_markup if len(chunks) == 1 else None)
+    except BadRequest as exc:
+        if "message is not modified" not in str(exc).lower():
+            raise
+    for idx, extra in enumerate(chunks[1:], start=1):
+        markup = reply_markup if idx == len(chunks) - 1 else None
+        await message.reply_text(extra, reply_markup=markup)
+
+
+class TelegramBotHandlers:
+    """Tập handler bất đồng bộ cho `python-telegram-bot` v21+."""
+
+    def __init__(
+        self,
+        gateway: TelegramGateway,
+        api: InternalApiClient,
+    ) -> None:
+        self.gateway = gateway
+        self.api = api
+
+    def _resolve_user(self, user: Any, message_text: str | None = None) -> Identity:
+        uid = getattr(user, "id", None)
+        profile = (
+            {
+                "first_name": getattr(user, "first_name", None),
+                "last_name": getattr(user, "last_name", None),
+                "username": getattr(user, "username", None),
+            }
+            if user is not None
+            else None
+        )
+        return self.gateway.resolve(uid, profile=profile, message=message_text)
+
+    async def start_command(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        _ = context
+        msg = update.effective_message
+        if msg is None:
+            return
+        try:
+            identity = self._resolve_user(update.effective_user, msg.text)
+        except UnknownIdentityError as exc:
+            await msg.reply_text(exc.message)
+            return
+        await msg.reply_text(
+            f"Xin chào `{identity.user_id}` (phòng {identity.department}, vai trò {identity.role}).\n"
+            "Hãy nhắn yêu cầu công việc (tồn kho, quy định SOP, đơn nghỉ phép…) hoặc dùng:\n"
+            "• `/status <run_id>` — kiểm tra trạng thái lượt chạy",
+        )
+
+    async def help_command(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        await self.start_command(update, context)
+
+    async def status_command(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        msg = update.effective_message
+        if msg is None:
+            return
+        try:
+            identity = self._resolve_user(update.effective_user, msg.text)
+        except UnknownIdentityError as exc:
+            await msg.reply_text(exc.message)
+            return
+        args = getattr(context, "args", None) or []
+        if not args:
+            await msg.reply_text("Cú pháp: `/status <run_id>`")
+            return
+        run_id = args[0].strip()
+        try:
+            run = await self.api.get_run(identity.channel_user_id, run_id)
+        except ApiError as exc:
+            await msg.reply_text(f"Không tra được lượt chạy `{run_id}`: {exc.message}")
+            return
+        status = run.get("status", "unknown")
+        result = run.get("result") or {}
+        err = run.get("error") or {}
+        if status == "finished" and isinstance(result, dict):
+            answer, _ = _extract_answer(result)
+            await msg.reply_text(f"Trạng thái `{run_id}`: *{status}*\n{answer}")
+        elif status == "failed" and isinstance(err, dict):
+            await msg.reply_text(f"Trạng thái `{run_id}`: *failed*\nLỗi: {err.get('message', 'Không xác định')}")
+        else:
+            await msg.reply_text(f"Trạng thái `{run_id}`: *{status}*")
+
+    async def handle_message(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        _ = context
+        msg = update.effective_message
+        if msg is None or not msg.text:
+            return
+        try:
+            identity = self._resolve_user(update.effective_user, msg.text)
+        except UnknownIdentityError as exc:
+            await msg.reply_text(exc.message)
+            return
+
+        status_msg = await msg.reply_text("⏳ Đang gửi yêu cầu tới hệ thống...")
+        try:
+            created = await self.api.create_run(identity.channel_user_id, msg.text)
+        except ApiError as exc:
+            await _safe_edit(status_msg, f"❌ Không tạo được lượt chạy: {exc.message}")
+            return
+
+        run_id = created["run_id"]
+        steps: list[str] = []
+        last_progress = ""
+        final_text: str | None = None
+        failed_msg: str | None = None
+
+        try:
+            async for ev in self.api.stream_run_events(identity.channel_user_id, run_id):
+                etype = ev.get("event") or ev.get("type")
+                data = ev.get("data") or {}
+                if etype == "step":
+                    name = data.get("name") or "đang xử lý"
+                    if not steps or steps[-1] != name:
+                        steps.append(name)
+                    progress_text = f"⏳ Đang xử lý (`{run_id}`):\n" + "\n".join(f"• {s}" for s in steps[-5:])
+                    if progress_text != last_progress:
+                        last_progress = progress_text
+                        await _safe_edit(status_msg, progress_text)
+                elif etype == "run_finished":
+                    final_text, _ = _extract_answer(data)
+                elif etype == "run_failed":
+                    err = data.get("error") or {}
+                    failed_msg = err.get("message") or "Yêu cầu xử lý thất bại."
+        except ApiError as exc:
+            await _safe_edit(status_msg, f"❌ Lỗi theo dõi lượt chạy `{run_id}`: {exc.message}")
+            return
+
+        if failed_msg is not None:
+            await _safe_edit(status_msg, f"❌ Yêu cầu thất bại (`{run_id}`): {failed_msg}")
+            return
+
+        if final_text is None:
+            run = await self.api.get_run(identity.channel_user_id, run_id)
+            if run.get("status") == "failed":
+                err = run.get("error") or {}
+                await _safe_edit(status_msg, f"❌ Yêu cầu thất bại (`{run_id}`): {err.get('message', '')}")
+                return
+            final_text, _ = _extract_answer(run.get("result") or {})
+
+        await _safe_edit(status_msg, final_text)

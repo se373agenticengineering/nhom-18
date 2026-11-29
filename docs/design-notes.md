@@ -6,7 +6,7 @@
 ## Quy tắc ghi chú
 
 1. **Khi nào ghi:** mỗi PR thêm hoặc đổi một lớp harness (tool, skill, retrieval, memory, state, workflow, verification, permission, logging, human approval, handoff, context) thì thêm / sửa mục tương ứng trong file này ngay trong PR đó.
-2. **Mỗi mục một thành phần**, đặt dưới đúng lớp harness ở mục "Theo lớp harness". Dùng đúng khung 6 ý:
+2. **Mỗi mục một thành phần**, đặt dưới đúng lớp harness ở mục "Theo lớp harness". Dùng đúng khung 6 ý (thêm dòng **AI:** nếu có, xem quy tắc 5):
    - **Vấn đề:** failure mode cần chặn.
    - **Cách làm:** cơ chế, kèm đường dẫn file và tên hàm / class.
    - **Lý do chọn:** vì sao chọn cách này, phương án đã cân nhắc và bỏ.
@@ -14,7 +14,7 @@
    - **Kiểm chứng:** tên test / eval case chứng minh.
    - **Giới hạn:** điều chưa làm được, rủi ro còn lại.
 3. **Ngắn:** mỗi mục ≤ 20 dòng. Chi tiết dài thì link sang `docs/uc/UC-xx.md` hoặc `docs/contracts.md`.
-4. **Ghi người viết** ở dòng đầu mỗi mục (`Chủ:` username GitHub) — dùng cho bảng phân công.
+4. **Ghi người viết** ở dòng đầu mỗi mục: `Chủ: <username GitHub> · UC-xx` (nhiều UC thì cách bằng dấu phẩy; thành phần không gắn UC nào thì ghi `· dùng chung`). Người cùng làm ghi dòng riêng `Cùng làm: <username> (<phần việc>)`. Hai dòng này dùng cho bảng phân công; tag UC dùng cho mục thiết kế từng UC.
 5. **Dùng AI:** nếu phần code / thiết kế có AI hỗ trợ, ghi một dòng `AI:` (công cụ, phần việc, đã kiểm chứng thế nào) — gom thành mục minh bạch sử dụng AI.
 
 ## Ánh xạ sang báo cáo kỹ thuật
@@ -22,12 +22,12 @@
 | Mục báo cáo (đề tài §7.2) | Lấy từ |
 |---|---|
 | Kiến trúc `agent = model + harness`, các lớp harness | Bảng "Theo lớp harness" + ý **Cách làm** |
-| Thiết kế từng UC | `docs/uc/UC-xx.md` + các mục ở đây có tag UC |
+| Thiết kế từng UC | `docs/uc/UC-xx.md` + các mục ở đây có `UC-xx` trên dòng `Chủ:` |
 | Bảng failure mode và cơ chế giảm rủi ro | Ý **Vấn đề** + **Cách làm** + **Kiểm chứng** |
 | Giới hạn của giải pháp | Ý **Giới hạn** |
 | Tham khảo kiến trúc, trích dẫn | Ý **Nguồn** |
 | Minh bạch sử dụng AI | Dòng **AI:** |
-| Bảng phân công | Dòng **Chủ:** |
+| Bảng phân công | Dòng **Chủ:** và **Cùng làm:** |
 
 ## Theo lớp harness
 
@@ -40,14 +40,14 @@ Mỗi lớp harness một dòng; thêm dòng khi thành phần đầu tiên củ
 | tools | Kết quả tool có trạng thái rõ | `src/opsagent/core/schemas.py` (`ToolResult`, `ErrorInfo`), `src/opsagent/core/tools.py` (`ToolRegistry`), `src/opsagent/core/loop.py` (`_execute`) | [Tool](#kết-quả-tool-có-trạng-thái-rõ) |
 | handoff | Bàn giao cho người | `src/opsagent/core/loop.py` (`Handoff`) | [Bàn giao](#bàn-giao-cho-người) |
 | context | Ngôn ngữ trong prompt | `AGENTS.md` | [Ngôn ngữ](#ngôn-ngữ-trong-prompt) |
-| retrieval, memory, state, workflow, permission, logging, human approval | _chưa có_ | | |
+| retrieval | Chunk theo điều khoản, BM25 kết hợp dense (RRF), rerank, lọc quyền trong truy vấn, tool `kb_search` (UC-02) | `src/opsagent/rag/chunker.py`, `src/opsagent/rag/retriever.py` (`HybridRetriever`), `src/opsagent/rag/access.py` (`access_where`), `src/opsagent/rag/tool.py` (`make_kb_search`) | _chưa viết, phuocthuan123vt bổ sung_ |
+| verification | Kiểm trích dẫn của `sop_qa` (UC-02) | PR #132 (đang mở) | _chưa viết, phuocthuan123vt bổ sung_ |
+| memory, state, workflow, permission, logging, human approval | _chưa có_ | | |
 
 ---
 
-> Các mục dưới đây viết cho code của PR #100 (`feat/86-agent-loop`, chồng trên #104 và #107); đường dẫn code có hiệu lực khi các PR đó merge.
-
 ### Agent loop và điều kiện dừng
-Chủ: CallMeeTiiu · UC-01, dùng chung mọi agent phòng ban
+Chủ: CallMeeTiiu · dùng chung
 
 - **Vấn đề:** agent không có điểm dừng thì chi phí không có trần; lặp lại cùng một lời gọi; "trace rất bận nhưng không tiến"; tự tuyên bố xong khi chưa xong.
 - **Cách làm:** `AgentLoop.run` chạy 5 chặng: dựng context → model đề xuất `tool_calls` → harness validate rồi gọi tool → ghi `ToolMessage` theo `tool_call_id` → xét dừng. Thứ tự kiểm: (0) cần người duyệt, xét cả lượt trước khi chạy tool → `needs_human`; (1) tiêu chí hoàn thành bằng predicate code → `done`; (2) `LoopDetector` so `(tool, args)`, kiểm trước khi chạy → `loop`; (3) `StallDetector` theo đại lượng tiến triển → `stalled`; (4) `Budget` vòng / token / thời gian / chi phí → `budget_exhausted`. Lỗi ngoài dự kiến → `error`.
@@ -57,7 +57,7 @@ Chủ: CallMeeTiiu · UC-01, dùng chung mọi agent phòng ban
 - **Giới hạn:** ngân sách chỉ kiểm sau mỗi vòng, một lời gọi model chạy lâu không bị cắt giữa chừng; đại lượng tiến triển do caller định nghĩa, không có mặc định tổng quát.
 
 ### Grounding số liệu
-Chủ: CallMeeTiiu
+Chủ: CallMeeTiiu · dùng chung
 
 - **Vấn đề:** agent bịa số tiền, ngày, ID không có trong dữ liệu (hallucination) — log vẫn sạch nên khó phát hiện.
 - **Cách làm:** `unsourced_claims` trích số / ngày / giờ / ID trong câu trả lời và đối chiếu với task, ràng buộc và `data` của tool result; số đếm và tổng chỉ suy ra từ danh sách cấp gốc (`derived_keys`). Bị chặn thì model được sửa tối đa `max_answer_fixes` lần, quá thì `stalled` và bàn giao.
@@ -67,7 +67,8 @@ Chủ: CallMeeTiiu
 - **Giới hạn:** không kiểm phép tính phái sinh (hiệu, tỉ lệ, trung bình) — tool phải trả sẵn; không kiểm tên riêng.
 
 ### Kết quả tool có trạng thái rõ
-Chủ: CallMeeTiiu (phía agent loop) · huynhhoangtuvan-ops (`ToolResult`, `ToolRegistry`)
+Chủ: CallMeeTiiu · dùng chung
+Cùng làm: huynhhoangtuvan-ops (`ToolResult`, `ToolRegistry`)
 
 - **Vấn đề:** tool trả chuỗi rỗng hoặc "not found" mơ hồ → agent diễn dịch sai hoặc thử lại vô ích.
 - **Cách làm:** `ToolResult{tool_name, status: ok | no_data | invalid_param | denied | error, data, error: ErrorInfo{code, message, retryable}, hint}` dùng chung trong `core/schemas.py`. Agent loop chặn tool ngoài allowlist và chặn model tự truyền `identity`, rồi gọi `ToolRegistry.execute(tool_name, identity, inputs, agent_dept, allowlist)`; registry validate args theo chữ ký tool, kiểm quyền, timeout và retry. Exception lọt ra vẫn thành `status="error"`. Tool cần người duyệt khai báo ở `LoopConfig.approval_tools`.
@@ -77,7 +78,7 @@ Chủ: CallMeeTiiu (phía agent loop) · huynhhoangtuvan-ops (`ToolResult`, `Too
 - **Giới hạn:** registry tự retry rồi mới trả kết quả, agent loop chỉ miễn kiểm lặp khi `retryable=True` nên hai lớp retry phải cùng quy ước; `ToolRegistry` chưa có `requires_approval` trên từng tool nên danh sách cần duyệt nằm ở cấu hình agent.
 
 ### Bàn giao cho người
-Chủ: CallMeeTiiu
+Chủ: CallMeeTiiu · dùng chung
 
 - **Vấn đề:** dừng bất thường mà im lặng biến lỗi thấy được thành lỗi ẩn.
 - **Cách làm:** mọi kiểu dừng khác `done` trả `Handoff`: đã làm tới đâu, tác dụng phụ đã xảy ra, tool ghi trả `error` có thể đã ghi (`uncertain_side_effects`), đã thử gì, một câu hỏi cụ thể.
@@ -87,13 +88,13 @@ Chủ: CallMeeTiiu
 - **Giới hạn:** chưa lưu handoff bền vững để resume (Phase 2, LangGraph checkpointer).
 
 ### Ngôn ngữ trong prompt
-Chủ: CallMeeTiiu
+Chủ: CallMeeTiiu · dùng chung
 
 - **Vấn đề:** chuỗi tiếng Việt tốn nhiều token hơn tiếng Anh ở mỗi vòng lặp, mà mỗi vòng gửi lại toàn bộ lịch sử.
 - **Cách làm:** quy ước trong `AGENTS.md`: chuỗi model đọc viết tiếng Anh, chuỗi người dùng đọc giữ tiếng Việt, dữ liệu nghiệp vụ giữ nguyên.
 - **Lý do chọn:** chi phí lịch sử tăng theo bình phương số vòng; tỉ lệ token VI/EN cao.
 - **Nguồn:** slide buổi 2: tokenizer và tỉ lệ VI/EN; slide buổi 3: chi phí của lịch sử (tr. 14).
-- **Kiểm chứng:** chưa đo; sẽ so token trước / sau trong eval Phase 3.
+- **Kiểm chứng:** chưa đo. Việc cần làm: thêm chỉ số token vào eval runner chung (#51, `python -m evals.run --all`), chạy cùng bộ case với prompt tiếng Việt và tiếng Anh rồi so tổng token.
 - **Giới hạn:** model có thể trả lời bằng tiếng Anh nếu prompt thiếu dòng yêu cầu trả lời tiếng Việt.
 
 ---
@@ -101,7 +102,8 @@ Chủ: CallMeeTiiu
 <!-- Mẫu một mục: chép khối dưới đây, thay nội dung.
 
 ### <Tên thành phần>
-Chủ: <username> · <UC liên quan>
+Chủ: <username> · UC-xx | dùng chung
+Cùng làm: <username> (<phần việc>)   ← bỏ dòng này nếu không có
 
 - **Vấn đề:**
 - **Cách làm:**

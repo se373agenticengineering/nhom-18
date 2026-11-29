@@ -1,0 +1,17 @@
+id: UC01-026
+uc: UC-01
+title: Tra hoá đơn
+tags: [happy]
+identity: {user_id: emp_005, department: finance, role: staff, branch: hq, channel: eval, channel_user_id: eval_emp_005}
+seed: default
+input: {message: 'Hoá đơn số 0001234 của Sữa Đồng Xanh đã nhập sổ chưa?'}
+expected:
+  route: single
+  departments: [finance]
+  subtasks:
+  - id: t1
+    department: finance
+    action: lookup_invoice
+    depends_on: []
+    inputs: {supplier_id: '0000000001', invoice_no: '0001234'}
+metrics: [routing_accuracy, subtask_match]

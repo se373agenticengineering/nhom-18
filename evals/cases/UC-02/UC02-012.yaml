@@ -1,0 +1,26 @@
+id: UC02-012
+uc: UC-02
+title: Câu hỏi cần ghép hai tài liệu
+tags:
+- edge
+identity:
+  user_id: emp_005
+  department: finance
+  role: staff
+  branch: hq
+  channel: eval
+  channel_user_id: eval-emp_005
+seed: kb_v1
+input:
+  message: Muốn thanh toán cho nhà cung cấp cần giấy tờ gì và phiếu nhập kho phải ghi kèm số gì?
+expected:
+  retrieval: multi_doc
+  gold_chunks:
+  - fin-02-thanh-toan-ncc-2026#1.1
+  - ops-05-nhan-hang-tai-kho#2.1
+  require_all_gold: true
+  answer_contains:
+  - PO
+metrics:
+- recall_at_5
+- citation_existence

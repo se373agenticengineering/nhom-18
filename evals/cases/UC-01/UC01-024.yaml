@@ -1,0 +1,17 @@
+id: UC01-024
+uc: UC-01
+title: Ai trực ca
+tags: [happy]
+identity: {user_id: emp_012, department: ops, role: staff, branch: q1, channel: eval, channel_user_id: eval_emp_012}
+seed: default
+input: {message: 'Ca tối nay ở Q1 ai trực?'}
+expected:
+  route: single
+  departments: [hr]
+  subtasks:
+  - id: t1
+    department: hr
+    action: get_shift_schedule
+    depends_on: []
+    inputs: {branch: q1}
+metrics: [routing_accuracy, subtask_match]

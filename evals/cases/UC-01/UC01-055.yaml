@@ -1,0 +1,11 @@
+id: UC01-055
+uc: UC-01
+title: Hỏi nội quy nghỉ phép
+tags: [happy]
+identity: {user_id: emp_012, department: ops, role: staff, branch: q1, channel: eval, channel_user_id: eval_emp_012}
+seed: default
+input: {message: 'Nhân viên mới được nghỉ phép bao nhiêu ngày một năm theo nội quy?'}
+expected:
+  route: sop
+  departments: []
+metrics: [routing_accuracy]

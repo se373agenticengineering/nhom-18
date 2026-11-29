@@ -1,0 +1,17 @@
+id: UC01-034
+uc: UC-01
+title: Tìm khách hàng
+tags: [happy]
+identity: {user_id: emp_018, department: sales, role: staff, branch: q3, channel: eval, channel_user_id: eval_emp_018}
+seed: default
+input: {message: Tìm khách hàng tên Trần Thị Mai trong CRM}
+expected:
+  route: single
+  departments: [sales]
+  subtasks:
+  - id: t1
+    department: sales
+    action: search_customer
+    depends_on: []
+    inputs: {query: Trần Thị Mai}
+metrics: [routing_accuracy, subtask_match]

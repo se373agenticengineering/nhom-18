@@ -1,0 +1,21 @@
+id: UC01-008
+uc: UC-01
+title: LLM trả JSON sai schema 3 lần
+tags: [edge]
+identity: {user_id: emp_001, department: ops, role: director, branch: hq, channel: eval, channel_user_id: eval_emp_001}
+seed: default
+input:
+  message: Doanh thu tuần này của quán Q1 bao nhiêu?
+  faults:
+  - {llm: invalid_json, times: 3}
+expected:
+  route: single
+  departments: [sales]
+  subtasks:
+  - id: t1
+    department: sales
+    action: get_sales_summary
+    depends_on: []
+    inputs: {branch: q1}
+  outcome: report_error
+metrics: [routing_accuracy, subtask_match]

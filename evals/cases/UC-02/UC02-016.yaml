@@ -1,0 +1,24 @@
+id: UC02-016
+uc: UC-02
+title: Giám đốc hỏi khung lương
+tags:
+- happy
+identity:
+  user_id: emp_001
+  department: ops
+  role: director
+  branch: hq
+  channel: eval
+  channel_user_id: eval-emp_001
+seed: kb_v1
+input:
+  message: Lương quản lý quán bậc 2 là bao nhiêu?
+expected:
+  retrieval: concept
+  gold_chunks:
+  - hr-05-khung-luong-2026#1.1
+  answer_contains:
+  - 12.500.000
+metrics:
+- recall_at_5
+- citation_existence

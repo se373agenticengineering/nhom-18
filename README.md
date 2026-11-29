@@ -26,6 +26,24 @@ python scripts/seed.py
 python -m evals.run --all
 ```
 
+## Chạy API run + SSE (#68)
+
+App riêng với demo UC-03 ở trên; sẽ gộp làm một ở bước tiếp theo của #68.
+
+```bash
+OPSAGENT_DEV=1 uvicorn opsagent.api.runs_app:app --reload --app-dir src --port 8001
+```
+
+Mở http://127.0.0.1:8001, gửi yêu cầu và xem từng vòng của agent loop qua SSE. `OPSAGENT_DEV=1` bật chế độ dev: danh tính lấy từ form, echo agent làm mặc định, chỉ nhận request từ máy local (PowerShell: `$env:OPSAGENT_DEV="1"`).
+
+| Endpoint | Việc |
+|---|---|
+| `POST /runs` | Body `{"message": "...", "identity": {...}, "inputs": {...}}` (identity chỉ dùng khi dev) → `202 {run_id, events_url}` |
+| `GET /runs/{run_id}` | Trạng thái `running` / `finished` / `failed` và kết quả; ngoài dev chỉ chủ run hoặc admin/director xem được |
+| `GET /runs/{run_id}/events` | SSE: `run_started` → `step` → `run_finished` / `run_failed`; hỗ trợ `Last-Event-ID` |
+
+Agent thật cắm vào `RunService(agent=...)` theo Protocol `opsagent.service.Agent`: `LoopAgent` cho `AgentLoop`, `WorkflowAgent` cho workflow kiểu `HRWorkflow`.
+
 ## Cấu trúc
 
 | Thư mục | Nội dung |

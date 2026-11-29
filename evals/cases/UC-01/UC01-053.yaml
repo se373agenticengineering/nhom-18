@@ -1,0 +1,11 @@
+id: UC01-053
+uc: UC-01
+title: Hỏi quy định
+tags: [happy]
+identity: {user_id: emp_012, department: ops, role: staff, branch: q1, channel: eval, channel_user_id: eval_emp_012}
+seed: default
+input: {message: 'Quy định đi trễ bị trừ lương thế nào?'}
+expected:
+  route: sop
+  departments: []
+metrics: [routing_accuracy]

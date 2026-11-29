@@ -1,0 +1,48 @@
+{
+  "policy_version": "gomoc-hr-fixture-v1",
+  "fictional": true,
+  "timezone": "Asia/Ho_Chi_Minh",
+  "leave_types": {
+    "annual": {
+      "deduct_balance": true
+    },
+    "unpaid": {
+      "deduct_balance": false
+    }
+  },
+  "working_weekdays": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+  ],
+  "holidays": [],
+  "shift": {
+    "start": "08:00:00",
+    "end": "16:00:00",
+    "break_start": "11:30:00",
+    "break_end": "12:30:00",
+    "working_minutes": 420
+  },
+  "sessions": {
+    "full_day": "1",
+    "morning": "0.5",
+    "afternoon": "0.5"
+  },
+  "late_grace_minutes": 10,
+  "max_daily_overtime_minutes": 120,
+  "approval_ttl_hours": 48,
+  "anomaly_comparison": "strictly_greater_than",
+  "overtime_definition": "Minutes after scheduled end until check-out; no pre-shift overtime in this fixture.",
+  "missing_checkout_rule": "Null checkout after shift end plus 120 minutes at observed_at; skip overtime calculation for incomplete punches.",
+  "relative_date_rule": "Resolve using submitted_at in Asia/Ho_Chi_Minh; next Monday is the first Monday strictly after submission date.",
+  "leave_rules": {
+    "no_scheduled_shift": "recommend_reject",
+    "insufficient_balance": "recommend_reject",
+    "missing_or_invalid_fields": "needs_info",
+    "cross_year": "Check each year separately; no carry-over.",
+    "independent_requests": true
+  }
+}

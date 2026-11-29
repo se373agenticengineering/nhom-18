@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gỗ Mộc Ops Agent</title>
+<style>
+  :root { --bg:#faf8f5; --fg:#2b2620; --muted:#7a6f63; --line:#e3ddd4; --card:#fff; --accent:#8a5a2b; --ok:#2f7d4f; --bad:#b03a2e; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.5 system-ui, sans-serif; }
+  main { max-width:860px; margin:0 auto; padding:24px 16px; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  p.sub { color:var(--muted); margin:0 0 20px; }
+  form { display:grid; gap:8px; grid-template-columns:1fr 1fr 1fr; }
+  textarea { grid-column:1 / -1; min-height:72px; }
+  textarea, input, select, button { font:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:6px; background:var(--card); color:var(--fg); }
+  button { grid-column:1 / -1; background:var(--accent); color:#fff; border:0; cursor:pointer; }
+  button:disabled { opacity:.6; cursor:wait; }
+  #meta { color:var(--muted); margin:16px 0 8px; font-size:13px; }
+  .ev { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:10px 12px; margin:8px 0; }
+  .ev h3 { margin:0 0 6px; font-size:14px; }
+  .tag { display:inline-block; font-size:12px; padding:1px 8px; border-radius:99px; background:var(--line); margin-left:6px; }
+  .tag.done, .tag.ok { background:#dff0e5; color:var(--ok); }
+  .tag.bad { background:#f6dedb; color:var(--bad); }
+  pre { margin:6px 0 0; white-space:pre-wrap; word-break:break-word; font-size:12.5px; color:var(--muted); }
+  .answer { font-size:15px; color:var(--fg); }
+  @media (max-width:600px) { form { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Gỗ Mộc Ops Agent</h1>
+  <p class="sub">Gửi yêu cầu và xem từng vòng của agent loop (SSE). Danh tính bên dưới chỉ dùng khi dev.</p>
+  <form id="f">
+    <textarea id="msg" required placeholder="Ví dụ: Em xin nghỉ phép 2 ngày 05–06/11 vì việc gia đình"></textarea>
+    <input id="uid" value="emp_017" aria-label="user_id">
+    <select id="dept" aria-label="department">
+      <option>hr</option><option>ops</option><option>sales</option><option>finance</option><option>marketing</option><option>cs</option>
+    </select>
+    <select id="role" aria-label="role"><option>staff</option><option>manager</option><option>director</option><option>admin</option></select>
+    <button id="go">Gửi yêu cầu</button>
+  </form>
+  <div id="meta"></div>
+  <div id="log"></div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+let es = null;
+
+function card(title, tagText, tagClass, body) {
+  const div = document.createElement("div");
+  div.className = "ev";
+  const h = document.createElement("h3");
+  h.textContent = title;
+  if (tagText) {
+    const t = document.createElement("span");
+    t.className = "tag " + (tagClass || "");
+    t.textContent = tagText;
+    h.appendChild(t);
+  }
+  div.appendChild(h);
+  if (body !== undefined) {
+    const pre = document.createElement("pre");
+    pre.textContent = typeof body === "string" ? body : JSON.stringify(body, null, 2);
+    div.appendChild(pre);
+  }
+  $("log").appendChild(div);
+  return div;
+}
+
+function onStep(d) {
+  if (d.name === "agent_loop.end") return;
+  const calls = d.input && d.input.tool_calls;
+  const obs = (d.output && d.output.observations) || [];
+  const title = calls ? "Vòng " + d.step + " · gọi " + calls.map(c => c.name).join(", ") : "Vòng " + d.step + " · trả lời";
+  const stop = d.stop_reason;
+  card(title, stop || null, stop === "done" ? "done" : stop ? "bad" : "", {
+    tool_calls: calls, observations: obs.length ? obs : undefined,
+    answer: d.output && d.output.answer, rejected: d.output && d.output.rejected,
+    tokens: (d.tokens_in || 0) + (d.tokens_out || 0), duration_ms: d.duration_ms,
+  });
+}
+
+function onFinished(r) {
+  $("go").disabled = false;
+  const ok = r.stop_reason === "done";
+  const div = card("Kết quả", r.stop_reason, ok ? "done" : "bad");
+  const p = document.createElement("p");
+  p.className = "answer";
+  p.textContent = ok ? r.answer : r.handoff.question;
+  div.appendChild(p);
+  if (!ok) {
+    const pre = document.createElement("pre");
+    pre.textContent = JSON.stringify(r.handoff, null, 2);
+    div.appendChild(pre);
+  }
+  $("meta").textContent += " · " + r.steps + " vòng · " + (r.usage.tokens_in + r.usage.tokens_out) + " token";
+}
+
+$("f").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (es) es.close();
+  $("log").innerHTML = "";
+  $("go").disabled = true;
+  const body = {
+    message: $("msg").value,
+    identity: { user_id: $("uid").value, department: $("dept").value, role: $("role").value, branch: "q1", channel: "web", channel_user_id: "dev" },
+  };
+  const res = await fetch("/runs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (!res.ok) { $("go").disabled = false; card("Lỗi", String(res.status), "bad", await res.text()); return; }
+  const { run_id, events_url } = await res.json();
+  $("meta").textContent = run_id;
+  es = new EventSource(events_url);
+  es.addEventListener("step", (m) => onStep(JSON.parse(m.data).data));
+  es.addEventListener("run_finished", (m) => { onFinished(JSON.parse(m.data).data); es.close(); });
+  es.addEventListener("run_failed", (m) => { $("go").disabled = false; card("Run lỗi", "failed", "bad", JSON.parse(m.data).data.error.message); es.close(); });
+});
+</script>
+</body>
+</html>

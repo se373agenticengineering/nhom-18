@@ -3,6 +3,13 @@ description: TODO
 department: ops
 model: ${LLM_MODEL}
 prompt_file: prompt.md
+actions:                # danh sách action orchestrator được giao (contracts §10)
+  - name: get_stock
+    inputs: {sku: str, branch: str}
+  - name: list_below_min
+    inputs: {branch: str}
+  - name: create_stock_request   # bỏ trống: lấy NCC của PO gần nhất cho SKU
+    inputs: {sku: str, branch: str, qty: float, supplier_id: str | None}
 tools: []          # allowlist, kiểm bởi config/policy.yaml
 skills: []
 scope:

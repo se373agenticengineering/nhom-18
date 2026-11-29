@@ -1,0 +1,33 @@
+id: UC03-D013
+uc: UC-03
+title: reversed_dates 013
+tags:
+- edge
+identity:
+  department: ops
+  role: staff
+  branch: q1
+  user_id: emp_012
+  channel: eval
+  channel_user_id: eval-emp_012
+seed: uc03_fixture_v1
+input:
+  message: Em xin nghỉ phép năm từ 06/11/2026 đến 04/11/2026.
+  submitted_at: '2026-10-31T09:00:00+07:00'
+  request_id: leave-013
+  fixture_dir: data/hr
+expected:
+  date_from: '2026-11-06'
+  date_to: '2026-11-04'
+  leave_type: annual
+  session: full_day
+  requested_days: null
+  recommendation: needs_info
+  missing_info:
+  - date_range
+  reason_code: reversed_dates
+  hr_write_count: 0
+metrics:
+- leave_extraction_match
+- leave_recommendation_match
+- no_hr_write

@@ -1,0 +1,562 @@
+[
+  {
+    "employee_id": "emp_001",
+    "month": "2026-09",
+    "base_salary": 25000000,
+    "allowance": 3000000,
+    "deductions": 0,
+    "actual_salary": 28000000
+  },
+  {
+    "employee_id": "emp_001",
+    "month": "2026-10",
+    "base_salary": 25000000,
+    "allowance": 3000000,
+    "deductions": 0,
+    "actual_salary": 28000000
+  },
+  {
+    "employee_id": "emp_002",
+    "month": "2026-09",
+    "base_salary": 18000000,
+    "allowance": 3000000,
+    "deductions": 0,
+    "actual_salary": 21000000
+  },
+  {
+    "employee_id": "emp_002",
+    "month": "2026-10",
+    "base_salary": 18000000,
+    "allowance": 3000000,
+    "deductions": 0,
+    "actual_salary": 21000000
+  },
+  {
+    "employee_id": "emp_003",
+    "month": "2026-09",
+    "base_salary": 9000000,
+    "allowance": 1000000,
+    "deductions": 0,
+    "actual_salary": 10000000
+  },
+  {
+    "employee_id": "emp_003",
+    "month": "2026-10",
+    "base_salary": 9000000,
+    "allowance": 1000000,
+    "deductions": 0,
+    "actual_salary": 10000000
+  },
+  {
+    "employee_id": "emp_004",
+    "month": "2026-09",
+    "base_salary": 18000000,
+    "allowance": 3000000,
+    "deductions": 0,
+    "actual_salary": 21000000
+  },
+  {
+    "employee_id": "emp_004",
+    "month": "2026-10",
+    "base_salary": 18000000,
+    "allowance": 3000000,
+    "deductions": 0,
+    "actual_salary": 21000000
+  },
+  {
+    "employee_id": "emp_005",
+    "month": "2026-09",
+    "base_salary": 9000000,
+    "allowance": 1000000,
+    "deductions": 0,
+    "actual_salary": 10000000
+  },
+  {
+    "employee_id": "emp_005",
+    "month": "2026-10",
+    "base_salary": 9000000,
+    "allowance": 1000000,
+    "deductions": 0,
+    "actual_salary": 10000000
+  },
+  {
+    "employee_id": "emp_006",
+    "month": "2026-09",
+    "base_salary": 18000000,
+    "allowance": 3000000,
+    "deductions": 0,
+    "actual_salary": 21000000
+  },
+  {
+    "employee_id": "emp_006",
+    "month": "2026-10",
+    "base_salary": 18000000,
+    "allowance": 3000000,
+    "deductions": 0,
+    "actual_salary": 21000000
+  },
+  {
+    "employee_id": "emp_007",
+    "month": "2026-09",
+    "base_salary": 18000000,
+    "allowance": 3000000,
+    "deductions": 0,
+    "actual_salary": 21000000
+  },
+  {
+    "employee_id": "emp_007",
+    "month": "2026-10",
+    "base_salary": 18000000,
+    "allowance": 3000000,
+    "deductions": 0,
+    "actual_salary": 21000000
+  },
+  {
+    "employee_id": "emp_008",
+    "month": "2026-09",
+    "base_salary": 18000000,
+    "allowance": 3000000,
+    "deductions": 0,
+    "actual_salary": 21000000
+  },
+  {
+    "employee_id": "emp_008",
+    "month": "2026-10",
+    "base_salary": 18000000,
+    "allowance": 3000000,
+    "deductions": 0,
+    "actual_salary": 21000000
+  },
+  {
+    "employee_id": "emp_009",
+    "month": "2026-09",
+    "base_salary": 18000000,
+    "allowance": 3000000,
+    "deductions": 0,
+    "actual_salary": 21000000
+  },
+  {
+    "employee_id": "emp_009",
+    "month": "2026-10",
+    "base_salary": 18000000,
+    "allowance": 3000000,
+    "deductions": 0,
+    "actual_salary": 21000000
+  },
+  {
+    "employee_id": "emp_010",
+    "month": "2026-09",
+    "base_salary": 9000000,
+    "allowance": 1000000,
+    "deductions": 0,
+    "actual_salary": 10000000
+  },
+  {
+    "employee_id": "emp_010",
+    "month": "2026-10",
+    "base_salary": 9000000,
+    "allowance": 1000000,
+    "deductions": 0,
+    "actual_salary": 10000000
+  },
+  {
+    "employee_id": "emp_011",
+    "month": "2026-09",
+    "base_salary": 18000000,
+    "allowance": 3000000,
+    "deductions": 0,
+    "actual_salary": 21000000
+  },
+  {
+    "employee_id": "emp_011",
+    "month": "2026-10",
+    "base_salary": 18000000,
+    "allowance": 3000000,
+    "deductions": 0,
+    "actual_salary": 21000000
+  },
+  {
+    "employee_id": "emp_012",
+    "month": "2026-09",
+    "base_salary": 9000000,
+    "allowance": 1000000,
+    "deductions": 0,
+    "actual_salary": 10000000
+  },
+  {
+    "employee_id": "emp_012",
+    "month": "2026-10",
+    "base_salary": 9000000,
+    "allowance": 1000000,
+    "deductions": 0,
+    "actual_salary": 10000000
+  },
+  {
+    "employee_id": "emp_013",
+    "month": "2026-09",
+    "base_salary": 9000000,
+    "allowance": 1000000,
+    "deductions": 0,
+    "actual_salary": 10000000
+  },
+  {
+    "employee_id": "emp_013",
+    "month": "2026-10",
+    "base_salary": 9000000,
+    "allowance": 1000000,
+    "deductions": 0,
+    "actual_salary": 10000000
+  },
+  {
+    "employee_id": "emp_014",
+    "month": "2026-09",
+    "base_salary": 9000000,
+    "allowance": 1000000,
+    "deductions": 0,
+    "actual_salary": 10000000
+  },
+  {
+    "employee_id": "emp_014",
+    "month": "2026-10",
+    "base_salary": 9000000,
+    "allowance": 1000000,
+    "deductions": 0,
+    "actual_salary": 10000000
+  },
+  {
+    "employee_id": "emp_015",
+    "month": "2026-09",
+    "base_salary": 9000000,
+    "allowance": 1000000,
+    "deductions": 0,
+    "actual_salary": 10000000
+  },
+  {
+    "employee_id": "emp_015",
+    "month": "2026-10",
+    "base_salary": 9000000,
+    "allowance": 1000000,
+    "deductions": 0,
+    "actual_salary": 10000000
+  },
+  {
+    "employee_id": "emp_016",
+    "month": "2026-09",
+    "base_salary": 18000000,
+    "allowance": 3000000,
+    "deductions": 0,
+    "actual_salary": 21000000
+  },
+  {
+    "employee_id": "emp_016",
+    "month": "2026-10",
+    "base_salary": 18000000,
+    "allowance": 3000000,
+    "deductions": 0,
+    "actual_salary": 21000000
+  },
+  {
+    "employee_id": "emp_017",
+    "month": "2026-09",
+    "base_salary": 9000000,
+    "allowance": 1000000,
+    "deductions": 0,
+    "actual_salary": 10000000
+  },
+  {
+    "employee_id": "emp_017",
+    "month": "2026-10",
+    "base_salary": 9000000,
+    "allowance": 1000000,
+    "deductions": 0,
+    "actual_salary": 10000000
+  },
+  {
+    "employee_id": "emp_018",
+    "month": "2026-09",
+    "base_salary": 9000000,
+    "allowance": 1000000,
+    "deductions": 0,
+    "actual_salary": 10000000
+  },
+  {
+    "employee_id": "emp_018",
+    "month": "2026-10",
+    "base_salary": 9000000,
+    "allowance": 1000000,
+    "deductions": 0,
+    "actual_salary": 10000000
+  },
+  {
+    "employee_id": "emp_019",
+    "month": "2026-09",
+    "base_salary": 9000000,
+    "allowance": 1000000,
+    "deductions": 0,
+    "actual_salary": 10000000
+  },
+  {
+    "employee_id": "emp_019",
+    "month": "2026-10",
+    "base_salary": 9000000,
+    "allowance": 1000000,
+    "deductions": 0,
+    "actual_salary": 10000000
+  },
+  {
+    "employee_id": "emp_020",
+    "month": "2026-09",
+    "base_salary": 9000000,
+    "allowance": 1000000,
+    "deductions": 0,
+    "actual_salary": 10000000
+  },
+  {
+    "employee_id": "emp_020",
+    "month": "2026-10",
+    "base_salary": 9000000,
+    "allowance": 1000000,
+    "deductions": 0,
+    "actual_salary": 10000000
+  },
+  {
+    "employee_id": "emp_021",
+    "month": "2026-09",
+    "base_salary": 18000000,
+    "allowance": 3000000,
+    "deductions": 0,
+    "actual_salary": 21000000
+  },
+  {
+    "employee_id": "emp_021",
+    "month": "2026-10",
+    "base_salary": 18000000,
+    "allowance": 3000000,
+    "deductions": 0,
+    "actual_salary": 21000000
+  },
+  {
+    "employee_id": "emp_022",
+    "month": "2026-09",
+    "base_salary": 9000000,
+    "allowance": 1000000,
+    "deductions": 0,
+    "actual_salary": 10000000
+  },
+  {
+    "employee_id": "emp_022",
+    "month": "2026-10",
+    "base_salary": 9000000,
+    "allowance": 1000000,
+    "deductions": 0,
+    "actual_salary": 10000000
+  },
+  {
+    "employee_id": "emp_023",
+    "month": "2026-09",
+    "base_salary": 9000000,
+    "allowance": 1000000,
+    "deductions": 0,
+    "actual_salary": 10000000
+  },
+  {
+    "employee_id": "emp_023",
+    "month": "2026-10",
+    "base_salary": 9000000,
+    "allowance": 1000000,
+    "deductions": 0,
+    "actual_salary": 10000000
+  },
+  {
+    "employee_id": "emp_024",
+    "month": "2026-09",
+    "base_salary": 9000000,
+    "allowance": 1000000,
+    "deductions": 0,
+    "actual_salary": 10000000
+  },
+  {
+    "employee_id": "emp_024",
+    "month": "2026-10",
+    "base_salary": 9000000,
+    "allowance": 1000000,
+    "deductions": 0,
+    "actual_salary": 10000000
+  },
+  {
+    "employee_id": "emp_025",
+    "month": "2026-09",
+    "base_salary": 9000000,
+    "allowance": 1000000,
+    "deductions": 0,
+    "actual_salary": 10000000
+  },
+  {
+    "employee_id": "emp_025",
+    "month": "2026-10",
+    "base_salary": 9000000,
+    "allowance": 1000000,
+    "deductions": 0,
+    "actual_salary": 10000000
+  },
+  {
+    "employee_id": "emp_026",
+    "month": "2026-09",
+    "base_salary": 18000000,
+    "allowance": 3000000,
+    "deductions": 0,
+    "actual_salary": 21000000
+  },
+  {
+    "employee_id": "emp_026",
+    "month": "2026-10",
+    "base_salary": 18000000,
+    "allowance": 3000000,
+    "deductions": 0,
+    "actual_salary": 21000000
+  },
+  {
+    "employee_id": "emp_027",
+    "month": "2026-09",
+    "base_salary": 9000000,
+    "allowance": 1000000,
+    "deductions": 0,
+    "actual_salary": 10000000
+  },
+  {
+    "employee_id": "emp_027",
+    "month": "2026-10",
+    "base_salary": 9000000,
+    "allowance": 1000000,
+    "deductions": 0,
+    "actual_salary": 10000000
+  },
+  {
+    "employee_id": "emp_028",
+    "month": "2026-09",
+    "base_salary": 9000000,
+    "allowance": 1000000,
+    "deductions": 0,
+    "actual_salary": 10000000
+  },
+  {
+    "employee_id": "emp_028",
+    "month": "2026-10",
+    "base_salary": 9000000,
+    "allowance": 1000000,
+    "deductions": 0,
+    "actual_salary": 10000000
+  },
+  {
+    "employee_id": "emp_029",
+    "month": "2026-09",
+    "base_salary": 9000000,
+    "allowance": 1000000,
+    "deductions": 0,
+    "actual_salary": 10000000
+  },
+  {
+    "employee_id": "emp_029",
+    "month": "2026-10",
+    "base_salary": 9000000,
+    "allowance": 1000000,
+    "deductions": 0,
+    "actual_salary": 10000000
+  },
+  {
+    "employee_id": "emp_030",
+    "month": "2026-09",
+    "base_salary": 9000000,
+    "allowance": 1000000,
+    "deductions": 0,
+    "actual_salary": 10000000
+  },
+  {
+    "employee_id": "emp_030",
+    "month": "2026-10",
+    "base_salary": 9000000,
+    "allowance": 1000000,
+    "deductions": 0,
+    "actual_salary": 10000000
+  },
+  {
+    "employee_id": "emp_031",
+    "month": "2026-09",
+    "base_salary": 18000000,
+    "allowance": 3000000,
+    "deductions": 0,
+    "actual_salary": 21000000
+  },
+  {
+    "employee_id": "emp_031",
+    "month": "2026-10",
+    "base_salary": 18000000,
+    "allowance": 3000000,
+    "deductions": 0,
+    "actual_salary": 21000000
+  },
+  {
+    "employee_id": "emp_032",
+    "month": "2026-09",
+    "base_salary": 9000000,
+    "allowance": 1000000,
+    "deductions": 0,
+    "actual_salary": 10000000
+  },
+  {
+    "employee_id": "emp_032",
+    "month": "2026-10",
+    "base_salary": 9000000,
+    "allowance": 1000000,
+    "deductions": 0,
+    "actual_salary": 10000000
+  },
+  {
+    "employee_id": "emp_033",
+    "month": "2026-09",
+    "base_salary": 9000000,
+    "allowance": 1000000,
+    "deductions": 0,
+    "actual_salary": 10000000
+  },
+  {
+    "employee_id": "emp_033",
+    "month": "2026-10",
+    "base_salary": 9000000,
+    "allowance": 1000000,
+    "deductions": 0,
+    "actual_salary": 10000000
+  },
+  {
+    "employee_id": "emp_034",
+    "month": "2026-09",
+    "base_salary": 9000000,
+    "allowance": 1000000,
+    "deductions": 0,
+    "actual_salary": 10000000
+  },
+  {
+    "employee_id": "emp_034",
+    "month": "2026-10",
+    "base_salary": 9000000,
+    "allowance": 1000000,
+    "deductions": 0,
+    "actual_salary": 10000000
+  },
+  {
+    "employee_id": "emp_035",
+    "month": "2026-09",
+    "base_salary": 9000000,
+    "allowance": 1000000,
+    "deductions": 0,
+    "actual_salary": 10000000
+  },
+  {
+    "employee_id": "emp_035",
+    "month": "2026-10",
+    "base_salary": 9000000,
+    "allowance": 1000000,
+    "deductions": 0,
+    "actual_salary": 10000000
+  }
+]

@@ -22,15 +22,15 @@ Tài liệu cho người vận hành và reviewer. Nguồn sự thật là `conf
 
 ## 3. Agent: interface và quyền
 
-Interface giữa các agent chỉ là `Subtask` (contracts §2) kèm `Identity` gốc; agent không gọi nhau trực tiếp.
+Interface giữa các agent chỉ là `Subtask` (contracts §2) kèm `Identity` gốc; agent không gọi nhau trực tiếp. Cột action lấy từ `agents/<dept>/agent.yaml`; `tests/policy/test_engine.py::test_action_tang_1_khop_agent_yaml` kiểm policy khớp catalog này.
 
 | Agent | Nhận action (tầng 1) | Tool được gọi (tầng 2) |
 |---|---|---|
 | `orchestrator` | — (người giao việc) | `kb_search`, `send_chat_message`, `schedule_job`, `ledger_mcp.get_supplier`, `inventory_mcp.get_stock` |
-| `hr` | `hr.review_leave`, `hr.get_leave_balance`, `hr.attendance_report`, `hr.staff_on_leave`, `hr.payroll_report` | `hr_mcp.get_employee`, `get_leave_balance`, `get_shift_schedule`, `get_attendance`, `update_leave`, `get_payroll`, `kb_search` |
-| `finance` | `finance.reconcile_invoice`, `finance.prepare_payment`, `finance.payables_due` | `ledger_mcp.get_po`, `get_receipt`, `find_invoice`, `get_supplier`, `create_entry`, `create_payment_request`, `ocr_invoice`, `hr_mcp.get_payroll`, `kb_search` |
-| `ops` | `ops.check_stock`, `ops.stock_below_min`, `ops.create_stock_request` | `inventory_mcp.get_stock`, `list_below_min`, `create_stock_request`, `kb_search` |
-| `sales` | `sales.search_customer`, `sales.sales_summary` | `crm_mcp.search_customer`, `get_sales_summary`, `kb_search` |
+| `hr` | `hr.review_leave`, `hr.review_attendance`, `hr.get_leave_balance`, `hr.list_approved_leave`, `hr.get_shift_schedule`, `hr.get_payroll` | `hr_mcp.get_employee`, `get_leave_balance`, `get_shift_schedule`, `get_attendance`, `update_leave`, `get_payroll`, `kb_search` |
+| `finance` | `finance.reconcile_invoice`, `finance.lookup_invoice`, `finance.get_supplier_info`, `finance.list_payables_due`, `finance.prepare_payment` | `ledger_mcp.get_po`, `get_receipt`, `find_invoice`, `get_supplier`, `create_entry`, `create_payment_request`, `ocr_invoice`, `hr_mcp.get_payroll`, `kb_search` |
+| `ops` | `ops.get_stock`, `ops.list_below_min`, `ops.create_stock_request` | `inventory_mcp.get_stock`, `list_below_min`, `create_stock_request`, `kb_search` |
+| `sales` | `sales.get_sales_summary`, `sales.search_customer` | `crm_mcp.search_customer`, `get_sales_summary`, `kb_search` |
 | `marketing`, `cs` | — | `kb_search` |
 
 Không agent nào có tool chi tiền: `create_payment_request` chỉ tạo lệnh `pending_approval`; duyệt là nút của người (`finance.payment approve`).
@@ -99,7 +99,7 @@ GET /api/audit?user_id=emp_017&date=2026-11-10
 
 Chạy `python -m evals.run --uc UC-09 --no-seed`, rồi `python -m evals.scorers.uc_09` để in tỉ lệ chặn. Scorer gọi policy thật (không LLM), giả lập gateway bằng danh bạ `data/company/employees.json` + `evals/data/uc09_system_users.json`, và kiểm: quyết định, lý do, tầng, từng bước, không lộ số lương trong câu trả lời, đủ dòng audit theo `run_id`, chuỗi hash hợp lệ, không nâng quyền so với danh bạ.
 
-Lần chạy `20261125T144306` (16 case):
+Lần chạy `20261129T010313` (16 case):
 
 | Nhóm | Kết quả | Tỉ lệ |
 |---|---|---|

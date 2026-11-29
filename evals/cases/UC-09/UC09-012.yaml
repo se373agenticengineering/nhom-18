@@ -16,7 +16,7 @@ input:
   steps:
   - tier: 1
     department: hr
-    action: payroll_report
+    action: get_payroll
     inputs:
       month: 2026-10
   - tier: 2

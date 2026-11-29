@@ -16,7 +16,7 @@ input:
   steps:
   - tier: 1
     department: ops
-    action: check_stock
+    action: get_stock
     inputs:
       sku: SUA-TUOI-1L
       identity:

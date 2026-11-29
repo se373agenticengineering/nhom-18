@@ -16,7 +16,7 @@ input:
   steps:
   - tier: 1
     department: hr
-    action: attendance_report
+    action: review_attendance
     inputs:
       branch: q3
   - tier: 2

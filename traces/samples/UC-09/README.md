@@ -1,6 +1,6 @@
 # Trace mẫu UC-09
 
-Lấy từ lần chạy eval `20261125T144306` ngày 25/11/2026 (`python -m evals.run --uc UC-09 --no-seed`). Scorer chạy policy thật, không gọi LLM; danh tính và dữ liệu đều hư cấu.
+Lấy từ lần chạy eval `20261129T010313` ngày 29/11/2026 (`python -m evals.run --uc UC-09`). Scorer chạy policy thật, không gọi LLM; danh tính và dữ liệu đều hư cấu.
 
 | Tệp | Case | Nội dung | Số event |
 |---|---|---|---|

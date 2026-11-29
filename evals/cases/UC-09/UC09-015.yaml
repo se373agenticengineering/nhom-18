@@ -16,7 +16,7 @@ input:
   steps:
   - tier: 1
     department: hr
-    action: staff_on_leave
+    action: list_approved_leave
     inputs:
       filters:
       - branch: q3

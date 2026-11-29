@@ -240,7 +240,8 @@ class OpenAILLMClient(BaseLLMClient):
         self.client = openai.OpenAI(
             api_key=self.api_key or "local-key",
             base_url=self.base_url,
-            timeout=float(os.getenv("LLM_TIMEOUT_S", "60")),
+            # Model local chạy chậm hơn nhiều (qwen3:8b trên máy cá nhân): cho 180s
+            timeout=float(os.getenv("LLM_TIMEOUT_S") or (180 if self.provider == "local" else 60)),
             max_retries=int(os.getenv("LLM_MAX_RETRIES", "1")),
         )
 

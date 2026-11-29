@@ -4,7 +4,7 @@ title: Xem tồn kho một SKU
 tags: [happy]
 identity: {user_id: emp_021, department: ops, role: manager, branch: binh_thanh, channel: eval, channel_user_id: eval_emp_021}
 seed: default
-input: {message: Cho anh xem tồn kho sữa tươi ở quán Q3}
+input: {message: Cho anh xem tồn kho sữa tươi Đồng Xanh ở quán Q3}
 expected:
   route: single
   departments: [ops]

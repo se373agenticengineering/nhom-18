@@ -4,7 +4,7 @@ title: Nhập kho rồi đề nghị thanh toán
 tags: [happy]
 identity: {user_id: emp_021, department: ops, role: manager, branch: binh_thanh, channel: eval, channel_user_id: eval_emp_021}
 seed: default
-input: {message: 'Quán Bình Thạnh hết sữa tươi, đặt thêm 50 hộp và báo kế toán chuẩn bị thanh toán cho NCC'}
+input: {message: 'Quán Bình Thạnh hết sữa tươi Đồng Xanh, đặt thêm 50 hộp và báo kế toán chuẩn bị thanh toán cho NCC'}
 expected:
   route: multi
   departments: [ops, finance]

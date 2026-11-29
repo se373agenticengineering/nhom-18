@@ -12,6 +12,8 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
+from opsagent.mcp.hr_mcp import HRMCPClient
+
 from .agent import HRAgent, _identity
 from .repository import HRRepository
 from .schemas import HRFailure
@@ -33,13 +35,21 @@ class HRState(TypedDict, total=False):
 
 
 class HRWorkflow:
-    def __init__(self, data_dir="var/uc03", fixture_dir="data/hr", llm=None):
+    def __init__(self, data_dir="var/uc03", fixture_dir="data/hr", llm=None, mcp_transport=None):
         self.data_dir = Path(data_dir)
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self.repository = HRRepository(self.data_dir / "hr.db", fixture_dir)
         self.repository.seed()
         self.trace = Trace(self.data_dir / "traces")
-        self.tools = HRTools(self.repository, self.trace)
+        # Agent HR gọi tool qua hr_mcp; HRTools chỉ chạy phía server (kiểm policy tầng 2).
+        self.tools = HRMCPClient(
+            self.data_dir,
+            fixture_dir,
+            self.trace,
+            transport=mcp_transport,
+            server_tools=HRTools(self.repository, self.trace),
+            repository=self.repository,
+        )
         self.agent = HRAgent(self.tools, llm=llm)
         self._connection = sqlite3.connect(self.data_dir / "checkpoints.db", check_same_thread=False)
         self._lock = RLock()
@@ -325,4 +335,5 @@ class HRWorkflow:
         )
 
     def close(self):
+        self.tools.close()
         self._connection.close()

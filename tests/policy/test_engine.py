@@ -104,3 +104,20 @@ def test_yaml_sai_thi_khong_khoi_dong(tmp_path, text):
 def test_luat_khong_co_allow_thi_deny(tmp_path):
     engine = PolicyEngine(_write(tmp_path, "rules:\n  - {id: a, resource: x, actions: [read]}\n"))
     assert engine.check(Ident("hr", "director"), "x", "read").reason == "default_deny"
+
+
+def test_action_tang_1_khop_agent_yaml():
+    """Mục `actions` của policy phải trùng catalog action trong agents/*/agent.yaml (#126).
+
+    Lệch tên thì action thật bị chặn nhầm `unmapped_action`, hoặc policy giữ action không ai gọi.
+    """
+    import yaml
+
+    from opsagent.policy.engine import DEFAULT_POLICY_PATH
+
+    agents_dir = DEFAULT_POLICY_PATH.parents[1] / "agents"
+    declared = set()
+    for path in agents_dir.glob("*/agent.yaml"):
+        raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        declared |= {f"{raw['department']}.{a['name']}" for a in raw.get("actions") or [] if raw.get("department")}
+    assert set(PolicyEngine().actions) == declared

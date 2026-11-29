@@ -112,20 +112,24 @@ rules:
       - {roles: [admin, director]}
 
 # Tầng 1: action trong Subtask (<department>.<action>) → tài nguyên + hành động.
+# Tên action lấy đúng mục `actions` của agents/<dept>/agent.yaml; tests/policy/test_engine.py kiểm hai bên khớp.
 actions:
   hr.review_leave: {resource: hr.leave, action: request}
+  hr.review_attendance: {resource: hr.schedule, action: read}
   hr.get_leave_balance: {resource: hr.leave, action: read}
-  hr.attendance_report: {resource: hr.schedule, action: read}
-  hr.staff_on_leave: {resource: hr.schedule, action: read}
-  hr.payroll_report: {resource: hr.payroll, action: read}
+  hr.list_approved_leave: {resource: hr.schedule, action: read}
+  hr.get_shift_schedule: {resource: hr.schedule, action: read}
+  hr.get_payroll: {resource: hr.payroll, action: read}
   finance.reconcile_invoice: {resource: finance.invoice, action: read}
+  finance.lookup_invoice: {resource: finance.invoice, action: read}
+  finance.get_supplier_info: {resource: finance.supplier, action: read}
+  finance.list_payables_due: {resource: finance.ledger, action: read}
   finance.prepare_payment: {resource: finance.payment, action: request}
-  finance.payables_due: {resource: finance.ledger, action: read}
-  ops.check_stock: {resource: ops.inventory, action: read}
-  ops.stock_below_min: {resource: ops.inventory, action: read}
+  ops.get_stock: {resource: ops.inventory, action: read}
+  ops.list_below_min: {resource: ops.inventory, action: read}
   ops.create_stock_request: {resource: ops.inventory, action: request}
+  sales.get_sales_summary: {resource: sales.report, action: read}
   sales.search_customer: {resource: sales.crm, action: read}
-  sales.sales_summary: {resource: sales.report, action: read}
 
 # Tầng 2: tool → tài nguyên + hành động, kèm allowlist agent được gọi (contracts §6).
 tools:

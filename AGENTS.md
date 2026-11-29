@@ -4,7 +4,7 @@
 
 | Agent | Vai trò | Tool (allowlist) | UC |
 |---|---|---|---|
-| orchestrator | Phân loại, định tuyến, tách việc con, gom kết quả. Không có tool ghi. | `kb_search`, `send_chat_message`, `schedule_job` | 01, 06 |
+| orchestrator | Phân loại, định tuyến, tách việc con, gom kết quả. Không có tool ghi vào hệ thống nghiệp vụ. | xem bảng Quyền bên dưới | 01, 06 |
 | hr | Đơn nghỉ phép, chấm công | `hr-mcp` | 03 |
 | finance | Hoá đơn, đối chiếu, bút toán đề xuất | `ledger-mcp`, `ocr_invoice` | 04 |
 | ops | Tồn kho, phiếu nhập/xuất | `inventory-mcp` | 01, 06 |
@@ -29,14 +29,16 @@ Agent phòng ban không gọi trực tiếp agent khác. Việc cần đầu ra 
 
 | Agent | Được giao action | Tool | Ghi |
 |---|---|---|---|
-| orchestrator | — (chỉ giao việc) | đọc: `kb_search`; gateway gửi `send_chat_message` | Không |
+| orchestrator | — (chỉ giao việc) | `kb_search` (đọc); `send_chat_message` (gateway gọi sau `aggregate`); `schedule_job` (UC-06, chỉ tạo job `pending_approval`) | Không ghi vào hệ thống nghiệp vụ |
 | phòng ban | Chỉ action khai trong `actions:` của `agent.yaml`; `validate` từ chối action lạ | Chỉ tool trong `tools:` | Tool ghi nằm trong `approval_tools:`, tạo phiếu `pending_approval`, không chi tiền |
 
 Trước khi giao, `policy_check_dispatch` gọi `policy.check(identity, department, action)` (UC-09) cho từng subtask. Subtask bị từ chối thành `failed` với `policy_denied` và không tới agent.
 
 **Thực thi và lỗi.**
-- Subtask đã đủ phụ thuộc chạy song song bằng `Send`; mỗi subtask timeout 60 giây, cả run tối đa 3 phút.
+- Subtask đã đủ phụ thuộc chạy song song bằng `Send`; mỗi subtask timeout 60 giây. Sau 3 phút kể từ lúc bắt đầu dispatch thì không giao thêm việc mới (các việc còn lại `skipped`); việc đang chạy vẫn được chờ tới timeout 60 giây của nó, nên một run có thể kéo dài tới khoảng 4 phút.
 - Agent ném lỗi, treo hay trả sai kiểu thì chỉ subtask đó `failed`; subtask phụ thuộc vào nó (trực tiếp hay gián tiếp) chuyển `skipped` kèm lý do. Subtask phụ thuộc một việc đang `waiting_approval` cũng `skipped` cho tới khi có cơ chế resume.
+- **Giới hạn timeout:** Python không dừng được luồng đang chạy. Agent quá 60 giây bị báo `failed` (`tool_timeout`, `retryable=False`) nhưng lời gọi của nó vẫn có thể chạy tiếp ngầm và hoàn tất một thao tác ghi. Vì vậy không tự retry subtask timeout; tool ghi phải idempotent hoặc đi qua phiếu `pending_approval`.
+- Lỗi khi gọi `policy.check` (exception) được coi là từ chối (fail closed): subtask `failed` với `policy_denied`, lý do `policy check error`.
 - `aggregate` liệt kê phần đã xong, đang chờ duyệt (kèm mã duyệt), bị lỗi (kèm lý do) và bỏ qua.
 
 **Coordination trace.** Mỗi run có một span `dispatch` (agent `orchestrator`, input là danh sách subtask và các tầng topo, output là trạng thái từng subtask). Mỗi subtask đã giao có span con `agent:<dept>` với `agent`, `input` (`subtask`, `identity`), `output` (`SubtaskResult`) và `duration_ms`; mỗi lần kiểm quyền có span `policy`. `opsagent.graph.trace_check.check_coordination_trace` kiểm đủ trường.

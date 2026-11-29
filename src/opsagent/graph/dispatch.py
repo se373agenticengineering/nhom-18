@@ -18,7 +18,7 @@ Coordination trace: span `dispatch` bao cả DAG, mỗi subtask có span con `ag
 
 from __future__ import annotations
 
-import concurrent.futures
+import threading
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -56,13 +56,15 @@ DEPT_LABELS = {
 }
 
 
-def _failed(task: Subtask, code: str, message: str, summary: str) -> SubtaskResult:
+def _failed(task: Subtask, code: str, message: str, summary: str, retryable: bool | None = None) -> SubtaskResult:
     return SubtaskResult(
         subtask_id=task.id,
         department=task.department,
         status="failed",
         summary=summary,
-        error=ErrorInfo(code=code, message=message, retryable=code == "tool_timeout"),
+        error=ErrorInfo(
+            code=code, message=message, retryable=code == "tool_timeout" if retryable is None else retryable
+        ),
     )
 
 
@@ -82,19 +84,37 @@ def call_agent(
         return _failed(
             task, "internal", f"no agent for {task.department}", f"Agent phòng {task.department} chưa sẵn sàng."
         )
-    pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
-    try:
-        res = pool.submit(handler, task, identity).result(timeout=timeout_s)
-    except (concurrent.futures.TimeoutError, TimeoutError):
-        return _failed(task, "tool_timeout", f"agent {task.department} exceeded {timeout_s:.0f}s", "Hết thời gian chờ.")
-    except Exception as exc:  # noqa: BLE001 - lỗi của một agent không làm hỏng cả run
+    box: dict[str, Any] = {}
+
+    def target() -> None:
+        try:
+            box["res"] = handler(task, identity)
+        except BaseException as exc:  # noqa: BLE001 - chuyển về luồng điều phối
+            box["exc"] = exc
+
+    # luồng daemon: agent treo không giữ tiến trình lại khi thoát. Python không dừng được luồng đang chạy,
+    # nên agent quá hạn vẫn có thể chạy tiếp ngầm (xem mục Giới hạn trong AGENTS.md)
+    worker = threading.Thread(target=target, name=f"agent-{task.department}-{task.id}", daemon=True)
+    worker.start()
+    worker.join(timeout_s)
+    if worker.is_alive():
+        # không retry: lời gọi ghi có thể vẫn hoàn tất sau khi đã báo lỗi
+        return _failed(
+            task,
+            "tool_timeout",
+            f"agent {task.department} exceeded {timeout_s:.0f}s",
+            "Hết thời gian chờ.",
+            retryable=False,
+        )
+    exc = box.get("exc")
+    if isinstance(exc, TimeoutError):
+        return _failed(task, "tool_timeout", f"{type(exc).__name__}: {exc}", "Hết thời gian chờ.")
+    if exc is not None:
         # exception mang `code` hợp lệ (ví dụ lỗi tool đã chuẩn hoá) thì giữ code đó
         code = getattr(exc, "code", None)
         code = code if code in ERROR_LABELS else "internal"
         return _failed(task, code, f"{type(exc).__name__}: {exc}", "Agent gặp lỗi khi xử lý.")
-    finally:
-        # agent treo thì bỏ lại luồng, không chặn run
-        pool.shutdown(wait=False, cancel_futures=True)
+    res = box.get("res")
     if not isinstance(res, SubtaskResult):
         return _failed(
             task,
@@ -164,11 +184,20 @@ def _line(r: SubtaskResult) -> str:
     return f"[{r.subtask_id} · {_dept(r.department)}] {r.summary}"
 
 
+def _single_answer(r: SubtaskResult) -> str:
+    """Một việc duy nhất: trả một câu, không liệt kê theo nhóm."""
+    if r.status == "waiting_approval" and r.approval_id:
+        return f"{r.summary} (mã duyệt {r.approval_id})"
+    if r.status == "failed" and r.error is not None and r.error.code != "policy_denied":
+        return f"{r.summary} Lý do: {ERROR_LABELS.get(r.error.code, r.error.code)}."
+    return r.summary  # policy_denied: summary đã nêu lý do
+
+
 def render_answer(request: OpsRequest, results: dict[str, SubtaskResult]) -> str:
     """Câu trả lời cuối: phần xong, chờ duyệt, lỗi (kèm lý do), bỏ qua (kèm lý do)."""
     rows = [results[t.id] for t in request.subtasks if t.id in results]
-    if request.route == "single" and len(rows) == 1 and rows[0].status == "done":
-        return rows[0].summary
+    if request.route == "single" and len(rows) == 1:
+        return _single_answer(rows[0])
     groups: dict[str, list[str]] = {s: [] for s in TERMINAL}
     for r in rows:
         line = _line(r)
@@ -217,7 +246,10 @@ def build_dispatch_nodes(
         denied: dict[str, SubtaskResult] = {}
         for task in req.subtasks:
             t0 = time.perf_counter()
-            allowed, reason = policy_check(identity, task.department, task.action)
+            try:
+                allowed, reason = policy_check(identity, task.department, task.action)
+            except Exception as exc:  # noqa: BLE001 - policy là lớp bảo mật: lỗi thì từ chối (fail closed)
+                allowed, reason = False, f"policy check error: {type(exc).__name__}: {exc}"
             trace(
                 run_id=state["run_id"],
                 parent_span_id=span_id,

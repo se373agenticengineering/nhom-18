@@ -307,3 +307,34 @@ def test_single_route_uses_dispatch_and_plain_answer(tmp_path):
     state = run(one, tmp_path=tmp_path)
     assert state["final_answer"] == "Doanh thu tuần 120 triệu."
     assert check_coordination_trace(read_trace("run_test", root=tmp_path), ["t1"]) == []
+
+
+def test_policy_check_error_fails_closed():
+    def broken(identity, dept, action):
+        if dept == "ops":
+            raise ConnectionError("policy store down")
+        return True, "ok"
+
+    called = []
+    state = run(WEEKLY, {**AGENTS, "ops": lambda t, i: called.append(t)}, policy_check=broken)
+    assert called == []
+    t2 = state["results"]["t2"]
+    assert t2.status == "failed" and t2.error.code == "policy_denied"
+    assert "policy check error" in t2.error.message
+    assert state["results"]["t1"].status == "done"
+
+
+def test_timeout_is_not_retryable():
+    def hang(t, identity):
+        time.sleep(1)
+
+    state = run(WEEKLY, {**AGENTS, "hr": hang}, subtask_timeout_s=0.1)
+    assert state["results"]["t3"].error.retryable is False
+
+
+def test_single_failure_is_one_sentence():
+    one = {**WEEKLY, "route": "single", "departments": ["ops"], "subtasks": WEEKLY["subtasks"][1:2]}
+    state = run(one, {**AGENTS, "ops": boom})
+    assert state["final_answer"] == "Hết thời gian chờ. Lý do: hệ thống phòng ban phản hồi quá lâu."
+    denied = run(one, policy_check=lambda i, d, a: (False, "no"))
+    assert denied["final_answer"] == "Bạn không có quyền thực hiện việc này."

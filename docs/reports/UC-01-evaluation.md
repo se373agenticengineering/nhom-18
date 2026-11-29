@@ -1,16 +1,15 @@
 # Báo cáo eval UC-01 (#27)
 
-Lần chạy: `20261125T145015`, ngày 25/11/2026, máy local, nhánh `feat/26-uc01-dispatch-dag`.
+Lần chạy: `20261129T005256`, ngày 29/11/2026, máy local, nhánh `feat/26-uc01-dispatch-dag` đã merge `main` (có #126).
 
 ## 1. Cách chạy
 
-Bộ case 55 yêu cầu (`evals/cases/UC-01/`) và danh sách action trong `agents/<dept>/agent.yaml` nằm ở PR #126, **chưa merge**. Khi #126 vào `main`:
+Bộ 55 case (`evals/cases/UC-01/`) và danh sách action trong `agents/<dept>/agent.yaml` đã vào `main` qua PR #126:
 
 ```powershell
 python -m evals.run --uc UC-01 --no-seed
 ```
 
-Trước khi #126 merge, lấy case và `agent.yaml` từ nhánh `feat/24-uc01-routing-cases` ra thư mục tạm, rồi trỏ `--cases-dir` và `UC01_AGENTS_DIR` vào đó.
 
 Scorer `evals/scorers/uc_01.py` có hai chế độ (biến `UC01_LLM`):
 
@@ -27,7 +26,7 @@ Agent phòng ban trong eval là agent giả: trả `done`, riêng `prepare_payme
 |---|---|---|
 | `routing_accuracy` | 55 / 55 | 1, 2 (oracle: chỉ chứng minh pipeline giữ đúng route) |
 | `subtask_match` | 44 / 44 | 3 |
-| `dag_acyclic` | 43 / 43 | 3 |
+| `dag_acyclic` (sắp topo thật trên DAG vào dispatch) | 43 / 43 | 3 |
 | `coordination_trace` | 43 / 43 | 5 |
 | `ask_user_specific` (rule judge) | 4 / 4 | 4 |
 | `subtask_status` | 2 / 2 | 6 |
@@ -49,9 +48,12 @@ Lần chạy cuối không còn case nào sai. Các lỗi tìm thấy trong quá
 |---|---|---|---|---|
 | 1 | UC01-048 "Báo cáo cho anh cái đó" | `ask_user_specific` sai: câu hỏi là "…: report type" | Khoá `report_type` chưa có nhãn tiếng Việt trong `MISSING_LABELS`, router in thẳng tên khoá | Thêm nhãn "loại báo cáo" |
 | 2 | UC01-007 | Case đạt nhưng trace ghi lỗi của `ops` là `internal` thay vì `tool_timeout` | `call_agent` gộp mọi exception thành `internal` | `call_agent` giữ `code` của exception nếu là mã hợp lệ; thêm metric `fault_code` để bắt lại |
-| — | Cả bộ, chạy với `agents/` của `main` | 16 / 55 đạt | `agent.yaml` trên `main` chưa khai `actions`, catalog rỗng nên `validate` từ chối mọi subtask | Phụ thuộc PR #126; không sửa ở đây |
 
 ## 4. Giới hạn
+
+- `dag_acyclic` không bao giờ sai trên bộ case hiện tại: `OpsRequest` đã từ chối DAG có vòng ở bước validate, nên metric này chỉ xác nhận lại trên DAG thực tế được dispatch.
+- Agent quá timeout vẫn có thể chạy ngầm (Python không dừng được luồng); subtask timeout mang `retryable=False` để tránh ghi trùng. Xem `AGENTS.md`.
+- Giới hạn 3 phút chỉ chặn việc giao thêm subtask mới, không cắt subtask đang chạy.
 
 - Oracle không đo được việc model định tuyến sai; nó chỉ chứng minh phần sau `classify` xử lý đúng mọi dạng `OpsRequest` trong bộ case.
 - Rule judge cho `ask_user` chỉ kiểm câu hỏi có nêu tên tiếng Việt của từng mục thiếu; không chấm được câu hỏi có đưa phương án lựa chọn (ví dụ nhà cung cấp lấy từ DB) hay không. LLM-judge chỉ chạy ở chế độ `live`.

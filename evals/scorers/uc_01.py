@@ -22,6 +22,7 @@ from opsagent.core.llm import BaseLLMClient, FakeLLMClient, get_llm
 from opsagent.core.schemas import Identity, Message, Subtask, SubtaskResult
 from opsagent.core.trace import Tracer, read_trace
 from opsagent.graph.catalog import AGENTS_DIR, load_catalog
+from opsagent.graph.dispatch import topo_order
 from opsagent.graph.router import MISSING_LABELS, build_router
 from opsagent.graph.trace_check import check_coordination_trace
 
@@ -147,8 +148,11 @@ def evaluate(case: dict[str, Any], state: dict[str, Any], spans: list[dict[str, 
     if "subtask_match" in case["metrics"]:
         scores["subtask_match"] = req is not None and pairs(req.subtasks) == pairs(exp.get("subtasks") or [])
     if req is not None and req.subtasks:
-        # validator của OpsRequest đã chặn vòng; giữ metric để báo cáo đủ tiêu chí 3
-        scores["dag_acyclic"] = True
+        try:  # sắp topo thật trên DAG đã vào dispatch, không tin validator
+            topo_order(req)
+            scores["dag_acyclic"] = True
+        except ValueError:
+            scores["dag_acyclic"] = False
         dispatched = [r.subtask_id for r in results.values() if not _not_dispatched(r)]
         scores["coordination_trace"] = check_coordination_trace(spans, dispatched) == []
     if "subtask_status" in exp:
@@ -177,11 +181,21 @@ def _not_dispatched(r: SubtaskResult) -> bool:
     return r.status == "skipped" or (r.error is not None and r.error.code == "policy_denied")
 
 
+_SCRATCH: list[str] = []
+
+
+def _scratch_dir() -> str:
+    """Một thư mục tạm chung cho cả lần chạy (khi runner không truyền `_trace_dir`)."""
+    if not _SCRATCH:
+        _SCRATCH.append(tempfile.mkdtemp(prefix="gomoc-uc01-"))
+    return _SCRATCH[0]
+
+
 def score(case: dict[str, Any]) -> dict[str, Any]:
     agents_dir = Path(os.environ.get("UC01_AGENTS_DIR") or AGENTS_DIR)
     catalog = load_catalog(agents_dir)
     # không có thư mục của runner thì ghi vào thư mục tạm, không rải trace ra repo
-    base = case.get("_trace_dir") or tempfile.mkdtemp(prefix="gomoc-uc01-")
+    base = case.get("_trace_dir") or _scratch_dir()
     trace_root = Path(base) / case["id"]
     run_id = case["id"].replace("-", "_")
     for old in trace_root.glob(f"*/{run_id}.jsonl"):  # chạy lại cùng case không nối vào trace cũ

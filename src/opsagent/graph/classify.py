@@ -35,6 +35,9 @@ Prefer acting over asking:
 - Omit branch, dates, month, year when not stated: the agent defaults to the requester's branch and the
   current period. Never ask for them.
 - Omit inputs that an earlier subtask will produce (amount, ref, supplier of an order) and set depends_on.
+  Example: "order 50 boxes of X and tell finance to prepare the payment" -> multi: t1 ops.create_stock_request,
+  t2 finance.prepare_payment with depends_on [t1] and no amount. Never ask for that amount.
+- Shift schedule / who works which shift -> hr.get_shift_schedule; attendance / timesheet check -> hr.review_attendance.
 - Fill inputs only with values stated in the message, mapped to the codes below. Never invent codes.
 
 Department actions (inputs typed "| None" are optional):

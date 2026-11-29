@@ -196,8 +196,15 @@ def score(case: dict[str, Any]) -> dict[str, Any]:
         trace_root = Path(case["_trace_dir"])
         base = trace_root.parent
     else:
-        base = Path(tempfile.mkdtemp(prefix="uc09-"))
-        trace_root = base / "traces"
+        # gọi trực tiếp (không qua runner): chạy trong thư mục tạm rồi dọn, không trả trace_path
+        with tempfile.TemporaryDirectory(prefix="uc09-") as tmp:
+            result = _score_in(case, Path(tmp), Path(tmp) / "traces")
+        result["trace_path"] = None
+        return result
+    return _score_in(case, base, trace_root)
+
+
+def _score_in(case: dict[str, Any], base: Path, trace_root: Path) -> dict[str, Any]:
     audit_path = base / "audit" / "audit.jsonl"
     result = evaluate(case, audit_path, trace_root)
     chain = audit.verify(audit_path)

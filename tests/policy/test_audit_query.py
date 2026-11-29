@@ -185,3 +185,37 @@ def test_demo_app_mounts_audit_route_behind_login(monkeypatch, tmp_path, log):
         assert client.post("/api/login", json={"code": "giamdoc"}).status_code == 200
         body = client.get("/api/audit", params={"user_id": "emp_017", "date": "2026-11-10"}).json()
         assert body["count"] == 3
+
+
+def test_api_truncated_only_when_more_rows_exist(monkeypatch, log):
+    client = _client(monkeypatch, log, DIRECTOR)
+    exact = client.get("/api/audit", params={"user_id": "emp_017", "date": "2026-11-10", "limit": 3}).json()
+    assert (exact["count"], exact["truncated"]) == (3, False)
+    more = client.get("/api/audit", params={"user_id": "emp_017", "date": "2026-11-10", "limit": 2}).json()
+    assert (more["count"], more["truncated"]) == (2, True)
+
+
+def test_api_range_limit_is_exact(monkeypatch, log):
+    client = _client(monkeypatch, log, DIRECTOR)
+    ok = {"user_id": "emp_017", "from": "2026-10-01T00:00:00+07:00", "to": "2026-11-01T00:00:00+07:00"}
+    assert client.get("/api/audit", params=ok).status_code == 200  # đúng 31 ngày
+    over = {**ok, "to": "2026-11-01T00:00:01+07:00"}
+    assert client.get("/api/audit", params=over).status_code == 422
+
+
+def test_runs_app_mounts_audit_only_with_identity_provider(monkeypatch, log):
+    from opsagent.api import runs_app
+    from opsagent.core.schemas import Identity
+    from opsagent.service import RunService
+
+    monkeypatch.setenv("OPSAGENT_AUDIT_DIR", str(log.parent))
+    with TestClient(runs_app.create_app(dev=True)) as dev_client:
+        assert dev_client.get("/api/audit", params={"run_id": "run_a"}).status_code == 404
+
+    director = Identity(
+        user_id="emp_001", department="ops", role="director", branch="hq", channel="web", channel_user_id="s1"
+    )
+    app = runs_app.create_app(RunService(allow_echo=True), identity_provider=lambda request: director)
+    with TestClient(app) as client:
+        body = client.get("/api/audit", params={"user_id": "emp_017", "date": "2026-11-10"}).json()
+        assert body["count"] == 3

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Callable
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -43,7 +43,7 @@ def audit_router(identity_provider: Callable[[Request], IdentityLike | dict[str,
             start, end = audit.day_range(day)
         if start is not None and end is not None:
             lo, hi = audit.as_utc(start), audit.as_utc(end)
-            if lo >= hi or (hi - lo).days > MAX_RANGE_DAYS:
+            if lo >= hi or hi - lo > timedelta(days=MAX_RANGE_DAYS):
                 raise HTTPException(422, f"Khoảng thời gian không hợp lệ hoặc quá {MAX_RANGE_DAYS} ngày.")
         if user_id is None and run_id is None and start is None:
             raise HTTPException(422, "Cần ít nhất một bộ lọc: `user_id`, `run_id` hoặc khoảng thời gian.")
@@ -52,7 +52,9 @@ def audit_router(identity_provider: Callable[[Request], IdentityLike | dict[str,
         verdict = hooks.check_resource(viewer, "audit.log", "read", run_id=query_run, tool="api:audit_query")
         if not verdict.allowed:
             raise HTTPException(403, denial_message(verdict.reason, "audit.log"))
-        records = audit.query(user_id=user_id, run_id=run_id, start=start, end=end, decision=decision, limit=limit)
+        records = audit.query(user_id=user_id, run_id=run_id, start=start, end=end, decision=decision, limit=limit + 1)
+        truncated = len(records) > limit
+        records = records[:limit]
         check = audit.verify()
         return {
             "query_run_id": query_run,
@@ -64,7 +66,7 @@ def audit_router(identity_provider: Callable[[Request], IdentityLike | dict[str,
                 "decision": decision,
             },
             "count": len(records),
-            "truncated": len(records) >= limit,
+            "truncated": truncated,
             "records": records,
             "chain": {"ok": check.ok, "lines": check.lines, "bad_line": check.bad_line, "error": check.error},
         }

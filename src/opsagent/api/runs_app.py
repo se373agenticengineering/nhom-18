@@ -24,6 +24,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
+from opsagent.api.audit_routes import audit_router
 from opsagent.core.schemas import Identity
 from opsagent.service import RunRecord, RunService, dev_identity
 
@@ -127,6 +128,10 @@ def create_app(
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
+
+    # Tra cứu audit (UC-09) chỉ có khi danh tính do gateway gắn; chế độ dev tự khai danh tính nên không mở.
+    if identity_provider is not None:
+        app.include_router(audit_router(identity_provider))
 
     return app
 

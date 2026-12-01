@@ -6,8 +6,7 @@ nhận xét (nếu có) do một narrator giả theo kịch bản trả về. Nh
 
 Mọi kịch bản chạy kèm validator lớp (b) `SourceValidator` (đối chiếu số liệu với nguồn, issue #54).
 Kịch bản: duplicate, crash_resume, source_down, staff_owner, branch_scope, invented_numbers,
-injection_in_data, source_mismatch,
-midnight_retry, misfire, late_within_grace, concurrent, recipient_left.
+injection_in_data, source_mismatch, midnight_retry, misfire, late_within_grace, concurrent, recipient_left.
 
 Xuất trace mẫu: `python -m evals.scorers.uc_06_workflow --export traces/samples/UC-06`.
 """

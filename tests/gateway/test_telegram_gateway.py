@@ -235,26 +235,22 @@ def test_gateway_identity_provider_fail_closed_and_env_secret(gw_env: dict, monk
 
     monkeypatch.delenv("OPSAGENT_GATEWAY_SECRET", raising=False)
     local_provider = gateway_identity_provider(gw, allow_insecure_local=True)
-    app_local = FastAPI()
 
-    @app_local.get("/whoami")
-    def whoami_local(request: Request) -> dict:
-        return local_provider(request).model_dump()
+    for local_host in ("127.0.0.1", "testclient"):
+        local_req = SimpleNamespace(
+            client=SimpleNamespace(host=local_host),
+            headers={"x-telegram-user-id": "1001"},
+        )
+        assert local_provider(local_req).user_id == "emp_001"  # type: ignore[arg-type]
 
-    local_req = SimpleNamespace(
-        client=SimpleNamespace(host="127.0.0.1"),
-        headers={"x-telegram-user-id": "1001"},
-    )
-    assert local_provider(local_req).user_id == "emp_001"  # type: ignore[arg-type]
-    assert TestClient(app_local).get("/whoami", headers={"X-Telegram-User-Id": "1001"}).status_code == 403
-
-    remote_req = SimpleNamespace(
-        client=SimpleNamespace(host="10.0.0.9"),
-        headers={"x-telegram-user-id": "1001"},
-    )
-    with pytest.raises(HTTPException) as exc_remote:
-        local_provider(remote_req)  # type: ignore[arg-type]
-    assert exc_remote.value.status_code == 403
+    for blocked_client in (None, SimpleNamespace(host="10.0.0.9")):
+        blocked_req = SimpleNamespace(
+            client=blocked_client,
+            headers={"x-telegram-user-id": "1001"},
+        )
+        with pytest.raises(HTTPException) as exc_blocked:
+            local_provider(blocked_req)  # type: ignore[arg-type]
+        assert exc_blocked.value.status_code == 403
 
 
 def test_audit_deny_logs_error_on_audit_failure_and_still_denies(

@@ -148,3 +148,22 @@ def test_missing_run_is_404(client):
     assert client.get("/api/evals/runs/khong_co").status_code == 404
     assert client.get("/api/evals/compare?base=khong_co&current=20261102T000000").status_code == 404
     assert client.get("/api/evals/compare?base=20261101T000000").status_code == 422
+
+
+@pytest.mark.parametrize(
+    "summary",
+    [
+        {"run_id": "20261104T000000", "cases": [], "totals": {"total": 0}},  # summary cũ, thiếu by_uc
+        {"run_id": "20261104T000000", "cases": {}, "totals": {}, "by_uc": {}},  # cases sai kiểu
+        {"run_id": "20261104T000000", "cases": [], "totals": {}, "by_uc": {"UC-03": {"pass_rate": 1}}},  # thiếu khoá
+    ],
+)
+def test_summary_missing_fields_is_skipped_instead_of_500(results, summary):
+    import json
+
+    old = results / "20261104T000000"
+    old.mkdir()
+    (old / "summary.json").write_text(json.dumps(summary), encoding="utf-8")
+    assert [r["run_id"] for r in dashboard.list_runs(results)] == ["20261102T000000", "20261101T000000"]
+    assert dashboard.load_run("20261104T000000", results) is None
+    assert dashboard.compare_runs("20261101T000000", "20261104T000000", results) is None

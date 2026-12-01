@@ -59,6 +59,7 @@ REJECT_TEXT = {
     "confirmation_expired": "Yêu cầu đã chờ quá lâu, bạn vui lòng tạo lại lịch.",
     "declined_by_user": "Mình đã huỷ, không lưu lịch này.",
     "not_allowed": "Bạn không có quyền thao tác job này.",
+    "awaiting_approval": "Job này đang chờ duyệt nên chưa thể tạm dừng hoặc tiếp tục. Hãy chờ người duyệt quyết định.",
     "job_not_found": "Không tìm thấy job này.",
     "approval_not_found": "Không tìm thấy phiếu duyệt này.",
     "not_approver": "Bạn không phải người duyệt phiếu này.",
@@ -157,9 +158,18 @@ class ScheduleService:
     # ---- kiểm job (node validate_job) -----------------------------------------------------------------------
 
     def _check(
-        self, identity: Identity, cron: str, recipients: list[str], metrics: list[MetricType]
+        self,
+        identity: Identity,
+        cron: str,
+        recipients: list[str],
+        metrics: list[MetricType],
+        *,
+        existing: bool = False,
     ) -> tuple[str | None, Literal["active", "pending_approval"]]:
-        """(mã lý do từ chối hoặc None, trạng thái job). Toàn bộ bằng code, không tin kết quả của LLM."""
+        """(mã lý do từ chối hoặc None, trạng thái job). Toàn bộ bằng code, không tin kết quả của LLM.
+
+        `existing=True` khi kiểm lại job đã lưu (resume): job đã nằm trong số đếm nên không tính lại giới hạn số job.
+        """
         if identity.channel == "scheduler":
             return "job_creates_job", "active"
         try:
@@ -173,7 +183,7 @@ class ScheduleService:
         interval = cronlib.min_interval_minutes(cron)
         if interval < self.limits.min_interval_minutes:
             return "interval_below_minimum", "active"
-        if self.store.count_for(identity.user_id) >= self.limits.max_jobs_per_user:
+        if not existing and self.store.count_for(identity.user_id) >= self.limits.max_jobs_per_user:
             return "max_jobs_per_user", "active"
         return None, ("pending_approval" if interval < self.limits.approval_below_minutes else "active")
 
@@ -424,6 +434,11 @@ class ScheduleService:
         job = self._manageable(identity, job_id)
         if job is None:
             return ScheduleResult(outcome="rejected", reason="not_allowed", message=REJECT_TEXT["not_allowed"])
+        if job.status == "pending_approval":
+            # Nếu cho dừng rồi tiếp tục thì job dày sẽ thành active mà chưa ai duyệt.
+            return ScheduleResult(
+                outcome="rejected", reason="awaiting_approval", message=REJECT_TEXT["awaiting_approval"]
+            )
         updated = self.store.set_status(job_id, "paused")
         if self.scheduler:
             self.scheduler.unregister(job_id)
@@ -434,6 +449,12 @@ class ScheduleService:
         job = self._manageable(identity, job_id)
         if job is None or job.status != "paused":
             return ScheduleResult(outcome="rejected", reason="not_allowed", message=REJECT_TEXT["not_allowed"])
+        run_id = f"sch_{uuid4().hex[:12]}"
+        # Kiểm lại như lúc lưu (người nhận còn làm việc, khoảng cách tối thiểu). Job đã qua duyệt nên bỏ qua kết
+        # luận "cần duyệt" của _check, chỉ xét lý do từ chối.
+        reason, _ = self._check(job.owner, job.cron, job.recipients, job.metrics, existing=True)
+        if reason:
+            return self._reject(identity, run_id, reason)
         updated = self.store.set_status(job_id, "active")
         self._activate(updated)
         self._audit(

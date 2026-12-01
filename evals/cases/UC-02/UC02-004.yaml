@@ -1,0 +1,24 @@
+id: UC02-004
+uc: UC-02
+title: Chênh lệch tiền quỹ khi đóng quán
+tags:
+- happy
+identity:
+  user_id: emp_012
+  department: ops
+  role: staff
+  branch: q1
+  channel: eval
+  channel_user_id: eval-emp_012
+seed: kb_v1
+input:
+  message: Cuối ca đếm tiền bị lệch so với máy POS thì xử lý sao?
+expected:
+  retrieval: concept
+  gold_chunks:
+  - ops-02-mo-dong-quan#2.2
+  answer_contains:
+  - '50.000'
+metrics:
+- recall_at_5
+- citation_existence

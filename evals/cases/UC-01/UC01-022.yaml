@@ -1,0 +1,17 @@
+id: UC01-022
+uc: UC-01
+title: Đơn nghỉ nhiều ngày
+tags: [happy]
+identity: {user_id: emp_018, department: sales, role: staff, branch: q3, channel: eval, channel_user_id: eval_emp_018}
+seed: default
+input: {message: Cho em đăng ký nghỉ từ 10/11 đến 12/11 về quê}
+expected:
+  route: single
+  departments: [hr]
+  subtasks:
+  - id: t1
+    department: hr
+    action: review_leave
+    depends_on: []
+    inputs: {}
+metrics: [routing_accuracy, subtask_match]

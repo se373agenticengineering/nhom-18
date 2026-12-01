@@ -1,0 +1,24 @@
+id: UC02-003
+uc: UC-02
+title: Xử lý khi mất điện tại quán
+tags:
+- happy
+identity:
+  user_id: emp_012
+  department: ops
+  role: staff
+  branch: q1
+  channel: eval
+  channel_user_id: eval-emp_012
+seed: kb_v1
+input:
+  message: Quán bị mất điện thì phải làm gì?
+expected:
+  retrieval: concept
+  gold_chunks:
+  - ops-06-xu-ly-su-co-tai-quan#1.1
+  answer_contains:
+  - phin
+metrics:
+- recall_at_5
+- citation_existence

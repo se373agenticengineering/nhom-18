@@ -12,6 +12,7 @@ Nguyên tắc an toàn:
 from __future__ import annotations
 
 import json
+import logging
 import os
 import sqlite3
 import uuid
@@ -25,6 +26,8 @@ from pydantic import ValidationError
 from opsagent.core.schemas import Identity
 from opsagent.policy import audit
 
+log = logging.getLogger(__name__)
+_LOCAL_CLIENTS = frozenset({"127.0.0.1", "::1", "testclient"})
 ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_MAPPING_PATH = ROOT / "data" / "company" / "telegram_mapping.local.json"
 DEFAULT_EMPLOYEES_PATH = ROOT / "data" / "company" / "employees.json"
@@ -198,9 +201,14 @@ class TelegramGateway:
                 reason="unknown_identity",
                 path=self.audit_path,
             )
-        except (audit.AuditCorrupt, OSError):
-            # Fail closed: vẫn từ chối kể cả khi audit log gặp sự cố.
-            pass
+        except (audit.AuditCorrupt, OSError) as exc:
+            # Fail closed: vẫn từ chối kể cả khi audit log gặp sự cố, nhưng ghi log cho vận hành.
+            log.error(
+                "Không ghi được audit log cho unknown_identity (run_id=%s, user_id=%s): %s",
+                run_id,
+                user_id,
+                exc,
+            )
 
     def resolve(
         self,
@@ -245,18 +253,30 @@ def gateway_identity_provider(
     gateway: TelegramGateway,
     *,
     internal_secret: str | None = None,
+    allow_insecure_local: bool = False,
 ):
     """Tạo `IdentityProvider` cho FastAPI (`runs_app`) để xác thực request từ adapter Telegram (fail-closed)."""
     import secrets
 
-    secret = (internal_secret or "").strip()
-    if not secret:
-        raise ValueError("Thiếu internal_secret cho gateway_identity_provider (fail-closed).")
+    secret = (
+        (os.getenv("OPSAGENT_GATEWAY_SECRET") or "").strip() if internal_secret is None else internal_secret.strip()
+    )
+    if not secret and not allow_insecure_local:
+        raise ValueError(
+            "Thiếu internal_secret (hoặc OPSAGENT_GATEWAY_SECRET) cho gateway_identity_provider (fail-closed)."
+        )
 
     def _provider(request: Request) -> Identity:
-        supplied = request.headers.get("x-gateway-secret", "")
-        if not supplied or not secrets.compare_digest(supplied, secret):
-            raise HTTPException(status_code=403, detail="Không hợp lệ xác thực gateway nội bộ.")
+        if secret:
+            supplied = request.headers.get("x-gateway-secret", "")
+            if not supplied or not secrets.compare_digest(supplied, secret):
+                raise HTTPException(status_code=403, detail="Không hợp lệ xác thực gateway nội bộ.")
+        else:
+            if request.client is None or request.client.host not in _LOCAL_CLIENTS:
+                raise HTTPException(
+                    status_code=403,
+                    detail="Chế độ dev không có secret chỉ nhận request từ máy local.",
+                )
         tg_id = request.headers.get("x-telegram-user-id", "").strip()
         if not tg_id:
             raise HTTPException(status_code=401, detail="Thiếu header X-Telegram-User-Id từ gateway.")

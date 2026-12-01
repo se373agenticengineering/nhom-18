@@ -212,18 +212,46 @@ def _bm25_sop_search(kb_dir: Path, identity: Identity, query: str, k: int = 3) -
     return [{"citation": h.citation(), "version": h.version, "text": h.text[:350]} for h in hits]
 
 
-def _default_sop_handler(llm: BaseLLMClient | None, kb_dir: Path) -> Callable[[str, Identity], str]:
+def _default_sop_handler(
+    llm: BaseLLMClient | None,
+    kb_dir: Path,
+    retriever: Any = None,
+) -> Callable[[str, Identity], str]:
     def sop(message: str, identity: Identity) -> str:
-        snippets_list: list[dict[str, str]] = []
-        try:
-            from opsagent.rag.tool import default_retriever
+        active_retriever = retriever
+        if active_retriever is None:
+            try:
+                from opsagent.rag.tool import default_retriever
 
-            hits = default_retriever().search(identity, message, k=3)
-            snippets_list = [
-                {"citation": h.chunk.citation(), "version": h.chunk.version, "text": h.chunk.text[:400]} for h in hits
-            ]
-        except Exception as exc:  # noqa: BLE001
-            log.info("Dùng BM25 cục bộ cho UC-02 vì retriever vector chưa sẵn sàng (%s)", exc)
+                candidate = default_retriever()
+                if not hasattr(candidate, "store") or candidate.store.doc_ids():
+                    active_retriever = candidate
+            except Exception as exc:  # noqa: BLE001
+                log.info("Dùng BM25 cục bộ cho UC-02 vì retriever vector chưa sẵn sàng (%s)", exc)
+
+        if active_retriever is not None and llm is not None and getattr(llm, "provider", "") not in {"fake", "demo"}:
+            try:
+                from opsagent.rag.answer import sop_qa
+
+                out = sop_qa(identity, message, active_retriever, llm)
+                ans = (out.get("answer") or {}).get("answer")
+                if isinstance(ans, str) and ans.strip():
+                    return ans.strip()
+            except ImportError:
+                pass
+
+        snippets_list: list[dict[str, str]] = []
+        if active_retriever is not None:
+            try:
+                hits = active_retriever.search(identity, message, k=3)
+                snippets_list = [
+                    {"citation": h.chunk.citation(), "version": h.chunk.version, "text": h.chunk.text[:400]}
+                    for h in hits
+                ]
+            except Exception as exc:  # noqa: BLE001
+                log.info("Dùng BM25 cục bộ cho UC-02 vì retriever lỗi (%s)", exc)
+                snippets_list = _bm25_sop_search(kb_dir, identity, message, k=3)
+        else:
             snippets_list = _bm25_sop_search(kb_dir, identity, message, k=3)
 
         if not snippets_list:
@@ -470,6 +498,7 @@ class DemoOpsAgent:
         policy_check: Callable[[Identity, str, str], tuple[bool, str]] | None = None,
         db_dir: Path | str | None = None,
         kb_dir: Path | str | None = None,
+        retriever: Any = None,
     ) -> None:
         self.llm = llm or _default_llm()
         self.hr_workflow = hr_workflow
@@ -481,7 +510,7 @@ class DemoOpsAgent:
         dept_agents.setdefault("hr", _default_hr_handler(hr_workflow))
         kwargs: dict[str, Any] = {
             "catalog": load_catalog(),
-            "sop_handler": sop_handler or _default_sop_handler(self.llm, self.kb_dir),
+            "sop_handler": sop_handler or _default_sop_handler(self.llm, self.kb_dir, retriever=retriever),
         }
         if policy_check is not None:
             kwargs["policy_check"] = policy_check
@@ -543,6 +572,7 @@ def create_demo_backend_app(
     llm: BaseLLMClient | None = None,
     hr_workflow: Any = None,
     with_hr: bool = False,
+    retriever: Any = None,
     internal_secret: str | None = None,
     audit_path: Path | str | None = None,
     heartbeat_s: float = 15.0,
@@ -570,6 +600,7 @@ def create_demo_backend_app(
         hr_workflow=hr_workflow,
         db_dir=resolved_db_dir,
         kb_dir=kb_dir,
+        retriever=retriever,
     )
     service = RunService(agent=agent)
     return create_app(

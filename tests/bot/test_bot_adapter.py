@@ -6,22 +6,30 @@ import ast
 import asyncio
 import json
 import sqlite3
+import sys
 from contextlib import closing
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 import httpx
 import pytest
 
-from opsagent.api.demo_agent import RuleBasedDemoLLM, create_demo_backend_app
+from opsagent.api.demo_agent import RuleBasedDemoLLM, _default_sop_handler, create_demo_backend_app
 from opsagent.bot import __main__ as bot_main
 from opsagent.bot.app import build_telegram_app
 from opsagent.bot.client import ApiError, ApiNetworkError, InternalApiClient
 from opsagent.bot.handlers import NETWORK_BUSY_MSG, TelegramBotHandlers
 from opsagent.core.schemas import Identity, Subtask
 from opsagent.gateway.telegram import TelegramGateway
+from opsagent.rag.access import can_read
+from opsagent.rag.bm25 import Bm25
+from opsagent.rag.chunker import chunk_document
+from opsagent.rag.embeddings import HashEmbedder
 from opsagent.rag.loader import load_kb
+from opsagent.rag.rerank import NoRerank
+from opsagent.rag.schemas import KbHit
 from scripts.seed import ROOT, seed
 
 
@@ -127,8 +135,38 @@ def test_bot_package_has_no_direct_llm_agent_or_db_imports() -> None:
                 assert not node.module.startswith(forbidden_prefixes), f"{py_file.name} imports {node.module}"
 
 
+class _InMemoryKbRetriever:
+    """Fallback retriever cô lập cho môi trường thiếu `chromadb`, không đụng store mặc định `var/chroma`."""
+
+    def __init__(self, kb_dir: Path) -> None:
+        self._chunks = [chunk for doc in load_kb(kb_dir) for chunk in chunk_document(doc)]
+
+    def search(self, identity: Identity, query: str, k: int = 5) -> list[KbHit]:
+        allowed = [c for c in self._chunks if can_read(identity, c.access_level, c.department)]
+        if not allowed:
+            return []
+        bm25 = Bm25([f"{c.doc_id} {c.section} {c.embed_text()}" for c in allowed])
+        ranked = sorted(zip(bm25.scores(query), allowed, strict=True), key=lambda pair: pair[0], reverse=True)
+        return [KbHit(chunk=chunk, score=float(score), sources=["bm25"]) for score, chunk in ranked if score > 0][:k]
+
+
+@pytest.fixture(scope="module")
+def kb_retriever(tmp_path_factory: pytest.TempPathFactory) -> Any:
+    try:
+        from opsagent.rag.ingest import ingest
+        from opsagent.rag.retriever import HybridRetriever
+        from opsagent.rag.store import KbStore
+    except ModuleNotFoundError:
+        return _InMemoryKbRetriever(ROOT / "data" / "kb")
+
+    store_dir = tmp_path_factory.mktemp("chroma_kb")
+    store = KbStore(store_dir, HashEmbedder())
+    ingest(ROOT / "data" / "kb", store)
+    return HybridRetriever(store, NoRerank())
+
+
 @pytest.fixture()
-def bot_stack(tmp_path: Path) -> dict[str, Any]:
+def bot_stack(tmp_path: Path, kb_retriever: Any) -> dict[str, Any]:
     db_dir = tmp_path / "var"
     seed(output=db_dir)
     mapping_path = tmp_path / "telegram_mapping.local.json"
@@ -154,6 +192,7 @@ def bot_stack(tmp_path: Path) -> dict[str, Any]:
         kb_dir=ROOT / "data" / "kb",
         llm=RuleBasedDemoLLM(),
         hr_workflow=hr_wf,
+        retriever=kb_retriever,
         internal_secret="test-secret",
         audit_path=audit_path,
         heartbeat_s=0.1,
@@ -507,7 +546,7 @@ def test_rule_based_llm_defaults_to_identity_branch_instead_of_kho_go_vap() -> N
     assert req_gv["subtasks"][0]["inputs"]["branch"] == "kho_go_vap"
 
 
-def test_hr_unavailable_fails_cleanly_without_writing_approvals_db(tmp_path: Path) -> None:
+def test_hr_unavailable_fails_cleanly_without_writing_approvals_db(tmp_path: Path, kb_retriever: Any) -> None:
     db_dir = tmp_path / "var"
     seed(output=db_dir)
     mapping_path = tmp_path / "telegram_mapping.local.json"
@@ -521,6 +560,7 @@ def test_hr_unavailable_fails_cleanly_without_writing_approvals_db(tmp_path: Pat
         llm=RuleBasedDemoLLM(),
         hr_workflow=None,
         with_hr=False,
+        retriever=kb_retriever,
         internal_secret="test-secret",
         heartbeat_s=0.1,
     )
@@ -586,3 +626,37 @@ def test_sales_handler_filters_by_date_range(tmp_path: Path) -> None:
     )
     assert res_empty.output["orders_count"] == 0
     assert res_empty.output["revenue"] == 0
+
+
+def test_demo_sop_handler_delegates_to_sop_qa_when_available(
+    kb_retriever: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[tuple[str, str]] = []
+    stub_mod = ModuleType("opsagent.rag.answer")
+
+    def fake_sop_qa(identity: Identity, question: str, retriever: Any, llm: Any) -> dict[str, Any]:
+        _ = (retriever, llm)
+        calls.append((identity.user_id, question))
+        return {"hits": [], "answer": {"answer": "Theo [hr-03-quy-che-nghi-phep-2026 §1]: Nghỉ phép 12 ngày/năm."}}
+
+    stub_mod.sop_qa = fake_sop_qa  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "opsagent.rag.answer", stub_mod)
+
+    class RealLikeLLM:
+        provider = "gemini"
+
+        def generate(self, *args: Any, **kwargs: Any) -> Any:  # pragma: no cover
+            raise AssertionError("Phải đi qua sop_qa thay vì tự dựng prompt")
+
+    handler = _default_sop_handler(RealLikeLLM(), ROOT / "data" / "kb", retriever=kb_retriever)  # type: ignore[arg-type]
+    ident = Identity(
+        user_id="emp_003",
+        department="hr",
+        role="staff",
+        branch="q1",
+        channel="telegram",
+        channel_user_id="1003",
+    )
+    reply = handler("Quy định QC-HR-03 số ngày phép năm 2026?", ident)
+    assert calls == [("emp_003", "Quy định QC-HR-03 số ngày phép năm 2026?")]
+    assert "hr-03-quy-che-nghi-phep-2026" in reply

@@ -13,10 +13,11 @@ from typing import Annotated, Literal
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
-from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from opsagent.core.schemas import Identity
 from opsagent.hr.schemas import HRFailure
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -30,6 +31,12 @@ DEMO_CODES = {
     "nhansu": "emp_002",
     "giamdoc": "emp_001",
 }
+
+
+def _default_schedule(data_dir):
+    from opsagent.scheduler.service import ScheduleService
+
+    return ScheduleService(data_dir)
 
 
 class Payload(BaseModel):
@@ -57,8 +64,16 @@ class Attendance(Payload):
     date_to: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
 
 
-def create_app(data_dir=None, fixture_dir=None, demo=True, workflow_factory=None):
-    """Construct local demo, with injectable workflow for isolated HTTP tests."""
+def create_app(
+    data_dir=None,
+    fixture_dir=None,
+    demo=True,
+    workflow_factory=None,
+    schedule_factory=None,
+    schedule_dir=None,
+    eval_results_dir=None,
+):
+    """Construct local demo, with injectable workflow and schedule service for isolated HTTP tests."""
     if not demo:
         raise ValueError("Production authentication adapter is not configured.")
     fixture_dir = Path(fixture_dir or ROOT / "data/hr")
@@ -73,6 +88,7 @@ def create_app(data_dir=None, fixture_dir=None, demo=True, workflow_factory=None
 
             factory = HRWorkflow
         application.state.workflow = factory(data_dir, fixture_dir)
+        application.state.schedule = (schedule_factory or _default_schedule)(schedule_dir or ROOT / "var")
         yield
         application.state.workflow.close()
 
@@ -132,6 +148,85 @@ def create_app(data_dir=None, fixture_dir=None, demo=True, workflow_factory=None
     @application.get("/", response_class=HTMLResponse)
     def index():
         return (ROOT / "web/uc03.html").read_text(encoding="utf-8")
+
+    @application.get("/jobs", response_class=HTMLResponse)
+    def jobs_page():
+        return (ROOT / "web/jobs.html").read_text(encoding="utf-8")
+
+    def job_result(value):
+        """ScheduleResult của pause/resume/delete thành phản hồi HTTP; từ chối thì kèm lý do tiếng Việt."""
+        if value.outcome == "rejected":
+            status = {"not_allowed": 403, "job_not_found": 404}.get(value.reason or "", 409)
+            raise HTTPException(status, detail=value.message)
+        return {
+            "outcome": value.outcome,
+            "message": value.message,
+            "job": value.job.model_dump(mode="json") if value.job else None,
+        }
+
+    @application.get("/evals", response_class=HTMLResponse)
+    def evals_page():
+        return (ROOT / "web/evals.html").read_text(encoding="utf-8")
+
+    def eval_viewer(current: Annotated[dict, Depends(session)]):
+        # Kết quả eval nêu cả case tấn công và lỗi nội bộ, nên chỉ giám đốc và quản trị xem.
+        if current["identity"]["role"] not in {"director", "admin"}:
+            raise HTTPException(403, "Chỉ giám đốc hoặc quản trị được xem dashboard eval.")
+        return current
+
+    def eval_dir():
+        # `evals/` nằm ở gốc repo, không thuộc gói cài đặt `opsagent`: dashboard chỉ chạy khi khởi động từ thư mục
+        # repo (đủ cho demo). Muốn đóng gói thì chuyển `evals` vào `src/`.
+        from evals.run import RESULTS_DIR
+
+        return eval_results_dir or RESULTS_DIR
+
+    @application.get("/api/evals/runs")
+    def eval_runs(viewer: Annotated[dict, Depends(eval_viewer)]):
+        from evals import dashboard
+
+        return {"runs": dashboard.list_runs(eval_dir())}
+
+    @application.get("/api/evals/compare")
+    def eval_compare(base: str, current: Annotated[str, Query()], viewer: Annotated[dict, Depends(eval_viewer)]):
+        from evals import dashboard
+
+        result = dashboard.compare_runs(base, current, eval_dir())
+        if result is None:
+            raise HTTPException(404, "Không tìm thấy lần chạy để so sánh.")
+        return result
+
+    @application.get("/api/evals/runs/{run_id}")
+    def eval_run(run_id: str, viewer: Annotated[dict, Depends(eval_viewer)]):
+        from evals import dashboard
+
+        run = dashboard.load_run(run_id, eval_dir())
+        if run is None:
+            raise HTTPException(404, "Không tìm thấy lần chạy.")
+        return run
+
+    @application.get("/api/jobs")
+    def list_jobs(current: Annotated[dict, Depends(session)]):
+        return {"jobs": application.state.schedule.list_jobs(Identity(**current["identity"]))}
+
+    @application.get("/api/jobs/{job_id}/runs")
+    def job_runs(job_id: str, current: Annotated[dict, Depends(session)]):
+        runs = application.state.schedule.list_runs(Identity(**current["identity"]), job_id)
+        if runs is None:
+            raise HTTPException(404, "Không tìm thấy job hoặc bạn không có quyền xem.")
+        return {"runs": runs}
+
+    @application.post("/api/jobs/{job_id}/pause")
+    def pause_job(job_id: str, current: Annotated[dict, Depends(session)]):
+        return job_result(application.state.schedule.pause(Identity(**current["identity"]), job_id))
+
+    @application.post("/api/jobs/{job_id}/resume")
+    def resume_job(job_id: str, current: Annotated[dict, Depends(session)]):
+        return job_result(application.state.schedule.resume(Identity(**current["identity"]), job_id))
+
+    @application.delete("/api/jobs/{job_id}")
+    def delete_job(job_id: str, current: Annotated[dict, Depends(session)]):
+        return job_result(application.state.schedule.delete(Identity(**current["identity"]), job_id))
 
     @application.post("/api/login")
     def login(payload: Login, request: Request, response: Response):

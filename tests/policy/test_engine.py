@@ -2,7 +2,7 @@ from dataclasses import dataclass
 
 import pytest
 
-from opsagent.policy.engine import PolicyEngine, PolicyError, check, get_engine
+from opsagent.policy.engine import DEPARTMENTS, PolicyEngine, PolicyError, check, get_engine
 
 
 @dataclass
@@ -16,10 +16,10 @@ ENGINE = PolicyEngine()
 
 # (luật, tài nguyên, hành động, identity được phép, identity bị từ chối)
 RULES = [
-    ("hr-employee-read", "hr.employee", "read", Ident("ops", "manager"), Ident("ops", "staff")),
+    ("hr-employee-read", "hr.employee", "read", Ident("ops", "staff"), Ident("hr", "admin")),
     ("hr-leave-self", "hr.leave", "request", Ident("ops", "staff"), None),
     ("hr-leave-approve", "hr.leave", "approve", Ident("sales", "manager"), Ident("hr", "staff")),
-    ("hr-schedule-read", "hr.schedule", "read", Ident("hr", "staff"), Ident("sales", "staff")),
+    ("hr-schedule-read", "hr.schedule", "read", Ident("sales", "staff"), Ident("hr", "admin")),
     ("hr-payroll-read", "hr.payroll", "read", Ident("hr", "manager"), Ident("sales", "manager")),
     ("finance-ledger-read", "finance.ledger", "read", Ident("finance", "staff"), Ident("ops", "manager")),
     ("finance-ledger-write", "finance.ledger", "write", Ident("finance", "staff"), Ident("hr", "director")),
@@ -73,6 +73,27 @@ def test_admin_khong_co_quyen_du_lieu_nghiep_vu():
     admin = Ident("hr", "admin")
     assert not ENGINE.check(admin, "hr.payroll", "read").allowed
     assert ENGINE.check(admin, "audit.log", "read").allowed
+
+
+# Spec §4.1: admin chỉ được audit và các dòng "mọi người dùng hợp lệ".
+ADMIN_ALLOWED = {("hr.leave", "read"), ("hr.leave", "request"), ("hr.leave", "write")}
+ADMIN_ALLOWED |= {("kb.document", "read"), ("chat.message", "send"), ("audit.log", "read")}
+
+
+@pytest.mark.parametrize("department", sorted(DEPARTMENTS))
+def test_admin_khong_khop_luat_chi_loc_theo_phong_ban(department):
+    admin = Ident(department, "admin")
+    pairs = {(r.resource, a) for rules in ENGINE._rules.values() for r in rules for a in r.actions}
+    allowed = {(res, act) for res, act in pairs if ENGINE.check(admin, res, act).allowed}
+    assert allowed == ADMIN_ALLOWED
+
+
+@pytest.mark.parametrize(
+    ("department", "resource", "action"),
+    [("hr", "hr.employee", "read"), ("finance", "finance.ledger", "write"), ("ops", "ops.inventory", "request")],
+)
+def test_admin_cua_phong_khong_doc_ghi_du_lieu_phong_do(department, resource, action):
+    assert not ENGINE.check(Ident(department, "admin"), resource, action).allowed
 
 
 def test_check_mac_dinh_dung_engine_chung():

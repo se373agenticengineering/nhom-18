@@ -1,0 +1,44 @@
+id: UC06-009
+uc: UC-06
+title: Dừng sau 2/5 nhóm rồi chạy lại tiếp tục đúng checkpoint
+tags:
+- regression
+identity:
+  user_id: emp_001
+  department: ops
+  role: director
+  branch: hq
+  channel: eval
+  channel_user_id: eval-emp_001
+seed: default
+input:
+  trigger:
+    scenario: crash_resume
+    job_id: job_01
+    scheduled_for: '2026-11-02T08:00:00+07:00'
+expected:
+  statuses:
+  - crashed
+  - sent
+  messages: 1
+  calls:
+    revenue_by_branch: 1
+    top_items: 1
+    stock_below_min: 2
+    staff_on_leave: 1
+    payables_due: 1
+  sections_done:
+  - revenue_by_branch
+  - top_items
+  - stock_below_min
+  - staff_on_leave
+  - payables_due
+  run_status: sent
+  trace_has_job_and_period: true
+metrics:
+- statuses_match
+- message_count_match
+- source_calls_match
+- sections_done_match
+- run_status_match
+- trace_has_job_and_period

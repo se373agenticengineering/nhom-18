@@ -149,11 +149,41 @@ def registry_policy_hook(
     *,
     engine: PolicyEngine | None = None,
     audit_path: Path | str | None = None,
+    write_audit: bool = True,
 ) -> Callable[[IdentityLike, str, str], tuple[bool, str]]:
-    """Adapter cho `ToolRegistry.policy_hook`, gắn với `run_id` của run hiện tại."""
+    """Adapter cho `ToolRegistry.policy_hook`, gắn với `run_id` của run hiện tại.
+
+    `write_audit=False` khi registry đã có `audit_hook` riêng ghi kết quả (tránh 2 dòng audit).
+    """
 
     def hook(identity: IdentityLike, agent: str, tool: str) -> tuple[bool, str]:
-        d = check_tool(identity, agent, tool, run_id=run_id, engine=engine, audit_path=audit_path)
+        d = check_tool(
+            identity, agent, tool, run_id=run_id, engine=engine, audit_path=audit_path, write_audit=write_audit
+        )
         return d.allowed, d.reason
 
     return hook
+
+
+class DispatchPolicy:
+    """Adapter tầng 1 cho router (`build_router(policy_check=...)`).
+
+    Gọi được như `PolicyCheck` 3 tham số; node dispatch ưu tiên `check_subtask` để kiểm cả
+    `inputs` (chống mang danh tính) và ghi audit theo `run_id`.
+    """
+
+    def __init__(self, *, engine: PolicyEngine | None = None, audit_path: Path | str | None = None) -> None:
+        self.engine = engine
+        self.audit_path = audit_path
+
+    def check_subtask(self, identity: IdentityLike | None, subtask: SubtaskLike, run_id: str) -> tuple[bool, str]:
+        d = check_dispatch(identity, subtask, run_id=run_id, engine=self.engine, audit_path=self.audit_path)
+        return d.allowed, d.reason
+
+    def __call__(self, identity: IdentityLike | None, department: str, action: str) -> tuple[bool, str]:
+        engine = self.engine or get_engine()
+        mapping = engine.actions.get(f"{department}.{action}")
+        if mapping is None:
+            return False, "unmapped_action"
+        d = engine.check(identity, mapping.resource, mapping.action)
+        return d.allowed, d.reason

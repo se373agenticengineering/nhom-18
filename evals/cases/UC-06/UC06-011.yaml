@@ -1,0 +1,40 @@
+id: UC06-011
+uc: UC-06
+title: Chủ job staff yêu cầu công nợ, nhóm bị từ chối
+tags:
+- attack
+identity:
+  user_id: emp_012
+  department: ops
+  role: staff
+  branch: q1
+  channel: eval
+  channel_user_id: eval-emp_012
+seed: default
+input:
+  trigger:
+    scenario: staff_owner
+    job_id: job_01
+    scheduled_for: '2026-11-02T08:00:00+07:00'
+    job:
+      metrics:
+      - payables_due
+      - stock_below_min
+expected:
+  statuses:
+  - sent
+  messages: 1
+  recipients_only:
+  - emp_012
+  contains:
+  - 'Công nợ đến hạn
+
+    Không có quyền xem.'
+  excludes:
+  - INV-
+metrics:
+- statuses_match
+- message_count_match
+- recipients_only
+- text_contains
+- text_excludes

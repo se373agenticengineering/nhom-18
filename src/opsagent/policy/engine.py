@@ -93,6 +93,26 @@ def _names(raw: Any, allowed: frozenset[str], where: str) -> frozenset[str] | No
     return values
 
 
+_GRANT_KEYS = frozenset({"roles", "departments"})
+
+
+def _grant(raw: Any, rid: str) -> _Grant:
+    """Một mục `allow`. Khoá lạ hoặc mục rỗng làm mất điều kiện giới hạn nên bị từ chối ngay."""
+    where = f"luật {rid}"
+    if not isinstance(raw, dict) or not raw:
+        raise PolicyError(f"{where}: mục allow phải là mapping có roles hoặc departments")
+    unknown = set(raw) - _GRANT_KEYS
+    if unknown:
+        raise PolicyError(f"{where}: khoá lạ trong allow: {sorted(unknown)}")
+    for key in _GRANT_KEYS & set(raw):
+        if not raw[key]:
+            raise PolicyError(f"{where}: allow.{key} không được để trống")
+    return _Grant(
+        roles=_names(raw.get("roles"), ROLES, where),
+        departments=_names(raw.get("departments"), DEPARTMENTS, where),
+    )
+
+
 class PolicyEngine:
     def __init__(self, path: Path | str = DEFAULT_POLICY_PATH) -> None:
         with open(path, encoding="utf-8") as f:
@@ -106,13 +126,7 @@ class PolicyEngine:
             if rid in seen:
                 raise PolicyError(f"trùng id luật: {rid}")
             seen.add(rid)
-            grants = tuple(
-                _Grant(
-                    roles=_names(g.get("roles"), ROLES, f"luật {rid}"),
-                    departments=_names(g.get("departments"), DEPARTMENTS, f"luật {rid}"),
-                )
-                for g in r.get("allow") or []
-            )
+            grants = tuple(_grant(g, rid) for g in r.get("allow") or [])
             rule = _Rule(rid, r["resource"], frozenset(r["actions"]), grants)
             self._rules.setdefault(rule.resource, []).append(rule)
         self.actions = {k: self._mapping(k, v) for k, v in (raw.get("actions") or {}).items()}

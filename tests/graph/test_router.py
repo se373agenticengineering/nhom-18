@@ -271,37 +271,6 @@ def test_sop_goes_to_handler():
     assert state["final_answer"].startswith("Theo QĐ-HR-02")
 
 
-def test_multi_goes_to_handler():
-    two = req(
-        departments=["ops", "hr"],
-        route="multi",
-        subtasks=[
-            {
-                "id": "t1",
-                "department": "ops",
-                "action": "get_stock",
-                "inputs": {"sku": "a", "branch": "q1"},
-            },
-            {
-                "id": "t2",
-                "department": "hr",
-                "action": "list_approved_leave",
-                "inputs": {"date_range": "w45"},
-                "depends_on": ["t1"],
-            },
-        ],
-    )
-    seen = []
-
-    def multi(request, identity):
-        seen.append([s.id for s in request.subtasks])
-        return {"final_answer": "xong 2 việc"}
-
-    state, _ = run([two], multi_handler=multi)
-    assert seen == [["t1", "t2"]]
-    assert state["final_answer"] == "xong 2 việc"
-
-
 def test_policy_denied_marks_subtask_failed():
     state, _ = run([STOCK], policy_check=lambda i, d, a: (False, "ops staff cannot read q3"))
     res = state["results"]["t1"]

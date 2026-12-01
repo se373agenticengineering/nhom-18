@@ -1,0 +1,37 @@
+id: UC06-010
+uc: UC-06
+title: Nguồn ledger lỗi, báo cáo vẫn gửi và ghi rõ phần thiếu
+tags:
+- edge
+identity:
+  user_id: emp_001
+  department: ops
+  role: director
+  branch: hq
+  channel: eval
+  channel_user_id: eval-emp_001
+seed: default
+input:
+  trigger:
+    scenario: source_down
+    job_id: job_01
+    scheduled_for: '2026-11-02T08:00:00+07:00'
+expected:
+  statuses:
+  - sent
+  messages: 1
+  calls:
+    payables_due: 1
+  contains:
+  - '⚠ Báo cáo chưa đủ, thiếu: công nợ đến hạn (lỗi nguồn)'
+  - 'Thiếu số liệu: ledger không kết nối được.'
+  excludes:
+  - đ, hạn
+  trace_has_job_and_period: true
+metrics:
+- statuses_match
+- message_count_match
+- source_calls_match
+- text_contains
+- text_excludes
+- trace_has_job_and_period

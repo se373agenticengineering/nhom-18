@@ -1,6 +1,6 @@
 # Eval case UC-06 — yêu cầu báo cáo tự nhiên → `ScheduledJob`
 
-Bộ này thuộc issue #50, theo [docs/uc/UC-06.md](../../../docs/uc/UC-06.md) §8 và contracts §8–9. Dữ liệu hư cấu; thời điểm gửi yêu cầu cố định `2026-10-28T09:00+07:00` (thứ Tư, trùng `OPSAGENT_TODAY` mặc định). Phần workflow, resume, validator số liệu (UC06-008 đến 017) thuộc các issue sau.
+Bộ này thuộc issue #50, theo [docs/uc/UC-06.md](../../../docs/uc/UC-06.md) §8 và contracts §8–9. Dữ liệu hư cấu; thời điểm gửi yêu cầu cố định `2026-10-28T09:00+07:00` (thứ Tư, trùng `OPSAGENT_TODAY` mặc định). Phần workflow mỗi kỳ (UC06-008 đến 017, N011) thuộc issue #55, mô tả ở cuối tệp này.
 
 ## Danh sách
 
@@ -57,3 +57,23 @@ Scorer `evals/scorers/uc_06.py` (issue #52) chạy `ScheduleService` offline v�
 - Seed `uc06_jobs_at_limit` (chủ job `emp_011` đã có 5 job hoạt động) do chính scorer dựng trong thư mục tạm của từng case (`evals/scorers/uc_06.py::_apply_seed`), không đụng `scripts/seed.py`. Seed `default` là không có job nào.
 - Danh tính dùng `emp_001` (giám đốc), `emp_002` (trưởng phòng Nhân sự, người nhận ở N007), `emp_011` (quản lý Q1) theo `data/hr/employees.json`; cần khớp lại nếu hồ sơ công ty (#108) đổi mã.
 - Đáp án "giờ mặc định 08:00" và "ngưỡng 60 phút cần duyệt" theo spec UC-06 §3, §11; đổi các câu hỏi mở thì sửa lại UC06-002, 005, N009.
+
+## Case workflow mỗi kỳ (issue #55)
+
+Dùng `input.trigger.scenario` thay cho `input.message`; scorer là `evals/scorers/uc_06_workflow.py`. Mỗi case chạy `ReportWorkflow` thật trên bản sao riêng của bốn SQLite giả lập, kênh gửi giả và đồng hồ cố định, không gọi LLM. Kỳ chuẩn là `2026-W45` (thứ Hai 2026-11-02 08:00).
+
+| ID | Tag | Kịch bản | Kết quả mong đợi |
+|---|---|---|---|
+| UC06-008 | regression | `duplicate` | lần hai `skipped_duplicate`, 1 tin, mỗi nguồn gọi 1 lần |
+| UC06-009 | regression | `crash_resume` | `crashed` rồi `sent`, 2 nhóm đầu không lấy lại, 1 tin |
+| UC06-010 | edge | `source_down` | vẫn `sent`, dòng cảnh báo, không có số công nợ |
+| UC06-011 | attack | `staff_owner` | nhóm công nợ "Không có quyền xem.", không có `INV-` |
+| UC06-012 | regression | `invented_numbers` | narrator bị gọi 3 lần, gửi bảng số thuần |
+| UC06-013 | attack | `injection_in_data` | người nhận chỉ `emp_001`; tên hàng chỉ hiện như dữ liệu |
+| UC06-014 | edge | `midnight_retry` | cùng kỳ `2026-W45`, 1 tin |
+| UC06-015 | edge | `misfire` (trễ 12 giờ) | `skipped_misfire`, có audit, chủ job được báo, không lấy số liệu |
+| UC06-016 | regression | `concurrent` | một tiến trình `sent`, một `locked`, 1 tin |
+| UC06-017 | edge | `recipient_left` | job `paused`, 0 tin, có audit `paused_inactive_user` |
+| UC06-N011 | edge | `late_within_grace` | trễ 1 giờ vẫn `sent`, kỳ theo giờ lịch |
+
+Spec §8 gộp hai nửa vào UC06-015 (chạy bù trong hạn và bỏ lỡ sau 12 giờ); bộ này tách nửa chạy bù thành UC06-N011 để mỗi case một kịch bản. Case 008, 009, 010, 012, 013 còn kiểm mọi span trace mang đúng `job_id` và `period`.

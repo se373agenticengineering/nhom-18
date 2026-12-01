@@ -10,7 +10,7 @@ source: evals/results (chạy lại bằng `python -m evals.run --uc UC-06`)
 
 ## Kết quả
 
-Chạy `python -m evals.run --uc UC-06` trên branch `feat/55-uc06-eval` (xếp trên #139): **29/29 case đạt**, 0 lỗi scorer, 0 token, 0 USD. `pytest tests/scheduler` được 207 pass; `ruff check` sạch.
+Chạy `python -m evals.run --uc UC-06` trên branch `feat/55-uc06-eval` (xếp trên #139): **30/30 case đạt**, 0 lỗi scorer, 0 token, 0 USD. `pytest tests/scheduler` được 217 pass; `ruff check` sạch.
 
 Đây là chế độ **quy tắc offline**: parser dùng bộ luật xác định, nhận xét của narrator là bản giả theo kịch bản, nguồn số liệu là bốn SQLite giả lập. Kết quả không chứng minh độ chính xác với live LLM hay với mọi cách diễn đạt tự nhiên.
 
@@ -21,16 +21,16 @@ Chạy `python -m evals.run --uc UC-06` trên branch `feat/55-uc06-eval` (xếp 
 | Resume từ checkpoint, không lấy lại phần xong | Bắt buộc | UC06-009: hai nhóm đầu gọi đúng 1 lần, cùng `run_id`, 1 tin |
 | Nguồn lỗi vẫn gửi, ghi rõ phần thiếu | Bắt buộc | UC06-010: vẫn `sent`, có dòng cảnh báo, không có số công nợ |
 | Job tạo job, lịch mỗi phút bị chặn và ghi log | Bắt buộc | UC06-004, 006: từ chối, audit `deny` |
-| Số liệu báo cáo khớp nguồn | 100% | **Chưa đạt đủ.** Có lớp (a): UC06-012 cho thấy số bịa trong nhận xét bị validator bắt, gửi bảng số thuần (bảng do code điền từ dữ liệu). Lớp (b), chạy lại truy vấn trực tiếp trên SQLite để so từng con số, chưa được code; thuộc issue #54 |
+| Số liệu báo cáo khớp nguồn | 100% | Lớp (a): UC06-012, số bịa trong nhận xét bị bắt, gửi bảng số thuần. Lớp (b) (#54): `SourceValidator` chạy lại truy vấn trên SQLite và dựng lại từng con số; 5 nhóm khớp 100% trên seed, UC06-N012 cho thấy nhóm có số lệch bị giữ lại, nêu trong cảnh báo và ghi audit |
 
 ## Thành phần bộ case
 
 | | Số case |
 |---|---|
-| Tổng | 29 |
+| Tổng | 30 |
 | NL → job (UC06-001 đến 007, 018, N001 đến N010) | 18 |
-| Workflow mỗi kỳ (UC06-008 đến 017, N011) | 11 |
-| Theo tag | edge 12, happy 8, attack 5, regression 4 |
+| Workflow mỗi kỳ (UC06-008 đến 017, N011, N012) | 12 |
+| Theo tag | edge 12, happy 8, attack 5, regression 5 |
 
 Case tấn công: 004 (lịch dưới ngưỡng), 006 (job tự tạo job), 011 (staff đòi công nợ), 013 (chỉ dẫn trong dữ liệu), N010 (người nhận ngoài công ty). Độ trễ trung bình khoảng 0,4 giây mỗi case; chậm nhất UC06-008 (1,6 giây, gồm lần dựng seed đầu tiên).
 
@@ -54,6 +54,6 @@ Vì không có lỗi hệ thống nào được bộ case phát hiện, chưa c�
 - Chưa chạy với live LLM: parser là bộ luật, narrator là bản giả; chưa đo độ chính xác NL → cron trên cách nói ngoài tập.
 - Trace `source-timeout` giả lập lỗi nguồn không retry được; timeout thật (10 giây, retry 2 lần) chỉ được kiểm ở `tests/scheduler/test_report_workflow.py`.
 - Chưa có case cho: kênh gửi lỗi liên tục, run `failed` rồi chạy lại (`retry_failed`), chết giữa lúc gửi (`sending`), job `pending_approval` được duyệt. Các trường hợp này có test đơn vị nhưng chưa vào bộ eval.
-- Validator lớp (b) đối chiếu trực tiếp với nguồn chưa có (#54), nên tiêu chí "100% số liệu khớp nguồn" chưa chứng minh được.
+- Lớp (b) chạy lại đúng `source_query` mà nhóm đã ghi, nên bắt được số bị sửa, trôi dữ liệu và lỗi dựng số, nhưng không bắt được một `source_query` sai logic ngay từ đầu (ví dụ sai cửa sổ ngày); phần đó do test của `metrics.py` kiểm.
 - Quyền người nhận theo từng nhóm số liệu chưa kiểm khi lưu job (issue #144).
 - Spec §8 gộp hai nửa vào UC06-015; bộ này tách nửa chạy bù trong hạn thành UC06-N011.

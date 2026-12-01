@@ -141,6 +141,7 @@ def approval_env(tmp_path: Path) -> dict[str, Any]:
         "resumed": resumed_calls,
         "handlers": handlers,
         "api": api,
+        "app": app,
     }
 
 
@@ -264,3 +265,31 @@ def test_approve_payment_request_and_reject_leave_request_inline(approval_env: d
     ]
     vr = audit.verify(path=audit_path)
     assert vr.ok and vr.lines >= 2
+
+
+def test_approval_decision_requires_valid_gateway_secret(approval_env: dict[str, Any]) -> None:
+    app = approval_env["app"]
+    db_dir: Path = approval_env["db_dir"]
+    transport = httpx.ASGITransport(app=app)
+
+    async def _run() -> None:
+        async with httpx.AsyncClient(base_url="http://testserver", transport=transport) as client:
+            missing_sec = await client.post(
+                "/approvals/apr_01JABC999SAMPLE/decision",
+                json={"decision": "approved", "note": ""},
+                headers={"X-Telegram-User-Id": "1004"},
+            )
+            assert missing_sec.status_code == 403
+
+            wrong_sec = await client.post(
+                "/approvals/apr_01JABC999SAMPLE/decision",
+                json={"decision": "approved", "note": ""},
+                headers={"X-Telegram-User-Id": "1004", "X-Gateway-Secret": "wrong-secret"},
+            )
+            assert wrong_sec.status_code == 403
+
+    asyncio.run(_run())
+
+    with closing(sqlite3.connect(db_dir / "approvals.db")) as conn:
+        status = conn.execute("SELECT status FROM approvals WHERE approval_id = 'apr_01JABC999SAMPLE'").fetchone()[0]
+    assert status == "pending_approval"

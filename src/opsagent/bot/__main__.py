@@ -3,17 +3,28 @@
 from __future__ import annotations
 
 import argparse
+import logging
 import os
+import secrets
 import threading
 import time
+from typing import Any
 from urllib.parse import urlparse
 
 from dotenv import load_dotenv
 
 from opsagent.bot.app import run_polling
 
+log = logging.getLogger("opsagent.bot")
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
-def _start_demo_api(api_url: str, *, with_hr: bool = False) -> None:
+
+def _start_demo_api(
+    api_url: str,
+    *,
+    internal_secret: str | None = None,
+    with_hr: bool = False,
+) -> tuple[Any, threading.Thread, str]:
     import uvicorn
 
     from opsagent.api.demo_agent import create_demo_backend_app
@@ -21,8 +32,14 @@ def _start_demo_api(api_url: str, *, with_hr: bool = False) -> None:
     parsed = urlparse(api_url)
     host = parsed.hostname or "127.0.0.1"
     port = parsed.port or 8000
+    secret = (internal_secret if internal_secret is not None else os.getenv("OPSAGENT_GATEWAY_SECRET") or "").strip()
+    if not secret:
+        if host not in _LOOPBACK_HOSTS:
+            raise RuntimeError("Thiếu OPSAGENT_GATEWAY_SECRET khi khởi chạy demo API ngoài loopback (fail-closed).")
+        secret = secrets.token_urlsafe(32)
+        log.warning("Chưa đặt OPSAGENT_GATEWAY_SECRET; tự sinh secret ngẫu nhiên cho demo API cục bộ.")
     app = create_demo_backend_app(
-        gateway_secret=os.getenv("OPSAGENT_GATEWAY_SECRET") or None,
+        internal_secret=secret,
         with_hr=with_hr,
     )
     config = uvicorn.Config(app, host=host, port=port, log_level="info")
@@ -32,6 +49,7 @@ def _start_demo_api(api_url: str, *, with_hr: bool = False) -> None:
     deadline = time.monotonic() + 5.0
     while not server.started and time.monotonic() < deadline:
         time.sleep(0.05)
+    return server, thread, secret
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -49,7 +67,14 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     load_dotenv()
     if args.with_demo_api:
-        _start_demo_api(os.getenv("OPSAGENT_API_URL", "http://127.0.0.1:8000"), with_hr=args.with_hr)
+        api_url = os.getenv("OPSAGENT_API_URL", "http://127.0.0.1:8000")
+        _, _, secret = _start_demo_api(
+            api_url,
+            internal_secret=os.getenv("OPSAGENT_GATEWAY_SECRET") or None,
+            with_hr=args.with_hr,
+        )
+        run_polling(api_url=api_url, gateway_secret=secret)
+        return
     run_polling()
 
 

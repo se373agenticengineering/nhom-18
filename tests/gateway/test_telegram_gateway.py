@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 from contextlib import closing
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.testclient import TestClient
 
 from opsagent.core.schemas import Identity
@@ -203,3 +205,69 @@ def test_gateway_identity_provider_headers_and_secret(gw_env: dict) -> None:
     assert ok.status_code == 200
     assert ok.json()["user_id"] == "emp_001"
     assert ok.json()["role"] == "director"
+
+
+def test_gateway_identity_provider_fail_closed_and_env_secret(gw_env: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    gw: TelegramGateway = gw_env["gw"]
+    monkeypatch.delenv("OPSAGENT_GATEWAY_SECRET", raising=False)
+
+    with pytest.raises(ValueError, match="internal_secret"):
+        gateway_identity_provider(gw)
+    with pytest.raises(ValueError, match="internal_secret"):
+        gateway_identity_provider(gw, internal_secret="   ")
+
+    monkeypatch.setenv("OPSAGENT_GATEWAY_SECRET", "env-secret-123")
+    env_provider = gateway_identity_provider(gw)
+    app_env = FastAPI()
+
+    @app_env.get("/whoami")
+    def whoami_env(request: Request) -> dict:
+        return env_provider(request).model_dump()
+
+    client_env = TestClient(app_env)
+    assert client_env.get("/whoami", headers={"X-Telegram-User-Id": "1001"}).status_code == 403
+    assert (
+        client_env.get("/whoami", headers={"X-Gateway-Secret": "bad", "X-Telegram-User-Id": "1001"}).status_code == 403
+    )
+    ok = client_env.get("/whoami", headers={"X-Gateway-Secret": "env-secret-123", "X-Telegram-User-Id": "1001"})
+    assert ok.status_code == 200
+    assert ok.json()["user_id"] == "emp_001"
+
+    monkeypatch.delenv("OPSAGENT_GATEWAY_SECRET", raising=False)
+    local_provider = gateway_identity_provider(gw, allow_insecure_local=True)
+    app_local = FastAPI()
+
+    @app_local.get("/whoami")
+    def whoami_local(request: Request) -> dict:
+        return local_provider(request).model_dump()
+
+    local_req = SimpleNamespace(
+        client=SimpleNamespace(host="127.0.0.1"),
+        headers={"x-telegram-user-id": "1001"},
+    )
+    assert local_provider(local_req).user_id == "emp_001"  # type: ignore[arg-type]
+    assert TestClient(app_local).get("/whoami", headers={"X-Telegram-User-Id": "1001"}).status_code == 403
+
+    remote_req = SimpleNamespace(
+        client=SimpleNamespace(host="10.0.0.9"),
+        headers={"x-telegram-user-id": "1001"},
+    )
+    with pytest.raises(HTTPException) as exc_remote:
+        local_provider(remote_req)  # type: ignore[arg-type]
+    assert exc_remote.value.status_code == 403
+
+
+def test_audit_deny_logs_error_on_audit_failure_and_still_denies(
+    gw_env: dict, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    gw: TelegramGateway = gw_env["gw"]
+
+    def _boom(**kwargs: object) -> None:
+        _ = kwargs
+        raise OSError("disk full")
+
+    monkeypatch.setattr(audit, "append", _boom)
+    with caplog.at_level(logging.ERROR):
+        with pytest.raises(UnknownIdentityError):
+            gw.resolve(999999)
+    assert any(rec.levelno == logging.ERROR and "unknown_identity" in rec.message for rec in caplog.records)

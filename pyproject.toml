@@ -9,7 +9,8 @@ dependencies = [
   "pydantic>=2",
   "mcp>=2,<3",
   "chromadb",
-  "apscheduler",
+  "apscheduler>=3.10,<4",  # 4.x đổi hẳn API; jobstore SQLAlchemy dưới đây là của 3.x
+  "sqlalchemy",  # jobstore SQLite của APScheduler
   "fastapi",
   "uvicorn",
   "python-telegram-bot",

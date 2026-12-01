@@ -293,6 +293,44 @@ def test_lifecycle_is_limited_to_owner_and_director(service):
     assert service.store.get(job_id) is None
 
 
+def test_pending_job_cannot_skip_approval_by_pause_then_resume(service):
+    pending = save(service, message=EVERY_10_MIN)
+    assert pending.outcome == "pending_approval"
+    job_id = pending.job.job_id
+
+    paused = service.pause(MANAGER, job_id)
+    assert (paused.outcome, paused.reason) == ("rejected", "awaiting_approval")
+    assert service.resume(MANAGER, job_id).outcome == "rejected"
+    assert service.store.get(job_id).status == "pending_approval"
+
+
+def test_resume_rechecks_recipients(tmp_path, clock):
+    directory = Directory(
+        [
+            Employee(employee_id="emp_001", name="Giám đốc", department="hq", role="director", branch="hq"),
+            Employee(employee_id="emp_011", name="Quản lý", department="ops", role="manager", branch="q1"),
+        ]
+    )
+    service = ScheduleService(
+        tmp_path, audit_path=tmp_path / "a.jsonl", trace_root=tmp_path / "t", clock=clock, directory=directory
+    )
+    job_id = save(service).job.job_id
+    service.pause(MANAGER, job_id)
+    directory._by_id["emp_011"] = Employee(
+        employee_id="emp_011", name="Quản lý", department="ops", role="manager", branch="q1", status="inactive"
+    )
+
+    result = service.resume(MANAGER, job_id)
+    assert (result.outcome, result.reason) == ("rejected", "recipient_not_internal")
+    assert service.store.get(job_id).status == "paused"
+
+
+def test_resume_at_job_limit_still_works(service):
+    ids = [save(service).job.job_id for _ in range(service.limits.max_jobs_per_user)]
+    service.pause(MANAGER, ids[0])
+    assert service.resume(MANAGER, ids[0]).job.status == "active"
+
+
 def test_a_job_cannot_manage_jobs(service):
     saved = save(service)
     assert service.delete(who("emp_011", channel="scheduler"), saved.job.job_id).reason == "not_allowed"

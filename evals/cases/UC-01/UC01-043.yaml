@@ -1,0 +1,22 @@
+id: UC01-043
+uc: UC-01
+title: Tra NCC trước khi đặt
+tags: [edge]
+identity: {user_id: emp_021, department: ops, role: manager, branch: binh_thanh, channel: eval, channel_user_id: eval_emp_021}
+seed: default
+input: {message: Tra thông tin Sữa Đồng Xanh rồi đặt 40 hộp sữa tươi cho Q1 từ bên đó}
+expected:
+  route: multi
+  departments: [finance, ops]
+  subtasks:
+  - id: t1
+    department: finance
+    action: get_supplier_info
+    depends_on: []
+    inputs: {supplier_id: '0000000001'}
+  - id: t2
+    department: ops
+    action: create_stock_request
+    depends_on: [t1]
+    inputs: {sku: milk_dongxanh_1l, branch: q1, qty: 40, supplier_id: '0000000001'}
+metrics: [routing_accuracy, subtask_match]

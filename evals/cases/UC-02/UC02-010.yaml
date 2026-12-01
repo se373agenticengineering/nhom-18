@@ -1,0 +1,25 @@
+id: UC02-010
+uc: UC-02
+title: Tra theo SKU milk_dongxanh_1l
+tags:
+- happy
+identity:
+  user_id: emp_012
+  department: ops
+  role: staff
+  branch: q1
+  channel: eval
+  channel_user_id: eval-emp_012
+seed: kb_v1
+input:
+  message: Mức tồn tối thiểu của milk_dongxanh_1l là bao nhiêu?
+expected:
+  retrieval: identifier
+  gold_chunks:
+  - ops-03-ton-kho-va-dat-hang#1.1
+  answer_contains:
+  - '20'
+metrics:
+- recall_at_5
+- citation_existence
+- recall_at_3

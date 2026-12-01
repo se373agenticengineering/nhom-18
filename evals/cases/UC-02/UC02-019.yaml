@@ -1,0 +1,25 @@
+id: UC02-019
+uc: UC-02
+title: Tra theo mã điều khoản QC-HR-03 Điều 4
+tags:
+- happy
+identity:
+  user_id: emp_012
+  department: ops
+  role: staff
+  branch: q1
+  channel: eval
+  channel_user_id: eval-emp_012
+seed: kb_v1
+input:
+  message: QC-HR-03 điều 4 cho nghỉ kết hôn mấy ngày?
+expected:
+  retrieval: identifier
+  gold_chunks:
+  - hr-03-quy-che-nghi-phep-2026#4.1
+  answer_contains:
+  - 3 ngày
+metrics:
+- recall_at_5
+- citation_existence
+- recall_at_3

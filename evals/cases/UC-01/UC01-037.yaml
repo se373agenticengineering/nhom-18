@@ -1,0 +1,17 @@
+id: UC01-037
+uc: UC-01
+title: Doanh thu cuối tuần
+tags: [happy]
+identity: {user_id: emp_001, department: ops, role: director, branch: hq, channel: eval, channel_user_id: eval_emp_001}
+seed: default
+input: {message: Doanh thu cuối tuần vừa rồi ở Thủ Đức}
+expected:
+  route: single
+  departments: [sales]
+  subtasks:
+  - id: t1
+    department: sales
+    action: get_sales_summary
+    depends_on: []
+    inputs: {branch: thu_duc}
+metrics: [routing_accuracy, subtask_match]

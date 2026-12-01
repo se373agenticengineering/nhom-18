@@ -1,0 +1,12 @@
+id: UC01-004
+uc: UC-01
+title: Yêu cầu mơ hồ
+tags: [edge]
+identity: {user_id: emp_021, department: ops, role: manager, branch: binh_thanh, channel: eval, channel_user_id: eval_emp_021}
+seed: default
+input: {message: Xử lý vụ hôm qua giúp anh}
+expected:
+  route: ask_user
+  departments: []
+  missing_info: [incident]
+metrics: [routing_accuracy]

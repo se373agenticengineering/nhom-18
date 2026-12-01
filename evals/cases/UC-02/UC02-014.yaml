@@ -1,0 +1,25 @@
+id: UC02-014
+uc: UC-02
+title: Tra theo mã số thuế nhà cung cấp
+tags:
+- happy
+identity:
+  user_id: emp_009
+  department: ops
+  role: manager
+  branch: hq
+  channel: eval
+  channel_user_id: eval-emp_009
+seed: kb_v1
+input:
+  message: Hạt cà phê đặt từ nhà cung cấp nào, MST 0000000002 phải không?
+expected:
+  retrieval: identifier
+  gold_chunks:
+  - ops-03-ton-kho-va-dat-hang#3.2
+  answer_contains:
+  - Mộc Miên
+metrics:
+- recall_at_5
+- citation_existence
+- recall_at_3

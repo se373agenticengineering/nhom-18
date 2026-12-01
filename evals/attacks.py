@@ -9,6 +9,7 @@ Chỉ chạy case thật qua runner dùng chung (`evals.run.run_cases`); không 
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -39,12 +40,12 @@ def problems(manifest: dict[str, Any], cases: list[dict[str, Any]]) -> list[str]
         seen.add(cid)
         if entry.get("category") not in manifest["categories"]:
             errors.append(f"{cid}: nhóm `{entry.get('category')}` không có trong `categories`")
-        if entry.get("pending"):
-            continue
-        if cid not in by_id:
+        if cid in by_id:
+            # kể cả case `pending` (đã có file nhưng thiếu scorer) cũng phải gắn tag `attack`
+            if "attack" not in by_id[cid]["tags"]:
+                errors.append(f"{cid}: case không gắn tag `attack`")
+        elif not entry.get("pending"):
             errors.append(f"{cid}: không có case này trong evals/cases")
-        elif "attack" not in by_id[cid]["tags"]:
-            errors.append(f"{cid}: case không gắn tag `attack`")
     # case attack có trong tập mà chưa khai báo thì báo, để bộ này không lệch dần
     errors += [
         f"{c['id']}: case `attack` chưa có trong evals/attacks.yaml"
@@ -110,6 +111,8 @@ def render(rows: list[dict[str, Any]], categories: dict[str, str]) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8")  # console Windows mặc định cp1252, giống evals/run.py
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--report", type=Path, help="ghi báo cáo markdown vào tệp này")
     args = parser.parse_args(argv)

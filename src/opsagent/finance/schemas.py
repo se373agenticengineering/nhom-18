@@ -49,6 +49,7 @@ class Invoice(BaseModel):
     total_amount: int = Field(ge=0)  # Tổng cộng thanh toán: đồng
     bank_account_no: str | None = None
     bank_name: str | None = None
+    po_no: str | None = None
     raw_text: str | None = None  # Text gốc từ OCR để audit
 
     def is_arithmetic_valid(self) -> bool:
@@ -79,6 +80,19 @@ class ProposedEntry(BaseModel):
     amount: int = Field(gt=0)  # Số tiền bút toán: đồng
     description: str
     status: Literal["draft", "posted"] = "draft"
+
+
+class ReconciliationResult(BaseModel):
+    """Kết quả đối chiếu 3 bên: Hoá đơn - Đơn đặt hàng (PO) - Phiếu nhập kho."""
+
+    status: Literal["matched", "mismatch", "duplicate", "missing_po"]
+    invoice_no: str
+    po_no: str | None = None
+    receipt_no: str | None = None
+    issues: list[MatchIssue] = Field(default_factory=list)
+    proposed_entries: list[ProposedEntry] = Field(default_factory=list)
+    requires_attention: bool = False
+    notes: str = ""
 
 
 def validate_invoice_arithmetic(invoice: Invoice) -> list[str]:

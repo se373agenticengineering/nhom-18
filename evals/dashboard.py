@@ -16,6 +16,21 @@ from evals.run import RESULTS_DIR, compare
 RUN_ID_RE = re.compile(r"^[A-Za-z0-9_-]+$")  # tên thư mục lần chạy; chặn `..` và dấu phân cách đường dẫn
 
 
+def _valid(data: Any) -> bool:
+    """Đủ cấu trúc để `list_runs`, `load_run` và `compare_runs` không gặp KeyError (summary cũ thiếu `by_uc` bị bỏ qua)."""
+    return (
+        isinstance(data, dict)
+        and isinstance(data.get("cases"), list)
+        and all(isinstance(c, dict) for c in data["cases"])
+        and isinstance(data.get("totals"), dict)
+        and isinstance(data.get("by_uc"), dict)
+        and all(
+            isinstance(v, dict) and {"pass_rate", "cost_usd", "latency_ms_avg"} <= v.keys()
+            for v in data["by_uc"].values()
+        )
+    )
+
+
 def _read(results_dir: Path, run_id: str) -> dict[str, Any] | None:
     if not RUN_ID_RE.match(run_id):
         return None
@@ -26,7 +41,7 @@ def _read(results_dir: Path, run_id: str) -> dict[str, Any] | None:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    return data if isinstance(data, dict) and "cases" in data and "totals" in data else None
+    return data if _valid(data) else None
 
 
 def list_runs(results_dir: Path | str = RESULTS_DIR) -> list[dict[str, Any]]:

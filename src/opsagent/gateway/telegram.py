@@ -246,14 +246,17 @@ def gateway_identity_provider(
     *,
     internal_secret: str | None = None,
 ):
-    """Tạo `IdentityProvider` cho FastAPI (`runs_app`) để xác thực request từ adapter Telegram."""
+    """Tạo `IdentityProvider` cho FastAPI (`runs_app`) để xác thực request từ adapter Telegram (fail-closed)."""
     import secrets
 
+    secret = (internal_secret or "").strip()
+    if not secret:
+        raise ValueError("Thiếu internal_secret cho gateway_identity_provider (fail-closed).")
+
     def _provider(request: Request) -> Identity:
-        if internal_secret:
-            supplied = request.headers.get("x-gateway-secret", "")
-            if not supplied or not secrets.compare_digest(supplied, internal_secret):
-                raise HTTPException(status_code=403, detail="Không hợp lệ xác thực gateway nội bộ.")
+        supplied = request.headers.get("x-gateway-secret", "")
+        if not supplied or not secrets.compare_digest(supplied, secret):
+            raise HTTPException(status_code=403, detail="Không hợp lệ xác thực gateway nội bộ.")
         tg_id = request.headers.get("x-telegram-user-id", "").strip()
         if not tg_id:
             raise HTTPException(status_code=401, detail="Thiếu header X-Telegram-User-Id từ gateway.")

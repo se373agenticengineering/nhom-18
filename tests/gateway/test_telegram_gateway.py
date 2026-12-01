@@ -203,3 +203,11 @@ def test_gateway_identity_provider_headers_and_secret(gw_env: dict) -> None:
     assert ok.status_code == 200
     assert ok.json()["user_id"] == "emp_001"
     assert ok.json()["role"] == "director"
+
+
+def test_gateway_identity_provider_fail_closed_without_secret(gw_env: dict) -> None:
+    gw: TelegramGateway = gw_env["gw"]
+    with pytest.raises(ValueError, match="internal_secret"):
+        gateway_identity_provider(gw, internal_secret=None)
+    with pytest.raises(ValueError, match="internal_secret"):
+        gateway_identity_provider(gw, internal_secret="   ")

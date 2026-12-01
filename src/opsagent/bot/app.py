@@ -23,16 +23,22 @@ def build_telegram_app(
     *,
     gateway: TelegramGateway | None = None,
     api: InternalApiClient | None = None,
+    api_url: str | None = None,
+    gateway_secret: str | None = None,
 ) -> tuple[Application, TelegramBotHandlers]:
-    """Dựng `Application` với long polling và các handler adapter Telegram."""
+    """Dựng `Application` với long polling, concurrent_updates và các handler adapter Telegram."""
     gw = gateway or TelegramGateway()
-    api_client = api or InternalApiClient(
-        base_url=os.getenv("OPSAGENT_API_URL", "http://127.0.0.1:8000"),
-        gateway_secret=os.getenv("OPSAGENT_GATEWAY_SECRET") or None,
-    )
+    if api is not None:
+        api_client = api
+    else:
+        secret = (gateway_secret if gateway_secret is not None else os.getenv("OPSAGENT_GATEWAY_SECRET") or "").strip()
+        if not secret:
+            raise RuntimeError("Thiếu biến môi trường OPSAGENT_GATEWAY_SECRET (fail-closed).")
+        resolved_url = (api_url or os.getenv("OPSAGENT_API_URL", "http://127.0.0.1:8000")).strip()
+        api_client = InternalApiClient(base_url=resolved_url, gateway_secret=secret)
 
     handlers = TelegramBotHandlers(gw, api_client)
-    app = ApplicationBuilder().token(token).build()
+    app = ApplicationBuilder().token(token).concurrent_updates(True).build()
     app.add_handler(CommandHandler("start", handlers.start_command))
     app.add_handler(CommandHandler("help", handlers.help_command))
     app.add_handler(CommandHandler("status", handlers.status_command))

@@ -13,6 +13,7 @@ dependencies = [
   "fastapi",
   "uvicorn",
   "python-telegram-bot",
+  "httpx",
   "pdfplumber",
   "pyyaml",
   "tzdata",
@@ -21,7 +22,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest", "ruff==0.17.3", "httpx"]
+dev = ["pytest", "ruff==0.17.3"]
 rag = ["sentence-transformers"]
 
 [build-system]

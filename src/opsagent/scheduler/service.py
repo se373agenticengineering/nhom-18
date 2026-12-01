@@ -450,15 +450,17 @@ class ScheduleService:
             ],
         }
 
-    def _job_view(self, job: ScheduledJob) -> dict:
+    def _pending_approvers(self) -> dict[str, str]:
+        """job_id → người duyệt của các phiếu `scheduled_job` đang chờ; đọc một lần cho cả danh sách."""
+        return {
+            a.payload["job_id"]: a.approver_user_id
+            for a in self.approvals.list(kind="scheduled_job")
+            if a.status == "pending_approval" and a.payload.get("job_id")
+        }
+
+    def _job_view(self, job: ScheduledJob, approvers: dict[str, str]) -> dict:
         last = self.runs.list_runs(job.job_id, 1)
-        approver = None
-        if job.status == "pending_approval":
-            approver = next(
-                (a.approver_user_id for a in self.approvals.list(kind="scheduled_job") if a.status == "pending_approval"
-                 and a.payload.get("job_id") == job.job_id),
-                None,
-            )  # fmt: skip
+        approver = approvers.get(job.job_id) if job.status == "pending_approval" else None
         return {
             "job_id": job.job_id,
             "owner": {"user_id": job.owner.user_id, "name": self._name(job.owner.user_id)},
@@ -480,7 +482,9 @@ class ScheduleService:
         if identity.channel == "scheduler":
             return []
         jobs = self.store.list() if identity.role == "director" else self.store.list(owner_id=identity.user_id)
-        return [self._job_view(j) for j in jobs]
+        # Chỉ đọc phiếu duyệt khi có job chờ duyệt, và đúng một lần (tránh N+1 theo từng job).
+        approvers = self._pending_approvers() if any(j.status == "pending_approval" for j in jobs) else {}
+        return [self._job_view(j, approvers) for j in jobs]
 
     def list_runs(self, identity: Identity, job_id: str, limit: int = 20) -> list[dict] | None:
         """Lịch sử chạy của một job, hoặc None nếu không được xem (cùng quyền với tạm dừng, xoá)."""

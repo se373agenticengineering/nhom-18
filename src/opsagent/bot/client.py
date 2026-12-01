@@ -1,4 +1,4 @@
-"""HTTP/SSE client cho Telegram bot gọi cùng API nội bộ với web app (#64)."""
+"""HTTP/SSE client cho Telegram bot gọi cùng API nội bộ với web app (#63, #64, #65)."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import httpx
 
 
 class ApiError(RuntimeError):
-    """Lỗi trả về từ API nội bộ (`/runs`)."""
+    """Lỗi trả về từ API nội bộ (`/runs`, `/approvals`)."""
 
     def __init__(self, status_code: int, message: str, code: str = "internal") -> None:
         super().__init__(message)
@@ -143,3 +143,47 @@ class InternalApiClient:
                         yield {"event": event_name or parsed.get("type", ""), "id": event_id, **parsed}
         except httpx.HTTPError as exc:
             raise ApiNetworkError() from exc
+
+    async def list_approvals(self, channel_user_id: str, *, status: str | None = None) -> list[dict[str, Any]]:
+        params = {"status": status} if status is not None else None
+        try:
+            async with self._client() as client:
+                resp = await client.get("/approvals", params=params, headers=self._headers(channel_user_id))
+        except httpx.HTTPError as exc:
+            raise ApiNetworkError() from exc
+        if resp.status_code >= 400:
+            code, msg = _extract_error(resp)
+            raise ApiError(resp.status_code, msg, code)
+        return list(resp.json().get("approvals") or [])
+
+    async def get_approval(self, channel_user_id: str, approval_id: str) -> dict[str, Any]:
+        try:
+            async with self._client() as client:
+                resp = await client.get(f"/approvals/{approval_id}", headers=self._headers(channel_user_id))
+        except httpx.HTTPError as exc:
+            raise ApiNetworkError() from exc
+        if resp.status_code >= 400:
+            code, msg = _extract_error(resp)
+            raise ApiError(resp.status_code, msg, code)
+        return resp.json()
+
+    async def decide_approval(
+        self,
+        channel_user_id: str,
+        approval_id: str,
+        decision: str,
+        note: str = "",
+    ) -> dict[str, Any]:
+        try:
+            async with self._client() as client:
+                resp = await client.post(
+                    f"/approvals/{approval_id}/decision",
+                    json={"decision": decision, "note": note},
+                    headers=self._headers(channel_user_id),
+                )
+        except httpx.HTTPError as exc:
+            raise ApiNetworkError() from exc
+        if resp.status_code >= 400:
+            code, msg = _extract_error(resp)
+            raise ApiError(resp.status_code, msg, code)
+        return resp.json()

@@ -120,6 +120,18 @@ class MockHRWorkflow:
             "output": {"recommendation": "approve", "requested_days": 2},
         }
 
+    def approvals(self, identity: dict[str, Any]) -> list[dict[str, Any]]:
+        uid = identity["user_id"]
+        return [item for item in self._items.values() if item["approver_user_id"] == uid or item["requested_by"] == uid]
+
+    def resume(self, identity: dict[str, Any], approval_id: str, decision: str, note: str = "") -> dict[str, Any]:
+        _ = note
+        item = self._items[approval_id]
+        if item["approver_user_id"] != identity["user_id"]:
+            return {"error": {"code": "policy_denied", "message": "Không phải người duyệt chỉ định."}}
+        item["status"] = decision
+        return {"status": "done", "output": {"decision": decision}}
+
 
 def test_bot_package_has_no_direct_llm_agent_or_db_imports() -> None:
     """#64: module `opsagent.bot` chỉ được gọi API nội bộ + gateway, tuyệt đối không gọi LLM/agent/workflow."""
@@ -492,6 +504,10 @@ def test_progress_edits_are_throttled_and_no_raw_markdown(bot_stack: dict[str, A
             yield {"event": "step", "data": {"name": "step_2"}}
             yield {"event": "step", "data": {"name": "step_3"}}
             yield {"event": "run_finished", "data": {"answer": "Xong việc", "approval_id": "apr_007"}}
+
+        async def get_approval(self, channel_user_id: str, approval_id: str) -> dict[str, Any]:
+            _ = channel_user_id
+            return {"approval_id": approval_id, "approver_user_id": "emp_002"}
 
     handlers = TelegramBotHandlers(
         gw,

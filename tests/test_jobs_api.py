@@ -142,9 +142,24 @@ def test_job_waiting_for_approval_cannot_be_resumed_and_shows_the_approver(clien
     headers = login(client, "quanly-q1")
     [row] = client.get("/api/jobs").json()["jobs"]
     assert row["status"] == "pending_approval" and row["approver"]["user_id"] != "emp_011"
-    # pause() chặn job chờ duyệt nằm ở #138 (sửa theo review); API đã ánh xạ lý do đó thành 409.
+    pause = client.post(f"/api/jobs/{job.job_id}/pause", headers=headers)
+    assert pause.status_code == 409 and "chờ duyệt" in pause.json()["detail"]
+    assert service.store.get(job.job_id).status == "pending_approval"
+    # Gọi thẳng API resume (bỏ qua nút đã bị vô hiệu hoá trên giao diện) cũng không đưa job về active.
     assert client.post(f"/api/jobs/{job.job_id}/resume", headers=headers).status_code == 403
     assert service.store.get(job.job_id).status == "pending_approval"
+
+
+def test_pending_job_stays_pending_after_pause_resume_attempts(client, service):
+    """Chuỗi pause → resume trên job chờ duyệt không được biến nó thành active khi chưa ai duyệt."""
+    job = save(service, message=EVERY_10_MIN).job
+    headers = login(client, "quanly-q1")
+    statuses = [
+        client.post(f"/api/jobs/{job.job_id}/{action}", headers=headers).status_code for action in ("pause", "resume")
+    ]
+    assert statuses == [409, 403]
+    [row] = client.get("/api/jobs").json()["jobs"]
+    assert row["status"] == "pending_approval" and row["next_runs"] == []
 
 
 def test_someone_else_cannot_pause_resume_or_delete_the_job(client, service):

@@ -175,6 +175,8 @@ def create_app(
         return current
 
     def eval_dir():
+        # `evals/` nằm ở gốc repo, không thuộc gói cài đặt `opsagent`: dashboard chỉ chạy khi khởi động từ thư mục
+        # repo (đủ cho demo). Muốn đóng gói thì chuyển `evals` vào `src/`.
         from evals.run import RESULTS_DIR
 
         return eval_results_dir or RESULTS_DIR

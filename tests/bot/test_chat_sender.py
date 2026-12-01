@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import sys
 from contextlib import closing
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 import httpx
@@ -94,6 +96,7 @@ def messenger_env(tmp_path: Path) -> dict[str, Any]:
         "audit_path": audit_path,
         "sender_identity": sender_identity,
         "tmp_path": tmp_path,
+        "db_dir": db_dir,
     }
 
 
@@ -265,3 +268,201 @@ def test_httpx_telegram_transport_maps_status_codes_without_network(monkeypatch:
     with pytest.raises(SendError) as e_400:
         tr("1001", "Xin chào")
     assert e_400.value.retryable is False
+
+
+def test_telegram_mapping_conflict_refuses_wrong_recipient(messenger_env: dict[str, Any]) -> None:
+    messenger: ChatMessenger = messenger_env["messenger"]
+    sent: list = messenger_env["sent"]
+    sender: Identity = messenger_env["sender_identity"]
+    db_dir: Path = messenger_env["db_dir"]
+
+    # Xung đột: SQLite gán emp_001 dùng telegram_id '1004', trong khi mapping JSON gán '1004' -> 'emp_004'.
+    with closing(sqlite3.connect(db_dir / "hr.db")) as conn:
+        conn.execute("UPDATE employees SET telegram_id = '1004' WHERE employee_id = 'emp_001'")
+        conn.commit()
+
+    with pytest.raises(RecipientDeniedError):
+        messenger.send(sender, "emp_004", "Báo cáo lương riêng", run_id="run_conflict")
+    assert sent == []
+
+
+def test_audit_failure_blocks_send_and_allow_written_before_transport(
+    messenger_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gw: TelegramGateway = messenger_env["gw"]
+    audit_path: Path = messenger_env["audit_path"]
+    sender: Identity = messenger_env["sender_identity"]
+
+    observed_before_return: list[str] = []
+
+    def check_transport(chat_id: str, text: str, reply_markup: Any = None) -> dict[str, Any]:
+        _ = (chat_id, text, reply_markup)
+        observed_before_return.append(audit_path.read_text(encoding="utf-8"))
+        return {"message_id": 1}
+
+    m_ok = ChatMessenger(gw, transport=check_transport, audit_path=audit_path)
+    m_ok.send(sender, "emp_004", "Kiểm tra ghi audit trước khi gửi", run_id="run_pre_audit")
+    assert len(observed_before_return) == 1
+    assert '"decision": "allow"' in observed_before_return[0]
+
+    sent_fail: list[Any] = []
+
+    def broken_audit(**kwargs: Any) -> None:
+        _ = kwargs
+        raise OSError("disk full")
+
+    monkeypatch.setattr(audit, "append", broken_audit)
+    m_fail = ChatMessenger(
+        gw,
+        transport=lambda chat_id, text, reply_markup=None: sent_fail.append((chat_id, text)),
+        audit_path=audit_path,
+    )
+    with pytest.raises(SendError) as exc_audit:
+        m_fail.send(sender, "emp_004", "Không được phép gửi khi audit hỏng", run_id="run_audit_fail")
+    assert exc_audit.value.retryable is False
+    assert sent_fail == []
+
+
+def test_caller_agent_allowlist_and_audit_agent_name(messenger_env: dict[str, Any]) -> None:
+    messenger: ChatMessenger = messenger_env["messenger"]
+    sent: list = messenger_env["sent"]
+    audit_path: Path = messenger_env["audit_path"]
+
+    staff_sender = Identity(
+        user_id="emp_004",
+        department="finance",
+        role="manager",
+        branch="hq",
+        channel="telegram",
+        channel_user_id="1004",
+    )
+
+    with pytest.raises(RecipientDeniedError):
+        messenger.send(staff_sender, "emp_001", "Xin chào giám đốc", caller_agent="finance")
+    with pytest.raises(RecipientDeniedError):
+        messenger.send(staff_sender, "emp_001", "Không rõ agent gọi")
+    assert sent == []
+
+    messenger.send(staff_sender, "emp_001", "Thông báo từ orchestrator", caller_agent="orchestrator")
+    messenger.send(staff_sender, "emp_001", "Thông báo từ bot", caller_agent="bot")
+    assert len(sent) == 2
+
+    entries = [json.loads(line) for line in audit_path.read_text(encoding="utf-8").splitlines()]
+    assert entries[0]["decision"] == "deny"
+    assert entries[0]["agent"] == "finance"
+    assert entries[0]["reason"] == "agent_not_allowed:finance"
+    assert entries[1]["decision"] == "deny"
+    assert entries[1]["reason"] == "agent_not_allowed:unknown"
+    assert entries[2]["decision"] == "allow"
+    assert entries[2]["agent"] == "orchestrator"
+    assert entries[3]["decision"] == "allow"
+    assert entries[3]["agent"] == "bot"
+
+
+def test_rate_limit_counts_chunks_and_isolates_senders(messenger_env: dict[str, Any]) -> None:
+    gw: TelegramGateway = messenger_env["gw"]
+    clock: FakeClock = messenger_env["clock"]
+    audit_path: Path = messenger_env["audit_path"]
+    sent: list = []
+
+    messenger = ChatMessenger(
+        gw,
+        transport=lambda chat_id, text, reply_markup=None: sent.append((chat_id, text)) or {"message_id": len(sent)},
+        max_per_minute=4,
+        clock=clock,
+        audit_path=audit_path,
+    )
+
+    orch_sender = Identity(
+        user_id="emp_001",
+        department="ops",
+        role="director",
+        branch="hq",
+        channel="telegram",
+        channel_user_id="1001",
+    )
+    sched_sender = Identity(
+        user_id="emp_004",
+        department="finance",
+        role="manager",
+        branch="hq",
+        channel="scheduler",
+        channel_user_id="scheduler:uc06",
+    )
+
+    long_3_chunks = ("A" * 4090) + "\n" + ("B" * 4090) + "\n" + ("C" * 100)
+    res = messenger.send(orch_sender, "emp_004", long_3_chunks, caller_agent="orchestrator")
+    assert res["chunks"] == 3
+    assert len(sent) == 3
+
+    # Còn 1 slot cho bucket orchestrator:emp_001 -> tin 2 chunk phải bị chặn
+    long_2_chunks = ("D" * 4090) + "\n" + ("E" * 100)
+    with pytest.raises(RateLimitError):
+        messenger.send(orch_sender, "emp_004", long_2_chunks, caller_agent="orchestrator")
+
+    # Người gửi / job khác (scheduler:emp_004) vẫn có bucket riêng và gửi được bình thường
+    messenger.send(sched_sender, "emp_001", "Báo cáo UC-06 không bị spam của người khác chặn")
+    assert len(sent) == 4
+
+
+def test_httpx_transport_redacts_bot_token_from_errors(monkeypatch: pytest.MonkeyPatch) -> None:
+    secret_token = "123456:SECRET_TOK_XYZ"
+
+    def fake_post(url: str, json: dict, timeout: float):
+        _ = (json, timeout)
+        raise httpx.ConnectError(f"failed connecting to {url}")
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+    tr = httpx_telegram_transport(secret_token)
+    with pytest.raises(SendError) as exc_info:
+        tr("1001", "Xin chào")
+    assert secret_token not in str(exc_info.value)
+    assert "<REDACTED>" in str(exc_info.value)
+
+
+def test_as_chat_sender_uses_scheduler_send_error_and_retry_flow(
+    messenger_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gw: TelegramGateway = messenger_env["gw"]
+    audit_path: Path = messenger_env["audit_path"]
+    sender: Identity = messenger_env["sender_identity"]
+
+    class StubSchedulerSendError(Exception):
+        def __init__(self, message: str, retryable: bool = False) -> None:
+            super().__init__(message)
+            self.retryable = retryable
+
+    stub_chan = ModuleType("opsagent.scheduler.channel")
+    stub_chan.SendError = StubSchedulerSendError  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "opsagent.scheduler.channel", stub_chan)
+
+    attempts = 0
+    delivered: list[tuple[str, str]] = []
+
+    def flaky_transport(chat_id: str, text: str, reply_markup: Any = None) -> dict[str, Any]:
+        _ = reply_markup
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise SendError("Telegram tạm thời từ chối (HTTP 429).", retryable=True)
+        delivered.append((chat_id, text))
+        return {"message_id": attempts}
+
+    messenger = ChatMessenger(gw, transport=flaky_transport, audit_path=audit_path)
+    chat_sender = messenger.as_chat_sender()
+
+    # Mô phỏng vòng retry của ReportWorkflow._send_with_retry bắt đúng StubSchedulerSendError
+    for attempt in range(2):
+        try:
+            chat_sender(sender, "emp_004", "Báo cáo tuần UC-06")
+            break
+        except StubSchedulerSendError as exc:
+            if not exc.retryable or attempt == 1:
+                raise
+    assert attempts == 2
+    assert delivered == [("1004", "Báo cáo tuần UC-06")]
+
+    # Lỗi không retryable (người nhận không hợp lệ) phải thoát ngay với retryable=False
+    with pytest.raises(StubSchedulerSendError) as exc_perm:
+        chat_sender(sender, "emp_005", "Không gửi được")
+    assert exc_perm.value.retryable is False

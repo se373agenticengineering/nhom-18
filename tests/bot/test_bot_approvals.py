@@ -12,6 +12,7 @@ from typing import Any
 
 import httpx
 import pytest
+from telegram.error import BadRequest
 
 from opsagent.api.approvals import ApprovalService
 from opsagent.api.runs_app import create_app
@@ -151,6 +152,7 @@ def approval_env(tmp_path: Path) -> dict[str, Any]:
         "sent": sent_messages,
         "handlers": handlers,
         "api": api,
+        "app": app,
     }
 
 
@@ -282,3 +284,68 @@ def test_approve_payment_request_and_reject_leave_request_inline(approval_env: d
     ]
     assert [m["chat_id"] for m in sent] == ["1005", "1017"]
     assert audit.verify(path=audit_path).ok is True
+
+
+def test_approval_decision_requires_valid_gateway_secret(approval_env: dict[str, Any]) -> None:
+    app = approval_env["app"]
+    db_dir: Path = approval_env["db_dir"]
+    transport = httpx.ASGITransport(app=app)
+
+    async def _run() -> None:
+        async with httpx.AsyncClient(base_url="http://testserver", transport=transport) as client:
+            missing_sec = await client.post(
+                "/approvals/apr_01JABC999SAMPLE/decision",
+                json={"decision": "approved", "note": ""},
+                headers={"X-Telegram-User-Id": "1004"},
+            )
+            assert missing_sec.status_code == 403
+
+            wrong_sec = await client.post(
+                "/approvals/apr_01JABC999SAMPLE/decision",
+                json={"decision": "approved", "note": ""},
+                headers={"X-Telegram-User-Id": "1004", "X-Gateway-Secret": "wrong-secret"},
+            )
+            assert wrong_sec.status_code == 403
+
+    asyncio.run(_run())
+
+    with closing(sqlite3.connect(db_dir / "approvals.db")) as conn:
+        status = conn.execute("SELECT status FROM approvals WHERE approval_id = 'apr_01JABC999SAMPLE'").fetchone()[0]
+    assert status == "pending_approval"
+
+
+def test_approval_notification_deduplicated_and_survives_card_edit_failure(approval_env: dict[str, Any]) -> None:
+    handlers: TelegramBotHandlers = approval_env["handlers"]
+    sent: list[dict[str, Any]] = approval_env["sent"]
+
+    class BrokenEditCard(FakeSentMessage):
+        async def edit_text(self, text: str, reply_markup: Any = None) -> None:
+            _ = (text, reply_markup)
+            raise BadRequest("Message to edit not found")
+
+    async def _run() -> None:
+        pay_card = FakeSentMessage(
+            text="Đề xuất thanh toán", reply_markup=build_approval_keyboard("apr_01JABC999SAMPLE")
+        )
+        for _ in range(2):
+            q_pay = FakeCallbackQuery(
+                data="apr:a:apr_01JABC999SAMPLE",
+                from_user=FakeUser(1004, "Dung"),
+                message=pay_card,
+            )
+            await handlers.handle_approval_callback(FakeUpdate(callback_query=q_pay), FakeContext())
+
+        # Bấm trùng cùng quyết định 2 lần chỉ gửi 1 thông báo tới người đề xuất (1005)
+        assert [m["chat_id"] for m in sent] == ["1005"]
+
+        # Thẻ bị lỗi edit_text vẫn không làm mất thông báo kết quả duyệt gửi tới người đề xuất (1017)
+        broken_card = BrokenEditCard(text="Đơn nghỉ phép", reply_markup=build_approval_keyboard("apr_leave_0001"))
+        q_leave = FakeCallbackQuery(
+            data="apr:r:apr_leave_0001",
+            from_user=FakeUser(1016, "Quan ly Q1"),
+            message=broken_card,
+        )
+        await handlers.handle_approval_callback(FakeUpdate(callback_query=q_leave), FakeContext())
+        assert [m["chat_id"] for m in sent] == ["1005", "1017"]
+
+    asyncio.run(_run())

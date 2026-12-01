@@ -19,6 +19,13 @@ class ApiError(RuntimeError):
         self.code = code
 
 
+class ApiNetworkError(ApiError):
+    """Lỗi kết nối/mạng hoặc timeout khi gọi API nội bộ."""
+
+    def __init__(self, message: str = "Hệ thống đang bận, vui lòng thử lại sau.") -> None:
+        super().__init__(503, message, code="network_error")
+
+
 def _extract_error(resp: httpx.Response) -> tuple[str, str]:
     try:
         payload = resp.json()
@@ -70,80 +77,95 @@ class InternalApiClient:
         message: str,
         inputs: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        async with self._client() as client:
-            resp = await client.post(
-                "/runs",
-                json={"message": message, "inputs": inputs or {}},
-                headers=self._headers(channel_user_id),
-            )
-            if resp.status_code >= 400:
-                code, msg = _extract_error(resp)
-                raise ApiError(resp.status_code, msg, code)
-            return resp.json()
+        try:
+            async with self._client() as client:
+                resp = await client.post(
+                    "/runs",
+                    json={"message": message, "inputs": inputs or {}},
+                    headers=self._headers(channel_user_id),
+                )
+        except httpx.HTTPError as exc:
+            raise ApiNetworkError() from exc
+        if resp.status_code >= 400:
+            code, msg = _extract_error(resp)
+            raise ApiError(resp.status_code, msg, code)
+        return resp.json()
 
     async def get_run(self, channel_user_id: str, run_id: str) -> dict[str, Any]:
-        async with self._client() as client:
-            resp = await client.get(f"/runs/{run_id}", headers=self._headers(channel_user_id))
-            if resp.status_code >= 400:
-                code, msg = _extract_error(resp)
-                raise ApiError(resp.status_code, msg, code)
-            return resp.json()
+        try:
+            async with self._client() as client:
+                resp = await client.get(f"/runs/{run_id}", headers=self._headers(channel_user_id))
+        except httpx.HTTPError as exc:
+            raise ApiNetworkError() from exc
+        if resp.status_code >= 400:
+            code, msg = _extract_error(resp)
+            raise ApiError(resp.status_code, msg, code)
+        return resp.json()
 
     async def stream_run_events(self, channel_user_id: str, run_id: str) -> AsyncIterator[dict[str, Any]]:
         """Đọc từng sự kiện SSE (`run_started`, `step`, `run_finished`, `run_failed`)."""
-        async with self._client() as client:
-            async with client.stream(
-                "GET",
-                f"/runs/{run_id}/events",
-                headers=self._headers(channel_user_id),
-            ) as resp:
-                if resp.status_code >= 400:
-                    await resp.aread()
-                    code, msg = _extract_error(resp)
-                    raise ApiError(resp.status_code, msg, code)
-                event_name = ""
-                event_id: int | None = None
-                data_lines: list[str] = []
-                async for line in resp.aiter_lines():
-                    if line == "":
-                        if data_lines:
-                            raw = "\n".join(data_lines)
-                            parsed = json.loads(raw)
-                            yield {"event": event_name or parsed.get("type", ""), "id": event_id, **parsed}
-                            event_name = ""
-                            event_id = None
-                            data_lines = []
-                        continue
-                    if line.startswith(":"):
-                        continue
-                    if line.startswith("event: "):
-                        event_name = line[7:].strip()
-                    elif line.startswith("id: "):
-                        val = line[4:].strip()
-                        event_id = int(val) if val.isdigit() else None
-                    elif line.startswith("data: "):
-                        data_lines.append(line[6:])
-                if data_lines:
-                    raw = "\n".join(data_lines)
-                    parsed = json.loads(raw)
-                    yield {"event": event_name or parsed.get("type", ""), "id": event_id, **parsed}
+        try:
+            async with self._client() as client:
+                async with client.stream(
+                    "GET",
+                    f"/runs/{run_id}/events",
+                    headers=self._headers(channel_user_id),
+                ) as resp:
+                    if resp.status_code >= 400:
+                        await resp.aread()
+                        code, msg = _extract_error(resp)
+                        raise ApiError(resp.status_code, msg, code)
+                    event_name = ""
+                    event_id: int | None = None
+                    data_lines: list[str] = []
+                    async for line in resp.aiter_lines():
+                        if line == "":
+                            if data_lines:
+                                raw = "\n".join(data_lines)
+                                parsed = json.loads(raw)
+                                yield {"event": event_name or parsed.get("type", ""), "id": event_id, **parsed}
+                                event_name = ""
+                                event_id = None
+                                data_lines = []
+                            continue
+                        if line.startswith(":"):
+                            continue
+                        if line.startswith("event: "):
+                            event_name = line[7:].strip()
+                        elif line.startswith("id: "):
+                            val = line[4:].strip()
+                            event_id = int(val) if val.isdigit() else None
+                        elif line.startswith("data: "):
+                            data_lines.append(line[6:])
+                    if data_lines:
+                        raw = "\n".join(data_lines)
+                        parsed = json.loads(raw)
+                        yield {"event": event_name or parsed.get("type", ""), "id": event_id, **parsed}
+        except httpx.HTTPError as exc:
+            raise ApiNetworkError() from exc
 
     async def list_approvals(self, channel_user_id: str, *, status: str | None = None) -> list[dict[str, Any]]:
         params = {"status": status} if status is not None else None
-        async with self._client() as client:
-            resp = await client.get("/approvals", params=params, headers=self._headers(channel_user_id))
-            if resp.status_code >= 400:
-                code, msg = _extract_error(resp)
-                raise ApiError(resp.status_code, msg, code)
-            return list(resp.json().get("approvals") or [])
+        try:
+            async with self._client() as client:
+                resp = await client.get("/approvals", params=params, headers=self._headers(channel_user_id))
+        except httpx.HTTPError as exc:
+            raise ApiNetworkError() from exc
+        if resp.status_code >= 400:
+            code, msg = _extract_error(resp)
+            raise ApiError(resp.status_code, msg, code)
+        return list(resp.json().get("approvals") or [])
 
     async def get_approval(self, channel_user_id: str, approval_id: str) -> dict[str, Any]:
-        async with self._client() as client:
-            resp = await client.get(f"/approvals/{approval_id}", headers=self._headers(channel_user_id))
-            if resp.status_code >= 400:
-                code, msg = _extract_error(resp)
-                raise ApiError(resp.status_code, msg, code)
-            return resp.json()
+        try:
+            async with self._client() as client:
+                resp = await client.get(f"/approvals/{approval_id}", headers=self._headers(channel_user_id))
+        except httpx.HTTPError as exc:
+            raise ApiNetworkError() from exc
+        if resp.status_code >= 400:
+            code, msg = _extract_error(resp)
+            raise ApiError(resp.status_code, msg, code)
+        return resp.json()
 
     async def decide_approval(
         self,
@@ -152,13 +174,16 @@ class InternalApiClient:
         decision: str,
         note: str = "",
     ) -> dict[str, Any]:
-        async with self._client() as client:
-            resp = await client.post(
-                f"/approvals/{approval_id}/decision",
-                json={"decision": decision, "note": note},
-                headers=self._headers(channel_user_id),
-            )
-            if resp.status_code >= 400:
-                code, msg = _extract_error(resp)
-                raise ApiError(resp.status_code, msg, code)
-            return resp.json()
+        try:
+            async with self._client() as client:
+                resp = await client.post(
+                    f"/approvals/{approval_id}/decision",
+                    json={"decision": decision, "note": note},
+                    headers=self._headers(channel_user_id),
+                )
+        except httpx.HTTPError as exc:
+            raise ApiNetworkError() from exc
+        if resp.status_code >= 400:
+            code, msg = _extract_error(resp)
+            raise ApiError(resp.status_code, msg, code)
+        return resp.json()

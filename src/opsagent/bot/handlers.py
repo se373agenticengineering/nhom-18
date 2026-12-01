@@ -10,10 +10,13 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
+from collections.abc import Callable
 from typing import Any
 
+import httpx
 from telegram import Update
-from telegram.error import BadRequest
+from telegram.error import BadRequest, RetryAfter
 from telegram.ext import ContextTypes
 
 from opsagent.bot.client import ApiError, InternalApiClient
@@ -29,6 +32,7 @@ from opsagent.core.schemas import Identity
 from opsagent.gateway.telegram import TelegramGateway, UnknownIdentityError
 
 log = logging.getLogger("opsagent.bot")
+NETWORK_BUSY_MSG = "Hệ thống đang bận, vui lòng thử lại sau."
 
 
 def _extract_answer(data: dict[str, Any]) -> tuple[str, str | None]:
@@ -61,10 +65,28 @@ def _extract_answer(data: dict[str, Any]) -> tuple[str, str | None]:
     return "Đã xử lý xong yêu cầu.", approval_id
 
 
-async def _safe_edit(message: Any, text: str, reply_markup: Any = None) -> None:
+def _format_answer_with_approval(answer: str, approval_id: str | None) -> str:
+    """Đảm bảo `approval_id` (nếu có) luôn hiện diện rõ ràng trong câu trả lời cuối."""
+    if approval_id and approval_id not in answer:
+        return f"{answer}\nMã phê duyệt: {approval_id}"
+    return answer
+
+
+async def _safe_edit(
+    message: Any,
+    text: str,
+    reply_markup: Any = None,
+    *,
+    ignore_retry_after: bool = False,
+) -> None:
     chunks = split_telegram_text(text)
     try:
         await message.edit_text(chunks[0], reply_markup=reply_markup if len(chunks) == 1 else None)
+    except RetryAfter as exc:
+        if ignore_retry_after:
+            log.warning("Bị Telegram giới hạn tần suất sửa tin nhắn (%s); bỏ qua cập nhật trung gian.", exc)
+            return
+        raise
     except BadRequest as exc:
         if "message is not modified" not in str(exc).lower():
             raise
@@ -82,10 +104,15 @@ class TelegramBotHandlers:
         api: InternalApiClient,
         *,
         notifier: ChatMessenger | None = None,
+        progress_edit_interval_s: float = 1.0,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.gateway = gateway
         self.api = api
         self.notifier = notifier
+        self.progress_edit_interval_s = progress_edit_interval_s
+        self._clock = clock
+        self._notified_decisions: set[tuple[str, str]] = set()
 
     def _resolve_user(self, user: Any, message_text: str | None = None) -> Identity:
         uid = getattr(user, "id", None)
@@ -111,10 +138,10 @@ class TelegramBotHandlers:
             await msg.reply_text(exc.message)
             return
         await msg.reply_text(
-            f"Xin chào `{identity.user_id}` (phòng {identity.department}, vai trò {identity.role}).\n"
+            f"Xin chào {identity.user_id} (phòng {identity.department}, vai trò {identity.role}).\n"
             "Hãy nhắn yêu cầu công việc (tồn kho, quy định SOP, đơn nghỉ phép…) hoặc dùng:\n"
-            "• `/approvals` — xem danh sách yêu cầu chờ duyệt\n"
-            "• `/status <run_id>` — kiểm tra trạng thái lượt chạy",
+            "• /approvals — xem danh sách yêu cầu chờ duyệt\n"
+            "• /status <run_id> — kiểm tra trạng thái lượt chạy",
         )
 
     async def help_command(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -131,24 +158,28 @@ class TelegramBotHandlers:
             return
         args = getattr(context, "args", None) or []
         if not args:
-            await msg.reply_text("Cú pháp: `/status <run_id>`")
+            await msg.reply_text("Cú pháp: /status <run_id>")
             return
         run_id = args[0].strip()
         try:
             run = await self.api.get_run(identity.channel_user_id, run_id)
         except ApiError as exc:
-            await msg.reply_text(f"Không tra được lượt chạy `{run_id}`: {exc.message}")
+            await msg.reply_text(f"Không tra được lượt chạy {run_id}: {exc.message}")
+            return
+        except httpx.HTTPError:
+            await msg.reply_text(NETWORK_BUSY_MSG)
             return
         status = run.get("status", "unknown")
         result = run.get("result") or {}
         err = run.get("error") or {}
         if status == "finished" and isinstance(result, dict):
-            answer, _ = _extract_answer(result)
-            await msg.reply_text(f"Trạng thái `{run_id}`: *{status}*\n{answer}")
+            answer, approval_id = _extract_answer(result)
+            text = _format_answer_with_approval(answer, approval_id)
+            await msg.reply_text(f"Trạng thái {run_id}: {status}\n{text}")
         elif status == "failed" and isinstance(err, dict):
-            await msg.reply_text(f"Trạng thái `{run_id}`: *failed*\nLỗi: {err.get('message', 'Không xác định')}")
+            await msg.reply_text(f"Trạng thái {run_id}: failed\nLỗi: {err.get('message', 'Không xác định')}")
         else:
-            await msg.reply_text(f"Trạng thái `{run_id}`: *{status}*")
+            await msg.reply_text(f"Trạng thái {run_id}: {status}")
 
     async def approvals_command(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         _ = context
@@ -164,6 +195,9 @@ class TelegramBotHandlers:
             items = await self.api.list_approvals(identity.channel_user_id, status="pending_approval")
         except ApiError as exc:
             await msg.reply_text(f"Không tải được danh sách phê duyệt: {exc.message}")
+            return
+        except httpx.HTTPError:
+            await msg.reply_text(NETWORK_BUSY_MSG)
             return
         if not items:
             await msg.reply_text("Hiện không có yêu cầu nào đang chờ duyệt.")
@@ -194,10 +228,14 @@ class TelegramBotHandlers:
         except ApiError as exc:
             await _safe_edit(status_msg, f"❌ Không tạo được lượt chạy: {exc.message}")
             return
+        except httpx.HTTPError:
+            await _safe_edit(status_msg, f"❌ {NETWORK_BUSY_MSG}")
+            return
 
         run_id = created["run_id"]
         steps: list[str] = []
         last_progress = ""
+        last_edit_ts = float("-inf")
         final_text: str | None = None
         approval_id: str | None = None
         failed_msg: str | None = None
@@ -210,30 +248,46 @@ class TelegramBotHandlers:
                     name = data.get("name") or "đang xử lý"
                     if not steps or steps[-1] != name:
                         steps.append(name)
-                    progress_text = f"⏳ Đang xử lý (`{run_id}`):\n" + "\n".join(f"• {s}" for s in steps[-5:])
-                    if progress_text != last_progress:
+                    progress_text = f"⏳ Đang xử lý ({run_id}):\n" + "\n".join(f"• {s}" for s in steps[-5:])
+                    if (
+                        progress_text != last_progress
+                        and (self._clock() - last_edit_ts) >= self.progress_edit_interval_s
+                    ):
                         last_progress = progress_text
-                        await _safe_edit(status_msg, progress_text)
+                        last_edit_ts = self._clock()
+                        await _safe_edit(status_msg, progress_text, ignore_retry_after=True)
                 elif etype == "run_finished":
-                    final_text, approval_id = _extract_answer(data)
+                    answer, approval_id = _extract_answer(data)
+                    final_text = _format_answer_with_approval(answer, approval_id)
                 elif etype == "run_failed":
                     err = data.get("error") or {}
                     failed_msg = err.get("message") or "Yêu cầu xử lý thất bại."
         except ApiError as exc:
-            await _safe_edit(status_msg, f"❌ Lỗi theo dõi lượt chạy `{run_id}`: {exc.message}")
+            await _safe_edit(status_msg, f"❌ Lỗi theo dõi lượt chạy ({run_id}): {exc.message}")
+            return
+        except httpx.HTTPError:
+            await _safe_edit(status_msg, f"❌ {NETWORK_BUSY_MSG}")
             return
 
         if failed_msg is not None:
-            await _safe_edit(status_msg, f"❌ Yêu cầu thất bại (`{run_id}`): {failed_msg}")
+            await _safe_edit(status_msg, f"❌ Yêu cầu thất bại ({run_id}): {failed_msg}")
             return
 
         if final_text is None:
-            run = await self.api.get_run(identity.channel_user_id, run_id)
+            try:
+                run = await self.api.get_run(identity.channel_user_id, run_id)
+            except ApiError as exc:
+                await _safe_edit(status_msg, f"❌ Không lấy được kết quả lượt chạy ({run_id}): {exc.message}")
+                return
+            except httpx.HTTPError:
+                await _safe_edit(status_msg, f"❌ {NETWORK_BUSY_MSG}")
+                return
             if run.get("status") == "failed":
                 err = run.get("error") or {}
-                await _safe_edit(status_msg, f"❌ Yêu cầu thất bại (`{run_id}`): {err.get('message', '')}")
+                await _safe_edit(status_msg, f"❌ Yêu cầu thất bại ({run_id}): {err.get('message', '')}")
                 return
-            final_text, approval_id = _extract_answer(run.get("result") or {})
+            answer, approval_id = _extract_answer(run.get("result") or {})
+            final_text = _format_answer_with_approval(answer, approval_id)
 
         reply_markup = None
         if approval_id:
@@ -246,7 +300,7 @@ class TelegramBotHandlers:
                         await asyncio.to_thread(self.notifier.notify_approval, identity, approval)
                     except SendError as exc:
                         log.warning("Không gửi được thông báo duyệt %s: %s", approval_id, exc)
-            except ApiError as exc:
+            except (ApiError, httpx.HTTPError) as exc:
                 log.warning("Không lấy được chi tiết approval %s: %s", approval_id, exc)
 
         await _safe_edit(status_msg, final_text, reply_markup=reply_markup)
@@ -279,6 +333,9 @@ class TelegramBotHandlers:
                     reply_markup=None,
                 )
             return
+        except httpx.HTTPError:
+            await query.answer(NETWORK_BUSY_MSG, show_alert=True)
+            return
 
         updated = raw.get("approval") if isinstance(raw.get("approval"), dict) else raw
         if "approval_id" not in updated:
@@ -288,10 +345,21 @@ class TelegramBotHandlers:
         await query.answer(f"{label} yêu cầu {approval_id}.")
         if query.message is not None:
             updated_text = f"{format_approval_text(updated)}\n\n{label} bởi `{identity.user_id}`."
-            await _safe_edit(query.message, updated_text, reply_markup=None)
+            try:
+                await _safe_edit(query.message, updated_text, reply_markup=None)
+            except Exception as exc:  # noqa: BLE001
+                log.warning("Không cập nhật được thẻ duyệt %s: %s", approval_id, exc)
 
         requester = updated.get("requested_by")
-        if self.notifier is not None and requester and requester != identity.user_id:
+        transitioned = bool(raw.get("transitioned", True))
+        dedup_key = (approval_id, decision)
+        if (
+            transitioned
+            and dedup_key not in self._notified_decisions
+            and self.notifier is not None
+            and requester
+            and requester != identity.user_id
+        ):
             try:
                 await asyncio.to_thread(
                     self.notifier.send,
@@ -299,6 +367,8 @@ class TelegramBotHandlers:
                     requester,
                     f"{label} yêu cầu `{approval_id}` ({updated.get('title', '')}) bởi `{identity.user_id}`.",
                     run_id=updated.get("run_id"),
+                    caller_agent="bot",
                 )
+                self._notified_decisions.add(dedup_key)
             except SendError as exc:
                 log.warning("Không báo được kết quả duyệt cho %s: %s", requester, exc)

@@ -17,7 +17,7 @@ RUN_ID_RE = re.compile(r"^[A-Za-z0-9_-]+$")  # tên thư mục lần chạy; ch�
 
 
 def _valid(data: Any) -> bool:
-    """Đủ cấu trúc để `list_runs`, `load_run` và `compare_runs` không gặp KeyError (summary cũ thiếu `by_uc` bị bỏ qua)."""
+    """Đủ cấu trúc để list/load/compare không gặp KeyError (summary cũ thiếu `by_uc` thì bị bỏ qua)."""
     return (
         isinstance(data, dict)
         and isinstance(data.get("cases"), list)

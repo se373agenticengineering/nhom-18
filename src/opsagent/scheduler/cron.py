@@ -136,6 +136,11 @@ def _period_kind(cron: str) -> int:
     return len(_PERIOD_KEYS) - 1
 
 
+def period_unit(cron: str) -> str:
+    """Đơn vị của kỳ báo cáo: `month`, `week`, `day` hoặc `minute` (cùng quy tắc chọn với `period_for`)."""
+    return _PERIOD_KEYS[_period_kind(cron)][0]
+
+
 def period_for(cron: str, scheduled_for: datetime) -> str:
     """Khoá kỳ (`2026-W44`, `2026-10-29`, `2026-10`, `2026-10-29T08:00`) tính từ **thời điểm lịch**.
 

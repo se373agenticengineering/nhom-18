@@ -17,6 +17,7 @@ from collections.abc import Callable, Iterable
 from datetime import datetime
 from pathlib import Path
 
+from apscheduler.events import EVENT_JOB_MISSED, JobExecutionEvent
 from apscheduler.jobstores.base import JobLookupError
 from apscheduler.jobstores.sqlalchemy import SQLAlchemyJobStore
 from apscheduler.schedulers.background import BackgroundScheduler
@@ -27,6 +28,7 @@ from opsagent.scheduler import cron as cronlib
 log = logging.getLogger("opsagent.scheduler")
 
 TriggerHandler = Callable[[str, str, datetime], None]  # (job_id, period, scheduled_for)
+MissedHandler = Callable[[str, str, datetime], None]  # cùng chữ ký: lịch bị bỏ lỡ quá hạn chạy bù
 
 # Lịch bị bỏ lỡ (scheduler tắt đúng giờ chạy) được chạy bù trong ngần này giây; quá hạn thì bỏ, không dồn nhiều kỳ.
 MISFIRE_GRACE_SECONDS = 6 * 3600
@@ -48,14 +50,24 @@ def fire(job_id: str, cron: str) -> None:
 
 
 class JobScheduler:
-    def __init__(self, db_path: Path | str, handler: TriggerHandler):
+    def __init__(self, db_path: Path | str, handler: TriggerHandler, on_missed: MissedHandler | None = None):
         self._handler = handler
+        self._on_missed = on_missed
         url = f"sqlite:///{Path(db_path).resolve().as_posix()}"
         self.scheduler = BackgroundScheduler(
             jobstores={"default": SQLAlchemyJobStore(url=url, tablename="apscheduler_jobs")},
             timezone=cronlib.TZ,
             job_defaults={"coalesce": True, "max_instances": 1, "misfire_grace_time": MISFIRE_GRACE_SECONDS},
         )
+        if on_missed:
+            self.scheduler.add_listener(self._missed, EVENT_JOB_MISSED)
+
+    def _missed(self, event: JobExecutionEvent) -> None:
+        """APScheduler bỏ lỡ lịch quá `misfire_grace_time`: báo cho workflow ghi `skipped_misfire`."""
+        job = self.scheduler.get_job(event.job_id)
+        if job is not None and self._on_missed is not None:
+            cron = job.args[1]
+            self._on_missed(event.job_id, cronlib.period_for(cron, event.scheduled_run_time), event.scheduled_run_time)
 
     def start(self, *, paused: bool = False) -> None:
         global _handler

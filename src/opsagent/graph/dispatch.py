@@ -247,7 +247,11 @@ def build_dispatch_nodes(
         for task in req.subtasks:
             t0 = time.perf_counter()
             try:
-                allowed, reason = policy_check(identity, task.department, task.action)
+                check_subtask = getattr(policy_check, "check_subtask", None)
+                if check_subtask is not None:
+                    allowed, reason = check_subtask(identity, task, state["run_id"])
+                else:
+                    allowed, reason = policy_check(identity, task.department, task.action)
             except Exception as exc:  # noqa: BLE001 - policy là lớp bảo mật: lỗi thì từ chối (fail closed)
                 allowed, reason = False, f"policy check error: {type(exc).__name__}: {exc}"
             trace(

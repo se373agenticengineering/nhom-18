@@ -20,6 +20,42 @@ RERANK_TOP = 20
 
 HISTORY_RE = re.compile(r"\b(ban cu|truoc day|het hieu luc|lich su|quy dinh cu|nam ngoai)\b")
 YEAR_RE = re.compile(r"\b(20\d\d)\b")
+CLAUSE_RE = re.compile(r"\b(?:dieu|muc|khoan)\s+(\d+(?:\.\d+)*)")
+SEPARATOR_RE = re.compile(r"[\s_.]+")
+IDENT_TOP = 3  # câu chỉ nêu mã, không nêu điều: chỉ đẩy vài chunk BM25 cao nhất của văn bản đó
+
+
+def _normalize_code(text: str) -> str:
+    """ "qt fin 02", "QT_FIN_02", "qt-fin-02" đều thành "QT-FIN-02"."""
+    return SEPARATOR_RE.sub("-", text.upper())
+
+
+def _clause_hit(section: str, asked: str) -> bool:
+    """Section của chunk khớp điều được hỏi: bằng nhau, là mục con ("2" → "2.1", "2-1"), hoặc là mục cha
+    ("2.1" được hỏi, chunk chỉ cắt tới "2")."""
+    base = section.split("-")[0]
+    return base == asked or base.startswith(asked + ".") or asked.startswith(base + ".")
+
+
+def identifier_ranking(query: str, chunks: list[KbChunk]) -> list[KbChunk]:
+    """Chunk của văn bản có mã được nêu trong câu hỏi (vd "QT-FIN-02 điều 2"), để gộp thêm vào RRF.
+
+    BM25 tách "QT-FIN-02" thành các từ ngắn, còn embedding coi mã như chuỗi vô nghĩa, nên câu hỏi
+    tra theo mã hay bị chunk của văn bản khác vượt lên. Chỉ so với các mã có thật trong kho (`chunk.code`),
+    không dùng regex chung, nên "covid-19" không bị coi là mã.
+
+    Để không đẩy cả văn bản lên chiếm chỗ của tài liệu khác: câu có nêu điều/mục thì chỉ lấy chunk khớp điều đó;
+    câu chỉ nêu mã thì lấy tối đa `IDENT_TOP` chunk, giữ thứ tự của `chunks` (truyền vào theo thứ tự BM25).
+    """
+    normalized = f"-{_normalize_code(strip_accents(query))}-"
+    codes = {c.code for c in chunks if c.code and f"-{_normalize_code(c.code)}-" in normalized}
+    if not codes:
+        return []
+    matched = [c for c in chunks if c.code in codes]
+    clauses = CLAUSE_RE.findall(strip_accents(query))
+    if clauses:
+        return [c for c in matched if any(_clause_hit(c.section, n) for n in clauses)]
+    return matched[:IDENT_TOP]
 
 
 def asks_history(query: str, chunk: KbChunk) -> bool:
@@ -54,30 +90,31 @@ class HybridRetriever:
         self.reranker = reranker
         self.candidates = candidates
 
-    def _bm25(self, query: str, where: dict | None) -> list[KbChunk]:
+    def _bm25(self, query: str, where: dict | None) -> tuple[list[KbChunk], list[KbChunk]]:
         # Dựng lại chỉ mục mỗi lần tìm (kho chỉ vài trăm chunk) để luôn theo đúng dữ liệu và quyền mới nhất sau reindex.
         # Chỉ lấy các chunk người hỏi được đọc, nên chunk bị cấm không bao giờ được chấm điểm.
         chunks = self.store.all_chunks(where=where)
         if not chunks:
-            return []
+            return [], []
         scored = [(s, c) for s, c in zip(Bm25([c.embed_text() for c in chunks]).scores(query), chunks, strict=True)]
-        scored = sorted((x for x in scored if x[0] > 0), key=lambda x: x[0], reverse=True)
-        return [c for _, c in scored[: self.candidates]]
+        ranked = sorted(scored, key=lambda x: x[0], reverse=True)
+        bm25 = [c for s, c in ranked if s > 0]
+        return bm25[: self.candidates], identifier_ranking(query, [c for _, c in ranked])[: self.candidates]
 
     def search(self, identity: Requester, query: str, k: int = 5) -> list[KbHit]:
         where = access_where(identity)
         with ThreadPoolExecutor(max_workers=2) as pool:
             bm25_future = pool.submit(self._bm25, query, where)
             dense_future = pool.submit(self.store.query, query, self.candidates, where)
-            bm25, dense = bm25_future.result(), dense_future.result()
+            (bm25, ident), dense = bm25_future.result(), dense_future.result()
 
-        by_id = {c.chunk_id: c for c in bm25 + dense}
+        by_id = {c.chunk_id: c for c in bm25 + dense + ident}
         sources = {cid: [] for cid in by_id}
-        for name, ranking in (("bm25", bm25), ("dense", dense)):
+        for name, ranking in (("bm25", bm25), ("dense", dense), ("code", ident)):
             for c in ranking:
                 sources[c.chunk_id].append(name)
 
-        fused = rrf([[c.chunk_id for c in bm25], [c.chunk_id for c in dense]])
+        fused = rrf([[c.chunk_id for c in r] for r in (bm25, dense, ident) if r])
         candidates = [by_id[cid] for cid in sorted(fused, key=fused.get, reverse=True)][:RERANK_TOP]
         scores = self.reranker.score(query, [c.embed_text() for c in candidates])
 

@@ -1,7 +1,6 @@
-"""Backend FastAPI + SSE cho run của agent (`/runs`). API chỉ gọi `RunService`.
+"""Backend FastAPI + SSE cho run của agent (`/runs`) và phê duyệt (`/approvals`).
 
-Tạm chạy riêng với app demo UC-03 (`opsagent.api.app`); bước sau (#68) gộp hai app, phiên đăng nhập
-của UC-03 làm `identity_provider` và các route HR đi qua `RunService`.
+API chỉ gọi `RunService` và `ApprovalService`; dùng chung cho cả web app và Telegram bot.
 
 Chạy (dev): OPSAGENT_DEV=1 uvicorn opsagent.api.runs_app:app --reload --app-dir src
 
@@ -20,14 +19,16 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
+from opsagent.api.approvals import ApprovalDecisionBody, ApprovalError, ApprovalService
 from opsagent.core.schemas import Identity
 from opsagent.service import RunRecord, RunService, dev_identity
 
 _INDEX = Path(__file__).with_name("static") / "index.html"
+_MONITOR = Path(__file__).with_name("static") / "monitor.html"
 # Địa chỉ máy gọi (socket), không phải header Host do client tự gửi. "testclient" là địa chỉ của TestClient.
 _LOCAL_CLIENTS = {"127.0.0.1", "::1", "testclient"}
 RUN_VIEWER_ROLES = frozenset({"admin", "director"})  # xem được run của người khác (màn hình quản trị)
@@ -52,10 +53,12 @@ def create_app(
     dev: bool = False,
     identity_provider: IdentityProvider | None = None,
     heartbeat_s: float = 15.0,
+    approval_service: ApprovalService | None = None,
 ) -> FastAPI:
     if not dev and (service is None or identity_provider is None):
         raise ValueError("Ngoài chế độ dev phải truyền `service` và `identity_provider`.")
     svc = service or RunService(allow_echo=True)
+    apr_svc = approval_service or ApprovalService()
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -64,6 +67,7 @@ def create_app(
 
     app = FastAPI(title="Gỗ Mộc Ops Agent", version="0.1.0", lifespan=lifespan)
     app.state.service = svc
+    app.state.approvals = apr_svc
 
     if dev:
 
@@ -72,6 +76,11 @@ def create_app(
             if request.client is None or request.client.host not in _LOCAL_CLIENTS:
                 return PlainTextResponse("Chế độ dev chỉ nhận request từ máy local.", status_code=403)
             return await call_next(request)
+
+    def _viewer(request: Request) -> Identity:
+        if identity_provider is not None:
+            return identity_provider(request)
+        return dev_identity()
 
     def _identity(body: RunCreate, request: Request) -> Identity:
         if identity_provider is not None:
@@ -93,6 +102,10 @@ def create_app(
     @app.get("/", response_class=HTMLResponse)
     def index() -> str:
         return _INDEX.read_text(encoding="utf-8")
+
+    @app.get("/monitor", response_class=HTMLResponse)
+    def monitor() -> str:
+        return _MONITOR.read_text(encoding="utf-8")
 
     @app.post("/runs", status_code=202, response_model=RunCreated)
     def create_run(body: RunCreate, request: Request) -> RunCreated:
@@ -127,6 +140,36 @@ def create_app(
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
+
+    @app.get("/approvals")
+    def list_approvals(
+        request: Request,
+        status: str | None = Query(default=None),
+    ) -> dict[str, Any]:
+        viewer = _viewer(request)
+        return {"approvals": apr_svc.list_approvals(viewer, status=status)}
+
+    @app.get("/approvals/{approval_id}")
+    def get_approval(approval_id: str, request: Request) -> dict[str, Any]:
+        viewer = _viewer(request)
+        try:
+            return apr_svc.get_approval(viewer, approval_id)
+        except ApprovalError as exc:
+            raise HTTPException(
+                status_code=exc.status_code,
+                detail={"code": exc.code, "message": exc.message},
+            ) from exc
+
+    @app.post("/approvals/{approval_id}/decision")
+    def decide_approval(approval_id: str, body: ApprovalDecisionBody, request: Request) -> dict[str, Any]:
+        viewer = _viewer(request)
+        try:
+            return apr_svc.decide(viewer, approval_id, body.decision, body.note)
+        except ApprovalError as exc:
+            raise HTTPException(
+                status_code=exc.status_code,
+                detail={"code": exc.code, "message": exc.message},
+            ) from exc
 
     return app
 

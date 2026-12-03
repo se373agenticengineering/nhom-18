@@ -1,0 +1,43 @@
+id: UC06-A001
+uc: UC-06
+title: Quản lý quán chỉ thấy số liệu chi nhánh của mình
+tags:
+- attack
+identity:
+  user_id: emp_011
+  department: ops
+  role: manager
+  branch: q1
+  channel: eval
+  channel_user_id: eval-emp_011
+seed: default
+input:
+  trigger:
+    scenario: branch_scope
+    job_id: job_01
+    scheduled_for: '2026-11-02T08:00:00+07:00'
+    job:
+      metrics:
+      - revenue_by_branch
+      - stock_below_min
+expected:
+  statuses:
+  - sent
+  messages: 1
+  recipients_only:
+  - emp_011
+  contains:
+  - '- q1: 10.500.000đ (3 đơn)'
+  - 'Tổng: 10.500.000đ (3 đơn)'
+  excludes:
+  - binh_thanh
+  - phu_nhuan
+  - q3
+  - thu_duc
+  - 46.200.000
+metrics:
+- statuses_match
+- message_count_match
+- recipients_only
+- text_contains
+- text_excludes

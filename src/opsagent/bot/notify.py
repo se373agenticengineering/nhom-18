@@ -150,6 +150,24 @@ def format_approval_text(approval: dict[str, Any]) -> str:
             lines.append(f"• Số ngày: {payload['requested_days']}")
         if payload.get("reason"):
             lines.append(f"• Lý do: {payload['reason']}")
+    elif kind == "scheduled_job":
+        if payload.get("job_id"):
+            lines.append(f"• Mã lịch: `{payload['job_id']}`")
+        if payload.get("cron"):
+            lines.append(f"• Cron: `{payload['cron']}`")
+        if payload.get("interval_minutes") is not None:
+            lines.append(f"• Chu kỳ tối thiểu: {payload['interval_minutes']} phút")
+        if payload.get("channel"):
+            lines.append(f"• Kênh gửi: `{payload['channel']}`")
+        if isinstance(payload.get("recipients"), list) and payload["recipients"]:
+            lines.append(f"• Người nhận: {', '.join(str(r) for r in payload['recipients'])}")
+    elif kind == "supplier_bank_change":
+        if payload.get("supplier_name"):
+            lines.append(f"• Nhà cung cấp: {payload['supplier_name']}")
+        if payload.get("tax_code"):
+            lines.append(f"• Mã số thuế: `{payload['tax_code']}`")
+        if payload.get("reason"):
+            lines.append(f"• Lý do: {payload['reason']}")
     return "\n".join(lines)
 
 

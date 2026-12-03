@@ -19,8 +19,10 @@ from opsagent.api.runs_app import create_app
 from opsagent.bot.client import InternalApiClient
 from opsagent.bot.handlers import TelegramBotHandlers
 from opsagent.bot.notify import ChatMessenger, build_approval_keyboard, parse_approval_callback
+from opsagent.core.schemas import ApprovalRequest
 from opsagent.gateway.telegram import TelegramGateway, gateway_identity_provider
 from opsagent.policy import audit
+from opsagent.scheduler.store import ApprovalStore
 from opsagent.service import RunService
 from scripts.seed import seed
 
@@ -349,3 +351,90 @@ def test_approval_notification_deduplicated_and_survives_card_edit_failure(appro
         assert [m["chat_id"] for m in sent] == ["1005", "1017"]
 
     asyncio.run(_run())
+
+
+def test_scheduled_job_approval_store_schema_listed_and_decided_inline(tmp_path: Path) -> None:
+    db_dir = tmp_path / "var"
+    seed(output=db_dir)
+    sched_approvals_db = tmp_path / "sched_approvals.db"
+    store = ApprovalStore(sched_approvals_db)
+    store.add(
+        ApprovalRequest(
+            approval_id="apr_sched_0001",
+            run_id="sch_run_0001",
+            kind="scheduled_job",
+            title="Duyệt báo cáo định kỳ: mỗi 30 phút",
+            payload={
+                "job_id": "job_01",
+                "cron": "*/30 * * * *",
+                "recipients": ["emp_004"],
+                "channel": "telegram",
+                "interval_minutes": 30,
+            },
+            requested_by="emp_004",
+            approver_user_id="emp_001",
+        )
+    )
+
+    mapping_path = tmp_path / "telegram_mapping.local.json"
+    mapping_path.write_text(json.dumps({"mappings": {"1001": "emp_001", "1004": "emp_004"}}), encoding="utf-8")
+    audit_path = tmp_path / "audit.jsonl"
+    resumed: list[tuple[str, str, str]] = []
+    sent: list[dict[str, Any]] = []
+
+    gw = TelegramGateway(db_path=db_dir / "hr.db", mapping_path=mapping_path, audit_path=audit_path)
+    notifier = ChatMessenger(
+        gw,
+        transport=lambda chat_id, text, reply_markup=None: (
+            sent.append({"chat_id": chat_id, "text": text, "reply_markup": reply_markup}) or {"message_id": len(sent)}
+        ),
+        audit_path=audit_path,
+    )
+    apr_svc = ApprovalService(
+        approvals_db=sched_approvals_db,
+        on_resume=lambda apr, ident, dec, note: resumed.append((apr["approval_id"], ident.user_id, dec)),
+        audit_path=audit_path,
+    )
+    app = create_app(
+        RunService(allow_echo=True),
+        identity_provider=gateway_identity_provider(gw, internal_secret="sched-sec"),
+        approval_service=apr_svc,
+    )
+    api = InternalApiClient(
+        base_url="http://testserver",
+        gateway_secret="sched-sec",
+        transport=httpx.ASGITransport(app=app),
+    )
+    handlers = TelegramBotHandlers(gw, api, notifier=notifier)
+
+    async def _run() -> None:
+        list_msg = FakeIncomingMessage("/approvals")
+        await handlers.approvals_command(
+            FakeUpdate(effective_user=FakeUser(1001, "An Director"), effective_message=list_msg),
+            FakeContext(),
+        )
+        assert len(list_msg.replies) == 1
+        card = list_msg.replies[0]
+        assert "Lịch báo cáo tần suất cao" in card.text
+        assert "job_01" in card.text
+        assert "*/30 * * * *" in card.text
+        assert card.reply_markup is not None
+
+        q_approve = FakeCallbackQuery(
+            data="apr:a:apr_sched_0001",
+            from_user=FakeUser(1001, "An Director"),
+            message=card,
+        )
+        await handlers.handle_approval_callback(FakeUpdate(callback_query=q_approve), FakeContext())
+        assert q_approve.answers[-1][1] is False
+        assert "Đã duyệt" in q_approve.answers[-1][0]
+        assert card.reply_markup is None
+
+    asyncio.run(_run())
+
+    updated = store.get("apr_sched_0001")
+    assert updated is not None and updated.status == "approved"
+    assert updated.decided_at is not None
+    assert resumed == [("apr_sched_0001", "emp_001", "approved")]
+    assert [m["chat_id"] for m in sent] == ["1004"]
+    assert audit.verify(path=audit_path).ok is True

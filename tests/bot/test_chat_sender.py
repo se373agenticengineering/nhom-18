@@ -6,6 +6,7 @@ import json
 import sqlite3
 import sys
 from contextlib import closing
+from datetime import datetime, timedelta
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -13,6 +14,7 @@ from typing import Any
 import httpx
 import pytest
 
+from opsagent.api.demo_agent import create_uc06_report_workflow
 from opsagent.bot.notify import (
     MAX_MESSAGES_PER_MINUTE,
     ChatMessenger,
@@ -24,10 +26,11 @@ from opsagent.bot.notify import (
     send_chat_message,
     split_telegram_text,
 )
-from opsagent.core.schemas import Identity
+from opsagent.core.schemas import Identity, ScheduledJob
 from opsagent.core.tools import Tool
 from opsagent.gateway.telegram import TelegramGateway
 from opsagent.policy import audit
+from opsagent.scheduler.channel import SendError as SchedulerSendError
 from scripts.seed import seed
 
 
@@ -466,3 +469,109 @@ def test_as_chat_sender_uses_scheduler_send_error_and_retry_flow(
     with pytest.raises(StubSchedulerSendError) as exc_perm:
         chat_sender(sender, "emp_005", "Không gửi được")
     assert exc_perm.value.retryable is False
+
+
+def test_notify_send_error_matches_scheduler_channel_and_wires_report_workflow(
+    messenger_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert SendError is SchedulerSendError
+    assert issubclass(RateLimitError, SchedulerSendError)
+    assert issubclass(RecipientDeniedError, SchedulerSendError)
+
+    messenger: ChatMessenger = messenger_env["messenger"]
+    sent: list[dict[str, Any]] = messenger_env["sent"]
+    sender: Identity = messenger_env["sender_identity"]
+    tmp_path: Path = messenger_env["tmp_path"]
+    db_dir: Path = messenger_env["db_dir"]
+
+    captured: dict[str, Any] = {}
+
+    class StubReportWorkflow:
+        def __init__(
+            self,
+            data_dir: Path | str = "var",
+            *,
+            sender: Any,
+            db_dir: Path | str | None = None,
+            **kwargs: Any,
+        ) -> None:
+            captured["data_dir"] = data_dir
+            captured["sender"] = sender
+            captured["db_dir"] = db_dir
+            captured["kwargs"] = kwargs
+
+    stub_report_mod = ModuleType("opsagent.graph.report")
+    stub_report_mod.ReportWorkflow = StubReportWorkflow  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "opsagent.graph.report", stub_report_mod)
+
+    var_dir = tmp_path / "var"
+    wf = create_uc06_report_workflow(messenger, data_dir=var_dir, db_dir=db_dir, extra_flag=True)
+    assert isinstance(wf, StubReportWorkflow)
+    assert captured["data_dir"] == var_dir
+    assert captured["db_dir"] == db_dir
+    assert captured["kwargs"] == {"extra_flag": True}
+
+    captured["sender"](sender, "emp_004", "Báo cáo tuần qua create_uc06_report_workflow")
+    assert sent[-1]["chat_id"] == "1004"
+    assert sent[-1]["text"] == "Báo cáo tuần qua create_uc06_report_workflow"
+
+
+def test_create_uc06_report_workflow_real_end_to_end(messenger_env: dict[str, Any]) -> None:
+    pytest.importorskip("apscheduler")
+    from opsagent.scheduler import cron
+    from opsagent.scheduler.directory import Directory
+    from opsagent.scheduler.metrics import SqliteSources
+
+    gw: TelegramGateway = messenger_env["gw"]
+    audit_path: Path = messenger_env["audit_path"]
+    sender: Identity = messenger_env["sender_identity"]
+    tmp_path: Path = messenger_env["tmp_path"]
+    db_dir: Path = messenger_env["db_dir"]
+
+    attempts = 0
+    delivered: list[tuple[str, str]] = []
+
+    def flaky_transport(chat_id: str, text: str, reply_markup: Any = None) -> dict[str, Any]:
+        _ = reply_markup
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise SendError("HTTP 429", retryable=True)
+        delivered.append((chat_id, text))
+        return {"message_id": 2}
+
+    messenger = ChatMessenger(gw, transport=flaky_transport, audit_path=audit_path)
+    scheduled_for = datetime(2026, 11, 2, 8, 0, tzinfo=cron.TZ)
+    now = scheduled_for + timedelta(seconds=5)
+
+    wf = create_uc06_report_workflow(
+        messenger,
+        data_dir=tmp_path / "uc06_var",
+        db_dir=db_dir,
+        collect=SqliteSources(db_dir).collect,
+        directory=Directory.load(),
+        clock=lambda: now,
+        audit_path=audit_path,
+        trace_root=tmp_path / "traces",
+    )
+    try:
+        job = ScheduledJob(
+            job_id="job_tg01",
+            owner=sender,
+            cron="0 8 * * 1",
+            recipients=["emp_004"],
+            metrics=["revenue_by_branch"],
+            channel="telegram",
+            status="active",
+        )
+        assert wf.jobs.add_checked(job, 99, now) is True
+        outcome = wf.trigger("job_tg01", "2026-W45", scheduled_for)
+    finally:
+        wf.close()
+
+    assert outcome.status == "sent"
+    assert attempts == 2
+    assert len(delivered) == 1
+    assert delivered[0][0] == "1004"
+    assert "Báo cáo định kỳ kỳ 2026-W45" in delivered[0][1]
+    assert audit.verify(path=audit_path).ok is True

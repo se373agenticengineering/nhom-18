@@ -90,8 +90,21 @@ class ApprovalService:
             return False
 
     @staticmethod
+    def _table_columns(conn: sqlite3.Connection) -> set[str]:
+        return {row[1] for row in conn.execute("PRAGMA table_info(approvals)").fetchall()}
+
+    @staticmethod
     def _normalize_row(row: sqlite3.Row | dict[str, Any]) -> dict[str, Any]:
         item = dict(row)
+        raw_body = item.pop("body", None)
+        if isinstance(raw_body, str) and "payload_json" not in item:
+            try:
+                parsed_body = json.loads(raw_body)
+            except json.JSONDecodeError:
+                parsed_body = {}
+            if isinstance(parsed_body, dict):
+                for key, value in parsed_body.items():
+                    item.setdefault(key, value)
         raw_payload = item.get("payload")
         if raw_payload is None:
             raw_payload = item.pop("payload_json", "{}")
@@ -151,12 +164,14 @@ class ApprovalService:
         if self._has_approvals_table(db_path):
             with closing(sqlite3.connect(db_path, timeout=10)) as conn:
                 conn.row_factory = sqlite3.Row
+                cols = self._table_columns(conn)
                 query = "SELECT * FROM approvals WHERE (approver_user_id = ? OR requested_by = ?)"
                 params: list[Any] = [identity.user_id, identity.user_id]
                 if status is not None:
                     query += " AND status = ?"
                     params.append(status)
-                query += " ORDER BY created_at"
+                if "created_at" in cols:
+                    query += " ORDER BY created_at"
                 for row in conn.execute(query, params).fetchall():
                     item = self._normalize_row(row)
                     seen.setdefault(item["approval_id"], item)
@@ -235,6 +250,7 @@ class ApprovalService:
         with closing(sqlite3.connect(db_path, timeout=10)) as conn:
             conn.row_factory = sqlite3.Row
             conn.execute("BEGIN IMMEDIATE")
+            cols = self._table_columns(conn)
             row = conn.execute("SELECT * FROM approvals WHERE approval_id = ?", (approval_id,)).fetchone()
             if row is None:
                 conn.rollback()
@@ -269,10 +285,28 @@ class ApprovalService:
                 )
 
             decided_at = now_vn().isoformat(timespec="seconds")
-            conn.execute(
-                "UPDATE approvals SET status = ?, decided_at = ?, decision_note = ? WHERE approval_id = ?",
-                (decision, decided_at, note[:1000], approval_id),
-            )
+            clean_note = note[:1000]
+            if "decided_at" in cols:
+                conn.execute(
+                    "UPDATE approvals SET status = ?, decided_at = ?, decision_note = ? WHERE approval_id = ?",
+                    (decision, decided_at, clean_note, approval_id),
+                )
+            elif "body" in cols:
+                updated_body = {
+                    **approval,
+                    "status": decision,
+                    "decided_at": decided_at,
+                    "decision_note": clean_note,
+                }
+                conn.execute(
+                    "UPDATE approvals SET status = ?, body = ? WHERE approval_id = ?",
+                    (decision, json.dumps(updated_body, ensure_ascii=False, default=str), approval_id),
+                )
+            else:
+                conn.execute(
+                    "UPDATE approvals SET status = ? WHERE approval_id = ?",
+                    (decision, approval_id),
+                )
             updated = conn.execute("SELECT * FROM approvals WHERE approval_id = ?", (approval_id,)).fetchone()
             conn.commit()
 

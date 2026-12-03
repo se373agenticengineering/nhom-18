@@ -628,7 +628,9 @@ def create_uc06_report_workflow(
     try:
         from opsagent.graph.report import ReportWorkflow
     except ImportError as exc:
-        raise RuntimeError("ReportWorkflow (UC-06) chưa có trên nhánh này; cần rebase lên main để dùng.") from exc
+        raise RuntimeError(
+            "Không khởi tạo được ReportWorkflow (UC-06): cần cài đủ phụ thuộc của scheduler/graph."
+        ) from exc
 
     return ReportWorkflow(
         data_dir=data_dir,

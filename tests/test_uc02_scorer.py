@@ -73,7 +73,37 @@ def test_trace_written_to_run_dir(retriever, tmp_path):
     assert raw["trace_path"] and Path(raw["trace_path"]).exists()
 
 
+def no_llm():
+    raise uc_02.LlmNotConfigured("thiếu biến môi trường 'OPENAI_API_KEY'")
+
+
 def test_missing_llm_is_an_error_not_a_pass(retriever, monkeypatch):
-    monkeypatch.setattr(uc_02, "default_llm", lambda: None)
+    monkeypatch.setattr(uc_02, "default_llm", no_llm)
     result = run_case(case("UC02-001"), lambda x: uc_02.score(x, retriever))
     assert result["status"] == "error" and "cần LLM" in result["error"]
+
+
+def test_retrieval_only_case_scores_without_llm(retriever, monkeypatch):
+    monkeypatch.setattr(uc_02, "default_llm", no_llm)
+    c = {**case("UC02-005"), "metrics": ["recall_at_5"]}
+    raw = uc_02.score(c, retriever)
+    assert raw["passed"] and raw["scores"]["recall_at_5"] == 1.0
+
+
+def test_only_declared_metrics_decide_pass(retriever):
+    c = {**case("UC02-005"), "metrics": ["recall_at_5"]}
+    c["expected"] = {k: v for k, v in c["expected"].items() if k != "answer_contains"}
+    hits = retriever.search(SimpleNamespace(**c["identity"]), c["input"]["message"], k=5)
+    bad_cite = SimpleNamespace(answer="Xem [khong-ton-tai §9].", abstained=False)
+    passed, scores = uc_02.evaluate(c, bad_cite, hits)
+    assert passed and scores["citation_existence"] is False
+
+
+def test_unknown_cost_is_none_not_zero():
+    class NoPrice:
+        def generate(self, messages, temperature=0.0, **kwargs):
+            return SimpleNamespace(content="", usage=SimpleNamespace(tokens_in=1, tokens_out=1, cost_usd=None))
+
+    meter = uc_02.UsageMeter(NoPrice())
+    meter.generate([])
+    assert meter.cost_usd is None and meter.tokens_in == 1

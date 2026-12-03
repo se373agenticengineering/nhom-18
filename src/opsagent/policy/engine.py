@@ -86,6 +86,9 @@ class PolicyError(ValueError):
 def _names(raw: Any, allowed: frozenset[str], where: str) -> frozenset[str] | None:
     if raw is None:
         return None
+    # Chỉ nhận list: mapping (`roles: {director: false}`) hay chuỗi sẽ bị lấy nhầm khoá / ký tự làm giá trị.
+    if not isinstance(raw, list) or not all(isinstance(v, str) for v in raw):
+        raise PolicyError(f"{where}: phải là danh sách tên, nhận {type(raw).__name__}")
     values = frozenset(raw)
     unknown = values - allowed
     if unknown:

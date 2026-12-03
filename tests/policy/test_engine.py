@@ -115,6 +115,17 @@ def _write(tmp_path, text):
         "rules:\n  - {id: a, resource: x, actions: [read], allow: [{departments: [kho]}]}\n",
         "rules:\n  - {id: a, resource: x, actions: [read]}\n  - {id: a, resource: y, actions: [read]}\n",
         "tools:\n  t: {resource: x, action: read, agents: [ke_toan]}\n",
+        # mục allow sai dạng làm mất điều kiện giới hạn: phải chặn lúc khởi tạo
+        "rules:\n  - {id: a, resource: x, actions: [read], allow: [{role: [director]}]}\n",
+        "rules:\n  - {id: a, resource: x, actions: [read], allow: [{roles: [director], dept: [hr]}]}\n",
+        "rules:\n  - {id: a, resource: x, actions: [read], allow: [{}]}\n",
+        "rules:\n  - {id: a, resource: x, actions: [read], allow: [{roles: []}]}\n",
+        "rules:\n  - {id: a, resource: x, actions: [read], allow: [{departments: []}]}\n",
+        "rules:\n  - {id: a, resource: x, actions: [read], allow: [director]}\n",
+        # roles / departments / agents phải là list tên, không phải mapping hay chuỗi
+        "rules:\n  - {id: a, resource: x, actions: [read], allow: [{roles: {director: false}}]}\n",
+        "rules:\n  - {id: a, resource: x, actions: [read], allow: [{roles: director}]}\n",
+        "tools:\n  t: {resource: x, action: read, agents: {hr: true}}\n",
     ],
 )
 def test_yaml_sai_thi_khong_khoi_dong(tmp_path, text):

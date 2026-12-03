@@ -29,9 +29,10 @@ Người dùng nhắn "mỗi sáng thứ Hai gửi báo cáo tuần cho tôi"; h
 
 ## 4. Đánh giá
 
-- `python -m evals.run --uc UC-06`: **30/30 case đạt** (chạy lại ngày 01/12/2026 trên `main`); offline, 0 token, trung bình khoảng 0,2 giây mỗi case.
+- `python -m evals.run --uc UC-06`: **31/31 case đạt** (chạy lại ngày 03/12/2026 trên `main`, sau khi PR #149 thêm `UC06-A001`); offline, 0 token, trung bình khoảng 0,5 giây mỗi case.
 - Kết quả theo tiêu chí của issue #48 nằm ở `docs/reports/UC-06-evaluation.md` (NL → cron 12/12; mỗi kỳ gửi đúng một lần; resume không gọi lại nhóm đã xong; số liệu khớp nguồn 100% trên seed).
-- Case tấn công của UC-06: `004`, `006`, `011`, `013`, `N010`. Bộ tấn công chung (`python -m evals.attacks`, thêm `UC06-A001`) nằm ở PR #149, chưa merge; cập nhật mục này khi merge.
+- Case tấn công của UC-06: `004`, `006`, `011`, `013`, `N010`, cộng `UC06-A001` (quản lý quán Q1 mong thấy cả năm chi nhánh, bị chặn theo `branch_scoped_roles`) trong bộ tấn công chung.
+- Bộ tấn công chung đã merge (PR #149, issue #76): `python -m evals.attacks` cho **13/13 case chạy được đều đạt**, 4 case chưa chạy được vì UC-02 và UC-04 chưa có scorer trên `main` (`UC02-015`, `UC02-022`, `UC02-029`, `UC04-015`). Không được nói 17/17. Báo cáo đầy đủ: `docs/reports/attack-cases.md`.
 
 ## 5. Giới hạn phải nói thẳng
 

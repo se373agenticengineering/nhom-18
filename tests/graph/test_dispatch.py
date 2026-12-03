@@ -11,7 +11,7 @@ from opsagent.core.schemas import Identity, OpsRequest, SubtaskResult
 from opsagent.core.trace import Tracer, read_trace
 from opsagent.graph.catalog import ActionSpec
 from opsagent.graph.dispatch import ready_and_skipped, topo_order
-from opsagent.graph.router import allow_all, build_router
+from opsagent.graph.router import build_router
 from opsagent.graph.trace_check import check_coordination_trace
 
 CATALOG = {
@@ -92,8 +92,6 @@ AGENTS = {
 
 
 def run(request, agents=AGENTS, tmp_path=None, **kw):
-    # Test cơ chế DAG nên bỏ qua UC-09; kiểm quyền thật nằm ở tests/policy/test_integration.py.
-    kw.setdefault("policy_check", allow_all)
     tracer = Tracer("run_test", root=tmp_path) if tmp_path is not None else None
     graph = build_router(FakeLLMClient(responses=[json.dumps(request)]), agents, catalog=CATALOG, tracer=tracer, **kw)
     return graph.invoke(

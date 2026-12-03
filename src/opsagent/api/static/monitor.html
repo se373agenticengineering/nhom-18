@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Theo dõi run · Gỗ Mộc Ops Agent</title>
+<style>
+  :root { --bg:#faf8f5; --fg:#2b2620; --muted:#7a6f63; --line:#e3ddd4; --card:#fff; --accent:#8a5a2b; --ok:#2f7d4f; --bad:#b03a2e; --warn:#a06a00; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.5 system-ui, sans-serif; }
+  main { max-width:960px; margin:0 auto; padding:24px 16px; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  h2 { font-size:16px; margin:20px 0 8px; }
+  p.sub { color:var(--muted); margin:0 0 16px; }
+  form { display:flex; gap:8px; }
+  input, button { font:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:6px; background:var(--card); color:var(--fg); }
+  input { flex:1; }
+  button { background:var(--accent); color:#fff; border:0; cursor:pointer; }
+  .box { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px; margin:8px 0; }
+  .state { color:var(--muted); }
+  .state.bad { color:var(--bad); }
+  .tag { display:inline-block; font-size:12px; padding:1px 8px; border-radius:99px; background:var(--line); }
+  .tag.ok { background:#dff0e5; color:var(--ok); }
+  .tag.bad { background:#f6dedb; color:var(--bad); }
+  .tag.run { background:#fbefd5; color:var(--warn); }
+  .bar { height:8px; background:var(--line); border-radius:99px; overflow:hidden; margin-top:8px; }
+  .bar > div { height:100%; width:0; background:var(--accent); transition:width .3s; }
+  table { width:100%; border-collapse:collapse; font-size:13.5px; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--muted); font-weight:500; }
+  tr.err td { color:var(--bad); }
+  pre { margin:6px 0 0; white-space:pre-wrap; word-break:break-word; font-size:12.5px; color:var(--muted); }
+  .answer { white-space:pre-wrap; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Theo dõi run</h1>
+  <p class="sub">Nhập mã run để xem tiến độ trực tiếp: các bước, việc con giao cho từng agent và kết quả cuối.</p>
+  <form id="f">
+    <input id="rid" required placeholder="run_id, ví dụ run_20261203_ab12cd" aria-label="run_id">
+    <button>Theo dõi</button>
+  </form>
+  <div id="state" class="state box">Chưa chọn run.</div>
+  <div id="summary" class="box" hidden>
+    <div><b id="sum-msg"></b> <span id="sum-status" class="tag"></span></div>
+    <div class="state" id="sum-meta"></div>
+    <div class="bar"><div id="bar"></div></div>
+  </div>
+  <section id="subtasks-wrap" hidden>
+    <h2>Việc con</h2>
+    <table><thead><tr><th>Mã</th><th>Agent</th><th>Nội dung</th><th>Trạng thái</th></tr></thead><tbody id="subtasks"></tbody></table>
+  </section>
+  <section>
+    <h2>Các bước</h2>
+    <table><thead><tr><th>#</th><th>Bước</th><th>Agent</th><th>Thời gian</th><th>Token</th></tr></thead><tbody id="steps"></tbody></table>
+    <p id="steps-empty" class="state">Chưa có bước nào.</p>
+  </section>
+  <section id="result-wrap" hidden>
+    <h2>Kết quả</h2>
+    <div class="box"><div id="result" class="answer"></div><pre id="result-detail"></pre></div>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+let es = null;
+let subtasks = {};
+
+function setState(text, bad) {
+  $("state").hidden = !text;
+  $("state").textContent = text || "";
+  $("state").className = "state box" + (bad ? " bad" : "");
+}
+
+function clear(el) { while (el.firstChild) el.removeChild(el.firstChild); }
+
+function cell(row, text) {
+  const td = document.createElement("td");
+  td.textContent = text == null ? "" : String(text);
+  row.appendChild(td);
+  return td;
+}
+
+function setStatus(status) {
+  const cls = { finished: "ok", failed: "bad", running: "run" }[status] || "";
+  $("sum-status").className = "tag " + cls;
+  $("sum-status").textContent = status;
+}
+
+// Tiến độ = số việc con đã có kết quả / tổng việc con; run không chia việc con thì chỉ đầy khi kết thúc.
+function updateProgress(finished) {
+  const all = Object.values(subtasks);
+  let pct = finished ? 100 : 0;
+  if (!finished && all.length) pct = Math.round(100 * all.filter((t) => t.status).length / all.length);
+  $("bar").style.width = pct + "%";
+}
+
+function renderSubtasks() {
+  const body = $("subtasks");
+  clear(body);
+  const all = Object.values(subtasks);
+  $("subtasks-wrap").hidden = !all.length;
+  for (const t of all) {
+    const tr = document.createElement("tr");
+    cell(tr, t.id);
+    cell(tr, t.department);
+    cell(tr, t.description || t.message || "");
+    cell(tr, t.status || "đang chờ");
+    body.appendChild(tr);
+  }
+}
+
+function addStep(d) {
+  $("steps-empty").hidden = true;
+  const tr = document.createElement("tr");
+  if (d.error || d.status === "error") tr.className = "err";
+  cell(tr, $("steps").children.length + 1);
+  const name = cell(tr, d.name || d.kind || "bước");
+  if (d.error) {
+    const pre = document.createElement("pre");
+    pre.textContent = typeof d.error === "string" ? d.error : JSON.stringify(d.error);
+    name.appendChild(pre);
+  }
+  cell(tr, d.agent || "");
+  cell(tr, d.duration_ms != null ? d.duration_ms + " ms" : "");
+  cell(tr, (d.tokens_in || 0) + (d.tokens_out || 0) || "");
+  $("steps").appendChild(tr);
+
+  const input = d.input || {};
+  if (d.name === "dispatch" && Array.isArray(input.subtasks)) {
+    for (const t of input.subtasks) subtasks[t.id] = { ...(subtasks[t.id] || {}), ...t };
+    for (const [id, status] of Object.entries(d.output || {})) {
+      if (subtasks[id]) subtasks[id].status = status;
+    }
+  } else if (typeof d.name === "string" && d.name.startsWith("agent:") && input.subtask) {
+    const t = input.subtask;
+    subtasks[t.id] = { ...(subtasks[t.id] || {}), ...t, status: (d.output && d.output.status) || "xong" };
+  }
+  renderSubtasks();
+  updateProgress(false);
+}
+
+function showResult(result, error) {
+  $("result-wrap").hidden = false;
+  let text = "";
+  if (error) text = "Lỗi: " + (error.message || error.code || "không rõ");
+  else if (result && typeof result === "object") {
+    text = result.answer || (result.handoff && result.handoff.question) || result.final_answer || result.message || "";
+  }
+  $("result").textContent = text || "Run kết thúc nhưng không có câu trả lời.";
+  $("result-detail").textContent = JSON.stringify(error ? { error, result } : result, null, 2);
+}
+
+function finish(status, result, error) {
+  setStatus(status);
+  updateProgress(true);
+  showResult(result, error);
+  setState("");
+  if (es) { es.close(); es = null; }
+}
+
+async function watch(runId) {
+  if (es) { es.close(); es = null; }
+  subtasks = {};
+  clear($("steps"));
+  $("steps-empty").hidden = false;
+  $("result-wrap").hidden = true;
+  $("subtasks-wrap").hidden = true;
+  $("summary").hidden = true;
+  setState("Đang tải run…");
+
+  let res;
+  try {
+    res = await fetch("/runs/" + encodeURIComponent(runId));
+  } catch (err) {
+    setState("Không kết nối được máy chủ.", true);
+    return;
+  }
+  if (res.status === 404) { setState("Không tìm thấy run này hoặc bạn không có quyền xem.", true); return; }
+  if (!res.ok) { setState("Lỗi " + res.status + " khi tải run.", true); return; }
+  const run = await res.json();
+  $("summary").hidden = false;
+  $("sum-msg").textContent = run.message;
+  $("sum-meta").textContent = run.run_id + " · " + run.identity.user_id + " · tạo lúc " + run.created_at;
+  setStatus(run.status);
+  setState(run.status === "running" ? "Đang chờ bước đầu tiên…" : "");
+
+  // Luồng SSE phát lại toàn bộ sự kiện từ đầu nên run đã xong vẫn dựng lại được các bước.
+  es = new EventSource("/runs/" + encodeURIComponent(runId) + "/events");
+  es.addEventListener("step", (m) => { setState(""); addStep(JSON.parse(m.data).data); });
+  es.addEventListener("run_finished", (m) => finish("finished", JSON.parse(m.data).data, null));
+  es.addEventListener("run_failed", (m) => {
+    const d = JSON.parse(m.data).data;
+    finish("failed", d.result, d.error);
+  });
+  es.onerror = () => {
+    if (!es) return;
+    if (es.readyState === EventSource.CLOSED) {
+      setState("Mất kết nối luồng sự kiện. Tải lại trang để thử lại.", true);
+      es = null;
+    } else {
+      setState("Mất kết nối, đang thử nối lại…", true);
+    }
+  };
+  history.replaceState(null, "", "?run=" + encodeURIComponent(runId));
+}
+
+$("f").addEventListener("submit", (e) => { e.preventDefault(); watch($("rid").value.trim()); });
+const initial = new URLSearchParams(location.search).get("run");
+if (initial) { $("rid").value = initial; watch(initial); }
+</script>
+</body>
+</html>

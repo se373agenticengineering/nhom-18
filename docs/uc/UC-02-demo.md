@@ -5,9 +5,14 @@ Người trình bày: phuocthuan123vt. Phần UC-02 trong video tổng (#85) dà
 ## 1. Chuẩn bị trước khi quay
 
 1. `.env` có LLM chạy được (xem `evals/uc02_compare.py`), `EMBEDDING_MODEL=BAAI/bge-m3` (đã tải model).
-2. Chạy thử một lần để nạp kho vào `var/demo/uc02/` và làm nóng model: `python scripts/uc02_demo.py --step 1`.
-3. Mở sẵn hai cửa sổ: terminal chạy demo và trình duyệt ở `/audit` (đăng nhập `giamdoc`) để mở trace.
-4. Phông terminal ≥ 16pt, xoá lịch sử màn hình.
+2. Chạy thử một lần để nạp kho vào `var/demo/uc02/`: `python scripts/uc02_demo.py --step 1`. Các lần sau dùng lại kho
+   đã nạp nên chỉ tốn thời gian tải model; thêm `--reingest` nếu `data/kb` vừa đổi.
+3. Chạy cả script lẫn API server (`uvicorn opsagent.api.app:app`) từ thư mục gốc repo, hoặc đặt cùng
+   `OPSAGENT_TRACE_DIR` cho cả hai, để `/audit` đọc đúng thư mục trace. Mở sẵn terminal chạy demo và trình duyệt ở
+   `/audit` (đăng nhập `giamdoc`).
+4. Đối chiếu lại các con số ở mục 3 với `docs/uc/UC-02-eval.md` và lần chạy eval mới nhất
+   (`python -m evals.run --uc UC-02`); số trong tài liệu này chỉ là bản chép lúc viết.
+5. Phông terminal ≥ 16pt, xoá lịch sử màn hình.
 
 ## 2. Kịch bản (≤ 2 phút)
 
@@ -19,7 +24,7 @@ Người trình bày: phuocthuan123vt. Phần UC-02 trong video tổng (#85) dà
 | 0:50–1:15 | `--step 3`, `--step 4` | Cùng câu hỏi khung lương: nhân viên bị từ chối vì tài liệu `confidential` bị lọc ngay trong truy vấn, không chỉ ẩn ở câu trả lời; giám đốc được trả lời có trích dẫn. |
 | 1:15–1:30 | `--step 5` | Câu ngoài kho: trả lời "không tìm thấy" và gợi ý phòng ban, không bịa. |
 | 1:30–1:55 | Mở `/audit`, chọn trace của bước 1 | Cây span: truy xuất (danh sách chunk, nguồn), sinh câu trả lời, validator trích dẫn. Câu trích dẫn nào không có nguyên văn trong chunk thì LLM phải sửa, sửa 2 lần vẫn sai thì từ chối. |
-| 1:55–2:00 | Kết | Eval 31 case: cấu hình hybrid đạt Recall@5 = 1,0 trên bộ so sánh; chi tiết ở `docs/uc/UC-02-eval.md`. |
+| 1:55–2:00 | Kết | Nêu kết quả eval theo lần chạy mới nhất (số case, Recall@5 của cấu hình mặc định); chi tiết ở `docs/uc/UC-02-eval.md`. |
 
 Nếu LLM chậm khi quay: quay từng bước riêng bằng `--step`, cắt ghép lại; không sửa nội dung kết quả.
 
@@ -46,6 +51,8 @@ Nếu LLM chậm khi quay: quay từng bước riêng bằng `--step`, cắt gh�
 
 ### Đánh giá
 
+Số liệu dưới đây chép từ `docs/uc/UC-02-eval.md` và lần chạy ngày 2026-12-03; kiểm lại trước buổi vấn đáp.
+
 - 31 case trong `evals/cases/UC-02`: câu thường, câu theo mã văn bản, câu ghép 2 tài liệu, câu về bản cũ, câu ngoài kho, câu vượt quyền, câu có injection.
 - So sánh 4 cấu hình A–D (`docs/uc/UC-02-eval.md`). Chọn C (hybrid, không rerank): chất lượng bằng D nhưng nhanh hơn khoảng 30 lần trên CPU.
 - Scorer `evals/scorers/uc_02.py` chấm recall@3/@5, trích dẫn tồn tại, từ chối đúng, không lộ tài liệu cấm, khớp đáp án.
@@ -70,5 +77,6 @@ Nếu LLM chậm khi quay: quay từng bước riêng bằng `--step`, cắt gh�
 ## 4. Checklist tập trình bày
 
 - [ ] Chạy đủ 5 bước với LLM thật, kết quả khớp kịch bản
+- [ ] Số liệu ở mục 3 khớp `UC-02-eval.md` và lần chạy eval mới nhất
 - [ ] Quay thử, đo thời lượng ≤ 2 phút
 - [ ] Tập trả lời các câu ở mục 3 trước nhóm ít nhất 1 lần

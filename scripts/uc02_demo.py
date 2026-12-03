@@ -1,13 +1,15 @@
 """Kịch bản demo UC-02 cho video (≤ 2 phút), chạy trên terminal.
 
-Chạy: python scripts/uc02_demo.py [--embedder hash] [--step 1..4]
-Cần LLM cấu hình trong .env (xem evals/uc02_compare.py). Mỗi câu hỏi ghi trace vào traces/ để mở bằng
-`python scripts/trace_view.py <run_id>` hoặc màn hình /audit.
+Chạy: python scripts/uc02_demo.py [--embedder hash] [--step 1..5] [--reingest]
+Cần LLM cấu hình trong .env (xem evals/uc02_compare.py). Kho được nạp ở lần chạy đầu và dùng lại ở các lần sau;
+thêm `--reingest` khi data/kb vừa đổi. Trace ghi vào `<repo>/traces` (hoặc `OPSAGENT_TRACE_DIR` nếu đặt), cùng chỗ
+API server đọc khi server chạy từ thư mục gốc repo, nên mở được ở màn hình /audit.
 """
 
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -31,6 +33,8 @@ def person(user_id: str, department: str, role: str) -> Identity:
     )
 
 
+TRACE_ROOT = Path(os.environ.get("OPSAGENT_TRACE_DIR") or ROOT / "traces")
+
 STAFF = person("emp_012", "ops", "staff")
 DIRECTOR = person("emp_001", "ops", "director")
 
@@ -44,7 +48,7 @@ STEPS = [
 
 
 def show(title: str, identity: Identity, question: str, retriever: HybridRetriever, llm) -> None:
-    tracer = Tracer(user_id=identity.user_id, role=identity.role, department=identity.department)
+    tracer = Tracer(root=TRACE_ROOT, user_id=identity.user_id, role=identity.role, department=identity.department)
     answer, hits = answer_question(identity, question, retriever, llm, tracer=tracer)
     print(f"\n=== {title}")
     print(f"[{identity.user_id} · {identity.role}] {question}")
@@ -65,11 +69,13 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--embedder", default=None)
     parser.add_argument("--step", type=int, choices=range(1, len(STEPS) + 1))
+    parser.add_argument("--reingest", action="store_true", help="nạp lại data/kb vào store")
     args = parser.parse_args()
 
     embedder = get_embedder(args.embedder)
     store = KbStore(ROOT / "var" / "demo" / "uc02" / embedder.name.replace("/", "_"), embedder)
-    ingest(ROOT / "data" / "kb", store)
+    if args.reingest or store.count() == 0:
+        ingest(ROOT / "data" / "kb", store)
     retriever, llm = HybridRetriever(store, NoRerank()), load_llm()
     for i, (title, identity, question) in enumerate(STEPS, start=1):
         if args.step in (None, i):

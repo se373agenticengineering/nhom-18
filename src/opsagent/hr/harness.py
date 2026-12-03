@@ -15,6 +15,7 @@ from opsagent.core.loop import AgentLoop, LoopConfig
 from opsagent.core.schemas import LLMResponse, ToolCall, Usage
 from opsagent.core.stop import Budget, StopReason
 from opsagent.core.tools import ToolRegistry
+from opsagent.policy.hooks import registry_policy_hook
 
 from .schemas import Identity
 
@@ -35,7 +36,9 @@ def config(system_prompt=""):
 
 
 def registry_for(tools, run_id):
-    registry = ToolRegistry(agents_dir=ROOT / "agents")
+    # Tầng 2 UC-09: kiểm quyền người dùng gốc trước handler. Không ghi audit ở hook vì
+    # HRTools (thành công) và record_registry_failure (bị chặn) đã ghi đúng 1 dòng.
+    registry = ToolRegistry(agents_dir=ROOT / "agents", policy_hook=registry_policy_hook(run_id, write_audit=False))
 
     def invoke(name, identity, **kwargs):
         return tools.call(name, identity, run_id=run_id, **kwargs)

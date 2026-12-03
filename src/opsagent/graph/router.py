@@ -28,6 +28,7 @@ from opsagent.graph.catalog import Catalog, load_catalog
 from opsagent.graph.classify import classify
 from opsagent.graph.dispatch import AgentHandler, PolicyCheck, build_dispatch_nodes
 from opsagent.graph.validate import validate_request
+from opsagent.policy.hooks import DispatchPolicy
 
 MAX_CORRECTIONS = 2
 
@@ -60,6 +61,7 @@ class RouterState(OpsState, total=False):
 
 
 def allow_all(identity: Identity, department: str, action: str) -> tuple[bool, str]:
+    """Chỉ dùng trong test cần bỏ qua UC-09; đường chạy chính mặc định kiểm bằng `DispatchPolicy`."""
     return True, "no policy configured"
 
 
@@ -73,7 +75,7 @@ def build_router(
     agents: dict[str, AgentHandler],
     *,
     catalog: Catalog | None = None,
-    policy_check: PolicyCheck = allow_all,
+    policy_check: PolicyCheck | None = None,
     sop_handler: SopHandler | None = None,
     tracer: Tracer | None = None,
     checkpointer=None,
@@ -81,7 +83,8 @@ def build_router(
 ):
     """`dispatch_opts`: `subtask_timeout_s`, `run_timeout_s` (mặc định 60 giây và 3 phút)."""
     cat = catalog if catalog is not None else load_catalog()
-    nodes = build_dispatch_nodes(agents, policy_check, tracer, **dispatch_opts)
+    check = policy_check if policy_check is not None else DispatchPolicy()
+    nodes = build_dispatch_nodes(agents, check, tracer, **dispatch_opts)
 
     def classify_node(state: RouterState) -> dict:
         out = classify(llm, state["message"], state["identity"], cat, state.get("feedback") or [])

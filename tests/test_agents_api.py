@@ -35,8 +35,13 @@ def test_login_is_required(client):
     assert client.get("/api/agents").status_code == 401
 
 
-def test_team_matches_agents_folder(client):
+def test_staff_cannot_read_agent_config(client):
     login(client, "nhanvien-012")
+    assert client.get("/api/agents").status_code == 403
+
+
+def test_team_matches_agents_folder(client):
+    login(client)
     team = client.get("/api/agents").json()["agents"]
     folders = sorted(p.parent.name for p in (ROOT / "agents").glob("*/agent.yaml"))
     assert sorted(a["config_path"].split("/")[1] for a in team) == folders
@@ -64,4 +69,18 @@ def test_status_ready_incomplete_and_error(tmp_path):
     assert team["hr"]["status"] == "ready" and team["hr"]["approval_tools"] == ["hr_mcp.update_leave"]
     assert team["hr"]["actions"] == ["review_leave"] and team["hr"]["department_name"] == "Nhân sự"
     assert team["ops"]["status"] == "incomplete" and team["ops"]["description"] == ""
-    assert team["cs"]["status"] == "error"
+    assert team["cs"]["status"] == "error" and team["cs"]["tools"] == [] and team["cs"]["config_path"]
+    assert str(tmp_path) not in team["cs"]["error"]
+
+
+def test_bad_values_do_not_pass_as_ready(tmp_path):
+    (tmp_path / "hr").mkdir()
+    (tmp_path / "hr" / "agent.yaml").write_text(
+        "department: hr\ndescription: 'TODO - fill in'\ntools: hr_mcp.get_leave_balance\nprompt_file: ../README.md\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "README.md").write_text("x", encoding="utf-8")
+    agent = load_agent_team(tmp_path)[0]
+    assert agent["tools"] == ["hr_mcp.get_leave_balance"]
+    assert agent["description"] == ""
+    assert agent["prompt_exists"] is False and agent["status"] == "incomplete"

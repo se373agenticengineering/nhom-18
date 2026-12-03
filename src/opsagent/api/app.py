@@ -173,6 +173,10 @@ def create_app(
     def agent_team(current: Annotated[dict, Depends(session)]):
         from opsagent.api.agents_view import load_agent_team
 
+        # Allowlist tool và tool cần duyệt là thông tin cấu hình nội bộ: chỉ giám đốc và quản trị xem.
+        if current["identity"]["role"] not in {"director", "admin"}:
+            raise HTTPException(403, "Chỉ giám đốc hoặc quản trị được xem cấu hình đội agent.")
+
         return {"agents": load_agent_team(agents_dir or ROOT / "agents")}
 
     @application.get("/evals", response_class=HTMLResponse)

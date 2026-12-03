@@ -94,8 +94,8 @@ async function load() {
 function signedIn(data) { csrf = data.csrf_token; $('login-panel').hidden = true; $('workspace').hidden = false; $('account').textContent = `${data.name} · ${data.identity.user_id} · ${data.identity.role}`; return load(); }
 $('login-form').addEventListener('submit', event => { event.preventDefault(); run(event.submitter, async () => { await signedIn(await api('/api/login', {method:'POST', body:JSON.stringify({code:$('code').value})})); status('Đã đăng nhập phiên demo.'); }); });
 $('refresh').onclick = () => run($('refresh'), async () => { await load(); status('Đã tải lại.'); });
-$('logout').onclick = () => run($('logout'), async () => { await api('/api/logout', {method:'POST'}); csrf = ''; $('team').replaceChildren(); $('hub').replaceChildren(); $('workspace').hidden = true; $('login-panel').hidden = false; $('account').textContent = 'Chưa đăng nhập'; status('Đã đăng xuất.'); });
-api('/api/me').then(signedIn).catch(() => {});
+$('logout').onclick = () => run($('logout'), async () => { await api('/api/logout', {method:'POST'}); csrf = ''; $('team').replaceChildren(); $('hub').replaceChildren(); $('summary').textContent = ''; $('edges').hidden = true; $('empty').hidden = true; $('workspace').hidden = true; $('login-panel').hidden = false; $('account').textContent = 'Chưa đăng nhập'; status('Đã đăng xuất.'); });
+api('/api/me').then(data => signedIn(data).catch(error => status(error.message))).catch(() => {});
 </script>
 </body>
 </html>

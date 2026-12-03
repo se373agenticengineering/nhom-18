@@ -65,6 +65,15 @@
 const $ = (id) => document.getElementById(id);
 let es = null;
 let subtasks = {};
+let watchToken = 0;
+// Trạng thái việc con coi là đã có kết quả cuối; waiting_approval, skipped… vẫn tính là chưa xong.
+const DONE_STATUSES = new Set(["done", "succeeded", "failed"]);
+
+function statusText(value) {
+  if (value == null) return "";
+  if (typeof value === "string") return value;
+  return typeof value.status === "string" ? value.status : "";
+}
 
 function setState(text, bad) {
   $("state").hidden = !text;
@@ -91,7 +100,7 @@ function setStatus(status) {
 function updateProgress(finished) {
   const all = Object.values(subtasks);
   let pct = finished ? 100 : 0;
-  if (!finished && all.length) pct = Math.round(100 * all.filter((t) => t.status).length / all.length);
+  if (!finished && all.length) pct = Math.round(100 * all.filter((t) => DONE_STATUSES.has(t.status)).length / all.length);
   $("bar").style.width = pct + "%";
 }
 
@@ -130,11 +139,11 @@ function addStep(d) {
   if (d.name === "dispatch" && Array.isArray(input.subtasks)) {
     for (const t of input.subtasks) subtasks[t.id] = { ...(subtasks[t.id] || {}), ...t };
     for (const [id, status] of Object.entries(d.output || {})) {
-      if (subtasks[id]) subtasks[id].status = status;
+      if (subtasks[id]) subtasks[id].status = statusText(status);
     }
   } else if (typeof d.name === "string" && d.name.startsWith("agent:") && input.subtask) {
     const t = input.subtask;
-    subtasks[t.id] = { ...(subtasks[t.id] || {}), ...t, status: (d.output && d.output.status) || "xong" };
+    subtasks[t.id] = { ...(subtasks[t.id] || {}), ...t, status: statusText(d.output) };
   }
   renderSubtasks();
   updateProgress(false);
@@ -159,7 +168,21 @@ function finish(status, result, error) {
   if (es) { es.close(); es = null; }
 }
 
+// Đọc payload SSE; sự kiện sai dạng thì báo lỗi trên trang thay vì làm listener ném lỗi.
+function eventData(m) {
+  try {
+    const parsed = JSON.parse(m.data);
+    if (parsed && typeof parsed.data === "object" && parsed.data !== null) return parsed.data;
+  } catch (err) {
+    // rơi xuống báo lỗi bên dưới
+  }
+  setState("Nhận sự kiện không đúng định dạng từ máy chủ.", true);
+  return null;
+}
+
 async function watch(runId) {
+  // Mỗi lần gọi có token riêng; sau mỗi await, lần gọi đã cũ thì dừng để không mở luồng thứ hai.
+  const token = ++watchToken;
   if (es) { es.close(); es = null; }
   subtasks = {};
   clear($("steps"));
@@ -170,15 +193,18 @@ async function watch(runId) {
   setState("Đang tải run…");
 
   let res;
+  let run;
   try {
     res = await fetch("/runs/" + encodeURIComponent(runId));
+    if (token !== watchToken) return;
+    if (res.status === 404) { setState("Không tìm thấy run này hoặc bạn không có quyền xem.", true); return; }
+    if (!res.ok) { setState("Lỗi " + res.status + " khi tải run.", true); return; }
+    run = await res.json();
   } catch (err) {
-    setState("Không kết nối được máy chủ.", true);
+    if (token === watchToken) setState("Không kết nối được máy chủ hoặc phản hồi không hợp lệ.", true);
     return;
   }
-  if (res.status === 404) { setState("Không tìm thấy run này hoặc bạn không có quyền xem.", true); return; }
-  if (!res.ok) { setState("Lỗi " + res.status + " khi tải run.", true); return; }
-  const run = await res.json();
+  if (token !== watchToken) return;
   $("summary").hidden = false;
   $("sum-msg").textContent = run.message;
   $("sum-meta").textContent = run.run_id + " · " + run.identity.user_id + " · tạo lúc " + run.created_at;
@@ -187,11 +213,17 @@ async function watch(runId) {
 
   // Luồng SSE phát lại toàn bộ sự kiện từ đầu nên run đã xong vẫn dựng lại được các bước.
   es = new EventSource("/runs/" + encodeURIComponent(runId) + "/events");
-  es.addEventListener("step", (m) => { setState(""); addStep(JSON.parse(m.data).data); });
-  es.addEventListener("run_finished", (m) => finish("finished", JSON.parse(m.data).data, null));
+  es.addEventListener("step", (m) => {
+    const d = eventData(m);
+    if (d) { setState(""); addStep(d); }
+  });
+  es.addEventListener("run_finished", (m) => {
+    const d = eventData(m);
+    if (d) finish("finished", d, null);
+  });
   es.addEventListener("run_failed", (m) => {
-    const d = JSON.parse(m.data).data;
-    finish("failed", d.result, d.error);
+    const d = eventData(m);
+    if (d) finish("failed", d.result, d.error || { message: "không rõ" });
   });
   es.onerror = () => {
     if (!es) return;

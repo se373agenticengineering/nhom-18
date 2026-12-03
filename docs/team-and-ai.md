@@ -1,7 +1,11 @@
 # Bảng phân công, minh bạch sử dụng AI và trích dẫn
 
-Bảng dưới lấy theo assignee của các issue trên GitHub Project "Nhóm 18 — Business Ops Agent" (cập nhật 2026-12-03).
-Issue giao chung cho cả nhóm (#75–#79, #96) không ghi lại ở đây.
+Bảng dưới lấy theo assignee của các issue trên GitHub Project "Nhóm 18 — Business Ops Agent" (cập nhật 2026-12-04).
+Hai issue giao cho cả nhóm, mỗi người làm phần thuộc UC của mình: #78 (cải tiến theo kết quả eval lần 1) và
+#96 (chuẩn bị trình bày và vấn đáp).
+
+> **Bản nháp:** mục 4 còn chờ các thành viên điền dòng khai báo dùng AI, mục 1 còn thiếu họ tên của truongto1110.
+> Cần điền đủ trước khi nộp.
 
 ## 1. Thành viên
 
@@ -22,7 +26,10 @@ Issue giao chung cho cả nhóm (#75–#79, #96) không ghi lại ở đây.
 | UC-03 | HR: đơn nghỉ phép có phê duyệt, rà soát chấm công | truongto1110 | #34–#40, #90 |
 | UC-04 | Kế toán: đọc hoá đơn, đối chiếu 3 bên, bút toán đề xuất | huynhhoangtuvan-ops | #41–#47 |
 | UC-06 | Báo cáo định kỳ theo lịch, tổng hợp nhiều phòng ban | ngocxuyen0629 | #48–#55 |
-| UC-09 | Phân quyền theo phòng ban, chống giả mạo, audit log | CallMeeTiiu (gateway Telegram: truongto1110) | #56–#62 |
+| UC-09 | Phân quyền theo phòng ban, chống giả mạo, audit log | CallMeeTiiu (gateway Telegram: truongto1110) | #56–#62 (đang làm, xem ghi chú) |
+
+Ghi chú UC-09: policy engine RBAC (#128) đã merge rồi bị revert ở #165 ngày 2026-12-03 và đang mở lại ở #166;
+các issue #56–#58, #60–#62 vẫn mở. Gateway Telegram (#150) đã merge.
 
 ## 3. Harness và phần mềm dùng chung
 
@@ -54,10 +61,11 @@ Issue giao chung cho cả nhóm (#75–#79, #96) không ghi lại ở đây.
 
 ## 4. Minh bạch sử dụng AI
 
-Quy ước chung của nhóm (AGENTS.md): không dùng sản phẩm agent dựng sẵn (Hermes, OpenClaw, Manus, AutoGPT, CrewAI Studio…);
+Quy định trong AGENTS.md: không dùng sản phẩm agent dựng sẵn (Hermes, OpenClaw, Manus, AutoGPT, CrewAI Studio…);
 agent của đồ án tự viết trên LangGraph. Công cụ AI chỉ dùng để hỗ trợ viết code, tài liệu và review.
-Mọi thay đổi do AI hỗ trợ đều qua PR, CI (ruff, pytest, gitleaks) và cần 2 người duyệt trước khi merge.
-Chi tiết theo từng thành phần nằm ở dòng `AI:` trong `docs/design-notes.md`.
+Mọi thay đổi vào `main`, kể cả phần có AI hỗ trợ, đi qua PR và CI (ruff, pytest, gitleaks). Nhóm thống nhất mỗi PR
+cần 2 người duyệt trước khi merge; đây là quy ước của nhóm, GitHub chưa bật branch protection để bắt buộc.
+Một số thành phần có thêm dòng `AI:` trong `docs/design-notes.md`; bảng dưới là phần khai báo chính.
 
 Mỗi thành viên tự điền phần của mình theo mẫu: công cụ, phần việc, cách kiểm chứng.
 
@@ -67,7 +75,7 @@ Mỗi thành viên tự điền phần của mình theo mẫu: công cụ, phầ
 | CallMeeTiiu | _(bổ sung)_ | | |
 | ngocxuyen0629 | _(bổ sung)_ | | |
 | huynhhoangtuvan-ops | _(bổ sung)_ | | |
-| truongto1110 | _(bổ sung)_ | | |
+| truongto1110 | Antigravity (coding agent) | Dữ liệu công ty hư cấu (`data/company/`), luồng HR UC-03 (`src/opsagent/hr/`), gateway Telegram (`src/opsagent/gateway/telegram.py`), Telegram bot: adapter, nút duyệt, thông báo (`src/opsagent/bot/`, `src/opsagent/api/approvals.py`) | Tự đọc lại toàn bộ diff; kiểm tuân thủ `AGENTS.md` và `contracts.md`; chạy `pytest`, `python -m evals.run --uc UC-03`, `ruff`, `scripts/check_skills.py`; sửa theo review trên PR |
 
 Mô hình ngôn ngữ chạy bên trong sản phẩm (LLM của agent) cấu hình qua `LLM_PROVIDER` / `LLM_API_KEY` trong `.env`,
 không phải công cụ hỗ trợ phát triển; xem README.
@@ -75,8 +83,8 @@ không phải công cụ hỗ trợ phát triển; xem README.
 ## 5. Trích dẫn
 
 **Thư viện mã nguồn mở** (khai trong `pyproject.toml`): LangGraph và langgraph-checkpoint-sqlite, Pydantic, MCP Python SDK,
-Chroma, APScheduler, SQLAlchemy, FastAPI, Uvicorn, python-telegram-bot, pdfplumber, PyYAML, python-dotenv, OpenAI Python SDK;
-công cụ phát triển: pytest, ruff, httpx, gitleaks.
+Chroma, APScheduler, SQLAlchemy, FastAPI, Uvicorn, HTTPX, python-telegram-bot, pdfplumber, PyYAML, python-dotenv,
+OpenAI Python SDK; công cụ phát triển: pytest, ruff, gitleaks.
 
 **Mô hình**: embedding BAAI/bge-m3 (cấu hình mặc định của UC-02).
 

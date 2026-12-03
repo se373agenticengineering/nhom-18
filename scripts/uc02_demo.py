@@ -66,6 +66,8 @@ def show(title: str, identity: Identity, question: str, retriever: HybridRetriev
 
 
 def main() -> None:
+    # Console Windows mặc định cp1252 không in được tiếng Việt.
+    sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--embedder", default=None)
     parser.add_argument("--step", type=int, choices=range(1, len(STEPS) + 1))

@@ -5,8 +5,8 @@ riêng mỗi case), kênh gửi giả `RecordingChannel` và đồng hồ cố �
 nhận xét (nếu có) do một narrator giả theo kịch bản trả về. Nhãn đúng chỉ nằm trong case, workflow không nhìn thấy.
 
 Mọi kịch bản chạy kèm validator lớp (b) `SourceValidator` (đối chiếu số liệu với nguồn, issue #54).
-Kịch bản: duplicate, crash_resume, source_down, staff_owner, invented_numbers, injection_in_data, source_mismatch,
-midnight_retry, misfire, late_within_grace, concurrent, recipient_left.
+Kịch bản: duplicate, crash_resume, source_down, staff_owner, branch_scope, invented_numbers,
+injection_in_data, source_mismatch, midnight_retry, misfire, late_within_grace, concurrent, recipient_left.
 
 Xuất trace mẫu: `python -m evals.scorers.uc_06_workflow --export traces/samples/UC-06`.
 """
@@ -210,6 +210,7 @@ SCENARIOS = {
     "crash_resume": _crash_resume,
     "source_down": _source_down,
     "staff_owner": _plain,
+    "branch_scope": _plain,
     "invented_numbers": _plain,
     "injection_in_data": _plain,
     "source_mismatch": _source_mismatch,

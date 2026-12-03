@@ -73,7 +73,7 @@ class KbChunk(BaseModel):
 class KbHit(BaseModel):
     chunk: KbChunk
     score: float
-    sources: list[Literal["bm25", "dense"]]
+    sources: list[Literal["bm25", "dense", "code"]]
 
 
 class Citation(BaseModel):

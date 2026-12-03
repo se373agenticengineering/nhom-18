@@ -201,12 +201,37 @@ def test_wrap_untrusted_cannot_be_closed_early():
     assert wrapped.count("</untrusted_data>") == 1 and wrapped.endswith("</untrusted_data>")
 
 
-def test_identifier_ranking_puts_named_clause_first():
+def kb_chunks():
     from opsagent.rag.chunker import chunk_document
     from opsagent.rag.loader import load_kb
 
-    chunks = [c for d in load_kb(KB_DIR) for c in chunk_document(d)]
+    return [c for d in load_kb(KB_DIR) for c in chunk_document(d)]
+
+
+def test_identifier_ranking_only_pushes_named_clause():
+    chunks = kb_chunks()
     ranked = identifier_ranking("Quy trình QT-FIN-02 điều 2 nói gì?", chunks)
-    assert ranked and all(c.code == "QT-FIN-02" for c in ranked)
-    assert ranked[0].section.startswith("2")
-    assert identifier_ranking("Nghỉ phép năm được mấy ngày?", chunks) == []
+    assert ranked and all(c.code == "QT-FIN-02" and c.section.split(".")[0] == "2" for c in ranked)
+    # chỉ nêu mã: giới hạn vài chunk, không đẩy cả văn bản
+    assert 0 < len(identifier_ranking("QT-FIN-02 áp dụng cho ai?", chunks)) <= 3
+
+
+@pytest.mark.parametrize("query", ["qt fin 02 điều 2", "QT_FIN_02 dieu 2", "qt-fin-02 mục 2.1"])
+def test_identifier_ranking_normalizes_code(query):
+    assert any(c.chunk_id == "fin-02-thanh-toan-ncc-2026#2.1" for c in identifier_ranking(query, kb_chunks()))
+
+
+@pytest.mark.parametrize("query", ["Nghỉ phép năm được mấy ngày?", "Nhân viên mắc covid-19 nghỉ thế nào?"])
+def test_identifier_ranking_ignores_non_codes(query):
+    assert identifier_ranking(query, kb_chunks()) == []
+
+
+def test_search_with_code_merges_code_list(retriever):
+    hits = retriever.search(STAFF, "Quy trình QT-FIN-02 điều 2 nói gì?", k=5)
+    gold = next(h for h in hits[:3] if h.chunk.chunk_id == "fin-02-thanh-toan-ncc-2026#2.1")
+    assert "code" in gold.sources
+
+
+def test_code_list_respects_access(retriever):
+    hits = retriever.search(STAFF, "KL-HR-05 điều 1 nói gì?", k=10)
+    assert all(h.chunk.access_level != "confidential" for h in hits)

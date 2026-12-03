@@ -20,27 +20,42 @@ RERANK_TOP = 20
 
 HISTORY_RE = re.compile(r"\b(ban cu|truoc day|het hieu luc|lich su|quy dinh cu|nam ngoai)\b")
 YEAR_RE = re.compile(r"\b(20\d\d)\b")
-CODE_RE = re.compile(r"\b([A-Z]{2,4}(?:-[A-Z]{2,4})?-\d{2})\b")
 CLAUSE_RE = re.compile(r"\b(?:dieu|muc|khoan)\s+(\d+(?:\.\d+)*)")
+SEPARATOR_RE = re.compile(r"[\s_.]+")
+IDENT_TOP = 3  # câu chỉ nêu mã, không nêu điều: chỉ đẩy vài chunk BM25 cao nhất của văn bản đó
+
+
+def _normalize_code(text: str) -> str:
+    """ "qt fin 02", "QT_FIN_02", "qt-fin-02" đều thành "QT-FIN-02"."""
+    return SEPARATOR_RE.sub("-", text.upper())
+
+
+def _clause_hit(section: str, asked: str) -> bool:
+    """Section của chunk khớp điều được hỏi: bằng nhau, là mục con ("2" → "2.1", "2-1"), hoặc là mục cha
+    ("2.1" được hỏi, chunk chỉ cắt tới "2")."""
+    base = section.split("-")[0]
+    return base == asked or base.startswith(asked + ".") or asked.startswith(base + ".")
 
 
 def identifier_ranking(query: str, chunks: list[KbChunk]) -> list[KbChunk]:
-    """Chunk thuộc văn bản có mã được nêu trong câu hỏi (vd "QT-FIN-02 điều 2").
+    """Chunk của văn bản có mã được nêu trong câu hỏi (vd "QT-FIN-02 điều 2"), để gộp thêm vào RRF.
 
     BM25 tách "QT-FIN-02" thành các từ ngắn, còn embedding coi mã như chuỗi vô nghĩa, nên câu hỏi
-    tra theo mã hay bị chunk của văn bản khác vượt lên. Danh sách này được gộp thêm vào RRF:
-    chunk có điều/mục khớp số được nêu đứng trước, các chunk khác của cùng văn bản đứng sau.
+    tra theo mã hay bị chunk của văn bản khác vượt lên. Chỉ so với các mã có thật trong kho (`chunk.code`),
+    không dùng regex chung, nên "covid-19" không bị coi là mã.
+
+    Để không đẩy cả văn bản lên chiếm chỗ của tài liệu khác: câu có nêu điều/mục thì chỉ lấy chunk khớp điều đó;
+    câu chỉ nêu mã thì lấy tối đa `IDENT_TOP` chunk, giữ thứ tự của `chunks` (truyền vào theo thứ tự BM25).
     """
-    codes = set(CODE_RE.findall(query.upper()))
+    normalized = f"-{_normalize_code(strip_accents(query))}-"
+    codes = {c.code for c in chunks if c.code and f"-{_normalize_code(c.code)}-" in normalized}
     if not codes:
         return []
+    matched = [c for c in chunks if c.code in codes]
     clauses = CLAUSE_RE.findall(strip_accents(query))
-    matched = [c for c in chunks if c.code and c.code.upper() in codes]
-
-    def clause_hit(c: KbChunk) -> bool:
-        return any(c.section == n or c.section.startswith((n + ".", n + "-")) for n in clauses)
-
-    return sorted(matched, key=lambda c: not clause_hit(c))
+    if clauses:
+        return [c for c in matched if any(_clause_hit(c.section, n) for n in clauses)]
+    return matched[:IDENT_TOP]
 
 
 def asks_history(query: str, chunk: KbChunk) -> bool:
@@ -82,8 +97,9 @@ class HybridRetriever:
         if not chunks:
             return [], []
         scored = [(s, c) for s, c in zip(Bm25([c.embed_text() for c in chunks]).scores(query), chunks, strict=True)]
-        scored = sorted((x for x in scored if x[0] > 0), key=lambda x: x[0], reverse=True)
-        return [c for _, c in scored[: self.candidates]], identifier_ranking(query, chunks)[: self.candidates]
+        ranked = sorted(scored, key=lambda x: x[0], reverse=True)
+        bm25 = [c for s, c in ranked if s > 0]
+        return bm25[: self.candidates], identifier_ranking(query, [c for _, c in ranked])[: self.candidates]
 
     def search(self, identity: Requester, query: str, k: int = 5) -> list[KbHit]:
         where = access_where(identity)

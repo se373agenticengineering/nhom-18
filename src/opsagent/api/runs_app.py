@@ -28,6 +28,7 @@ from opsagent.core.schemas import Identity
 from opsagent.service import RunRecord, RunService, dev_identity
 
 _INDEX = Path(__file__).with_name("static") / "index.html"
+_MONITOR = Path(__file__).with_name("static") / "monitor.html"
 # Địa chỉ máy gọi (socket), không phải header Host do client tự gửi. "testclient" là địa chỉ của TestClient.
 _LOCAL_CLIENTS = {"127.0.0.1", "::1", "testclient"}
 RUN_VIEWER_ROLES = frozenset({"admin", "director"})  # xem được run của người khác (màn hình quản trị)
@@ -101,6 +102,10 @@ def create_app(
     @app.get("/", response_class=HTMLResponse)
     def index() -> str:
         return _INDEX.read_text(encoding="utf-8")
+
+    @app.get("/monitor", response_class=HTMLResponse)
+    def monitor() -> str:
+        return _MONITOR.read_text(encoding="utf-8")
 
     @app.post("/runs", status_code=202, response_model=RunCreated)
     def create_run(body: RunCreate, request: Request) -> RunCreated:

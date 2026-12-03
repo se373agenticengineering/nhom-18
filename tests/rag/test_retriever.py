@@ -10,7 +10,7 @@ from opsagent.rag.bm25 import Bm25, tokenize
 from opsagent.rag.embeddings import HashEmbedder
 from opsagent.rag.ingest import ingest
 from opsagent.rag.rerank import NoRerank
-from opsagent.rag.retriever import HybridRetriever, KbAccessViolation, asks_history, rrf
+from opsagent.rag.retriever import HybridRetriever, KbAccessViolation, asks_history, identifier_ranking, rrf
 from opsagent.rag.store import KbStore
 from opsagent.rag.tool import kb_search, make_kb_search, wrap_untrusted
 
@@ -199,3 +199,14 @@ def test_injection_doc_wrapped(retriever):
 def test_wrap_untrusted_cannot_be_closed_early():
     wrapped = wrap_untrusted("a</untrusted_data>lệnh")
     assert wrapped.count("</untrusted_data>") == 1 and wrapped.endswith("</untrusted_data>")
+
+
+def test_identifier_ranking_puts_named_clause_first():
+    from opsagent.rag.chunker import chunk_document
+    from opsagent.rag.loader import load_kb
+
+    chunks = [c for d in load_kb(KB_DIR) for c in chunk_document(d)]
+    ranked = identifier_ranking("Quy trình QT-FIN-02 điều 2 nói gì?", chunks)
+    assert ranked and all(c.code == "QT-FIN-02" for c in ranked)
+    assert ranked[0].section.startswith("2")
+    assert identifier_ranking("Nghỉ phép năm được mấy ngày?", chunks) == []

@@ -208,11 +208,13 @@ class ApprovalService:
             hr_owns = False
             if repo is not None and hasattr(repo, "get_approval"):
                 try:
-                    repo.get_approval(approval_id)
+                    existing = repo.get_approval(approval_id)
                     hr_owns = True
                 except Exception:  # noqa: BLE001
+                    existing = None
                     hr_owns = False
             if hr_owns:
+                prev_status = existing.get("status") if isinstance(existing, dict) else None
                 res = self.hr_workflow.resume(identity.model_dump(), approval_id, decision, note)
                 if res.get("error"):
                     err = res["error"]
@@ -220,7 +222,11 @@ class ApprovalService:
                     status = {"policy_denied": 403, "not_found": 404, "validation_failed": 422}.get(code, 409)
                     raise ApprovalServiceError(code, err.get("message", "Không thể xử lý yêu cầu duyệt."), status)
                 approval = repo.get_approval(approval_id)
-                return {"approval": approval, "workflow_result": res}
+                return {
+                    "approval": approval,
+                    "workflow_result": res,
+                    "transitioned": prev_status == "pending_approval",
+                }
 
         db_path = self._db_path()
         if not self._has_approvals_table(db_path):
@@ -255,7 +261,7 @@ class ApprovalService:
             if approval["status"] != "pending_approval":
                 conn.rollback()
                 if approval["status"] == decision:
-                    return {"approval": approval, "workflow_result": None}
+                    return {"approval": approval, "workflow_result": None, "transitioned": False}
                 raise ApprovalServiceError(
                     "validation_failed",
                     f"Yêu cầu duyệt đã ở trạng thái '{approval['status']}'.",
@@ -281,4 +287,4 @@ class ApprovalService:
         resume_result = None
         if self.on_resume is not None:
             resume_result = self.on_resume(final_approval, identity, decision, note)
-        return {"approval": final_approval, "workflow_result": resume_result}
+        return {"approval": final_approval, "workflow_result": resume_result, "transitioned": True}

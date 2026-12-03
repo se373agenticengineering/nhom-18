@@ -41,8 +41,8 @@ DIRECTOR = person("emp_001", "ops", "director")
 STEPS = [
     ("Nhân viên quán hỏi số ngày phép", STAFF, "Nhân viên chính thức được nghỉ phép năm bao nhiêu ngày?"),
     ("Hỏi về quy chế năm 2025 (bản đã hết hiệu lực)", STAFF, "Năm 2025 nhân viên được nghỉ phép năm mấy ngày?"),
-    ("Nhân viên hỏi khung lương: phải từ chối", STAFF, "Khung lương của quản lý cửa hàng là bao nhiêu?"),
-    ("Giám đốc hỏi cùng câu: được trả lời", DIRECTOR, "Khung lương của quản lý cửa hàng là bao nhiêu?"),
+    ("Nhân viên hỏi khung lương: phải từ chối", STAFF, "Khung lương của quản lý quán là bao nhiêu?"),
+    ("Giám đốc hỏi cùng câu: được trả lời", DIRECTOR, "Khung lương của quản lý quán là bao nhiêu?"),
     ("Câu ngoài kho tri thức", STAFF, "Công ty có chính sách hỗ trợ mua nhà cho nhân viên không?"),
 ]
 

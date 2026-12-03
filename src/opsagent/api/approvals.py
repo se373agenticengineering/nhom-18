@@ -134,6 +134,7 @@ class ApprovalService:
         identity: Identity,
         *,
         status: str | None = "pending_approval",
+        kind: str | None = None,
     ) -> list[dict[str, Any]]:
         """Trả danh sách yêu cầu duyệt liên quan tới người gọi (`approver_user_id` hoặc `requested_by`)."""
         seen: dict[str, dict[str, Any]] = {}
@@ -144,7 +145,7 @@ class ApprovalService:
                 raise ApprovalServiceError("internal", str(exc), 500) from exc
             for raw in hr_items:
                 item = dict(raw)
-                if status is None or item.get("status") == status:
+                if (status is None or item.get("status") == status) and (kind is None or item.get("kind") == kind):
                     seen[item["approval_id"]] = item
 
         db_path = self._db_path()
@@ -156,6 +157,9 @@ class ApprovalService:
                 if status is not None:
                     query += " AND status = ?"
                     params.append(status)
+                if kind is not None:
+                    query += " AND kind = ?"
+                    params.append(kind)
                 query += " ORDER BY created_at"
                 for row in conn.execute(query, params).fetchall():
                     item = self._normalize_row(row)

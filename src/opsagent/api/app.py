@@ -72,6 +72,7 @@ def create_app(
     schedule_factory=None,
     schedule_dir=None,
     eval_results_dir=None,
+    agents_dir=None,
 ):
     """Construct local demo, with injectable workflow and schedule service for isolated HTTP tests."""
     if not demo:
@@ -163,6 +164,16 @@ def create_app(
             "message": value.message,
             "job": value.job.model_dump(mode="json") if value.job else None,
         }
+
+    @application.get("/agents", response_class=HTMLResponse)
+    def agents_page():
+        return (ROOT / "web/agents.html").read_text(encoding="utf-8")
+
+    @application.get("/api/agents")
+    def agent_team(current: Annotated[dict, Depends(session)]):
+        from opsagent.api.agents_view import load_agent_team
+
+        return {"agents": load_agent_team(agents_dir or ROOT / "agents")}
 
     @application.get("/evals", response_class=HTMLResponse)
     def evals_page():

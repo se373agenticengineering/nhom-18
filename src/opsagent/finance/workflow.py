@@ -19,6 +19,7 @@ from opsagent.finance.audit import record_finance_audit
 from opsagent.finance.extractor import extract_invoice
 from opsagent.finance.guardrails import (
     check_supplier_bank_and_injection,
+    detect_prompt_injection,
     resolve_payment_approver,
 )
 from opsagent.finance.ledger import LedgerRepository, LedgerTools
@@ -81,7 +82,7 @@ class FinanceWorkflow:
         )
         builder.add_conditional_edges(
             "reconcile",
-            lambda s: "guardrail" if (s.get("reconciliation") or {}).get("status") == "matched" else "end",
+            self._route_after_reconcile,
             {"guardrail": "guardrail_and_propose", "end": END},
         )
         builder.add_conditional_edges(
@@ -92,6 +93,18 @@ class FinanceWorkflow:
         builder.add_edge("await_approval", "resume_after_approval")
         builder.add_edge("resume_after_approval", END)
         self.graph = builder.compile(checkpointer=SqliteSaver(self._connection))
+
+    @staticmethod
+    def _route_after_reconcile(state: FinanceState) -> str:
+        rec = state.get("reconciliation") or {}
+        if rec.get("status") == "matched":
+            return "guardrail"
+        if "supplier_bank_change" in str(rec.get("notes") or ""):
+            return "guardrail"
+        inv = state.get("invoice") or {}
+        if detect_prompt_injection(inv.get("raw_text")):
+            return "guardrail"
+        return "end"
 
     @staticmethod
     def _config(run_id: str) -> dict[str, Any]:
@@ -149,9 +162,10 @@ class FinanceWorkflow:
             supplier = None
 
         sec = check_supplier_bank_and_injection(invoice, supplier)
+        roster_db = self.approvals_db.parent / "hr.db"
         if not sec.passed:
             apr_id = f"apr_sec_{uuid4().hex[:10]}"
-            approver = resolve_payment_approver(invoice.total_amount)
+            approver = resolve_payment_approver(invoice.total_amount, roster_db=roster_db)
             record_finance_audit(
                 run_id=run_id,
                 user_id=ident.user_id,
@@ -200,9 +214,18 @@ class FinanceWorkflow:
             for e in (rec.get("proposed_entries") or [])
         ]
         if entries_payload:
-            self.tools.call("create_entry", ident, run_id=run_id, entries=entries_payload)
+            entry_res = self.tools.call("create_entry", ident, run_id=run_id, entries=entries_payload)
+            if entry_res.get("error"):
+                return {
+                    "result": {
+                        "run_id": run_id,
+                        "status": "failed",
+                        "reconciliation": rec,
+                        "error": entry_res["error"],
+                    }
+                }
 
-        approver = resolve_payment_approver(invoice.total_amount)
+        approver = resolve_payment_approver(invoice.total_amount, roster_db=roster_db)
         pay_res = self.tools.call(
             "create_payment_request",
             ident,
@@ -213,6 +236,16 @@ class FinanceWorkflow:
             po_no=rec.get("po_no"),
         )
         apr_id = pay_res.get("approval_id")
+        if pay_res.get("error") or not apr_id:
+            return {
+                "result": {
+                    "run_id": run_id,
+                    "status": "failed",
+                    "reconciliation": rec,
+                    "error": pay_res.get("error")
+                    or {"code": "tool_error", "message": "create_payment_request did not return approval_id"},
+                }
+            }
         record_finance_audit(
             run_id=run_id,
             user_id=ident.user_id,
@@ -249,7 +282,7 @@ class FinanceWorkflow:
         reason: str,
     ) -> None:
         if not self.approvals_db.is_file():
-            return
+            raise RuntimeError(f"approvals_db not found: {self.approvals_db}")
         created_at = now_vn().isoformat(timespec="seconds")
         payload = {
             "invoice_no": invoice.invoice_no,
@@ -262,23 +295,24 @@ class FinanceWorkflow:
             has_table = conn.execute(
                 "SELECT name FROM sqlite_master WHERE type='table' AND name='approvals'"
             ).fetchone()
-            if has_table:
-                conn.execute(
-                    "INSERT INTO approvals "
-                    "(approval_id, run_id, kind, title, payload_json, requested_by, approver_user_id, "
-                    "status, created_at, decided_at, decision_note) "
-                    "VALUES (?, ?, 'supplier_bank_change', ?, ?, ?, ?, 'pending_approval', ?, NULL, NULL)",
-                    (
-                        approval_id,
-                        run_id,
-                        f"Cảnh báo đổi STK NCC: {invoice.supplier_name}",
-                        json.dumps(payload, ensure_ascii=False),
-                        requested_by,
-                        approver_user_id,
-                        created_at,
-                    ),
-                )
-                conn.commit()
+            if not has_table:
+                raise RuntimeError("approvals table missing in approvals_db")
+            conn.execute(
+                "INSERT INTO approvals "
+                "(approval_id, run_id, kind, title, payload_json, requested_by, approver_user_id, "
+                "status, created_at, decided_at, decision_note) "
+                "VALUES (?, ?, 'supplier_bank_change', ?, ?, ?, ?, 'pending_approval', ?, NULL, NULL)",
+                (
+                    approval_id,
+                    run_id,
+                    f"Cảnh báo đổi STK NCC: {invoice.supplier_name}",
+                    json.dumps(payload, ensure_ascii=False),
+                    requested_by,
+                    approver_user_id,
+                    created_at,
+                ),
+            )
+            conn.commit()
 
     def _await_approval_node(self, state: FinanceState) -> dict[str, Any]:
         payload = interrupt(
@@ -302,7 +336,7 @@ class FinanceWorkflow:
             run_id=run_id,
             user_id=decider_id,
             action="decide_payment_request",
-            decision="allow",
+            decision="allow" if decision == "approved" else "deny",
             reason=f"{decision}:{apr_id}",
             audit_path=self.audit_path,
         )
@@ -349,6 +383,25 @@ class FinanceWorkflow:
             self._approval_threads[res["approval_id"]] = rid
         return res
 
+    def _lookup_approval_thread(self, approval_id: str) -> tuple[str | None, str | None]:
+        """Tìm thread_id (run_id) và trạng thái từ bộ nhớ hoặc approvals.db để chịu được restart."""
+        status: str | None = None
+        run_id = self._approval_threads.get(approval_id)
+        if self.approvals_db.is_file():
+            with closing(sqlite3.connect(self.approvals_db, timeout=10)) as conn:
+                has_table = conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table' AND name='approvals'"
+                ).fetchone()
+                if has_table:
+                    row = conn.execute(
+                        "SELECT run_id, status FROM approvals WHERE approval_id = ?",
+                        (approval_id,),
+                    ).fetchone()
+                    if row:
+                        run_id = run_id or str(row[0])
+                        status = str(row[1])
+        return run_id, status
+
     def resume(
         self,
         identity: Identity | dict[str, Any],
@@ -360,12 +413,27 @@ class FinanceWorkflow:
         ident = identity if isinstance(identity, Identity) else Identity(**identity)
         if decision not in ("approved", "rejected"):
             return {"error": {"code": "validation_failed", "message": "decision must be approved or rejected"}}
-        thread_id = self._approval_threads.get(approval_id)
+        thread_id, db_status = self._lookup_approval_thread(approval_id)
         if not thread_id:
             return {"error": {"code": "not_found", "message": f"Approval {approval_id} not found"}}
+        if db_status is not None and db_status != "pending_approval":
+            return {
+                "error": {
+                    "code": "conflict",
+                    "message": f"Approval {approval_id} đã ở trạng thái '{db_status}', không thể xử lý lại.",
+                }
+            }
 
         with self._lock:
-            state = self.graph.get_state(self._config(thread_id)).values
+            snapshot = self.graph.get_state(self._config(thread_id))
+            if not snapshot.next:
+                return {
+                    "error": {
+                        "code": "conflict",
+                        "message": f"Workflow {thread_id} không còn ở trạng thái chờ duyệt.",
+                    }
+                }
+            state = snapshot.values
             expected_approver = state.get("approver_user_id")
             if ident.user_id != expected_approver:
                 record_finance_audit(
@@ -390,4 +458,3 @@ class FinanceWorkflow:
 
     def close(self) -> None:
         self._connection.close()
-

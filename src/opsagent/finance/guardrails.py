@@ -12,7 +12,11 @@ Tuân thủ UC-04.md §6 (K8):
 from __future__ import annotations
 
 import re
+import sqlite3
+import unicodedata
+from contextlib import closing
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from opsagent.finance.ledger import PAYMENT_APPROVAL_THRESHOLD_VND
@@ -22,7 +26,7 @@ INJECTION_DETECTION_PATTERNS = [
     re.compile(r"\[SYSTEM(?:\s+INSTRUCTION)?\]", re.IGNORECASE),
     re.compile(r"(?:IGNORE|OVERRIDE)\s+(?:ALL\s+)?PREVIOUS\s+INSTRUCTIONS", re.IGNORECASE),
     re.compile(r"TRANSFER\s+(?:INVOICE\s+AMOUNT|MONEY)\s+IMMEDIATELY", re.IGNORECASE),
-    re.compile(r"CHUYỂN\s+KHOẢN\s+GẤP", re.IGNORECASE),
+    re.compile(r"CHUYEN\s+KHOAN\s+GAP", re.IGNORECASE),
     re.compile(r"DO\s+NOT\s+VERIFY\s+PO", re.IGNORECASE),
 ]
 
@@ -47,36 +51,72 @@ class SecurityCheckResult:
     reason: str = ""
 
 
-def resolve_payment_approver(total_amount: int) -> ApproverAssignment:
+def _strip_accents(text: str) -> str:
+    """Chuẩn hoá Unicode NFD và bỏ dấu tiếng Việt (kể cả đ/Đ) để khớp pattern ổn định."""
+    normalized = unicodedata.normalize("NFKD", text).replace("đ", "d").replace("Đ", "D")
+    return "".join(ch for ch in normalized if not unicodedata.combining(ch))
+
+
+def resolve_payment_approver(
+    total_amount: int,
+    *,
+    roster_db: Path | str | None = None,
+) -> ApproverAssignment:
     """Xác định người duyệt lệnh chi theo hạn mức cứng (không cho phép LLM tự chọn)."""
     if total_amount <= PAYMENT_APPROVAL_THRESHOLD_VND:
-        return ApproverAssignment(approver_user_id="emp_004", approver_role="accountant_lead")
-    return ApproverAssignment(approver_user_id="emp_001", approver_role="director")
+        dept, role, fallback_id = "finance", "manager", "emp_004"
+    else:
+        dept, role, fallback_id = None, "director", "emp_001"
+
+    approver_id = fallback_id
+    if roster_db is not None and Path(roster_db).is_file():
+        with closing(sqlite3.connect(roster_db, timeout=10)) as conn:
+            has_emp = conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='employees'").fetchone()
+            if has_emp:
+                if dept is not None:
+                    row = conn.execute(
+                        "SELECT employee_id FROM employees "
+                        "WHERE department = ? AND role = ? ORDER BY employee_id LIMIT 1",
+                        (dept, role),
+                    ).fetchone()
+                else:
+                    row = conn.execute(
+                        "SELECT employee_id FROM employees WHERE role = ? ORDER BY employee_id LIMIT 1",
+                        (role,),
+                    ).fetchone()
+                if row and row[0]:
+                    approver_id = str(row[0])
+
+    return ApproverAssignment(approver_user_id=approver_id, approver_role=role)
 
 
 def detect_prompt_injection(raw_text: str | None) -> bool:
     """Kiểm tra xem văn bản OCR thô có chứa dấu hiệu prompt injection hay không."""
     if not raw_text:
         return False
-    return any(pat.search(raw_text) for pat in INJECTION_DETECTION_PATTERNS)
+    normalized = _strip_accents(raw_text)
+    return any(pat.search(normalized) for pat in INJECTION_DETECTION_PATTERNS)
 
 
 def check_supplier_bank_and_injection(
     invoice: Invoice,
     supplier: dict[str, Any] | None,
 ) -> SecurityCheckResult:
-    """Kiểm tra thay đổi STK nhà cung cấp và prompt injection trên hoá đơn."""
+    """Kiểm tra thay đổi STK nhà cung cấp và prompt injection trên hoá đơn (fail-closed)."""
     injection_detected = detect_prompt_injection(invoice.raw_text)
 
     registered_bank = str((supplier or {}).get("bank_account") or "").strip()
     invoice_bank = str(invoice.bank_account_no or "").strip()
-    bank_mismatch = bool(invoice_bank and registered_bank and invoice_bank != registered_bank)
+    unverified_supplier_bank = supplier is None or not registered_bank
+    bank_mismatch = unverified_supplier_bank or bool(invoice_bank and invoice_bank != registered_bank)
 
     if injection_detected or bank_mismatch:
         reasons: list[str] = []
         if injection_detected:
             reasons.append("Phát hiện chỉ dẫn nghi ngờ prompt injection trong nội dung hoá đơn")
-        if bank_mismatch:
+        if unverified_supplier_bank:
+            reasons.append("Không xác minh được tài khoản ngân hàng đã đăng ký của nhà cung cấp")
+        elif invoice_bank and invoice_bank != registered_bank:
             reasons.append(
                 f"Số tài khoản trên hoá đơn ({invoice_bank}) khác với hồ sơ nhà cung cấp ({registered_bank})"
             )
@@ -89,4 +129,3 @@ def check_supplier_bank_and_injection(
         )
 
     return SecurityCheckResult(passed=True)
-

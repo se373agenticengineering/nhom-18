@@ -61,10 +61,10 @@ def wf_env(tmp_path: Path) -> dict[str, Any]:
 
 
 def test_hard_approval_threshold_routing() -> None:
-    """<= 20 triệu giao Kế toán trưởng (emp_004); > 20 triệu giao Giám đốc (emp_001)."""
+    """<= 20 triệu giao Kế toán trưởng (emp_004, manager); > 20 triệu giao Giám đốc (emp_001, director)."""
     a_small = resolve_payment_approver(20_000_000)
     assert a_small.approver_user_id == "emp_004"
-    assert a_small.approver_role == "accountant_lead"
+    assert a_small.approver_role == "manager"
 
     a_large = resolve_payment_approver(20_000_001)
     assert a_large.approver_user_id == "emp_001"
@@ -155,11 +155,61 @@ def test_workflow_hitl_approval_and_audit_chain(wf_env: dict[str, Any]) -> None:
     denied = wf.resume(director, apr_id, "approved", "Thử duyệt vượt cấp")
     assert denied["error"]["code"] == "policy_denied"
 
-    # Đúng Kế toán trưởng (emp_004) duyệt -> hoàn tất
-    final = wf.resume(lead, apr_id, "approved", "Đã đối chiếu chứng từ hợp lệ")
-    assert final["status"] == "done"
-    assert final["decision"] == "approved"
-    assert final["decided_by"] == "emp_004"
+    # Đúng Kế toán trưởng (emp_004) duyệt qua instance mới (giả lập restart) -> hoàn tất
+    wf_restarted = FinanceWorkflow(
+        wf.data_dir,
+        ledger_db=db_dir / "ledger.db",
+        approvals_db=db_dir / "approvals.db",
+        audit_path=audit_path,
+    )
+    try:
+        final = wf_restarted.resume(lead, apr_id, "approved", "Đã đối chiếu chứng từ hợp lệ")
+        assert final["status"] == "done"
+        assert final["decision"] == "approved"
+        assert final["decided_by"] == "emp_004"
+
+        # Resume trùng lặp -> trả lỗi conflict
+        dup_resume = wf_restarted.resume(lead, apr_id, "approved", "Duyệt lại")
+        assert dup_resume["error"]["code"] == "conflict"
+    finally:
+        wf_restarted.close()
+
+    with closing(sqlite3.connect(db_dir / "approvals.db")) as conn:
+        apr_status = conn.execute("SELECT status FROM approvals WHERE approval_id = ?", (apr_id,)).fetchone()[0]
+    assert apr_status == "approved"
+
+    with closing(sqlite3.connect(db_dir / "ledger.db")) as conn:
+        pr_status = conn.execute("SELECT status FROM payment_requests WHERE approval_id = ?", (apr_id,)).fetchone()[0]
+    assert pr_status == "pending_approval"
 
     vr = audit.verify(path=audit_path)
     assert vr.ok and vr.lines >= 3
+
+
+def test_guardrail_nfd_unicode_and_fail_closed_missing_bank() -> None:
+    """Chuẩn hoá Unicode NFD khi phát hiện injection và fail-closed khi thiếu STK NCC."""
+    import unicodedata
+
+    nfd_text = unicodedata.normalize("NFD", "CHUYỂN KHOẢN GẤP vào tài khoản mới")
+    inv = Invoice(
+        invoice_no="INV-NFD-01",
+        invoice_date="2026-10-28",
+        supplier_name="NCC Test",
+        supplier_tax_code="0000000001",
+        buyer_name="Cà phê Gỗ Mộc",
+        buyer_tax_code="0318999888",
+        items=[InvoiceItem(item_name="Sữa", unit="Hộp", quantity=Decimal("1"), unit_price=10000, amount=10000)],
+        subtotal=10000,
+        vat_rate=Decimal("0.08"),
+        vat_amount=800,
+        total_amount=10800,
+        raw_text=nfd_text,
+    )
+    sec_nfd = check_supplier_bank_and_injection(inv, {"bank_account": "123"})
+    assert sec_nfd.passed is False
+    assert sec_nfd.injection_detected is True
+
+    inv_clean = inv.model_copy(update={"raw_text": "Hoá đơn bình thường"})
+    sec_missing_bank = check_supplier_bank_and_injection(inv_clean, {"bank_account": ""})
+    assert sec_missing_bank.passed is False
+    assert sec_missing_bank.security_flag == "supplier_bank_change"

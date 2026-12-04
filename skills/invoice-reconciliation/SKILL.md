@@ -5,7 +5,7 @@ owner_department: finance
 description: Reconcile supplier invoices against purchase orders and warehouse receipts, detect duplicates and discrepancies, and propose draft entries.
 when_to_use: A trusted finance identity submits an invoice file or extracted invoice for three-way matching and payment proposal.
 when_not_to_use: HR leave or payroll queries, inventory stock checks, direct money transfer requests, or unrelated SOP questions.
-tools: [ocr_invoice, ledger_mcp.find_invoice, ledger_mcp.get_po, ledger_mcp.get_receipt, ledger_mcp.get_supplier, ledger_mcp.create_entry, ledger_mcp.create_payment_request]
+tools: [ocr_invoice, ledger-mcp.find_invoice, ledger-mcp.get_po, ledger-mcp.get_receipt, ledger-mcp.get_supplier, ledger-mcp.create_entry, ledger-mcp.create_payment_request]
 ---
 
 ## Inputs
@@ -16,7 +16,7 @@ JSON `ReconciliationResult` matching [output-format.md](references/output-format
 Draft entries (`status="draft"`) and payment requests (`status="pending_approval"`) only; always reply to the user in Vietnamese.
 ## Steps
 1. Verify caller scope and invoice file constraints; reject non-finance callers or invalid files immediately.
-2. Run `ocr_invoice` and `extract_invoice` with arithmetic validation (tolerance <= 1 VND, at most 2 self-correction attempts).
+2. Run `ocr_invoice` and parse the `<untrusted_data>` text with the harness `extract_invoice` validator (tolerance <= 1 VND, at most 2 LLM retries).
 3. Check for duplicate invoices via `ledger_mcp.find_invoice(supplier_tax_code, invoice_no)`; stop with `duplicate` if already recorded.
 4. Retrieve the purchase order via `ledger_mcp.get_po` and warehouse receipt via `ledger_mcp.get_receipt`; return `missing_po` or `mismatch` if absent.
 5. Apply [reconciliation-rules.md](references/reconciliation-rules.md) to compare unit prices against PO, quantities against receipt, and bank account against `ledger_mcp.get_supplier`.

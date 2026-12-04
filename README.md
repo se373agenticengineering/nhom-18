@@ -26,6 +26,18 @@ python scripts/seed.py
 python -m evals.run --all
 ```
 
+UC-02 (hỏi đáp quy định có trích dẫn) cần thêm nhóm `rag` để chạy embedding `BAAI/bge-m3` trên máy:
+
+```bash
+pip install -e ".[dev,rag]"
+python -m opsagent.rag.ingest            # nạp data/kb vào var/chroma; lần đầu tải model bge-m3
+python -m evals.run --uc UC-02
+python scripts/uc02_demo.py --step 1     # kịch bản demo, xem docs/uc/UC-02-demo.md
+```
+
+Không cài `rag` thì đặt `EMBEDDING_MODEL=hash` trong `.env` (eval UC-02 dùng `UC02_EVAL_EMBEDDER=hash`): chạy được nhưng chỉ để kiểm logic, không đo chất lượng truy xuất.
+Eval và demo UC-02 cần LLM cấu hình trong `.env` (`LLM_API_KEY`, hoặc `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODEL`).
+
 ## Chạy API run + SSE (#68)
 
 App riêng với demo UC-03 ở trên; sẽ gộp làm một ở bước tiếp theo của #68.

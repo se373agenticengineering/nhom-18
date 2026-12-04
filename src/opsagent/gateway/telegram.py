@@ -175,16 +175,24 @@ class TelegramGateway:
         return None
 
     def telegram_id_for_user(self, user_id: str) -> str | None:
-        """Tra cứu `chat_id` Telegram của nhân viên nội bộ đang hoạt động; chưa liên kết thì trả None."""
+        """Tra cứu `chat_id` Telegram của nhân viên nội bộ đang hoạt động và xác minh tra ngược khớp danh tính."""
         emp = self.get_employee(user_id)
         if emp is None or emp.get("status") != "active":
             return None
+        emp_id = emp["employee_id"]
+
+        def _matches_owner(tg_id: str) -> bool:
+            owner = self._find_by_telegram_id(tg_id)
+            return owner is not None and owner.get("employee_id") == emp_id and owner.get("status") == "active"
+
         direct_tg = emp.get("telegram_id")
         if direct_tg is not None and str(direct_tg).strip():
-            return str(direct_tg).strip()
+            candidate = str(direct_tg).strip()
+            if _matches_owner(candidate):
+                return candidate
         mappings = self._load_mappings()
-        for tg_id, emp_id in mappings.items():
-            if emp_id == emp["employee_id"]:
+        for tg_id, mapped_emp_id in mappings.items():
+            if mapped_emp_id == emp_id and _matches_owner(tg_id):
                 return tg_id
         return None
 

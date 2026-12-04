@@ -21,6 +21,7 @@ from opsagent.bot import __main__ as bot_main
 from opsagent.bot.app import build_telegram_app
 from opsagent.bot.client import ApiError, ApiNetworkError, InternalApiClient
 from opsagent.bot.handlers import NETWORK_BUSY_MSG, TelegramBotHandlers
+from opsagent.bot.notify import ChatMessenger, build_approval_keyboard
 from opsagent.core.schemas import Identity, Subtask
 from opsagent.gateway.telegram import TelegramGateway
 from opsagent.rag.access import can_read
@@ -186,10 +187,10 @@ def bot_stack(tmp_path: Path, kb_retriever: Any) -> dict[str, Any]:
         json.dumps(
             {
                 "mappings": {
-                    "1001": "emp_001",
-                    "1002": "emp_002",
-                    "1003": "emp_003",
-                    "1011": "emp_011",
+                    "1001": "emp_001",  # director, ops, hq
+                    "1002": "emp_002",  # manager, hr, hq
+                    "1003": "emp_003",  # staff, hr, hq
+                    "1011": "emp_011",  # q1 manager/staff
                 }
             }
         ),
@@ -198,6 +199,13 @@ def bot_stack(tmp_path: Path, kb_retriever: Any) -> dict[str, Any]:
     audit_path = tmp_path / "audit.jsonl"
     gw = TelegramGateway(db_path=db_dir / "hr.db", mapping_path=mapping_path, audit_path=audit_path)
     hr_wf = MockHRWorkflow()
+    sent_telegram: list[dict[str, Any]] = []
+
+    def fake_transport(chat_id: str, text: str, reply_markup: Any = None) -> dict[str, Any]:
+        sent_telegram.append({"chat_id": chat_id, "text": text, "reply_markup": reply_markup})
+        return {"message_id": len(sent_telegram)}
+
+    notifier = ChatMessenger(gw, transport=fake_transport, audit_path=audit_path)
     app = create_demo_backend_app(
         gateway=gw,
         db_dir=db_dir,
@@ -222,9 +230,10 @@ def bot_stack(tmp_path: Path, kb_retriever: Any) -> dict[str, Any]:
         gateway_secret="test-secret",
         transport=CountingTransport(),
     )
-    handlers = TelegramBotHandlers(gw, api)
+    handlers = TelegramBotHandlers(gw, api, notifier=notifier)
     return {
         "handlers": handlers,
+        "sent_telegram": sent_telegram,
         "api_calls": api_calls,
         "app": app,
         "hr_wf": hr_wf,
@@ -288,6 +297,7 @@ def test_uc02_sop_query_enforces_acl_by_gateway_identity(bot_stack: dict[str, An
     handlers: TelegramBotHandlers = bot_stack["handlers"]
 
     async def _run() -> None:
+        # Staff hỏi quy chế nghỉ phép (access_level=internal) -> được trả lời kèm trích dẫn
         staff_ok = FakeIncomingMessage("Quy định QC-HR-03 số ngày phép năm 2026?")
         await handlers.handle_message(
             FakeUpdate(effective_user=FakeUser(1003, "Chi"), effective_message=staff_ok),
@@ -295,6 +305,7 @@ def test_uc02_sop_query_enforces_acl_by_gateway_identity(bot_stack: dict[str, An
         )
         assert "hr-03-quy-che-nghi-phep-2026" in staff_ok.replies[0].text
 
+        # Staff hỏi tài liệu mật khung lương (access_level=confidential) -> KHÔNG rò rỉ
         staff_secret = FakeIncomingMessage("Quy định KL-HR-05 khung lương thưởng?")
         await handlers.handle_message(
             FakeUpdate(effective_user=FakeUser(1003, "Trần Minh Khoa – Giám đốc"), effective_message=staff_secret),
@@ -306,6 +317,7 @@ def test_uc02_sop_query_enforces_acl_by_gateway_identity(bot_stack: dict[str, An
         for doc_id in confidential_docs:
             assert doc_id not in staff_secret.replies[0].text
 
+        # Director thật (emp_001) hỏi cùng câu -> ĐƯỢC xem và có trích dẫn
         director_secret = FakeIncomingMessage("Quy định KL-HR-05 khung lương thưởng?")
         await handlers.handle_message(
             FakeUpdate(effective_user=FakeUser(1001, "An"), effective_message=director_secret),
@@ -316,8 +328,9 @@ def test_uc02_sop_query_enforces_acl_by_gateway_identity(bot_stack: dict[str, An
     asyncio.run(_run())
 
 
-def test_uc03_leave_request_and_status_command(bot_stack: dict[str, Any]) -> None:
+def test_uc03_leave_request_pushes_approval_to_manager_and_status_command(bot_stack: dict[str, Any]) -> None:
     handlers: TelegramBotHandlers = bot_stack["handlers"]
+    sent_telegram: list[dict[str, Any]] = bot_stack["sent_telegram"]
     api_calls: list[tuple[str, str]] = bot_stack["api_calls"]
 
     async def _run() -> None:
@@ -326,10 +339,26 @@ def test_uc03_leave_request_and_status_command(bot_stack: dict[str, Any]) -> Non
             FakeUpdate(effective_user=FakeUser(1003, "Chi"), effective_message=leave_msg),
             FakeContext(),
         )
+        # Người gửi là nhân viên (emp_003), không phải người duyệt (emp_002) -> bong bóng trả lời KHÔNG có nút duyệt
+        assert leave_msg.replies[0].reply_markup is None
         assert "apr_hr_demo_0001" in leave_msg.replies[0].text
 
-        run_id = next(p.split("/")[2] for _, p in api_calls if p.endswith("/events"))
+        # Thông báo kèm nút inline được đẩy sang Telegram của người duyệt chỉ định emp_002 (chat_id 1002)
+        assert len(sent_telegram) == 1
+        pushed = sent_telegram[0]
+        assert pushed["chat_id"] == "1002"
+        assert pushed["reply_markup"] is not None
+        expected_kb = build_approval_keyboard("apr_hr_demo_0001")
+        assert pushed["reply_markup"].to_dict() == expected_kb.to_dict()
 
+        run_paths = [p for m, p in api_calls if m == "GET" and p.startswith("/runs/") and not p.endswith("/events")]
+        run_id = (
+            run_paths[0].split("/")[2]
+            if run_paths
+            else next(p.split("/")[2] for _, p in api_calls if p.endswith("/events"))
+        )
+
+        # Chủ run hỏi /status <run_id> -> xem được
         status_own = FakeIncomingMessage(f"/status {run_id}")
         await handlers.status_command(
             FakeUpdate(effective_user=FakeUser(1003, "Chi"), effective_message=status_own),
@@ -337,6 +366,7 @@ def test_uc03_leave_request_and_status_command(bot_stack: dict[str, Any]) -> Non
         )
         assert "finished" in status_own.replies[0].text
 
+        # Nhân viên phòng khác (emp_011) hỏi /status <run_id> -> 404 ẩn run_id
         status_other = FakeIncomingMessage(f"/status {run_id}")
         await handlers.status_command(
             FakeUpdate(effective_user=FakeUser(1011, "Khac"), effective_message=status_other),

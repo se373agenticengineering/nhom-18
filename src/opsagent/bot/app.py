@@ -1,4 +1,4 @@
-"""Khởi tạo `python-telegram-bot` v21+ Application (long polling) và CLI chạy bot (#64, #65)."""
+"""Khởi tạo `python-telegram-bot` v21+ Application (long polling) và CLI chạy bot (#64)."""
 
 from __future__ import annotations
 
@@ -16,7 +16,12 @@ from telegram.ext import (
 
 from opsagent.bot.client import InternalApiClient
 from opsagent.bot.handlers import TelegramBotHandlers
-from opsagent.bot.notify import CALLBACK_PREFIX
+from opsagent.bot.notify import (
+    CALLBACK_PREFIX,
+    ChatMessenger,
+    configure_default_messenger,
+    httpx_telegram_transport,
+)
 from opsagent.gateway.telegram import TelegramGateway
 
 
@@ -27,6 +32,7 @@ def build_telegram_app(
     api: InternalApiClient | None = None,
     api_url: str | None = None,
     gateway_secret: str | None = None,
+    notifier: ChatMessenger | None = None,
 ) -> tuple[Application, TelegramBotHandlers]:
     """Dựng `Application` với long polling, concurrent_updates và các handler adapter Telegram."""
     gw = gateway or TelegramGateway()
@@ -39,7 +45,13 @@ def build_telegram_app(
         resolved_url = (api_url or os.getenv("OPSAGENT_API_URL", "http://127.0.0.1:8000")).strip()
         api_client = InternalApiClient(base_url=resolved_url, gateway_secret=secret)
 
-    handlers = TelegramBotHandlers(gw, api_client)
+    msg_notifier = notifier
+    if msg_notifier is None and token:
+        msg_notifier = ChatMessenger(gw, transport=httpx_telegram_transport(token))
+    if msg_notifier is not None:
+        configure_default_messenger(msg_notifier)
+
+    handlers = TelegramBotHandlers(gw, api_client, notifier=msg_notifier)
     app = ApplicationBuilder().token(token).concurrent_updates(True).build()
     app.add_handler(CommandHandler("start", handlers.start_command))
     app.add_handler(CommandHandler("help", handlers.help_command))

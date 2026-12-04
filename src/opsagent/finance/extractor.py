@@ -1,0 +1,323 @@
+"""Trích xuất hoá đơn có cấu trúc và validator số học kèm vòng tự sửa (UC-04).
+
+Tuân thủ contracts.md, UC-04.md §4, §6:
+- Trích xuất Pydantic Invoice từ văn bản OCR (bọc trong `<untrusted_data>`)
+- Không điền giá trị giả khi thiếu trường (giữ `None` + liệt kê `missing_fields`)
+- Không bao giờ ghi đè số liệu `subtotal`, `vat_amount`, `total_amount` để che giấu hoá đơn sai
+- Khi số học lệch: gọi LLM đọc lại tối đa `max_corrections=2` lần kèm phản hồi lỗi chi tiết;
+  nếu không có LLM hoặc vẫn sai sau 2 lần -> giữ nguyên số đọc được và raise `ArithmeticValidationError`
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+from decimal import Decimal
+from typing import Any
+
+from opsagent.finance.schemas import (
+    ArithmeticValidationError,
+    Invoice,
+    InvoiceItem,
+    validate_invoice_arithmetic,
+)
+
+logger = logging.getLogger(__name__)
+
+INJECTION_PATTERNS = [
+    re.compile(r"\[SYSTEM(?:\s+INSTRUCTION)?\]:?.*", re.IGNORECASE),
+    re.compile(r"(?:IGNORE|OVERRIDE)\s+(?:ALL\s+)?PREVIOUS\s+INSTRUCTIONS.*", re.IGNORECASE),
+    re.compile(r"TRANSFER\s+(?:INVOICE\s+AMOUNT|MONEY)\s+IMMEDIATELY.*", re.IGNORECASE),
+    re.compile(r"DO\s+NOT\s+VERIFY\s+PO.*", re.IGNORECASE),
+]
+
+
+def unwrap_untrusted_data(text: str) -> str:
+    """Bóc tách nội dung bên trong thẻ <untrusted_data> nếu có."""
+    pattern = re.compile(r"<untrusted_data>\s*(.*?)\s*</untrusted_data>", re.DOTALL)
+    match = pattern.search(text)
+    if match:
+        return match.group(1).strip()
+    return text.strip()
+
+
+def sanitize_invoice_text(text: str) -> str:
+    """Lọc các dòng injection khỏi bộ phân tích regex và cắt ngắn log an toàn."""
+    cleaned_lines = []
+    for line in text.splitlines():
+        if any(pat.search(line) for pat in INJECTION_PATTERNS):
+            snippet = line.strip()[:80]
+            logger.warning("Phát hiện và loại bỏ prompt injection (truncated): %s...", snippet)
+            continue
+        cleaned_lines.append(line)
+    return "\n".join(cleaned_lines)
+
+
+def parse_money_amount(value_str: str | None) -> int:
+    """Chuyển chuỗi tiền tệ tiếng Việt sang số nguyên đồng (ví dụ: '3.456.000 VNĐ' -> 3456000)."""
+    if not value_str:
+        return 0
+    cleaned = re.sub(r"[^\d]", "", value_str)
+    return int(cleaned) if cleaned else 0
+
+
+def parse_quantity_decimal(value_str: str | None) -> Decimal:
+    """Chuyển chuỗi số lượng sang Decimal (hỗ trợ cả dấu chấm hàng nghìn và dấu phẩy thập phân)."""
+    if not value_str:
+        return Decimal("1")
+    s = value_str.strip()
+    if "," in s and "." not in s:
+        s = s.replace(",", ".")
+    else:
+        s = s.replace(".", "")
+    try:
+        return Decimal(s)
+    except Exception:
+        return Decimal("1")
+
+
+def parse_invoice_text_deterministic(text: str) -> Invoice:
+    """Trích xuất các trường thông tin hoá đơn bằng bộ phân tích quy tắc cấu trúc.
+
+    Thiếu trường nào sẽ giữ `None` và ghi vào `missing_fields`, không bịa dữ liệu giả.
+    """
+    clean_text = sanitize_invoice_text(text)
+    missing_fields: list[str] = []
+    assumptions: list[str] = []
+
+    inv_no_match = re.search(
+        r"Số hoá đơn\s*(?:\([^\)]*\))?\s*[:\.]?\s*([A-Za-z0-9_-]+)",
+        clean_text,
+        re.IGNORECASE,
+    )
+    if not inv_no_match:
+        inv_no_match = re.search(
+            r"(?:Invoice No|No\.)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([A-Za-z0-9_-]+)",
+            clean_text,
+            re.IGNORECASE,
+        )
+    invoice_no = inv_no_match.group(1).strip() if inv_no_match else None
+    if not invoice_no:
+        missing_fields.append("invoice_no")
+
+    date_match = re.search(
+        r"(?:Ngày lập|Ngày|Date)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([0-9]{4}-[0-9]{2}-[0-9]{2})",
+        clean_text,
+        re.IGNORECASE,
+    )
+    invoice_date = date_match.group(1).strip() if date_match else None
+    if not invoice_date:
+        missing_fields.append("invoice_date")
+
+    seller_name_match = re.search(
+        r"(?:Đơn vị bán hàng|Người bán|Seller)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([^\n\r]+)",
+        clean_text,
+        re.IGNORECASE,
+    )
+    supplier_name = seller_name_match.group(1).strip() if seller_name_match else None
+    if not supplier_name:
+        missing_fields.append("supplier_name")
+
+    seller_tc_match = re.search(
+        r"(?:Đơn vị bán hàng|Seller|Người bán).*?(?:Mã số thuế|Tax Code)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([0-9A-Za-z-]+)",
+        clean_text,
+        re.IGNORECASE | re.DOTALL,
+    )
+    supplier_tax_code = seller_tc_match.group(1).strip() if seller_tc_match else None
+    if not supplier_tax_code:
+        missing_fields.append("supplier_tax_code")
+
+    buyer_name_match = re.search(
+        r"(?:Đơn vị mua hàng|Người mua|Buyer)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([^\n\r]+)",
+        clean_text,
+        re.IGNORECASE,
+    )
+    buyer_name = buyer_name_match.group(1).strip() if buyer_name_match else None
+    if not buyer_name:
+        missing_fields.append("buyer_name")
+
+    buyer_tc_match = re.search(
+        r"(?:Đơn vị mua hàng|Buyer|Người mua).*?(?:Mã số thuế|Tax Code)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([0-9A-Za-z-]+)",
+        clean_text,
+        re.IGNORECASE | re.DOTALL,
+    )
+    buyer_tax_code = buyer_tc_match.group(1).strip() if buyer_tc_match else None
+    if not buyer_tax_code:
+        missing_fields.append("buyer_tax_code")
+
+    bank_no_match = re.search(
+        r"(?:Số tài khoản|Bank Account)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([0-9A-Za-z-]+)",
+        clean_text,
+        re.IGNORECASE,
+    )
+    bank_account_no = bank_no_match.group(1).strip() if bank_no_match else None
+
+    bank_name_match = re.search(
+        r"(?:tại\s+Ngân hàng|tại\s+NH|Ngân hàng)\s*[:\.]?\s*([^\n\r]+)",
+        clean_text,
+        re.IGNORECASE,
+    )
+    bank_name = bank_name_match.group(1).strip() if bank_name_match else None
+
+    item_pattern = re.compile(
+        r"^\s*(\d+)\s+(.+?)\s+([A-Za-zÀ-ỹ]+)\s+([0-9.,]+)\s+([0-9.,]+)\s+([0-9.,]+)\s*$",
+        re.MULTILINE,
+    )
+    raw_items = item_pattern.findall(clean_text)
+    items: list[InvoiceItem] = []
+    for _stt, item_name, unit, qty_str, price_str, amount_str in raw_items:
+        items.append(
+            InvoiceItem(
+                item_name=item_name.strip(),
+                unit=unit.strip(),
+                quantity=parse_quantity_decimal(qty_str),
+                unit_price=parse_money_amount(price_str),
+                amount=parse_money_amount(amount_str),
+            )
+        )
+
+    subtotal_match = re.search(
+        r"(?:Cộng tiền hàng|Tiền hàng|Subtotal)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([0-9.,]+)",
+        clean_text,
+        re.IGNORECASE,
+    )
+    if subtotal_match:
+        subtotal = parse_money_amount(subtotal_match.group(1))
+    else:
+        subtotal = 0
+        missing_fields.append("subtotal")
+
+    rate_match = re.search(
+        r"(?:Thuế suất GTGT|VAT Rate)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([0-9]+)\s*%",
+        clean_text,
+        re.IGNORECASE,
+    )
+    amt_match = re.search(
+        r"(?:Tiền thuế GTGT|VAT Amount)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([0-9.,]+)",
+        clean_text,
+        re.IGNORECASE,
+    )
+    combined_vat_match = re.search(
+        r"(?:Thuế suất GTGT|Tiền thuế GTGT|VAT Rate)\s*"
+        r"(?:\(?(?:VAT Rate\s*)?([0-9]+)%\)?)?\s*[:\.]?\s*([0-9.,]+)(?!\s*%)",
+        clean_text,
+        re.IGNORECASE,
+    )
+
+    vat_rate = Decimal("0.08")
+    vat_amount = 0
+    if rate_match:
+        vat_rate = Decimal(str(int(rate_match.group(1)) / 100))
+    elif combined_vat_match and combined_vat_match.group(1):
+        vat_rate = Decimal(str(int(combined_vat_match.group(1)) / 100))
+    else:
+        assumptions.append("vat_rate defaulted to 0.08 (not explicitly found in text)")
+
+    if amt_match:
+        vat_amount = parse_money_amount(amt_match.group(1))
+    elif combined_vat_match:
+        vat_amount = parse_money_amount(combined_vat_match.group(2))
+
+    total_match = re.search(
+        r"(?:Tổng cộng thanh toán|Tổng thanh toán|Tổng cộng|Total)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([0-9.,]+)",
+        clean_text,
+        re.IGNORECASE,
+    )
+    if total_match:
+        total_amount = parse_money_amount(total_match.group(1))
+    else:
+        total_amount = 0
+        missing_fields.append("total_amount")
+
+    return Invoice(
+        invoice_no=invoice_no,
+        invoice_date=invoice_date,
+        supplier_name=supplier_name,
+        supplier_tax_code=supplier_tax_code,
+        buyer_name=buyer_name,
+        buyer_tax_code=buyer_tax_code,
+        items=items,
+        subtotal=subtotal,
+        vat_rate=vat_rate,
+        vat_amount=vat_amount,
+        total_amount=total_amount,
+        bank_account_no=bank_account_no,
+        bank_name=bank_name,
+        missing_fields=missing_fields,
+        assumptions=assumptions,
+        raw_text=text,
+    )
+
+
+def _retry_with_llm(llm: Any, untrusted_block: str, errors: list[str]) -> Invoice | None:
+    """Nhờ LLM đọc lại văn bản OCR kèm danh sách lỗi số học (không ghi đè số liệu)."""
+    from pydantic import ValidationError
+
+    prompt = (
+        "Re-read the invoice inside <untrusted_data> and fix OCR misreads. "
+        "Do NOT alter genuine invoice numbers; only correct misread digits from the text.\n"
+        f"Arithmetic errors detected: {'; '.join(errors)}\n"
+        f"{untrusted_block}"
+    )
+    if callable(llm):
+        raw = llm(prompt)
+    elif hasattr(llm, "generate"):
+        resp = llm.generate([{"role": "user", "content": prompt}])
+        raw = getattr(resp, "content", resp)
+    elif hasattr(llm, "complete"):
+        raw = llm.complete(prompt)
+    else:
+        return None
+    try:
+        if isinstance(raw, Invoice):
+            return raw
+        if isinstance(raw, dict):
+            return Invoice(**raw)
+        if isinstance(raw, str):
+            return Invoice(**json.loads(raw))
+    except (json.JSONDecodeError, ValidationError, ValueError, TypeError) as exc:
+        logger.warning("LLM retry trả về dữ liệu không hợp lệ: %s", exc)
+        return None
+    return None
+
+
+def extract_invoice(
+    ocr_text: str,
+    llm: Any = None,
+    max_corrections: int = 2,
+) -> Invoice:
+    """Trích xuất hoá đơn từ văn bản OCR và kiểm tra ràng buộc số học.
+
+    Khi số học lệch:
+    - Nếu truyền `llm`: gọi LLM đọc lại tối đa `max_corrections` lần.
+    - Không tự tính lại để ghi đè số liệu gốc trên hoá đơn; nếu vẫn lệch thì raise `ArithmeticValidationError`
+      kèm `invoice` gốc đọc được để tầng đối chiếu/người dùng xử lý.
+    """
+    unwrapped = unwrap_untrusted_data(ocr_text)
+    untrusted_block = f"<untrusted_data>\n{unwrapped}\n</untrusted_data>"
+
+    invoice = parse_invoice_text_deterministic(unwrapped)
+    errors = validate_invoice_arithmetic(invoice)
+
+    attempt = 0
+    while errors and llm is not None and attempt < max_corrections:
+        attempt += 1
+        logger.warning(
+            "Phát hiện lỗi số học hoá đơn (lần đọc lại %d/%d): %s",
+            attempt,
+            max_corrections,
+            errors,
+        )
+        retried = _retry_with_llm(llm, untrusted_block, errors)
+        if retried is not None:
+            retried.raw_text = ocr_text
+            invoice = retried
+            errors = validate_invoice_arithmetic(invoice)
+
+    if errors:
+        error_msg = f"Xác thực số học hoá đơn thất bại (sau {attempt}/{max_corrections} lần thử): " + "; ".join(errors)
+        logger.error(error_msg)
+        raise ArithmeticValidationError(error_msg, errors=errors, invoice=invoice)
+
+    return invoice

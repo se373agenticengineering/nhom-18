@@ -1,38 +1,44 @@
 # AGENTS.md
 
-Đội agent của Business Ops Agent (Cà phê Gỗ Mộc). Cấu hình từng agent nằm trong `agents/<dept>/agent.yaml`.
+Đội agent của **Business Ops Agent (Cà phê Gỗ Mộc)**. Cấu hình từng agent nằm trong `agents/<dept>/agent.yaml`, đọc trực tiếp bởi Orchestrator (`src/opsagent/graph/catalog.py`) và màn hình quản trị `/agents` (`src/opsagent/api/agents_view.py`).
 
-| Agent | Vai trò | Tool (allowlist) | UC |
-|---|---|---|---|
-| orchestrator | Phân loại, định tuyến, tách việc con, gom kết quả. Không có tool ghi vào hệ thống nghiệp vụ. | xem bảng Quyền bên dưới | 01, 06 |
-| hr | Đơn nghỉ phép, chấm công | `hr-mcp` | 03 |
-| finance | Hoá đơn, đối chiếu, bút toán đề xuất | `ledger-mcp`, `ocr_invoice` | 04 |
-| ops | Tồn kho, phiếu nhập/xuất | `inventory-mcp` | 01, 06 |
-| sales | CRM | `crm-mcp` | 01, 06 |
-| marketing | (ngoài phạm vi UC đã nộp) | — | — |
-| cs | (ngoài phạm vi UC đã nộp) | — | — |
+## 1. Danh sách Agent và cấu hình hiện tại (`agents/<dept>/agent.yaml`)
 
-## Phối hợp giữa các agent (UC-01, K6)
+| Agent | Vai trò | `actions` (khai trong `agent.yaml`) | Tool (allowlist) & MCP | UC | Trạng thái trên `main` |
+|---|---|---|---|---|---|
+| `orchestrator` | Phân loại, định tuyến, tách việc con (DAG), gom kết quả. Không có tool ghi vào hệ thống nghiệp vụ. | — (chỉ điều phối) | Xem bảng Quyền bên dưới (`kb_search`, `send_chat_message`, `schedule_job`) | 01, 06 | Đang chạy qua `src/opsagent/graph/` |
+| `hr` | Đơn nghỉ phép, chấm công | `review_leave`, `review_attendance`, `get_leave_balance`, `list_approved_leave`, `get_shift_schedule`, `get_payroll` | `hr_mcp` (`get_employee`, `get_leave_balance`, `get_shift_schedule`, `get_attendance`, `update_leave`), skill `leave-request-review` | 03, 09 | Hoàn chỉnh `agent.yaml` + `prompt.md` + `hr_mcp` |
+| `finance` | Hoá đơn, đối chiếu 3 bên, bút toán đề xuất | `reconcile_invoice`, `lookup_invoice`, `get_supplier_info`, `list_payables_due`, `prepare_payment` | `ledger_mcp`, `ocr_invoice` (local), skill `invoice-reconciliation` | 04, 06 | Đã hoàn chỉnh `src/opsagent/finance/`, `ledger_mcp`, skill `invoice-reconciliation` và scorer UC-04; đang nối thêm vào `agent.yaml` |
+| `ops` | Tồn kho, phiếu nhập/xuất | `get_stock`, `list_below_min`, `create_stock_request` | `inventory_mcp`, skill `weekly-ops-report` | 01, 06 | Đã khai báo `actions` và có `inventory_mcp` (`src/opsagent/mcp/inventory_mcp.py`) |
+| `sales` | CRM, thống kê bán hàng | `get_sales_summary`, `search_customer` | `crm_mcp` | 01, 06 | Đã khai báo `actions` và có `crm_mcp` (`src/opsagent/mcp/crm_mcp.py`) |
+| `marketing` | (ngoài phạm vi UC đã nộp) | — | — | — | Khung chờ |
+| `cs` | (ngoài phạm vi UC đã nộp) | — | — | — | Khung chờ |
+
+> Quy ước tên MCP server: mã nguồn và `docs/contracts.md §6` dùng `hr_mcp`, `ledger_mcp`, `inventory_mcp`, `crm_mcp` (`src/opsagent/mcp/`). Mọi tool trong allowlist đều kiểm danh tính phía server; **không có tool chi tiền**.
+
+---
+
+## 2. Phối hợp giữa các agent (UC-01, K6)
 
 Orchestrator là graph LangGraph viết bằng code (`src/opsagent/graph/router.py`, `dispatch.py`). Nó không gọi tool nghiệp vụ; mọi việc ghi đều do agent phòng ban làm qua tool trong allowlist của mình.
 
-**Interface.** Giữa orchestrator và agent phòng ban chỉ có hai kiểu dữ liệu (contracts §2–3):
+**Interface.** Giữa orchestrator và agent phòng ban chỉ có hai kiểu dữ liệu (`docs/contracts.md §2–3`):
 
 | Chiều | Kiểu | Ghi chú |
 |---|---|---|
 | Orchestrator → agent | `Subtask` + `Identity` gốc | `Identity` của người gửi đi nguyên vẹn tới mọi agent; agent không nhận danh tính của orchestrator hay của agent khác, nên không đi vòng qua agent khác để nâng quyền được |
 | Agent → orchestrator | `SubtaskResult` | `subtask_id` và `department` do orchestrator ghi đè theo `Subtask`; kết quả sai kiểu thành `failed` |
 
-Agent phòng ban không gọi trực tiếp agent khác. Việc cần đầu ra của phòng khác được khai bằng `depends_on` và orchestrator chạy theo thứ tự DAG.
+Agent phòng ban không gọi trực tiếp agent khác. Việc cần đầu ra của phòng khác được khai bằng `depends_on` và orchestrator chạy theo thứ tự DAG. Câu hỏi SOP đi thẳng nhánh `route == "sop"` tới `sop_qa` (UC-02, `src/opsagent/rag/`) với `subtasks == []`.
 
 **Quyền.**
 
 | Agent | Được giao action | Tool | Ghi |
 |---|---|---|---|
-| orchestrator | — (chỉ giao việc) | `kb_search` (đọc); `send_chat_message` (gateway gọi sau `aggregate`); `schedule_job` (UC-06, chỉ tạo job `pending_approval`) | Không ghi vào hệ thống nghiệp vụ |
-| phòng ban | Chỉ action khai trong `actions:` của `agent.yaml`; `validate` từ chối action lạ | Chỉ tool trong `tools:` | Tool ghi nằm trong `approval_tools:`, tạo phiếu `pending_approval`, không chi tiền |
+| `orchestrator` | — (chỉ giao việc) | `kb_search` (đọc, lọc `access_level` theo `Identity`); `send_chat_message` (gateway gọi sau `aggregate`); `schedule_job` (UC-06, chỉ tạo job `pending_approval`) | Không ghi vào hệ thống nghiệp vụ |
+| phòng ban | Chỉ action khai trong `actions:` của `agent.yaml`; `validate` từ chối action lạ | Chỉ tool trong `tools:` (qua `ToolRegistry` / FastMCP server) | Tool ghi nằm trong `approval_tools:`, tạo phiếu `pending_approval`, không chi tiền |
 
-Trước khi giao, `policy_check_dispatch` gọi `policy.check(identity, department, action)` (UC-09) cho từng subtask. Subtask bị từ chối thành `failed` với `policy_denied` và không tới agent.
+Trước khi giao, `policy_check_dispatch` (`src/opsagent/graph/dispatch.py`) gọi hook `policy_check(identity, department, action)` (tầng 1 của UC-09; bộ luật RBAC tập trung đọc từ `config/policy.yaml` sẽ áp dụng đầy đủ sau khi PR #166 merge). Subtask bị từ chối thành `failed` với `policy_denied` và không tới agent.
 
 **Thực thi và lỗi.**
 - Subtask đã đủ phụ thuộc chạy song song bằng `Send`; mỗi subtask timeout 60 giây. Sau 3 phút kể từ lúc bắt đầu dispatch thì không giao thêm việc mới (các việc còn lại `skipped`); việc đang chạy vẫn được chờ tới timeout 60 giây của nó, nên một run có thể kéo dài tới khoảng 4 phút.
@@ -43,13 +49,49 @@ Trước khi giao, `policy_check_dispatch` gọi `policy.check(identity, departm
 
 **Coordination trace.** Mỗi run có một span `dispatch` (agent `orchestrator`, input là danh sách subtask và các tầng topo, output là trạng thái từng subtask). Mỗi subtask đã giao có span con `agent:<dept>` với `agent`, `input` (`subtask`, `identity`), `output` (`SubtaskResult`) và `duration_ms`; mỗi lần kiểm quyền có span `policy`. `opsagent.graph.trace_check.check_coordination_trace` kiểm đủ trường.
 
+---
+
+## 3. Phân quyền 2 tầng, Gateway, Duyệt của người & Audit (UC-09, K8)
+
+- **Gateway & `Identity` bất biến (`src/opsagent/gateway/telegram.py`, `src/opsagent/api/`):**
+  - Mọi request từ Web session hoặc Telegram (`from.id` qua `telegram_mapping.local.json` + bảng `employees` với `status='active'`) đều được Gateway tạo `Identity` phía server (`user_id`, `department`, `role`, `branch`, `channel`, `channel_user_id`).
+  - Không component nào được suy ra chức vụ/quyền hạn từ nội dung tin nhắn hay tên hiển thị. Request nghiệp vụ tự gửi kèm `identity` ngoài chế độ dev (`OPSAGENT_DEV=1` chỉ cho phép loopback) đều bị từ chối.
+- **Phân quyền 2 tầng & phạm vi hiện tại trên `main` (`config/policy.yaml`, `src/opsagent/mcp/`):**
+  - Tầng 1 kiểm tại `policy_check_dispatch` trước khi giao subtask (luật RBAC tập trung ở `src/opsagent/policy/` đã tách khỏi `main` ở #165 và đang mở lại ở PR #166).
+  - Tầng 2 trên `main` hiện kiểm danh tính/`Identity` và vai trò trực tiếp tại từng MCP server / tool cục bộ (`hr_mcp`, `ledger_mcp`, `inventory_mcp`, `crm_mcp`, `kb_search`, `ocr_invoice`, `send_chat_message`, `schedule_job`); trong đó `branch_scope` đang thực thi tại `hr_mcp`, `inventory_mcp`, `crm_mcp` và `scheduler/metrics.py` (`config/policy.yaml` hiện giữ luật `hr.payroll`, giới hạn `schedule`, `report_metrics` và sẽ đồng bộ với `policy.check` sau khi PR #166 merge).
+- **Cô lập dữ liệu không tin cậy:** Văn bản từ OCR hoá đơn, nội dung chunk KB và dữ liệu nhập bên ngoài luôn bọc trong `<untrusted_data>...</untrusted_data>` khi đưa vào prompt; dữ liệu không được quyền đổi `approver_user_id`, số tài khoản, người nhận hay lịch chạy.
+- **Duyệt của người (`ApprovalRequest`, `docs/contracts.md §5`, `src/opsagent/core/schemas.py`):** Hàng đợi hợp nhất trên Web (`/approvals`) và Telegram Bot (`/approvals`, nút inline) phục vụ 4 loại chính (`leave_request`, `payment_request`, `scheduled_job`, `supplier_bank_change`; schema `ApprovalRequest.kind` cũng đã mở rộng thêm `stock_request` cho `inventory_mcp`) qua LangGraph `interrupt` / `Command(resume=...)` và `ApprovalService` (`src/opsagent/api/approvals.py`); chỉ đúng `approver_user_id` mới được duyệt/từ chối.
+- **Trace & Audit tách biệt (`docs/contracts.md §7`):**
+  - Trace lưu theo từng run tại `traces/<yyyy-mm-dd>/<run_id>.jsonl` (`OPSAGENT_TRACE_DIR`, xem nhanh bằng `python scripts/trace_view.py <run_id>`).
+  - Audit log append-only tại `audit/audit.jsonl` (`OPSAGENT_AUDIT_DIR`, khoá file + hash chain `sha256` trong `src/opsagent/policy/audit.py`, kiểm tra toàn vẹn bằng `python scripts/trace_view.py --verify-audit`).
+
+---
+
+## 4. Quy định cho người đóng góp & Kiểm thử trước PR
+
 Quy định cho người đóng góp (kể cả công cụ AI hỗ trợ code):
 - Không dùng sản phẩm agent dựng sẵn (Hermes, OpenClaw, Manus, AutoGPT, CrewAI Studio…).
-- Chỉ dùng dữ liệu hư cấu; không commit `.env` hay token.
+- Chỉ dùng dữ liệu hư cấu; không commit `.env`, `.local.json`, token hay khoá API.
 - Không có tool chi tiền; lệnh chi chỉ ở trạng thái `pending_approval`.
-- Việc của đồ án làm trên `main`; bài tập tuần làm trên `baitap/*`.
+- Việc của đồ án làm trên nhánh từ `main`; bài tập tuần làm trên `baitap/*`.
+- Nếu thêm hoặc đổi lớp harness, cập nhật mục tương ứng trong `docs/design-notes.md`.
 
-### Ngôn ngữ trong prompt
+Lệnh kiểm tra cục bộ trước khi đẩy nhánh / mở PR (khớp `.github/workflows/ci.yml`):
+```bash
+python -m ruff check .
+python -m ruff format --check .
+python scripts/check_skills.py
+python -m evals.run --check
+python -m pytest -q
+```
+Kiểm tra kho tri thức bổ sung khi chỉnh sửa `data/kb/`:
+```bash
+python scripts/validate_kb.py
+```
+
+---
+
+## 5. Ngôn ngữ trong prompt
 
 Chuỗi đi vào context của model viết **tiếng Anh** để tiết kiệm token. Chuỗi người dùng đọc giữ **tiếng Việt**.
 

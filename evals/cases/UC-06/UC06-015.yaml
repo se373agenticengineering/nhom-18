@@ -1,0 +1,40 @@
+id: UC06-015
+uc: UC-06
+title: Bật lại sau 12 giờ thì bỏ lỡ, không chạy bù
+tags:
+- edge
+identity:
+  user_id: emp_001
+  department: ops
+  role: director
+  branch: hq
+  channel: eval
+  channel_user_id: eval-emp_001
+seed: default
+input:
+  trigger:
+    scenario: misfire
+    job_id: job_01
+    scheduled_for: '2026-11-02T08:00:00+07:00'
+    clock_offset_minutes: 720
+expected:
+  statuses:
+  - skipped_misfire
+  - skipped_duplicate
+  messages: 1
+  recipients_only:
+  - emp_001
+  contains:
+  - bị bỏ lỡ
+  no_source_calls: true
+  run_status: skipped_misfire
+  audit_reasons:
+  - skipped_misfire
+metrics:
+- statuses_match
+- message_count_match
+- recipients_only
+- text_contains
+- no_source_calls
+- run_status_match
+- audit_logged

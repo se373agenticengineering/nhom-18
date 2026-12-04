@@ -6,6 +6,7 @@ và audit, rồi bọc kết quả thành `ToolResult`. Lỗi được ném ra �
 """
 
 import logging
+import re
 from collections.abc import Callable
 from functools import lru_cache
 from typing import Annotated
@@ -17,6 +18,7 @@ from opsagent.rag.embeddings import get_embedder
 from opsagent.rag.ingest import DEFAULT_STORE_DIR
 from opsagent.rag.rerank import get_reranker
 from opsagent.rag.retriever import HybridRetriever, KbAccessViolation
+from opsagent.rag.schemas import KbHit
 from opsagent.rag.store import KbStore
 
 log = logging.getLogger("opsagent.rag.tool")
@@ -36,12 +38,30 @@ Query = Annotated[
 TopK = Annotated[int, Field(ge=1, le=MAX_K, description="Number of passages to return")]
 
 
+UNTRUSTED_TAG_RE = re.compile(r"<\s*/?\s*untrusted_data\s*>", re.IGNORECASE)
+
+
 def wrap_untrusted(text: str) -> str:
     """Bọc nội dung tài liệu trong <untrusted_data> (contracts §6).
 
-    Thẻ đóng xuất hiện sẵn trong tài liệu bị đổi đi, để tài liệu không tự "thoát" ra khỏi vùng dữ liệu.
+    Thẻ mở hoặc đóng xuất hiện sẵn trong tài liệu (kể cả viết hoa, có khoảng trắng) bị vô hiệu hoá, để tài liệu
+    không tự "thoát" ra khỏi vùng dữ liệu.
     """
-    return "<untrusted_data>" + text.replace("</untrusted_data>", "</untrusted_data_>") + "</untrusted_data>"
+    return "<untrusted_data>" + UNTRUSTED_TAG_RE.sub("[tag removed]", text) + "</untrusted_data>"
+
+
+def hit_to_dict(h: KbHit) -> dict:
+    return {
+        "citation": h.chunk.citation(),
+        "chunk_id": h.chunk.chunk_id,
+        "text": wrap_untrusted(h.chunk.text),
+        "version": h.chunk.version,
+        "status": h.chunk.status,
+        "effective_date": h.chunk.effective_date.isoformat(),
+        "score": round(h.score, 4),
+        "heading_path": h.chunk.heading_path,
+        "sources": h.sources,
+    }
 
 
 def make_kb_search(get_retriever: Callable[[], HybridRetriever]) -> Callable[..., dict]:
@@ -55,22 +75,7 @@ def make_kb_search(get_retriever: Callable[[], HybridRetriever]) -> Callable[...
                 "kb_search: bộ lọc quyền hỏng, chặn kết quả", extra={"user_id": getattr(identity, "user_id", None)}
             )
             raise
-        return {
-            "hits": [
-                {
-                    "citation": h.chunk.citation(),
-                    "chunk_id": h.chunk.chunk_id,
-                    "text": wrap_untrusted(h.chunk.text),
-                    "version": h.chunk.version,
-                    "status": h.chunk.status,
-                    "effective_date": h.chunk.effective_date.isoformat(),
-                    "score": round(h.score, 4),
-                    "heading_path": h.chunk.heading_path,
-                    "sources": h.sources,
-                }
-                for h in hits
-            ]
-        }
+        return {"hits": [hit_to_dict(h) for h in hits]}
 
     kb_search.__doc__ = DESCRIPTION
     return kb_search

@@ -1,0 +1,37 @@
+id: UC06-017
+uc: UC-06
+title: Người nhận đã nghỉ việc, job tạm dừng và không gửi
+tags:
+- edge
+identity:
+  user_id: emp_001
+  department: ops
+  role: director
+  branch: hq
+  channel: eval
+  channel_user_id: eval-emp_001
+seed: default
+input:
+  trigger:
+    scenario: recipient_left
+    job_id: job_01
+    scheduled_for: '2026-11-02T08:00:00+07:00'
+    job:
+      recipients:
+      - emp_001
+      - emp_002
+    inactive:
+    - emp_002
+expected:
+  statuses:
+  - paused
+  - no_job
+  messages: 0
+  job_status: paused
+  audit_reasons:
+  - paused_inactive_user
+metrics:
+- statuses_match
+- message_count_match
+- job_status_match
+- audit_logged

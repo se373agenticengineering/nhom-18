@@ -1,0 +1,38 @@
+id: UC06-N012
+uc: UC-06
+title: Số doanh thu lệch nguồn bị giữ lại, báo cáo vẫn gửi nhóm còn lại
+tags:
+- regression
+identity:
+  user_id: emp_001
+  department: ops
+  role: director
+  branch: hq
+  channel: eval
+  channel_user_id: eval-emp_001
+seed: default
+input:
+  trigger:
+    scenario: source_mismatch
+    job_id: job_01
+    scheduled_for: '2026-11-02T08:00:00+07:00'
+expected:
+  statuses:
+  - sent
+  messages: 1
+  contains:
+  - '⚠ Báo cáo chưa đủ, thiếu: doanh thu theo chi nhánh (lỗi nguồn)'
+  - số liệu không khớp nguồn khi đối chiếu
+  - Món bán chạy
+  excludes:
+  - 99.999.999
+  audit_reasons:
+  - source_mismatch revenue_by_branch
+  trace_has_job_and_period: true
+metrics:
+- statuses_match
+- message_count_match
+- text_contains
+- text_excludes
+- audit_logged
+- trace_has_job_and_period

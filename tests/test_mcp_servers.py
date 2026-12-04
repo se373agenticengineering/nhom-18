@@ -229,3 +229,61 @@ def test_crm_mcp_tools_and_rbac(tmp_path: Path, transport: str) -> None:
         assert denied["error"]["code"] == "policy_denied"
     finally:
         client.close()
+
+
+def test_mcp_idempotency_validation_and_atomic_approvals(tmp_path: Path) -> None:
+    db_dir = _seed_env(tmp_path)
+    audit_path = tmp_path / "audit.jsonl"
+    ledger = LedgerMCPClient(db_dir, transport="inproc", audit_path=audit_path)
+    inv = InventoryMCPClient(db_dir, transport="inproc", audit_path=audit_path)
+    crm = CrmMCPClient(db_dir, transport="inproc", audit_path=audit_path)
+    try:
+        # Bad integer inputs trả validation_failed, không leak raw exception
+        bad_pay = ledger.call(
+            "create_payment_request",
+            FINANCE_STAFF,
+            supplier_tax_code="0000000001",
+            amount="abc",
+            reason="Test",
+        )
+        assert bad_pay["error"]["code"] == "validation_failed"
+
+        bad_qty = inv.call("create_stock_request", OPS_Q1, sku="milk_dongxanh_1l", branch="q1", quantity=0)
+        assert bad_qty["error"]["code"] == "validation_failed"
+
+        bad_date = crm.call("get_sales_summary", SALES_HQ, date_from="2026-13-45", date_to="2026-12-31")
+        assert bad_date["error"]["code"] == "validation_failed"
+
+        # Idempotency cho create_payment_request & create_stock_request
+        p1 = ledger.call(
+            "create_payment_request",
+            FINANCE_STAFF,
+            supplier_tax_code="0000000001",
+            amount=100000,
+            reason="Test idemp",
+            po_no="PO-2026-1001",
+        )
+        p2 = ledger.call(
+            "create_payment_request",
+            FINANCE_STAFF,
+            supplier_tax_code="0000000001",
+            amount=100000,
+            reason="Test idemp",
+            po_no="PO-2026-1001",
+        )
+        assert p1["request_id"] == p2["request_id"]
+        assert p2["idempotent"] is True
+
+        s1 = inv.call("create_stock_request", OPS_Q1, sku="milk_dongxanh_1l", branch="q1", quantity=10)
+        s2 = inv.call("create_stock_request", OPS_Q1, sku="milk_dongxanh_1l", branch="q1", quantity=10)
+        assert s1["request_id"] == s2["request_id"]
+        assert s2["idempotent"] is True
+        assert s1["approver_user_id"] == "emp_009"
+    finally:
+        ledger.close()
+        inv.close()
+        crm.close()
+
+    # Mọi lỗi đều audit decision="deny"
+    lines = [json.loads(line) for line in audit_path.read_text(encoding="utf-8").splitlines()]
+    assert any(e["decision"] == "deny" and e["reason"] == "validation_failed" for e in lines)

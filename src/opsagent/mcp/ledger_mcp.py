@@ -177,6 +177,18 @@ class LedgerTools:
             raise LedgerFailure("not_found", f"Supplier {tc} not found")
         return dict(row)
 
+    @staticmethod
+    def _parse_positive_int(value: Any, field_name: str) -> int:
+        if isinstance(value, bool):
+            raise LedgerFailure("validation_failed", f"{field_name} must be a positive integer")
+        try:
+            parsed = int(value)
+        except (TypeError, ValueError) as exc:
+            raise LedgerFailure("validation_failed", f"{field_name} must be an integer") from exc
+        if parsed <= 0:
+            raise LedgerFailure("validation_failed", f"{field_name} must be positive")
+        return parsed
+
     def _create_entry(self, entries: list[dict[str, Any]], entry_date: str | None = None) -> dict[str, Any]:
         if not entries or not isinstance(entries, list):
             raise LedgerFailure("validation_failed", "entries must be a non-empty list")
@@ -188,16 +200,36 @@ class LedgerTools:
                     raise LedgerFailure("validation_failed", "Each entry must be an object")
                 if item.get("status") not in (None, "draft"):
                     raise LedgerFailure("policy_denied", "create_entry only allows status='draft'")
-                amount = int(item.get("amount", 0))
-                if amount <= 0:
-                    raise LedgerFailure("validation_failed", "Entry amount must be positive")
+                amount = self._parse_positive_int(item.get("amount"), "amount")
                 debit = str(item.get("debit_account") or item.get("account_debit") or "").strip()
                 credit = str(item.get("credit_account") or item.get("account_credit") or "").strip()
                 desc = str(item.get("description") or "").strip()
                 if not debit or not credit or not desc:
                     raise LedgerFailure("validation_failed", "debit_account, credit_account, description are required")
-                entry_id = str(item.get("entry_id") or f"ent_{uuid.uuid4().hex[:12]}")
+                explicit_id = item.get("entry_id")
+                entry_id = str(explicit_id or f"ent_{uuid.uuid4().hex[:12]}")
                 ref_doc = item.get("reference_doc")
+                if explicit_id:
+                    existing = conn.execute(
+                        "SELECT entry_id, entry_date, account_debit, account_credit, amount, "
+                        "description, reference_doc, status FROM entries WHERE entry_id = ?",
+                        (entry_id,),
+                    ).fetchone()
+                    if existing is not None:
+                        created.append(
+                            {
+                                "entry_id": existing["entry_id"],
+                                "entry_date": existing["entry_date"],
+                                "debit_account": existing["account_debit"],
+                                "credit_account": existing["account_credit"],
+                                "amount": existing["amount"],
+                                "description": existing["description"],
+                                "reference_doc": existing["reference_doc"],
+                                "status": existing["status"],
+                                "idempotent": True,
+                            }
+                        )
+                        continue
                 conn.execute(
                     "INSERT INTO entries "
                     "(entry_id, entry_date, account_debit, account_credit, amount, description, reference_doc, status) "
@@ -224,16 +256,18 @@ class LedgerTools:
         identity: Identity,
         run_id: str,
         supplier_tax_code: str,
-        amount: int,
+        amount: Any,
         reason: str,
         po_no: str | None = None,
     ) -> dict[str, Any]:
-        if amount <= 0:
-            raise LedgerFailure("validation_failed", "Payment amount must be positive")
+        clean_amount = self._parse_positive_int(amount, "amount")
         tc = str(supplier_tax_code or "").strip()
         clean_reason = str(reason or "").strip()
+        clean_po = str(po_no).strip() if po_no else None
         if not tc or not clean_reason:
             raise LedgerFailure("validation_failed", "supplier_tax_code and reason are required")
+        if not self.approvals_db.is_file():
+            raise LedgerFailure("tool_error", f"approvals.db not found at {self.approvals_db}")
 
         request_id = f"pay_{uuid.uuid4().hex[:12]}"
         apr_id = f"apr_{uuid.uuid4().hex[:12]}"
@@ -243,65 +277,94 @@ class LedgerTools:
             sup = conn.execute("SELECT name FROM suppliers WHERE tax_code = ?", (tc,)).fetchone()
             if sup is None:
                 raise LedgerFailure("not_found", f"Supplier {tc} not found")
-            if amount <= PAYMENT_APPROVAL_THRESHOLD_VND:
+            supplier_name = sup["name"]
+            if clean_po:
+                existing = conn.execute(
+                    "SELECT request_id, approval_id, status, created_by, created_at FROM payment_requests "
+                    "WHERE po_no = ? AND supplier_tax_code = ? AND amount = ? AND status = 'pending_approval' LIMIT 1",
+                    (clean_po, tc, clean_amount),
+                ).fetchone()
+                if existing is not None:
+                    return {
+                        "request_id": existing["request_id"],
+                        "approval_id": existing["approval_id"],
+                        "po_no": clean_po,
+                        "supplier_tax_code": tc,
+                        "supplier_name": supplier_name,
+                        "amount": clean_amount,
+                        "status": existing["status"],
+                        "created_by": existing["created_by"],
+                        "created_at": existing["created_at"],
+                        "idempotent": True,
+                    }
+
+            if clean_amount <= PAYMENT_APPROVAL_THRESHOLD_VND:
                 row = conn.execute(
                     "SELECT employee_id FROM employees WHERE department='finance' AND role='manager' "
                     "AND status='active' LIMIT 1"
                 ).fetchone()
-                approver_user_id, approver_role = (row["employee_id"] if row else "emp_004"), "accountant_lead"
+                approver_user_id, approver_role = (row["employee_id"] if row else "emp_004"), "manager"
             else:
                 row = conn.execute(
                     "SELECT employee_id FROM employees WHERE role='director' AND status='active' LIMIT 1"
                 ).fetchone()
                 approver_user_id, approver_role = (row["employee_id"] if row else "emp_001"), "director"
 
-            conn.execute(
-                "INSERT INTO payment_requests "
-                "(request_id, approval_id, po_no, supplier_tax_code, amount, reason, status, created_by, created_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, 'pending_approval', ?, ?)",
-                (request_id, apr_id, po_no, tc, int(amount), clean_reason, identity.user_id, created_at),
+            payload = json.dumps(
+                {
+                    "request_id": request_id,
+                    "po_no": clean_po,
+                    "supplier_tax_code": tc,
+                    "supplier_name": supplier_name,
+                    "amount": clean_amount,
+                    "reason": clean_reason,
+                },
+                ensure_ascii=False,
             )
-            conn.commit()
-            supplier_name = sup["name"]
-
-        if self.approvals_db.is_file():
-            with closing(self._connect(self.approvals_db)) as aconn:
-                if aconn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='approvals'").fetchone():
-                    payload = json.dumps(
-                        {
-                            "request_id": request_id,
-                            "po_no": po_no,
-                            "supplier_tax_code": tc,
-                            "supplier_name": supplier_name,
-                            "amount": int(amount),
-                            "reason": clean_reason,
-                        },
-                        ensure_ascii=False,
-                    )
-                    aconn.execute(
-                        "INSERT INTO approvals "
-                        "(approval_id, run_id, kind, title, payload_json, requested_by, approver_user_id, "
-                        "status, created_at, decided_at, decision_note) "
-                        "VALUES (?, ?, 'payment_request', ?, ?, ?, ?, 'pending_approval', ?, NULL, NULL)",
-                        (
-                            apr_id,
-                            run_id,
-                            f"Đề xuất thanh toán {supplier_name}",
-                            payload,
-                            identity.user_id,
-                            approver_user_id,
-                            created_at,
-                        ),
-                    )
-                    aconn.commit()
+            conn.execute("ATTACH DATABASE ? AS apr_db", (str(self.approvals_db),))
+            try:
+                has_apr = conn.execute(
+                    "SELECT name FROM apr_db.sqlite_master WHERE type='table' AND name='approvals'"
+                ).fetchone()
+                if not has_apr:
+                    raise LedgerFailure("tool_error", "approvals table missing in approvals.db")
+                conn.execute("BEGIN IMMEDIATE")
+                conn.execute(
+                    "INSERT INTO payment_requests "
+                    "(request_id, approval_id, po_no, supplier_tax_code, "
+                    "amount, reason, status, created_by, created_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, 'pending_approval', ?, ?)",
+                    (request_id, apr_id, clean_po, tc, clean_amount, clean_reason, identity.user_id, created_at),
+                )
+                conn.execute(
+                    "INSERT INTO apr_db.approvals "
+                    "(approval_id, run_id, kind, title, payload_json, requested_by, approver_user_id, "
+                    "status, created_at, decided_at, decision_note) "
+                    "VALUES (?, ?, 'payment_request', ?, ?, ?, ?, 'pending_approval', ?, NULL, NULL)",
+                    (
+                        apr_id,
+                        run_id,
+                        f"Đề xuất thanh toán {supplier_name}",
+                        payload,
+                        identity.user_id,
+                        approver_user_id,
+                        created_at,
+                    ),
+                )
+                conn.commit()
+            except Exception:
+                conn.rollback()
+                raise
+            finally:
+                conn.execute("DETACH DATABASE apr_db")
 
         return {
             "request_id": request_id,
             "approval_id": apr_id,
-            "po_no": po_no,
+            "po_no": clean_po,
             "supplier_tax_code": tc,
             "supplier_name": supplier_name,
-            "amount": int(amount),
+            "amount": clean_amount,
             "status": "pending_approval",
             "approver_user_id": approver_user_id,
             "approver_role": approver_role,
@@ -325,7 +388,7 @@ class LedgerTools:
                 identity,
                 run_id,
                 kwargs.get("supplier_tax_code", ""),
-                int(kwargs.get("amount", 0)),
+                kwargs.get("amount"),
                 kwargs.get("reason", ""),
                 kwargs.get("po_no"),
             )
@@ -349,32 +412,33 @@ class LedgerTools:
             last_failure: LedgerFailure | None = None
             for _attempt in range(retries + 1):
                 try:
-                    if tool_name in WRITE_TOOLS:
-                        result = self._dispatch(tool_name, verified, run_id, kwargs)
-                    else:
-                        pool = ThreadPoolExecutor(max_workers=1)
-                        future = pool.submit(self._dispatch, tool_name, verified, run_id, kwargs)
-                        try:
-                            result = future.result(timeout=self.timeout)
-                        finally:
-                            pool.shutdown(wait=False, cancel_futures=True)
+                    pool = ThreadPoolExecutor(max_workers=1)
+                    future = pool.submit(self._dispatch, tool_name, verified, run_id, kwargs)
+                    try:
+                        result = future.result(timeout=self.timeout)
+                    finally:
+                        pool.shutdown(wait=False, cancel_futures=True)
                     self._record_audit(run_id, verified.user_id, tool_name, action, "allow", "ok")
                     return result
                 except TimeoutError:
-                    last_failure = LedgerFailure("tool_timeout", "Ledger tool timed out", retryable=True)
+                    last_failure = LedgerFailure(
+                        "tool_timeout", "Ledger tool timed out", retryable=(tool_name in READ_TOOLS)
+                    )
                 except LedgerFailure as exc:
                     last_failure = exc
                     if not exc.retryable:
                         break
+                except (ValueError, TypeError, sqlite3.IntegrityError) as exc:
+                    last_failure = LedgerFailure("validation_failed", str(exc))
+                    break
                 except sqlite3.OperationalError:
                     last_failure = LedgerFailure(
-                        "tool_error", "Ledger database temporarily unavailable", retryable=True
+                        "tool_error", "Ledger database temporarily unavailable", retryable=(tool_name in READ_TOOLS)
                     )
             assert last_failure is not None
             raise last_failure
         except LedgerFailure as exc:
-            decision = "deny" if exc.code == "policy_denied" else "allow"
-            self._record_audit(run_id, uid, tool_name, action, decision, exc.code)
+            self._record_audit(run_id, uid, tool_name, action, "deny", exc.code)
             return {"error": exc.to_error_info()}
 
 

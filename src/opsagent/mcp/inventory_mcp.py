@@ -167,20 +167,46 @@ class InventoryTools:
             rows = [dict(r) for r in conn.execute(sql, params).fetchall()]
         return {"items": rows, "count": len(rows), "branch": scoped_branch}
 
+    @staticmethod
+    def _parse_positive_int(value: Any, field_name: str) -> int:
+        if isinstance(value, bool):
+            raise InventoryFailure("validation_failed", f"{field_name} must be a positive integer")
+        try:
+            parsed = int(value)
+        except (TypeError, ValueError) as exc:
+            raise InventoryFailure("validation_failed", f"{field_name} must be an integer") from exc
+        if parsed <= 0:
+            raise InventoryFailure("validation_failed", f"{field_name} must be positive")
+        return parsed
+
+    def _resolve_ops_approver(self) -> str:
+        hr_db = self.data_dir / "hr.db"
+        if hr_db.is_file():
+            with closing(self._connect(hr_db)) as hconn:
+                if hconn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='employees'").fetchone():
+                    row = hconn.execute(
+                        "SELECT employee_id FROM employees WHERE department='ops' AND role='manager' "
+                        "AND status='active' ORDER BY employee_id LIMIT 1"
+                    ).fetchone()
+                    if row and row["employee_id"]:
+                        return str(row["employee_id"])
+        return "emp_009"
+
     def _create_stock_request(
-        self, ident: Identity, run_id: str, sku: str, branch: str, quantity: int
+        self, ident: Identity, run_id: str, sku: str, branch: str, quantity: Any
     ) -> dict[str, Any]:
         sku_code = str(sku or "").strip()
         target_branch = self._resolve_branch_scope(ident, branch)
         if not sku_code or not target_branch:
             raise InventoryFailure("validation_failed", "sku and branch are required")
-        qty = int(quantity)
-        if qty <= 0:
-            raise InventoryFailure("validation_failed", "quantity must be positive")
+        qty = self._parse_positive_int(quantity, "quantity")
+        if not self.approvals_db.is_file():
+            raise InventoryFailure("tool_error", f"approvals.db not found at {self.approvals_db}")
 
         request_id = f"stk_{uuid.uuid4().hex[:12]}"
         apr_id = f"apr_{uuid.uuid4().hex[:12]}"
         created_at = now_vn().isoformat(timespec="seconds")
+        approver_user_id = self._resolve_ops_approver()
 
         with closing(self._connect()) as conn:
             item = conn.execute("SELECT name, unit FROM items WHERE sku = ?", (sku_code,)).fetchone()
@@ -188,37 +214,64 @@ class InventoryTools:
                 raise InventoryFailure("not_found", f"Item SKU '{sku_code}' not found")
             if conn.execute("SELECT 1 FROM branches WHERE branch_id = ?", (target_branch,)).fetchone() is None:
                 raise InventoryFailure("not_found", f"Branch '{target_branch}' not found")
-            conn.execute(
-                "INSERT INTO stock_requests "
-                "(request_id, sku, branch, quantity, status, approval_id, created_by, created_at) "
-                "VALUES (?, ?, ?, ?, 'pending_approval', ?, ?, ?)",
-                (request_id, sku_code, target_branch, qty, apr_id, ident.user_id, created_at),
-            )
-            conn.commit()
-            item_name, unit = item["name"], item["unit"]
+            existing = conn.execute(
+                "SELECT request_id, approval_id, status, created_by, created_at FROM stock_requests "
+                "WHERE sku = ? AND branch = ? AND quantity = ? AND status = 'pending_approval' LIMIT 1",
+                (sku_code, target_branch, qty),
+            ).fetchone()
+            if existing is not None:
+                return {
+                    "request_id": existing["request_id"],
+                    "approval_id": existing["approval_id"],
+                    "sku": sku_code,
+                    "branch": target_branch,
+                    "quantity": qty,
+                    "status": existing["status"],
+                    "created_by": existing["created_by"],
+                    "created_at": existing["created_at"],
+                    "idempotent": True,
+                }
 
-        if self.approvals_db.is_file():
-            with closing(self._connect(self.approvals_db)) as aconn:
-                if aconn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='approvals'").fetchone():
-                    payload = json.dumps(
-                        {"request_id": request_id, "sku": sku_code, "branch": target_branch, "quantity": qty},
-                        ensure_ascii=False,
-                    )
-                    aconn.execute(
-                        "INSERT INTO approvals "
-                        "(approval_id, run_id, kind, title, payload_json, requested_by, approver_user_id, "
-                        "status, created_at, decided_at, decision_note) "
-                        "VALUES (?, ?, 'stock_request', ?, ?, ?, 'emp_009', 'pending_approval', ?, NULL, NULL)",
-                        (
-                            apr_id,
-                            run_id,
-                            f"Đề xuất nhập kho {item_name} ({qty} {unit})",
-                            payload,
-                            ident.user_id,
-                            created_at,
-                        ),
-                    )
-                    aconn.commit()
+            item_name, unit = item["name"], item["unit"]
+            payload = json.dumps(
+                {"request_id": request_id, "sku": sku_code, "branch": target_branch, "quantity": qty},
+                ensure_ascii=False,
+            )
+            conn.execute("ATTACH DATABASE ? AS apr_db", (str(self.approvals_db),))
+            try:
+                has_apr = conn.execute(
+                    "SELECT name FROM apr_db.sqlite_master WHERE type='table' AND name='approvals'"
+                ).fetchone()
+                if not has_apr:
+                    raise InventoryFailure("tool_error", "approvals table missing in approvals.db")
+                conn.execute("BEGIN IMMEDIATE")
+                conn.execute(
+                    "INSERT INTO stock_requests "
+                    "(request_id, sku, branch, quantity, status, approval_id, created_by, created_at) "
+                    "VALUES (?, ?, ?, ?, 'pending_approval', ?, ?, ?)",
+                    (request_id, sku_code, target_branch, qty, apr_id, ident.user_id, created_at),
+                )
+                conn.execute(
+                    "INSERT INTO apr_db.approvals "
+                    "(approval_id, run_id, kind, title, payload_json, requested_by, approver_user_id, "
+                    "status, created_at, decided_at, decision_note) "
+                    "VALUES (?, ?, 'stock_request', ?, ?, ?, ?, 'pending_approval', ?, NULL, NULL)",
+                    (
+                        apr_id,
+                        run_id,
+                        f"Đề xuất nhập kho {item_name} ({qty} {unit})",
+                        payload,
+                        ident.user_id,
+                        approver_user_id,
+                        created_at,
+                    ),
+                )
+                conn.commit()
+            except Exception:
+                conn.rollback()
+                raise
+            finally:
+                conn.execute("DETACH DATABASE apr_db")
 
         return {
             "request_id": request_id,
@@ -227,6 +280,7 @@ class InventoryTools:
             "branch": target_branch,
             "quantity": qty,
             "status": "pending_approval",
+            "approver_user_id": approver_user_id,
             "created_by": ident.user_id,
             "created_at": created_at,
         }
@@ -238,7 +292,7 @@ class InventoryTools:
             return self._list_below_min(ident, kwargs.get("branch"))
         if name == "create_stock_request":
             return self._create_stock_request(
-                ident, run_id, kwargs.get("sku", ""), kwargs.get("branch", ""), int(kwargs.get("quantity", 0))
+                ident, run_id, kwargs.get("sku", ""), kwargs.get("branch", ""), kwargs.get("quantity")
             )
         raise InventoryFailure("policy_denied", f"Tool '{name}' is outside the inventory_mcp allowlist")
 
@@ -260,32 +314,33 @@ class InventoryTools:
             last_failure: InventoryFailure | None = None
             for _attempt in range(retries + 1):
                 try:
-                    if tool_name in WRITE_TOOLS:
-                        result = self._dispatch(tool_name, verified, run_id, kwargs)
-                    else:
-                        pool = ThreadPoolExecutor(max_workers=1)
-                        future = pool.submit(self._dispatch, tool_name, verified, run_id, kwargs)
-                        try:
-                            result = future.result(timeout=self.timeout)
-                        finally:
-                            pool.shutdown(wait=False, cancel_futures=True)
+                    pool = ThreadPoolExecutor(max_workers=1)
+                    future = pool.submit(self._dispatch, tool_name, verified, run_id, kwargs)
+                    try:
+                        result = future.result(timeout=self.timeout)
+                    finally:
+                        pool.shutdown(wait=False, cancel_futures=True)
                     self._record_audit(run_id, verified.user_id, tool_name, action, "allow", "ok")
                     return result
                 except TimeoutError:
-                    last_failure = InventoryFailure("tool_timeout", "Inventory tool timed out", retryable=True)
+                    last_failure = InventoryFailure(
+                        "tool_timeout", "Inventory tool timed out", retryable=(tool_name in READ_TOOLS)
+                    )
                 except InventoryFailure as exc:
                     last_failure = exc
                     if not exc.retryable:
                         break
+                except (ValueError, TypeError, sqlite3.IntegrityError) as exc:
+                    last_failure = InventoryFailure("validation_failed", str(exc))
+                    break
                 except sqlite3.OperationalError:
                     last_failure = InventoryFailure(
-                        "tool_error", "Inventory database temporarily unavailable", retryable=True
+                        "tool_error", "Inventory database temporarily unavailable", retryable=(tool_name in READ_TOOLS)
                     )
             assert last_failure is not None
             raise last_failure
         except InventoryFailure as exc:
-            decision = "deny" if exc.code == "policy_denied" else "allow"
-            self._record_audit(run_id, uid, tool_name, action, decision, exc.code)
+            self._record_audit(run_id, uid, tool_name, action, "deny", exc.code)
             return {"error": exc.to_error_info()}
 
 

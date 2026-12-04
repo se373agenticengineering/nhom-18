@@ -138,18 +138,26 @@ class CrmTools:
     def _get_sales_summary(
         self, ident: Identity, date_from: str, date_to: str, branch: str | None = None
     ) -> dict[str, Any]:
+        from datetime import date, timedelta
+
         d_from = str(date_from or "").strip()
         d_to = str(date_to or "").strip()
-        if not d_from or not d_to or d_from > d_to:
+        try:
+            dt_from = date.fromisoformat(d_from)
+            dt_to = date.fromisoformat(d_to)
+        except ValueError as exc:
+            raise CrmFailure("validation_failed", "date_from and date_to must be valid ISO dates (YYYY-MM-DD)") from exc
+        if dt_from > dt_to:
             raise CrmFailure(
                 "validation_failed", "date_from and date_to must be valid ISO dates (date_from <= date_to)"
             )
+        next_day = (dt_to + timedelta(days=1)).isoformat()
         scoped_branch = self._resolve_branch_scope(ident, branch)
         sql = (
             "SELECT branch, COUNT(*) AS order_count, COALESCE(SUM(total_amount), 0) AS revenue "
-            "FROM orders WHERE order_date >= ? AND order_date <= ?"
+            "FROM orders WHERE order_date >= ? AND order_date < ?"
         )
-        params: list[Any] = [d_from, d_to]
+        params: list[Any] = [dt_from.isoformat(), next_day]
         if scoped_branch:
             sql += " AND branch = ?"
             params.append(scoped_branch)
@@ -209,8 +217,7 @@ class CrmTools:
             assert last_failure is not None
             raise last_failure
         except CrmFailure as exc:
-            decision = "deny" if exc.code == "policy_denied" else "allow"
-            self._record_audit(run_id, uid, tool_name, decision, exc.code)
+            self._record_audit(run_id, uid, tool_name, "deny", exc.code)
             return {"error": exc.to_error_info()}
 
 

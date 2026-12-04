@@ -155,7 +155,10 @@ def test_workflow_hitl_approval_and_audit_chain(wf_env: dict[str, Any]) -> None:
     denied = wf.resume(director, apr_id, "approved", "Thử duyệt vượt cấp")
     assert denied["error"]["code"] == "policy_denied"
 
-    # Đúng Kế toán trưởng (emp_004) duyệt qua instance mới (giả lập restart) -> hoàn tất
+    # Đúng Kế toán trưởng (emp_004) duyệt qua instance mới (giả lập restart + ApprovalService đã cập nhật DB trước)
+    with closing(sqlite3.connect(db_dir / "approvals.db")) as conn:
+        conn.execute("UPDATE approvals SET status = 'approved' WHERE approval_id = ?", (apr_id,))
+        conn.commit()
     wf_restarted = FinanceWorkflow(
         wf.data_dir,
         ledger_db=db_dir / "ledger.db",

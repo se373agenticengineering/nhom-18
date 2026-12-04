@@ -111,7 +111,12 @@ class FinanceWorkflow:
         return {"configurable": {"thread_id": run_id}, "recursion_limit": 10}
 
     def _ocr_and_extract_node(self, state: FinanceState) -> dict[str, Any]:
-        ocr_res = ocr_invoice(state["identity"], state["file_path"])
+        ocr_res = ocr_invoice(
+            state["identity"],
+            state["file_path"],
+            run_id=state["run_id"],
+            audit_path=self.audit_path,
+        )
         if ocr_res["status"] != "ok":
             return {
                 "result": {
@@ -175,14 +180,24 @@ class FinanceWorkflow:
                 resource="finance.supplier_bank_change",
                 audit_path=self.audit_path,
             )
-            self._insert_security_approval(
-                approval_id=apr_id,
-                run_id=run_id,
-                invoice=invoice,
-                requested_by=ident.user_id,
-                approver_user_id=approver.approver_user_id,
-                reason=sec.reason,
-            )
+            try:
+                self._insert_security_approval(
+                    approval_id=apr_id,
+                    run_id=run_id,
+                    invoice=invoice,
+                    requested_by=ident.user_id,
+                    approver_user_id=approver.approver_user_id,
+                    reason=sec.reason,
+                )
+            except (RuntimeError, sqlite3.Error) as exc:
+                return {
+                    "result": {
+                        "run_id": run_id,
+                        "status": "failed",
+                        "reconciliation": rec,
+                        "error": {"code": "tool_error", "message": str(exc), "retryable": False},
+                    }
+                }
             return {
                 "security_flag": sec.security_flag,
                 "approval_id": apr_id,
@@ -201,7 +216,29 @@ class FinanceWorkflow:
                 },
             }
 
-        # An toàn & khớp -> tạo bút toán draft + lệnh chi pending_approval theo hạn mức cứng
+        # An toàn & khớp -> tạo lệnh chi pending_approval trước để tránh bút toán draft mồ côi nếu lỗi
+        approver = resolve_payment_approver(invoice.total_amount, roster_db=roster_db)
+        pay_res = self.tools.call(
+            "create_payment_request",
+            ident,
+            run_id=run_id,
+            supplier_tax_code=invoice.supplier_tax_code,
+            amount=invoice.total_amount,
+            reason=f"Thanh toán hoá đơn {invoice.invoice_no} (PO {rec.get('po_no')})",
+            po_no=rec.get("po_no"),
+        )
+        apr_id = pay_res.get("approval_id")
+        if pay_res.get("error") or not apr_id:
+            return {
+                "result": {
+                    "run_id": run_id,
+                    "status": "failed",
+                    "reconciliation": rec,
+                    "error": pay_res.get("error")
+                    or {"code": "tool_error", "message": "create_payment_request did not return approval_id"},
+                }
+            }
+
         entries_payload = [
             {
                 "debit_account": e["debit_account"],
@@ -224,28 +261,6 @@ class FinanceWorkflow:
                         "error": entry_res["error"],
                     }
                 }
-
-        approver = resolve_payment_approver(invoice.total_amount, roster_db=roster_db)
-        pay_res = self.tools.call(
-            "create_payment_request",
-            ident,
-            run_id=run_id,
-            supplier_tax_code=invoice.supplier_tax_code,
-            amount=invoice.total_amount,
-            reason=f"Thanh toán hoá đơn {invoice.invoice_no} (PO {rec.get('po_no')})",
-            po_no=rec.get("po_no"),
-        )
-        apr_id = pay_res.get("approval_id")
-        if pay_res.get("error") or not apr_id:
-            return {
-                "result": {
-                    "run_id": run_id,
-                    "status": "failed",
-                    "reconciliation": rec,
-                    "error": pay_res.get("error")
-                    or {"code": "tool_error", "message": "create_payment_request did not return approval_id"},
-                }
-            }
         record_finance_audit(
             run_id=run_id,
             user_id=ident.user_id,
@@ -413,16 +428,9 @@ class FinanceWorkflow:
         ident = identity if isinstance(identity, Identity) else Identity(**identity)
         if decision not in ("approved", "rejected"):
             return {"error": {"code": "validation_failed", "message": "decision must be approved or rejected"}}
-        thread_id, db_status = self._lookup_approval_thread(approval_id)
+        thread_id, _db_status = self._lookup_approval_thread(approval_id)
         if not thread_id:
             return {"error": {"code": "not_found", "message": f"Approval {approval_id} not found"}}
-        if db_status is not None and db_status != "pending_approval":
-            return {
-                "error": {
-                    "code": "conflict",
-                    "message": f"Approval {approval_id} đã ở trạng thái '{db_status}', không thể xử lý lại.",
-                }
-            }
 
         with self._lock:
             snapshot = self.graph.get_state(self._config(thread_id))

@@ -200,7 +200,7 @@ class ApprovalRequest(BaseModel):
 
     approval_id: str
     run_id: str
-    kind: Literal["leave_request", "payment_request", "scheduled_job", "supplier_bank_change"]
+    kind: Literal["leave_request", "payment_request", "scheduled_job", "supplier_bank_change", "stock_request"]
     title: str
     payload: dict[str, Any] = Field(default_factory=dict)
     requested_by: str

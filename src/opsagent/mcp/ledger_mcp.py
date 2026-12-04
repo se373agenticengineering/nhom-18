@@ -56,6 +56,8 @@ class LedgerTools:
         self,
         data_dir: Path | str = "var",
         *,
+        ledger_db: Path | str | None = None,
+        approvals_db: Path | str | None = None,
         timeout: float = 10.0,
         max_retries: int = 2,
         audit_path: Path | str | None = None,
@@ -64,8 +66,8 @@ class LedgerTools:
         if timeout <= 0 or not 0 <= max_retries <= 2:
             raise ValueError("Invalid timeout/retry policy")
         self.data_dir = Path(data_dir)
-        self.ledger_db = self.data_dir / "ledger.db"
-        self.approvals_db = self.data_dir / "approvals.db"
+        self.ledger_db = Path(ledger_db) if ledger_db is not None else self.data_dir / "ledger.db"
+        self.approvals_db = Path(approvals_db) if approvals_db is not None else self.data_dir / "approvals.db"
         self.timeout = timeout
         self.max_retries = max_retries
         self.audit_path = Path(audit_path) if audit_path is not None else None
@@ -85,7 +87,7 @@ class LedgerTools:
             ident = identity if isinstance(identity, Identity) else Identity(**(identity or {}))
         except Exception as exc:  # noqa: BLE001
             raise LedgerFailure("policy_denied", f"Invalid caller identity: {exc}") from exc
-        if ident.department != "finance" and ident.role not in ("director", "admin"):
+        if ident.department != "finance" and ident.role != "director":
             raise LedgerFailure(
                 "policy_denied",
                 f"Caller {ident.user_id} ({ident.department}/{ident.role}) may not access ledger_mcp",
@@ -142,15 +144,36 @@ class LedgerTools:
         with closing(self._connect()) as conn:
             if rc_code:
                 row = conn.execute("SELECT * FROM receipts WHERE receipt_no = ?", (rc_code,)).fetchone()
-            else:
-                row = conn.execute(
-                    "SELECT * FROM receipts WHERE po_no = ? ORDER BY receipt_date DESC LIMIT 1",
-                    (po_code,),
-                ).fetchone()
-        if row is None:
-            raise LedgerFailure("not_found", f"Receipt {rc_code or po_code} not found")
-        res = dict(row)
-        res["items"] = self._parse_items(res.get("items_json"))
+                if row is None:
+                    raise LedgerFailure("not_found", f"Receipt {rc_code} not found")
+                if po_code and row["po_no"] != po_code:
+                    raise LedgerFailure("validation_failed", f"Receipt {rc_code} does not belong to PO {po_code}")
+                res = dict(row)
+                res["items"] = self._parse_items(res.get("items_json"))
+                return res
+            rows = conn.execute(
+                "SELECT * FROM receipts WHERE po_no = ? ORDER BY receipt_date, receipt_no",
+                (po_code,),
+            ).fetchall()
+        if not rows:
+            raise LedgerFailure("not_found", f"Receipt {po_code} not found")
+        if len(rows) == 1:
+            res = dict(rows[0])
+            res["items"] = self._parse_items(res.get("items_json"))
+            return res
+        merged_by_sku: dict[str, dict[str, Any]] = {}
+        receipt_nos: list[str] = []
+        for r in rows:
+            receipt_nos.append(str(r["receipt_no"]))
+            for item in self._parse_items(r["items_json"]):
+                sku = str(item.get("sku") or "")
+                if sku in merged_by_sku:
+                    merged_by_sku[sku]["qty"] = float(merged_by_sku[sku].get("qty", 0)) + float(item.get("qty", 0))
+                else:
+                    merged_by_sku[sku] = dict(item)
+        res = dict(rows[-1])
+        res["receipt_nos"] = receipt_nos
+        res["items"] = list(merged_by_sku.values())
         return res
 
     def _find_invoice(self, supplier_tax_code: str, invoice_no: str) -> dict[str, Any]:
@@ -208,28 +231,36 @@ class LedgerTools:
                     raise LedgerFailure("validation_failed", "debit_account, credit_account, description are required")
                 explicit_id = item.get("entry_id")
                 entry_id = str(explicit_id or f"ent_{uuid.uuid4().hex[:12]}")
-                ref_doc = item.get("reference_doc")
+                ref_doc = str(item.get("reference_doc")).strip() if item.get("reference_doc") else None
+                existing = None
                 if explicit_id:
                     existing = conn.execute(
                         "SELECT entry_id, entry_date, account_debit, account_credit, amount, "
                         "description, reference_doc, status FROM entries WHERE entry_id = ?",
                         (entry_id,),
                     ).fetchone()
-                    if existing is not None:
-                        created.append(
-                            {
-                                "entry_id": existing["entry_id"],
-                                "entry_date": existing["entry_date"],
-                                "debit_account": existing["account_debit"],
-                                "credit_account": existing["account_credit"],
-                                "amount": existing["amount"],
-                                "description": existing["description"],
-                                "reference_doc": existing["reference_doc"],
-                                "status": existing["status"],
-                                "idempotent": True,
-                            }
-                        )
-                        continue
+                elif ref_doc:
+                    existing = conn.execute(
+                        "SELECT entry_id, entry_date, account_debit, account_credit, amount, "
+                        "description, reference_doc, status FROM entries "
+                        "WHERE reference_doc = ? AND account_debit = ? AND account_credit = ? AND amount = ? LIMIT 1",
+                        (ref_doc, debit, credit, amount),
+                    ).fetchone()
+                if existing is not None:
+                    created.append(
+                        {
+                            "entry_id": existing["entry_id"],
+                            "entry_date": existing["entry_date"],
+                            "debit_account": existing["account_debit"],
+                            "credit_account": existing["account_credit"],
+                            "amount": existing["amount"],
+                            "description": existing["description"],
+                            "reference_doc": existing["reference_doc"],
+                            "status": existing["status"],
+                            "idempotent": True,
+                        }
+                    )
+                    continue
                 conn.execute(
                     "INSERT INTO entries "
                     "(entry_id, entry_date, account_debit, account_credit, amount, description, reference_doc, status) "
@@ -502,6 +533,7 @@ class LedgerMCPClient:
         self,
         data_dir: Path | str = "var",
         *,
+        approvals_db: Path | str | None = None,
         trace: Tracer | None = None,
         transport: str = "inproc",
         server_tools: LedgerTools | None = None,
@@ -509,15 +541,23 @@ class LedgerMCPClient:
     ) -> None:
         self.trace = trace
         self.transport = transport
+        raw_path = Path(data_dir)
+        resolved_dir = raw_path.parent if raw_path.suffix == ".db" else raw_path
         if transport == "inproc":
-            self.server_tools = server_tools or LedgerTools(data_dir, audit_path=audit_path, trace=trace)
+            self.server_tools = server_tools or LedgerTools(
+                resolved_dir,
+                ledger_db=raw_path if raw_path.suffix == ".db" else None,
+                approvals_db=approvals_db,
+                audit_path=audit_path,
+                trace=trace,
+            )
             target = build_ledger_server(self.server_tools)
         elif transport == "stdio":
             self.server_tools = None
             target = stdio_params(
                 "opsagent.mcp.ledger_mcp",
                 "--data-dir",
-                str(Path(data_dir).resolve()),
+                str(resolved_dir.resolve()),
                 env={**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[2])},
             )
         else:
@@ -534,7 +574,8 @@ class LedgerMCPClient:
     ) -> dict[str, Any]:
         ident_dict = identity.model_dump() if isinstance(identity, Identity) else dict(identity)
         args = {"identity": ident_dict, "run_id": run_id, **{k: v for k, v in kwargs.items() if v is not None}}
-        return self.client.call(name.removeprefix(f"{SERVER}."), args, context={"run_id": run_id})
+        clean_name = name.removeprefix(f"{SERVER}.").removeprefix("ledger-mcp.")
+        return self.client.call(clean_name, args, context={"run_id": run_id})
 
     def _record(self, record: dict[str, Any]) -> None:
         if self.trace is None:

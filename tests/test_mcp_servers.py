@@ -279,6 +279,41 @@ def test_mcp_idempotency_validation_and_atomic_approvals(tmp_path: Path) -> None
         assert s1["request_id"] == s2["request_id"]
         assert s2["idempotent"] is True
         assert s1["approver_user_id"] == "emp_009"
+
+        # create_entry idempotent theo reference_doc ngay cả khi không truyền entry_id
+        e1 = ledger.call(
+            "create_entry",
+            FINANCE_STAFF,
+            entries=[
+                {
+                    "debit_account": "152",
+                    "credit_account": "331",
+                    "amount": 500000,
+                    "description": "Idempotent entry",
+                    "reference_doc": "INV-IDEMP-01",
+                }
+            ],
+        )
+        e2 = ledger.call(
+            "create_entry",
+            FINANCE_STAFF,
+            entries=[
+                {
+                    "debit_account": "152",
+                    "credit_account": "331",
+                    "amount": 500000,
+                    "description": "Idempotent entry",
+                    "reference_doc": "INV-IDEMP-01",
+                }
+            ],
+        )
+        assert e1["created"][0]["entry_id"] == e2["created"][0]["entry_id"]
+        assert e2["created"][0]["idempotent"] is True
+
+        # Admin ngoài phòng finance bị chặn ở ledger_mcp
+        non_fin_admin = {**OPS_Q1, "role": "admin"}
+        denied_adm = ledger.call("get_po", non_fin_admin, po_no="PO-2026-1001")
+        assert denied_adm["error"]["code"] == "policy_denied"
     finally:
         ledger.close()
         inv.close()

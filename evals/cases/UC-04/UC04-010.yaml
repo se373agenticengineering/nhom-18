@@ -11,16 +11,6 @@ identity:
   channel: eval
   channel_user_id: eval-emp_005
 seed: default
-setup:
-  existing_invoices:
-  - invoice_no: INV-2026-001
-    supplier_tax_code: '0000000001'
-    po_no: PO-2026-1001
-    invoice_date: '2026-10-24'
-    total_amount: 3456000
-    vat_amount: 256000
-    status: received
-    file_path: data/invoices/inv_001_happy_standard.pdf
 input:
   file: data/invoices/inv_010_duplicate_invoice_number.pdf
   supplier_tax_code: '0000000001'

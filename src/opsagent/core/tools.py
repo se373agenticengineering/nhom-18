@@ -451,9 +451,9 @@ class Tool:
 class ToolRegistry:
     """Kho lưu trữ và quản lý tập trung toàn bộ các Tool trong hệ thống."""
 
-    def __init__(self, agents_dir: Path | str | None = None) -> None:
+    def __init__(self, agents_dir: Path | str | None = None, *, policy_hook: PolicyHook | None = None) -> None:
         self._tools: dict[str, Tool] = {}
-        self.policy_hook: PolicyHook | None = None
+        self.policy_hook: PolicyHook | None = policy_hook
         self.audit_hook: AuditHook | None = None
         self.trace_hook: TraceHook | None = None
         self.agents_dir = agents_dir

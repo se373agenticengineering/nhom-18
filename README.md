@@ -30,7 +30,7 @@ Yêu cầu **Python ≥ 3.11**. Chạy từ thư mục gốc của repo:
 ```bash
 python -m venv .venv
 source .venv/bin/activate
-pip install -e ".[dev]"          # thêm ",rag" nếu muốn tải sentence-transformers cho BAAI/bge-m3
+pip install -e ".[dev]"          # hoặc pip install -e ".[dev,rag]" để cài sentence-transformers cho BAAI/bge-m3 (UC-02)
 cp .env.example .env             # điền LLM_API_KEY (hoặc đặt LLM_PROVIDER=fake & EMBEDDING_MODEL=hash)
 python scripts/seed.py           # khởi tạo 5 SQLite DB trong var/
 ```
@@ -39,13 +39,20 @@ python scripts/seed.py           # khởi tạo 5 SQLite DB trong var/
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-pip install -e ".[dev]"          # thêm ",rag" nếu muốn dùng sentence-transformers thay vì hash embedder
+pip install -e ".[dev]"          # hoặc pip install -e ".[dev,rag]" để cài sentence-transformers cho BAAI/bge-m3 (UC-02)
 Copy-Item .env.example .env      # điền LLM_API_KEY (hoặc đặt LLM_PROVIDER=fake & EMBEDDING_MODEL=hash)
 python scripts/seed.py           # tạo var/hr.db, ledger.db, inventory.db, crm.db, approvals.db
 ```
 
+Với **UC-02 (hỏi đáp SOP/quy định có trích dẫn)** khi dùng embedding `BAAI/bge-m3` trên máy:
+```bash
+pip install -e ".[dev,rag]"
+python -m opsagent.rag.ingest            # nạp data/kb vào var/chroma; lần đầu tải model bge-m3
+```
+
 > Lưu ý:
-> - Nếu chỉ chạy demo offline hoặc máy chưa có GPU/model HuggingFace, đặt `EMBEDDING_MODEL=hash` và `LLM_PROVIDER=fake` trong `.env`.
+> - Không cài nhóm `rag` thì đặt `EMBEDDING_MODEL=hash` trong `.env` (khi chạy eval UC-02 đặt thêm `UC02_EVAL_EMBEDDER=hash`): chạy được để kiểm logic nhưng không đo chất lượng truy xuất; khi chạy demo/eval offline đầy đủ có thể đặt `LLM_PROVIDER=fake`.
+> - Eval và demo UC-02 cần LLM cấu hình trong `.env` (`LLM_API_KEY`, hoặc `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODEL`).
 > - Khi đã hoàn tất UC-03 trên `var/uc03/`, tránh trỏ `python scripts/seed.py --output var/uc03` vì seed sẽ ghi đè dữ liệu thử nghiệm của thư mục đích. `scripts/seed.py` mặc định ghi vào `var/`.
 
 ---
@@ -124,6 +131,7 @@ Bot Telegram đóng vai trò adapter mỏng (`python-telegram-bot` v21+, long po
   python -m opsagent.bot
   ```
 - **Lệnh hỗ trợ trong chat:** `/start`, `/help`, `/status <run_id>`, `/approvals` (hoặc `/duyet`), cùng nút inline `✅ Duyệt` / `❌ Từ chối` (chỉ hiển thị/cho phép đúng `approver_user_id` bấm).
+- **Phạm vi đẩy thẻ duyệt tự động:** Bot chủ động gửi thẻ kèm nút inline tới `approver_user_id` với yêu cầu phát sinh từ lượt chạy tạo trên Telegram; các yêu cầu tạo từ Web hoặc từ Scheduler (UC-06) được người duyệt xem và xử lý qua lệnh `/approvals` trên bot hoặc hàng đợi `/approvals` trên Web.
 
 ---
 
@@ -167,19 +175,21 @@ Trên màn hình `http://127.0.0.1:8001` (khi `OPSAGENT_DEV=1`), bạn có thể
 # Kiểm tra schema & số lượng eval case (không chạy model)
 python -m evals.run --check
 
-# Chạy eval theo từng UC (chế độ quy tắc offline mặc định)
+# Chạy eval theo từng UC
 python -m evals.run --uc UC-01
 python -m evals.run --uc UC-02
 python -m evals.run --uc UC-03
+python -m evals.run --uc UC-04
 python -m evals.run --uc UC-06
 
-# Chạy toàn bộ các UC đã có scorer (bỏ qua UC chưa tích hợp scorer bằng --allow-missing-scorer)
-python -m evals.run --all --allow-missing-scorer
+# Chạy toàn bộ các UC đã có scorer
+python -m evals.run --all
 
 # Chạy bộ case tấn công chung (UC-01..UC-06)
 python -m evals.attacks
 
-# Demo hỏi đáp RAG (UC-02) trên terminal với hash embedder offline
+# Demo hỏi đáp RAG (UC-02) trên terminal (xem kịch bản chi tiết ở docs/uc/UC-02-demo.md)
+python scripts/uc02_demo.py --step 1
 python scripts/uc02_demo.py --embedder hash
 
 # Xem trace một lượt chạy & kiểm tra toàn vẹn hash chain audit log
@@ -187,11 +197,14 @@ python scripts/trace_view.py <run_id>
 python scripts/trace_view.py --verify-audit
 
 # Bộ kiểm tra chất lượng trước khi mở PR (khớp .github/workflows/ci.yml)
-python scripts/check_skills.py
-python scripts/validate_kb.py
 python -m ruff check .
 python -m ruff format --check .
+python scripts/check_skills.py
+python -m evals.run --check
 python -m pytest -q
+
+# Kiểm tra cấu trúc kho tri thức bổ sung (chạy khi chỉnh sửa data/kb/)
+python scripts/validate_kb.py
 ```
 
 ---
@@ -202,7 +215,7 @@ python -m pytest -q
 |---|---|
 | `agents/` | Cấu hình từng agent (`<dept>/agent.yaml`) và system prompt (`hr/prompt.md`…) |
 | `skills/` | Các skill theo chuẩn contract (`leave-request-review`, `invoice-reconciliation`, `weekly-ops-report`) |
-| `src/opsagent/` | Mã nguồn chính: `api/`, `bot/`, `core/`, `gateway/`, `graph/`, `hr/`, `mcp/`, `policy/`, `rag/`, `scheduler/` |
+| `src/opsagent/` | Mã nguồn chính: `api/`, `bot/`, `core/`, `finance/`, `gateway/`, `graph/`, `hr/`, `mcp/`, `policy/`, `rag/`, `scheduler/` |
 | `data/` | Dữ liệu hư cấu: `company/`, `hr/`, `kb/`, `invoices/` |
 | `evals/` | Eval runner (`run.py`, `attacks.py`), case YAML theo từng UC (`cases/UC-xx/`), `scorers/`, `dashboard.py` |
 | `scripts/` | `seed.py`, `check_skills.py`, `validate_kb.py`, `trace_view.py`, `uc02_demo.py`, `company_identity.py` |

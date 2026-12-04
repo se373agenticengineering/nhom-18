@@ -69,7 +69,10 @@ def _setup_queue_env(tmp_path: Path) -> dict[str, Any]:
     # Bổ sung thêm scheduled_job và supplier_bank_change vào hàng đợi dùng chung (approvals.db)
     with closing(sqlite3.connect(db_dir / "approvals.db")) as conn:
         conn.execute(
-            "INSERT INTO approvals VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)",
+            "INSERT INTO approvals "
+            "(approval_id, run_id, kind, title, payload_json, requested_by, approver_user_id, "
+            "status, created_at, decided_at, decision_note) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)",
             (
                 "apr_job_0001",
                 "run_job_0001",
@@ -83,7 +86,10 @@ def _setup_queue_env(tmp_path: Path) -> dict[str, Any]:
             ),
         )
         conn.execute(
-            "INSERT INTO approvals VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)",
+            "INSERT INTO approvals "
+            "(approval_id, run_id, kind, title, payload_json, requested_by, approver_user_id, "
+            "status, created_at, decided_at, decision_note) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)",
             (
                 "apr_bank_0001",
                 "run_bank_0001",
@@ -241,3 +247,47 @@ def test_web_and_bot_approval_produce_identical_outcomes(tmp_path: Path) -> None
     assert env_web["resumed"] == env_bot["resumed"] == [("apr_01JABC999SAMPLE", "emp_004", "approved")]
     assert audit.verify(path=env_web["audit_path"]).ok
     assert audit.verify(path=env_bot["audit_path"]).ok
+
+
+def test_approval_queue_filters_and_hr_kind(tmp_path: Path) -> None:
+    """Kiểm tra lọc kind trên HR branch, bộ lọc rỗng, và status=None."""
+    from fastapi.testclient import TestClient
+
+    from opsagent.api.approvals import ApprovalService
+    from opsagent.api.runs_app import create_app
+    from opsagent.service import RunService
+
+    env = _setup_queue_env(tmp_path)
+
+    class _FakeHr:
+        def approvals(self, identity: dict[str, Any]) -> list[dict[str, Any]]:
+            return [
+                {
+                    "approval_id": "apr_hr_001",
+                    "kind": "leave_request",
+                    "title": "Nghỉ phép 2 ngày",
+                    "requested_by": "emp_003",
+                    "approver_user_id": identity["user_id"],
+                    "status": "pending_approval",
+                    "created_at": "2026-10-28 09:00:00",
+                    "payload": {"days": 2},
+                }
+            ]
+
+    svc = ApprovalService(
+        approvals_db=env["db_dir"] / "approvals.db", audit_path=env["audit_path"], hr_workflow=_FakeHr()
+    )
+    app = create_app(RunService(lambda *_a, **_kw: {"status": "done"}), dev=True, approval_service=svc)
+    client = TestClient(app)
+
+    hr_only = client.get("/approvals?kind=leave_request", headers={"x-dev-user-id": "emp_002"})
+    assert hr_only.status_code == 200
+    assert [a["approval_id"] for a in hr_only.json()["approvals"]] == ["apr_hr_001"]
+
+    empty = client.get("/approvals?kind=nonexistent_kind", headers={"x-dev-user-id": "emp_002"})
+    assert empty.status_code == 200
+    assert empty.json()["approvals"] == []
+
+    all_statuses = client.get("/approvals", headers={"x-dev-user-id": "emp_004"})
+    assert all_statuses.status_code == 200
+    assert len(all_statuses.json()["approvals"]) >= 2

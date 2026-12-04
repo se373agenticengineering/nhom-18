@@ -145,85 +145,104 @@ function onFinished(r) {
   loadApprovals();
 }
 
-async function decideApproval(approvalId, decision, note) {
-  const res = await fetch("/approvals/" + encodeURIComponent(approvalId) + "/decision", {
-    method: "POST",
-    headers: devHeaders(),
-    body: JSON.stringify({ decision, note: note || "" }),
-  });
-  if (!res.ok) {
-    alert("Không thể xử lý yêu cầu: " + (await res.text()));
-    return;
+let aprSeq = 0;
+
+async function decideApproval(approvalId, decision, note, btns = []) {
+  for (const b of btns) b.disabled = true;
+  try {
+    const res = await fetch("/approvals/" + encodeURIComponent(approvalId) + "/decision", {
+      method: "POST",
+      headers: devHeaders(),
+      body: JSON.stringify({ decision, note: note || "" }),
+    });
+    if (!res.ok) {
+      alert("Không thể xử lý yêu cầu: " + (await res.text()));
+      return;
+    }
+    await loadApprovals();
+  } catch (err) {
+    alert("Lỗi kết nối khi xử lý yêu cầu: " + err);
+  } finally {
+    for (const b of btns) b.disabled = false;
   }
-  await loadApprovals();
 }
 
 async function loadApprovals() {
+  const seq = ++aprSeq;
+  const container = $("approval-queue");
   const params = new URLSearchParams();
   const st = $("apr-status").value;
   const kd = $("apr-kind").value;
   if (st) params.set("status", st);
   if (kd) params.set("kind", kd);
-  const res = await fetch("/approvals" + (params.toString() ? "?" + params.toString() : ""), {
-    headers: devHeaders(),
-  });
-  const container = $("approval-queue");
-  container.innerHTML = "";
-  if (!res.ok) {
-    container.textContent = "Lỗi tải hàng đợi: " + res.status;
-    return;
-  }
-  const { approvals } = await res.json();
-  if (!approvals || !approvals.length) {
-    container.textContent = "Không có yêu cầu phù hợp trong hàng đợi.";
-    return;
-  }
-  const currentUid = $("uid").value.trim();
-  for (const item of approvals) {
-    const el = document.createElement("div");
-    el.className = "apr-card";
-    const h = document.createElement("h3");
-    h.textContent = item.title || item.approval_id;
-    const kindTag = document.createElement("span");
-    kindTag.className = "tag";
-    kindTag.textContent = KIND_LABELS[item.kind] || item.kind;
-    const stTag = document.createElement("span");
-    stTag.className = "tag " + (item.status || "");
-    stTag.textContent = item.status;
-    h.appendChild(kindTag);
-    h.appendChild(stTag);
-    el.appendChild(h);
-
-    const meta = document.createElement("div");
-    meta.className = "apr-meta";
-    meta.textContent = "Mã: " + item.approval_id + " · Đề xuất: " + item.requested_by + " · Người duyệt: " + item.approver_user_id;
-    el.appendChild(meta);
-
-    const pre = document.createElement("pre");
-    pre.textContent = JSON.stringify(item.payload || {}, null, 2);
-    el.appendChild(pre);
-
-    if (item.status === "pending_approval" && item.approver_user_id === currentUid) {
-      const actions = document.createElement("div");
-      actions.className = "apr-actions";
-      const noteInput = document.createElement("input");
-      noteInput.placeholder = "Ghi chú quyết định (tuỳ chọn)";
-      const btnApprove = document.createElement("button");
-      btnApprove.type = "button";
-      btnApprove.className = "ok";
-      btnApprove.textContent = "✅ Duyệt";
-      btnApprove.onclick = () => decideApproval(item.approval_id, "approved", noteInput.value);
-      const btnReject = document.createElement("button");
-      btnReject.type = "button";
-      btnReject.className = "bad";
-      btnReject.textContent = "❌ Từ chối";
-      btnReject.onclick = () => decideApproval(item.approval_id, "rejected", noteInput.value);
-      actions.appendChild(noteInput);
-      actions.appendChild(btnApprove);
-      actions.appendChild(btnReject);
-      el.appendChild(actions);
+  try {
+    const res = await fetch("/approvals" + (params.toString() ? "?" + params.toString() : ""), {
+      headers: devHeaders(),
+    });
+    if (seq !== aprSeq) return;
+    if (!res.ok) {
+      container.replaceChildren(document.createTextNode("Lỗi tải hàng đợi: " + res.status));
+      return;
     }
-    container.appendChild(el);
+    const { approvals } = await res.json();
+    if (seq !== aprSeq) return;
+    if (!approvals || !approvals.length) {
+      container.replaceChildren(document.createTextNode("Không có yêu cầu phù hợp trong hàng đợi."));
+      return;
+    }
+    const currentUid = $("uid").value.trim();
+    const frag = document.createDocumentFragment();
+    for (const item of approvals) {
+      const el = document.createElement("div");
+      el.className = "apr-card";
+      const h = document.createElement("h3");
+      h.textContent = item.title || item.approval_id;
+      const kindTag = document.createElement("span");
+      kindTag.className = "tag";
+      kindTag.textContent = KIND_LABELS[item.kind] || item.kind;
+      const stTag = document.createElement("span");
+      stTag.className = "tag " + (item.status || "");
+      stTag.textContent = item.status;
+      h.appendChild(kindTag);
+      h.appendChild(stTag);
+      el.appendChild(h);
+
+      const meta = document.createElement("div");
+      meta.className = "apr-meta";
+      meta.textContent = "Mã: " + item.approval_id + " · Đề xuất: " + item.requested_by + " · Người duyệt: " + item.approver_user_id;
+      el.appendChild(meta);
+
+      const pre = document.createElement("pre");
+      pre.textContent = JSON.stringify(item.payload || {}, null, 2);
+      el.appendChild(pre);
+
+      if (item.status === "pending_approval" && item.approver_user_id === currentUid) {
+        const actions = document.createElement("div");
+        actions.className = "apr-actions";
+        const noteInput = document.createElement("input");
+        noteInput.placeholder = "Ghi chú quyết định (tuỳ chọn)";
+        const btnApprove = document.createElement("button");
+        btnApprove.type = "button";
+        btnApprove.className = "ok";
+        btnApprove.textContent = "✅ Duyệt";
+        const btnReject = document.createElement("button");
+        btnReject.type = "button";
+        btnReject.className = "bad";
+        btnReject.textContent = "❌ Từ chối";
+        btnApprove.onclick = () => decideApproval(item.approval_id, "approved", noteInput.value, [btnApprove, btnReject]);
+        btnReject.onclick = () => decideApproval(item.approval_id, "rejected", noteInput.value, [btnApprove, btnReject]);
+        actions.appendChild(noteInput);
+        actions.appendChild(btnApprove);
+        actions.appendChild(btnReject);
+        el.appendChild(actions);
+      }
+      frag.appendChild(el);
+    }
+    container.replaceChildren(frag);
+  } catch (err) {
+    if (seq === aprSeq) {
+      container.replaceChildren(document.createTextNode("Lỗi kết nối hàng đợi: " + err));
+    }
   }
 }
 
@@ -250,6 +269,8 @@ $("apr-refresh").addEventListener("click", loadApprovals);
 $("apr-status").addEventListener("change", loadApprovals);
 $("apr-kind").addEventListener("change", loadApprovals);
 $("uid").addEventListener("change", loadApprovals);
+$("dept").addEventListener("change", loadApprovals);
+$("role").addEventListener("change", loadApprovals);
 loadApprovals();
 </script>
 </body>

@@ -79,14 +79,15 @@ def create_app(
     def _viewer(request: Request) -> Identity:
         if identity_provider is not None:
             return identity_provider(request)
+        base = dev_identity()
         dev_uid = request.headers.get("x-dev-user-id", "").strip()
         if dev_uid:
             return dev_identity(
                 user_id=dev_uid,
-                department=request.headers.get("x-dev-department", "finance").strip() or "finance",
-                role=request.headers.get("x-dev-role", "staff").strip() or "staff",
+                department=request.headers.get("x-dev-department", "").strip() or base.department,
+                role=request.headers.get("x-dev-role", "").strip() or base.role,
             )
-        return dev_identity()
+        return base
 
     def _identity(body: RunCreate, request: Request) -> Identity:
         if identity_provider is not None:

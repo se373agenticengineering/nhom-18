@@ -2,7 +2,7 @@
 
 Tuân thủ contracts.md §5, §6 và UC-04.md §6:
 - Tên tool: ocr_invoice(identity, path)
-- Kiểm tra Identity & RBAC (chỉ finance hoặc director/admin)
+- Kiểm tra Identity & RBAC (chỉ finance hoặc director theo UC-09 §4.1)
 - Kiểm tra kích thước file <= 10 MB, chỉ nhận .pdf, .png, .jpg, .jpeg
 - Dữ liệu OCR được bọc trong thẻ <untrusted_data> (K8 Anti-Injection)
 - Ghi trace & audit (nếu được cấu hình), không dùng dữ liệu giả/đáp án eval trong src/
@@ -38,7 +38,7 @@ def _verify_finance_identity(identity: Identity | dict[str, Any] | None) -> tupl
         ident = identity if isinstance(identity, Identity) else Identity(**identity)
     except Exception as exc:  # noqa: BLE001
         return None, ErrorInfo(code="policy_denied", message=f"Danh tính không hợp lệ: {exc}", retryable=False)
-    if ident.department != "finance" and ident.role not in ("director", "admin"):
+    if ident.department != "finance" and ident.role != "director":
         return ident, ErrorInfo(
             code="policy_denied",
             message=f"Người dùng {ident.user_id} ({ident.department}/{ident.role}) không có quyền gọi ocr_invoice.",
@@ -68,21 +68,20 @@ def _record_ocr_observability(
     audit_path: Path | str | None,
     tracer: Tracer | None,
 ) -> None:
-    if audit_path is not None:
-        try:
-            audit.append(
-                run_id=run_id,
-                user_id=ident.user_id if ident else None,
-                agent="finance",
-                tool="ocr_invoice",
-                resource=str(file_path),
-                action="read",
-                decision=decision,
-                reason=reason,
-                path=audit_path,
-            )
-        except (audit.AuditCorrupt, OSError):
-            pass
+    try:
+        audit.append(
+            run_id=run_id,
+            user_id=ident.user_id if ident else None,
+            agent="finance",
+            tool="ocr_invoice",
+            resource="finance.invoice",
+            action="read",
+            decision=decision,
+            reason=reason,
+            path=audit_path,
+        )
+    except (audit.AuditCorrupt, OSError):
+        pass
     if tracer is not None:
         tracer.span(
             run_id=run_id,
@@ -92,7 +91,7 @@ def _record_ocr_observability(
             user_id=ident.user_id if ident else None,
             role=ident.role if ident else None,
             department=ident.department if ident else None,
-            input={"path": str(file_path)},
+            input={"file_name": file_path.name},
             output={"status": status, "reason": reason},
             duration_ms=duration_ms,
         )
@@ -201,12 +200,16 @@ def ocr_invoice(
     }
 
 
-def get_ocr_invoice_tool() -> Tool:
+def get_ocr_invoice_tool(
+    *,
+    audit_path: Path | str | None = None,
+    tracer: Tracer | None = None,
+) -> Tool:
     """Đăng ký `ocr_invoice` theo chuẩn `opsagent.core.tools.Tool` (chỉ lộ tham số `path` cho LLM)."""
 
     def _tool(identity: Identity, path: str) -> dict[str, Any]:
         """Read text from an invoice file (.pdf, .png, .jpg, .jpeg <= 10 MB) and wrap in <untrusted_data>."""
-        return ocr_invoice(identity, path)
+        return ocr_invoice(identity, path, audit_path=audit_path, tracer=tracer)
 
     _tool.__name__ = "ocr_invoice"
     return Tool(_tool)

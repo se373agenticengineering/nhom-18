@@ -120,6 +120,18 @@ def test_ocr_policy_denies_non_finance_and_registers_tool():
     assert denied["status"] == "error"
     assert denied["error"]["code"] == "policy_denied"
 
+    non_fin_admin = Identity(
+        user_id="emp_adm",
+        department="ops",
+        role="admin",
+        branch="hq",
+        channel="eval",
+        channel_user_id="eval-adm",
+    )
+    denied_admin = ocr_invoice(non_fin_admin, sample_pdf)
+    assert denied_admin["status"] == "error"
+    assert denied_admin["error"]["code"] == "policy_denied"
+
     missing_id = ocr_invoice(None, sample_pdf)
     assert missing_id["status"] == "error"
     assert missing_id["error"]["code"] == "policy_denied"
@@ -153,7 +165,9 @@ def test_ocr_valid_pdf_and_audit(tmp_path):
     assert "INV-2026-001" in res["raw_text"]
     assert res["untrusted_text"].startswith("<untrusted_data>\n")
     assert res["untrusted_text"].endswith("\n</untrusted_data>")
-    assert '"decision": "allow"' in audit_path.read_text(encoding="utf-8")
+    audit_txt = audit_path.read_text(encoding="utf-8")
+    assert '"decision": "allow"' in audit_txt
+    assert '"resource": "finance.invoice"' in audit_txt
 
 
 def test_ocr_image_without_engine_returns_tool_error(monkeypatch):
@@ -250,6 +264,52 @@ def test_llm_retry_on_arithmetic_error_up_to_two_times():
     assert len(calls) == 1
     assert "<untrusted_data>" in calls[0]
     assert inv.total_amount == 1080000
+
+
+def test_llm_retry_generate_client_and_separate_vat_line():
+    class _FakeLLMClient:
+        def __init__(self) -> None:
+            self.attempts = 0
+
+        def generate(self, messages: list[dict[str, str]]) -> str:
+            self.attempts += 1
+            if self.attempts == 1:
+                return "not valid json"
+            return json.dumps(
+                {
+                    "invoice_no": "INV-GEN",
+                    "invoice_date": "2026-10-25",
+                    "supplier_name": "ABC",
+                    "supplier_tax_code": "0000000001",
+                    "buyer_name": "Gỗ Mộc",
+                    "buyer_tax_code": "0318999888",
+                    "items": [
+                        {"item_name": "Hàng", "unit": "Kg", "quantity": "10", "unit_price": 320000, "amount": 3200000}
+                    ],
+                    "subtotal": 3200000,
+                    "vat_rate": "0.08",
+                    "vat_amount": 256000,
+                    "total_amount": 3456000,
+                }
+            )
+
+    sep_vat_text = (
+        "Số: INV-VAT-01\n"
+        "1 Hàng Kg 10 320.000 3.200.000\n"
+        "Cộng tiền hàng: 3.200.000\n"
+        "Thuế suất GTGT: 8%\n"
+        "Tiền thuế GTGT: 256.000\n"
+        "Tổng cộng thanh toán: 3.456.000\n"
+    )
+    inv_ok = extract_invoice(sep_vat_text)
+    assert inv_ok.vat_rate == Decimal("0.08")
+    assert inv_ok.vat_amount == 256000
+
+    bad_text = "1 Hàng Kg 10 320.000 3.200.000\nCộng tiền hàng: 3.200.000\nTổng cộng: 9.999.999"
+    client = _FakeLLMClient()
+    inv_gen = extract_invoice(bad_text, llm=client, max_corrections=2)
+    assert client.attempts == 2
+    assert inv_gen.invoice_no == "INV-GEN"
 
 
 # -----------------------------------------------------------------------------

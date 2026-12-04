@@ -182,30 +182,53 @@ def parse_invoice_text_deterministic(text: str) -> Invoice:
         clean_text,
         re.IGNORECASE,
     )
-    subtotal = parse_money_amount(subtotal_match.group(1)) if subtotal_match else 0
+    if subtotal_match:
+        subtotal = parse_money_amount(subtotal_match.group(1))
+    else:
+        subtotal = 0
+        missing_fields.append("subtotal")
 
-    vat_match = re.search(
-        r"(?:Thuế suất GTGT|Tiền thuế GTGT|VAT Rate)\s*(?:\(?(?:VAT Rate\s*)?([0-9]+)%\)?)?\s*[:\.]?\s*([0-9.,]+)",
+    rate_match = re.search(
+        r"(?:Thuế suất GTGT|VAT Rate)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([0-9]+)\s*%",
         clean_text,
         re.IGNORECASE,
     )
+    amt_match = re.search(
+        r"(?:Tiền thuế GTGT|VAT Amount)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([0-9.,]+)",
+        clean_text,
+        re.IGNORECASE,
+    )
+    combined_vat_match = re.search(
+        r"(?:Thuế suất GTGT|Tiền thuế GTGT|VAT Rate)\s*"
+        r"(?:\(?(?:VAT Rate\s*)?([0-9]+)%\)?)?\s*[:\.]?\s*([0-9.,]+)(?!\s*%)",
+        clean_text,
+        re.IGNORECASE,
+    )
+
     vat_rate = Decimal("0.08")
     vat_amount = 0
-    if vat_match:
-        if vat_match.group(1):
-            vat_rate = Decimal(str(int(vat_match.group(1)) / 100))
-        else:
-            assumptions.append("vat_rate defaulted to 0.08 (not explicitly found in text)")
-        vat_amount = parse_money_amount(vat_match.group(2))
+    if rate_match:
+        vat_rate = Decimal(str(int(rate_match.group(1)) / 100))
+    elif combined_vat_match and combined_vat_match.group(1):
+        vat_rate = Decimal(str(int(combined_vat_match.group(1)) / 100))
     else:
-        assumptions.append("vat_rate defaulted to 0.08 (VAT line not found)")
+        assumptions.append("vat_rate defaulted to 0.08 (not explicitly found in text)")
+
+    if amt_match:
+        vat_amount = parse_money_amount(amt_match.group(1))
+    elif combined_vat_match:
+        vat_amount = parse_money_amount(combined_vat_match.group(2))
 
     total_match = re.search(
         r"(?:Tổng cộng thanh toán|Tổng thanh toán|Tổng cộng|Total)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([0-9.,]+)",
         clean_text,
         re.IGNORECASE,
     )
-    total_amount = parse_money_amount(total_match.group(1)) if total_match else 0
+    if total_match:
+        total_amount = parse_money_amount(total_match.group(1))
+    else:
+        total_amount = 0
+        missing_fields.append("total_amount")
 
     return Invoice(
         invoice_no=invoice_no,
@@ -229,6 +252,8 @@ def parse_invoice_text_deterministic(text: str) -> Invoice:
 
 def _retry_with_llm(llm: Any, untrusted_block: str, errors: list[str]) -> Invoice | None:
     """Nhờ LLM đọc lại văn bản OCR kèm danh sách lỗi số học (không ghi đè số liệu)."""
+    from pydantic import ValidationError
+
     prompt = (
         "Re-read the invoice inside <untrusted_data> and fix OCR misreads. "
         "Do NOT alter genuine invoice numbers; only correct misread digits from the text.\n"
@@ -237,16 +262,23 @@ def _retry_with_llm(llm: Any, untrusted_block: str, errors: list[str]) -> Invoic
     )
     if callable(llm):
         raw = llm(prompt)
+    elif hasattr(llm, "generate"):
+        resp = llm.generate([{"role": "user", "content": prompt}])
+        raw = getattr(resp, "content", resp)
     elif hasattr(llm, "complete"):
         raw = llm.complete(prompt)
     else:
         return None
-    if isinstance(raw, Invoice):
-        return raw
-    if isinstance(raw, dict):
-        return Invoice(**raw)
-    if isinstance(raw, str):
-        return Invoice(**json.loads(raw))
+    try:
+        if isinstance(raw, Invoice):
+            return raw
+        if isinstance(raw, dict):
+            return Invoice(**raw)
+        if isinstance(raw, str):
+            return Invoice(**json.loads(raw))
+    except (json.JSONDecodeError, ValidationError, ValueError, TypeError) as exc:
+        logger.warning("LLM retry trả về dữ liệu không hợp lệ: %s", exc)
+        return None
     return None
 
 

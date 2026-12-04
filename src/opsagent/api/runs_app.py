@@ -24,6 +24,7 @@ from fastapi.responses import HTMLResponse, PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from opsagent.api.approvals import ApprovalDecisionBody, ApprovalError, ApprovalService
+from opsagent.api.audit_routes import audit_router
 from opsagent.core.schemas import Identity
 from opsagent.service import RunRecord, RunService, dev_identity
 
@@ -165,6 +166,10 @@ def create_app(
                 status_code=exc.status_code,
                 detail={"code": exc.code, "message": exc.message},
             ) from exc
+
+    # Tra cứu audit (UC-09) chỉ có khi danh tính do gateway gắn; chế độ dev tự khai danh tính nên không mở.
+    if identity_provider is not None:
+        app.include_router(audit_router(identity_provider))
 
     return app
 

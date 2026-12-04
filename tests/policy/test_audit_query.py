@@ -209,8 +209,9 @@ def test_runs_app_mounts_audit_only_with_identity_provider(monkeypatch, log):
     from opsagent.service import RunService
 
     monkeypatch.setenv("OPSAGENT_AUDIT_DIR", str(log.parent))
-    with TestClient(runs_app.create_app(dev=True)) as dev_client:
-        assert dev_client.get("/api/audit", params={"run_id": "run_a"}).status_code == 404
+    # Kiểm route thay vì mã HTTP: middleware local_only có thể trả 403 trước khi định tuyến tuỳ bản Starlette.
+    dev_app = runs_app.create_app(dev=True)
+    assert "/api/audit" not in {getattr(r, "path", None) for r in dev_app.routes}
 
     director = Identity(
         user_id="emp_001", department="ops", role="director", branch="hq", channel="web", channel_user_id="s1"

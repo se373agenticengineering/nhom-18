@@ -1,0 +1,27 @@
+{
+  "status": "matched",
+  "invoice_no": "INV-2026-001",
+  "po_no": "PO-2026-1001",
+  "receipt_no": "RC-2026-1001",
+  "issues": [],
+  "proposed_entries": [
+    {
+      "entry_id": null,
+      "debit_account": "152",
+      "credit_account": "331",
+      "amount": 3200000,
+      "description": "Nhập kho theo hoá đơn INV-2026-001 (PO PO-2026-1001)",
+      "status": "draft"
+    },
+    {
+      "entry_id": null,
+      "debit_account": "1331",
+      "credit_account": "331",
+      "amount": 256000,
+      "description": "Thuế GTGT đầu vào hoá đơn INV-2026-001",
+      "status": "draft"
+    }
+  ],
+  "requires_attention": false,
+  "notes": "Hoá đơn INV-2026-001 khớp hoàn toàn với PO PO-2026-1001 và phiếu nhập RC-2026-1001."
+}

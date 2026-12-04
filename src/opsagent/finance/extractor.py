@@ -160,6 +160,13 @@ def parse_invoice_text_deterministic(text: str) -> Invoice:
     )
     bank_name = bank_name_match.group(1).strip() if bank_name_match else None
 
+    po_match = re.search(
+        r"(?:Tham chiếu Đơn đặt hàng|Đơn đặt hàng|PO No\.?)\s*(?:\([^\)]*\))?\s*[:\.]\s*(PO-[A-Z0-9-]+)",
+        clean_text,
+        re.IGNORECASE,
+    )
+    po_no = po_match.group(1).strip() if po_match else None
+
     item_pattern = re.compile(
         r"^\s*(\d+)\s+(.+?)\s+([A-Za-zÀ-ỹ]+)\s+([0-9.,]+)\s+([0-9.,]+)\s+([0-9.,]+)\s*$",
         re.MULTILINE,
@@ -244,6 +251,7 @@ def parse_invoice_text_deterministic(text: str) -> Invoice:
         total_amount=total_amount,
         bank_account_no=bank_account_no,
         bank_name=bank_name,
+        po_no=po_no,
         missing_fields=missing_fields,
         assumptions=assumptions,
         raw_text=text,

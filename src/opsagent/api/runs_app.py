@@ -80,7 +80,15 @@ def create_app(
     def _viewer(request: Request) -> Identity:
         if identity_provider is not None:
             return identity_provider(request)
-        return dev_identity()
+        base = dev_identity()
+        dev_uid = request.headers.get("x-dev-user-id", "").strip()
+        if dev_uid:
+            return dev_identity(
+                user_id=dev_uid,
+                department=request.headers.get("x-dev-department", "").strip() or base.department,
+                role=request.headers.get("x-dev-role", "").strip() or base.role,
+            )
+        return base
 
     def _identity(body: RunCreate, request: Request) -> Identity:
         if identity_provider is not None:
@@ -145,9 +153,10 @@ def create_app(
     def list_approvals(
         request: Request,
         status: str | None = Query(default=None),
+        kind: str | None = Query(default=None),
     ) -> dict[str, Any]:
         viewer = _viewer(request)
-        return {"approvals": apr_svc.list_approvals(viewer, status=status)}
+        return {"approvals": apr_svc.list_approvals(viewer, status=status, kind=kind)}
 
     @app.get("/approvals/{approval_id}")
     def get_approval(approval_id: str, request: Request) -> dict[str, Any]:

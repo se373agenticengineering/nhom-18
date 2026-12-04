@@ -1,0 +1,36 @@
+id: UC06-012
+uc: UC-06
+title: Nhận xét LLM bịa số, sửa hai lần rồi gửi bảng số thuần
+tags:
+- regression
+identity:
+  user_id: emp_001
+  department: ops
+  role: director
+  branch: hq
+  channel: eval
+  channel_user_id: eval-emp_001
+seed: default
+input:
+  trigger:
+    scenario: invented_numbers
+    job_id: job_01
+    scheduled_for: '2026-11-02T08:00:00+07:00'
+expected:
+  statuses:
+  - sent
+  messages: 1
+  narrator_attempts: 3
+  contains:
+  - 46.200.000đ
+  excludes:
+  - Nhận xét
+  - 99.999.999
+  trace_has_job_and_period: true
+metrics:
+- statuses_match
+- message_count_match
+- narrator_attempts_match
+- text_contains
+- text_excludes
+- trace_has_job_and_period

@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Gỗ Mộc · Dashboard eval</title>
+  <style>
+    :root { color-scheme: light; font-family: system-ui,sans-serif; color:#233d31; background:#f5f4ee; }
+    * { box-sizing:border-box; } body { margin:0; } main { max-width:1180px; margin:auto; padding:32px 22px; }
+    header { display:flex; justify-content:space-between; align-items:center; gap:20px; border-bottom:1px solid #c9d2c8; padding-bottom:22px; }
+    h1 { font-size:30px; margin:4px 0; } h2 { font-size:21px; margin-top:0; } .small { font-size:14px; color:#516359; }
+    .notice { background:#e8eadf; padding:14px 18px; line-height:1.55; border-left:4px solid #527455; margin:22px 0; }
+    section { border:1px solid #cad2c5; padding:24px; background:#fffefa; margin-bottom:22px; }
+    label { display:block; font-weight:600; margin:14px 0 7px; } select,button { font:inherit; } select { width:100%; border:1px solid #a8b6a8; padding:11px; border-radius:4px; background:white; color:#233d31; }
+    button { padding:8px 14px; border:1px solid #28543c; border-radius:4px; background:#28543c; color:white; cursor:pointer; margin:4px 6px 0 0; }
+    button.secondary { background:transparent; color:#28543c; } button:disabled { opacity:.5; cursor:not-allowed; }
+    #status { min-height:24px; margin:16px 0; font-weight:600; } .table-wrap { overflow-x:auto; } [hidden] { display:none !important; }
+    table { width:100%; border-collapse:collapse; font-size:14px; } th,td { text-align:left; padding:10px 8px; border-bottom:1px solid #d8dfd3; vertical-align:top; }
+    td.num,th.num { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+    .bar { display:inline-block; vertical-align:middle; width:110px; height:10px; background:#e3e6e0; border-radius:5px; overflow:hidden; margin-right:8px; }
+    .bar > span { display:block; height:100%; background:#527455; } .bar.low > span { background:#b8860b; } .bar.bad > span { background:#9a2b1f; }
+    .badge { display:inline-block; padding:2px 9px; border-radius:12px; font-size:13px; font-weight:600; white-space:nowrap; }
+    .ok { background:#dcebd9; color:#1f5a2f; } .fail { background:#f5d9d4; color:#8a2417; } .err { background:#f3e8c6; color:#6b5300; } .muted { background:#e3e6e0; color:#4a5a50; }
+    .up { color:#1f5a2f; } .down { color:#8a2417; } .grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; } ul.plain { margin:4px 0; padding-left:18px; }
+    @media(max-width:760px) { header { align-items:start; flex-direction:column; } main { padding:22px 14px; } section { padding:18px; } .grid { grid-template-columns:1fr; } }
+  </style>
+</head>
+<body>
+<main>
+  <header><div><div class="small">CÀ PHÊ GỖ MỘC · EVAL</div><h1>Dashboard eval</h1><div class="small">Độ chính xác, chi phí, độ trễ theo UC và so sánh giữa các lần chạy</div></div><div id="account">Chưa đăng nhập</div></header>
+  <div class="notice"><strong>Bản demo cục bộ · Dữ liệu hoàn toàn hư cấu.</strong><br>Trang chỉ đọc kết quả do <code>python -m evals.run</code> ghi trong <code>evals/results/</code>, không tự chạy case. Chỉ giám đốc và quản trị được xem. Các lần chạy hiện là chế độ quy tắc offline, chưa dùng live LLM nên token và chi phí bằng 0. Mã đăng nhập chỉ để diễn tập.</div>
+  <section id="login-panel"><h2>Chọn vai trò diễn tập</h2><form id="login-form"><label for="code">Mã demo</label><select id="code"><option value="giamdoc">Giám đốc</option><option value="quanly-q1">Quản lý quán Quận 1 (thử bị từ chối)</option></select><button>Đăng nhập demo</button></form></section>
+  <div id="status" role="status" aria-live="polite"></div>
+  <div id="workspace" hidden>
+    <section>
+      <h2>Các lần chạy</h2>
+      <button id="refresh" type="button" class="secondary">Tải lại</button>
+      <button id="logout" type="button" class="secondary">Đăng xuất</button>
+      <p id="empty" class="small" hidden>Chưa có lần chạy nào. Chạy <code>python -m evals.run --all</code> để tạo kết quả.</p>
+      <div class="table-wrap"><table id="runs" hidden>
+        <thead><tr><th>Lần chạy</th><th>Phạm vi</th><th class="num">Case</th><th>Đạt</th><th class="num">Lỗi scorer</th><th class="num">Chi phí</th><th class="num">Độ trễ TB</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+    </section>
+    <section id="detail" hidden>
+      <h2 id="detail-title">Chi tiết</h2>
+      <div class="table-wrap"><table id="by-uc">
+        <thead><tr><th>UC</th><th class="num">Case</th><th>Độ chính xác</th><th class="num">Token vào/ra</th><th class="num">Chi phí</th><th class="num">Độ trễ TB</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+      <h2 style="margin-top:28px">Case không đạt</h2>
+      <p id="no-fail" class="small" hidden>Mọi case đều đạt.</p>
+      <div class="table-wrap"><table id="fails" hidden>
+        <thead><tr><th>Case</th><th>UC</th><th>Tag</th><th>Tiêu đề</th><th>Kết quả</th><th>Metric không đạt / lỗi</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+    </section>
+    <section id="compare" hidden>
+      <h2>So sánh hai lần chạy</h2>
+      <div class="grid"><div><label for="base">Lần chạy gốc</label><select id="base"></select></div><div><label for="cur">Lần chạy mới</label><select id="cur"></select></div></div>
+      <button id="compare-go" type="button">So sánh</button>
+      <div id="compare-out" hidden>
+        <div class="grid" style="margin-top:16px">
+          <div><strong>Hồi quy</strong> (đạt trước, giờ không đạt)<ul class="plain" id="c-reg"></ul></div>
+          <div><strong>Đã sửa</strong> (không đạt trước, giờ đạt)<ul class="plain" id="c-fix"></ul></div>
+          <div><strong>Case mới</strong><ul class="plain" id="c-new"></ul></div>
+          <div><strong>Case không còn trong lần mới</strong><ul class="plain" id="c-miss"></ul></div>
+        </div>
+        <div class="table-wrap"><table id="c-uc"><thead><tr><th>UC</th><th class="num">Đạt trước</th><th class="num">Đạt sau</th><th class="num">Chênh</th><th class="num">Chi phí chênh</th><th class="num">Độ trễ TB chênh</th></tr></thead><tbody></tbody></table></div>
+      </div>
+    </section>
+  </div>
+</main>
+<script>
+'use strict';
+let csrf = '';
+const $ = id => document.getElementById(id);
+const pct = x => (x * 100).toFixed(x === 1 || x === 0 ? 0 : 1) + '%';
+const usd = x => '$' + (x || 0).toFixed(4);
+const ms = x => x + ' ms';
+const signed = (x, fmt) => x === null || x === undefined ? '—' : (x > 0 ? '+' : x < 0 ? '−' : '') + fmt(Math.abs(x));
+function status(message) { $('status').textContent = message; }
+function el(tag, text, cls) { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; }
+function td(text, cls) { return el('td', text, cls); }
+function rate(x) {
+  const cell = el('td'); const bar = el('span', undefined, 'bar ' + (x >= 0.9 ? '' : x >= 0.7 ? 'low' : 'bad')); const fill = el('span');
+  fill.style.width = (x * 100) + '%'; bar.append(fill); cell.append(bar, document.createTextNode(pct(x))); return cell;
+}
+function scope(args) { if (!args) return '—'; if (args.all) return 'Tất cả UC'; return [args.uc, args.tags && args.tags.join(',')].filter(Boolean).join(' · ') || '—'; }
+function when(iso) { return iso ? new Date(iso).toLocaleString('vi-VN', {timeZone:'Asia/Ho_Chi_Minh', dateStyle:'short', timeStyle:'short'}) : '—'; }
+async function api(path, options = {}) {
+  const headers = {'Content-Type':'application/json', ...options.headers};
+  if (csrf) headers['X-CSRF-Token'] = csrf;
+  const response = await fetch(path, {...options, headers});
+  const text = await response.text(); let data;
+  try { data = JSON.parse(text); } catch { data = {detail:text}; }
+  if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail || data));
+  return data;
+}
+async function run(button, action) { if (button) button.disabled = true; status('Đang xử lý…'); try { await action(); } catch (error) { status(error.message); } finally { if (button) button.disabled = false; } }
+
+function fillList(id, items) { const ul = $(id); ul.replaceChildren(); if (!items.length) ul.append(el('li', 'Không có')); for (const i of items) ul.append(el('li', i)); }
+async function showRun(runId) {
+  const data = await api('/api/evals/runs/' + encodeURIComponent(runId));
+  $('detail').hidden = false; $('detail-title').textContent = `Chi tiết lần chạy ${data.run_id} · ${when(data.started_at)}`;
+  const body = $('by-uc').querySelector('tbody'); body.replaceChildren();
+  for (const [uc, t] of Object.entries(data.by_uc)) {
+    const row = el('tr'); row.append(td(uc), td(`${t.passed}/${t.total}`, 'num'), rate(t.pass_rate), td(`${t.tokens_in} / ${t.tokens_out}`, 'num'), td(usd(t.cost_usd), 'num'), td(ms(t.latency_ms_avg), 'num')); body.append(row);
+  }
+  const bad = data.cases.filter(c => !c.passed); const fails = $('fails').querySelector('tbody'); fails.replaceChildren();
+  $('fails').hidden = !bad.length; $('no-fail').hidden = !!bad.length;
+  for (const c of bad) {
+    const row = el('tr'); const result = el('td'); result.append(el('span', c.status === 'error' ? 'Lỗi scorer' : 'Không đạt', 'badge ' + (c.status === 'error' ? 'err' : 'fail')));
+    row.append(td(c.case_id), td(c.uc), td((c.tags || []).join(', ')), td(c.title), result, td(c.error || c.failed_metrics.join(', ') || '—')); fails.append(row);
+  }
+  status(`Đã mở lần chạy ${data.run_id}.`);
+}
+async function load() {
+  const {runs} = await api('/api/evals/runs'); const body = $('runs').querySelector('tbody'); body.replaceChildren();
+  $('runs').hidden = !runs.length; $('empty').hidden = !!runs.length; $('compare').hidden = runs.length < 2;
+  for (const sel of [$('base'), $('cur')]) sel.replaceChildren();
+  runs.forEach((r, i) => {
+    const t = r.totals; const row = el('tr'); const open = el('td'); const b = el('button', 'Xem', 'secondary'); b.onclick = () => run(b, () => showRun(r.run_id)); open.append(b);
+    row.append(td(`${r.run_id} · ${when(r.started_at)}`), td(scope(r.args)), td(t.total, 'num'), rate(t.pass_rate), td(t.errors, 'num'), td(usd(t.cost_usd), 'num'), td(ms(t.latency_ms_avg), 'num'), open); body.append(row);
+    for (const sel of [$('base'), $('cur')]) { const o = el('option', `${r.run_id} (${pct(t.pass_rate)}, ${scope(r.args)})`); o.value = r.run_id; sel.append(o); }
+  });
+  if (runs.length > 1) { $('base').selectedIndex = 1; $('cur').selectedIndex = 0; }
+}
+$('compare-go').onclick = () => run($('compare-go'), async () => {
+  const q = new URLSearchParams({base: $('base').value, current: $('cur').value});
+  const d = await api('/api/evals/compare?' + q); $('compare-out').hidden = false;
+  fillList('c-reg', d.regressions); fillList('c-fix', d.fixed); fillList('c-new', d.new); fillList('c-miss', d.missing);
+  const body = $('c-uc').querySelector('tbody'); body.replaceChildren();
+  for (const [uc, v] of Object.entries(d.by_uc)) {
+    const delta = el('td', signed(v.pass_rate_delta, x => (x * 100).toFixed(1) + ' điểm'), 'num ' + (v.pass_rate_delta > 0 ? 'up' : v.pass_rate_delta < 0 ? 'down' : ''));
+    const row = el('tr'); row.append(td(uc), td(v.base ? pct(v.base.pass_rate) : '—', 'num'), td(v.current ? pct(v.current.pass_rate) : '—', 'num'), delta,
+      td(signed(v.cost_usd_delta, usd), 'num'), td(signed(v.latency_ms_avg_delta, ms), 'num')); body.append(row);
+  }
+  status(d.regressions.length ? `Có ${d.regressions.length} hồi quy.` : 'Không có hồi quy.');
+});
+async function signedIn(data) {
+  csrf = data.csrf_token; $('account').textContent = `${data.name} · ${data.identity.user_id} · ${data.identity.role}`;
+  try { await load(); } catch (error) { $('workspace').hidden = true; $('login-panel').hidden = false; throw error; }  // không đủ quyền: ở lại màn đăng nhập
+  $('login-panel').hidden = true; $('workspace').hidden = false;
+}
+$('login-form').addEventListener('submit', event => { event.preventDefault(); run(event.submitter, async () => { await signedIn(await api('/api/login', {method:'POST', body:JSON.stringify({code:$('code').value})})); status('Đã đăng nhập phiên demo.'); }); });
+$('refresh').onclick = () => run($('refresh'), async () => { await load(); status('Đã tải lại.'); });
+$('logout').onclick = () => run($('logout'), async () => { await api('/api/logout', {method:'POST'}); csrf = ''; $('workspace').hidden = true; $('login-panel').hidden = false; $('detail').hidden = true; $('account').textContent = 'Chưa đăng nhập'; status('Đã đăng xuất.'); });
+api('/api/me').then(signedIn).catch(() => {});
+</script>
+</body>
+</html>

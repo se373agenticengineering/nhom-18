@@ -6,3 +6,22 @@ rules:
     allow: {roles: [director], departments: [hr], dept_roles: [manager]}
   # TODO: bổ sung theo bảng mục 4.1 của đề tài
 default: deny
+
+# UC-06: giới hạn job theo lịch (đọc bởi opsagent.scheduler.schemas.ScheduleLimits).
+schedule:
+  max_jobs_per_user: 5          # mỗi người tối đa 5 job (đang chạy, chờ duyệt hoặc tạm dừng)
+  min_interval_minutes: 5       # khoảng cách giữa hai lần chạy dưới ngưỡng này bị từ chối cứng
+  approval_below_minutes: 60    # từ min_interval tới dưới ngưỡng này phải có người duyệt
+  allow_job_created_by_job: false  # contracts §8: luôn false
+
+# UC-06: ai được đưa nhóm số liệu nào vào báo cáo định kỳ. Báo cáo chạy với quyền của chủ job, nên nhóm
+# ngoài quyền được ghi "không có quyền xem" chứ không dùng quyền cao hơn. Cầu nối tạm cho tới khi UC-09
+# có `policy.check` (đọc bởi opsagent.scheduler.metrics.ReportAccess).
+report_metrics:
+  branch_scoped_roles: [staff, manager]   # các vai trò này chỉ thấy số liệu của chi nhánh mình
+  metrics:
+    revenue_by_branch: {roles: [manager, director, admin]}
+    top_items: {roles: [manager, director, admin]}
+    stock_below_min: {roles: [staff, manager, director, admin]}
+    staff_on_leave: {roles: [manager, director, admin]}
+    payables_due: {roles: [director, admin], dept_roles: {finance: [manager]}}

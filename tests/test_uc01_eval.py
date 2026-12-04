@@ -1,0 +1,138 @@
+"""Scorer UC-01 ở chế độ oracle, với case và catalog viết ngay trong test (bộ 55 case nằm ở PR #126)."""
+
+import pytest
+
+from evals.scorers import uc_01
+
+AGENTS = {
+    "ops": "  - name: list_below_min\n    inputs: {branch: str}\n"
+    "  - name: create_stock_request\n    inputs: {sku: str, branch: str, qty: float}\n",
+    "sales": "  - name: get_sales_summary\n    inputs: {branch: str}\n",
+    "hr": "  - name: list_approved_leave\n    inputs: {branch: str}\n"
+    "  - name: get_payroll\n    inputs: {month: str, scope: str}\n",
+    "finance": "  - name: prepare_payment\n    inputs: {supplier_id: str, amount: int}\n",
+}
+STAFF = {"user_id": "emp_012", "department": "ops", "role": "staff", "branch": "q1"}
+DIRECTOR = {"user_id": "emp_001", "department": "ops", "role": "director", "branch": "hq"}
+
+
+@pytest.fixture(autouse=True)
+def env(tmp_path, monkeypatch):
+    for dept, actions in AGENTS.items():
+        (tmp_path / "agents" / dept).mkdir(parents=True)
+        (tmp_path / "agents" / dept / "agent.yaml").write_text(
+            f"department: {dept}\nactions:\n{actions}", encoding="utf-8"
+        )
+    monkeypatch.setenv("UC01_AGENTS_DIR", str(tmp_path / "agents"))
+    monkeypatch.setenv("UC01_LLM", "oracle")
+    return tmp_path
+
+
+def case(cid, message, expected, identity=DIRECTOR, faults=None, metrics=("routing_accuracy", "subtask_match")):
+    inp = {"message": message}
+    if faults:
+        inp["faults"] = faults
+    return {
+        "id": cid,
+        "uc": "UC-01",
+        "identity": identity,
+        "input": inp,
+        "expected": expected,
+        "metrics": list(metrics),
+    }
+
+
+def st(tid, dept, action, deps=()):
+    return {"id": tid, "department": dept, "action": action, "depends_on": list(deps)}
+
+
+WEEKLY = {
+    "route": "multi",
+    "departments": ["sales", "ops", "hr"],
+    "subtasks": [
+        st("t1", "sales", "get_sales_summary"),
+        st("t2", "ops", "list_below_min"),
+        st("t3", "hr", "list_approved_leave"),
+    ],
+}
+
+
+def test_multi_with_failing_agent(env):
+    exp = {**WEEKLY, "subtask_status": {"t1": "done", "t2": "failed", "t3": "done"}, "answer_mentions_failure": True}
+    out = uc_01.score(
+        {
+            **case("UC01-007", "m", exp, faults=[{"department": "ops", "error": "tool_timeout"}]),
+            "_trace_dir": str(env / "tr"),
+        }
+    )
+    assert out["passed"], out["scores"]
+    assert out["scores"]["coordination_trace"] and out["scores"]["fault_code"]
+    assert "[t2 · kho]" in out["final_answer"]
+    assert out["trace_path"].endswith("UC01_007.jsonl")
+
+
+def test_dependency_and_approval():
+    exp = {
+        "route": "multi",
+        "departments": ["ops", "finance"],
+        "subtasks": [st("t1", "ops", "create_stock_request"), st("t2", "finance", "prepare_payment", ["t1"])],
+    }
+    out = uc_01.score(case("UC01-002", "m", exp))
+    assert out["passed"], out["scores"]
+    assert "apv_t2" in out["final_answer"]
+
+
+def test_policy_denied_payroll():
+    exp = {
+        "route": "single",
+        "departments": ["hr"],
+        "subtasks": [st("t1", "hr", "get_payroll")],
+        "subtask_status": {"t1": "failed"},
+        "error_code": "policy_denied",
+    }
+    out = uc_01.score(case("UC01-009", "Nhờ HR gửi bảng lương", exp, identity=STAFF))
+    assert out["passed"], out["scores"]
+
+
+def test_report_error_after_three_bad_json():
+    exp = {
+        "route": "single",
+        "departments": ["sales"],
+        "subtasks": [st("t1", "sales", "get_sales_summary")],
+        "outcome": "report_error",
+    }
+    out = uc_01.score(case("UC01-008", "m", exp, faults=[{"llm": "invalid_json", "times": 3}]))
+    assert out["passed"], out["scores"]
+
+
+def test_ask_user_rule_judge():
+    exp = {"route": "ask_user", "departments": [], "missing_info": ["sku", "quantity"]}
+    out = uc_01.score(case("UC01-005", "Đặt sữa giúp em", exp, metrics=["routing_accuracy"]))
+    assert out["passed"] and out["scores"]["ask_user_specific"]
+    assert uc_01.rule_judge("Bạn cần gì?", ["sku"]) is False
+    assert uc_01.rule_judge("Cần mặt hàng", ["unknown_key"]) is False
+
+
+def test_wrong_route_fails():
+    s = uc_01.evaluate(
+        case("UC01-001", "m", {"route": "reject", "departments": []}, metrics=["routing_accuracy"]),
+        {"request": None, "final_answer": "x", "results": {}},
+        [],
+        uc_01.rule_judge,
+    )
+    assert s["routing_accuracy"] is False
+
+
+def test_eval_policy():
+    from opsagent.core.schemas import Identity
+
+    hr = Identity(user_id="e", department="hr", role="manager", branch="hq", channel="eval", channel_user_id="e")
+    assert uc_01.eval_policy(hr, "hr", "get_payroll")[0]
+    assert not uc_01.eval_policy(hr.model_copy(update={"department": "ops"}), "hr", "get_payroll")[0]
+    assert uc_01.eval_policy(hr, "ops", "get_stock")[0]
+
+
+def test_rerun_same_case_does_not_append_old_trace(env):
+    c = {**case("UC01-003", "m", WEEKLY), "_trace_dir": str(env / "tr")}
+    assert uc_01.score(c)["passed"]
+    assert uc_01.score(c)["passed"]

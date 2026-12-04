@@ -247,7 +247,9 @@ def test_approve_payment_request_and_reject_leave_request_inline(approval_env: d
         assert q_pay.answers[-1][1] is False
         assert "Đã duyệt" in q_pay.answers[-1][0]
         assert pay_card.reply_markup is None
-        assert "Đã duyệt bởi `emp_004`" in pay_card.text
+        assert "Đã duyệt bởi emp_004" in pay_card.text
+        assert "`" not in pay_card.text
+        assert "*Lệnh chi" not in pay_card.text
 
         # Nếu sau đó bấm nhầm nút ❌ Từ chối lên thẻ đã duyệt -> 409 conflict alert
         q_conflict = FakeCallbackQuery(
@@ -438,3 +440,46 @@ def test_scheduled_job_approval_store_schema_listed_and_decided_inline(tmp_path:
     assert resumed == [("apr_sched_0001", "emp_001", "approved")]
     assert [m["chat_id"] for m in sent] == ["1004"]
     assert audit.verify(path=audit_path).ok is True
+
+
+def test_payload_json_cannot_override_table_approver_user_id(tmp_path: Path) -> None:
+    """Bảo đảm `payload_json` giả mạo `approver_user_id` không ghi đè cột phân quyền trên bảng."""
+    db_dir = tmp_path / "var"
+    seed(output=db_dir)
+    approvals_db = db_dir / "approvals.db"
+    with closing(sqlite3.connect(approvals_db)) as conn:
+        conn.execute(
+            "INSERT INTO approvals "
+            "(approval_id, run_id, kind, title, payload_json, requested_by, approver_user_id, "
+            "status, created_at, decided_at, decision_note) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, 'pending_approval', ?, NULL, NULL)",
+            (
+                "apr_spoof_01",
+                "run_spoof_01",
+                "payment_request",
+                "Giả mạo payload",
+                json.dumps({"approver_user_id": "emp_005", "requested_by": "emp_001"}),
+                "emp_005",
+                "emp_004",
+                "2026-10-28 11:00:00",
+            ),
+        )
+        conn.commit()
+
+    from opsagent.api.approvals import ApprovalServiceError
+    from opsagent.core.schemas import Identity
+
+    svc = ApprovalService(approvals_db=approvals_db, audit_path=tmp_path / "audit.jsonl")
+    spoof_caller = Identity(
+        user_id="emp_005",
+        department="finance",
+        role="staff",
+        branch="hq",
+        channel="web",
+        channel_user_id="sess_005",
+    )
+    row = svc.get_approval(spoof_caller, "apr_spoof_01")
+    assert row["approver_user_id"] == "emp_004"
+    with pytest.raises(ApprovalServiceError) as exc_info:
+        svc.decide(spoof_caller, "apr_spoof_01", "approved")
+    assert exc_info.value.code == "policy_denied"

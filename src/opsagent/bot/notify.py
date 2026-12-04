@@ -48,6 +48,7 @@ KIND_LABELS = {
     "payment_request": "Lệnh chi thanh toán",
     "scheduled_job": "Lịch báo cáo tần suất cao",
     "supplier_bank_change": "Thay đổi tài khoản NCC",
+    "stock_request": "Đề xuất nhập kho",
 }
 
 
@@ -119,17 +120,17 @@ def parse_approval_callback(data: str) -> tuple[str, str] | None:
 
 
 def format_approval_text(approval: dict[str, Any]) -> str:
-    """Định dạng nội dung tiếng Việt cho `ApprovalRequest` hiển thị trong chat."""
+    """Định dạng nội dung tiếng Việt dạng văn bản thuần cho `ApprovalRequest` hiển thị trong chat."""
     kind = approval.get("kind", "leave_request")
     kind_label = KIND_LABELS.get(kind, kind)
     payload = approval.get("payload") or {}
     lines = [
-        f"📋 *{kind_label}*",
+        f"📋 {kind_label}",
         f"• Tiêu đề: {approval.get('title', 'Yêu cầu phê duyệt')}",
-        f"• Mã duyệt: `{approval['approval_id']}`",
-        f"• Người đề xuất: `{approval.get('requested_by', '')}`",
-        f"• Người duyệt chỉ định: `{approval.get('approver_user_id', '')}`",
-        f"• Trạng thái: `{approval.get('status', 'pending_approval')}`",
+        f"• Mã duyệt: {approval['approval_id']}",
+        f"• Người đề xuất: {approval.get('requested_by', '')}",
+        f"• Người duyệt chỉ định: {approval.get('approver_user_id', '')}",
+        f"• Trạng thái: {approval.get('status', 'pending_approval')}",
     ]
     if kind == "payment_request":
         amount = payload.get("amount")
@@ -152,20 +153,20 @@ def format_approval_text(approval: dict[str, Any]) -> str:
             lines.append(f"• Lý do: {payload['reason']}")
     elif kind == "scheduled_job":
         if payload.get("job_id"):
-            lines.append(f"• Mã lịch: `{payload['job_id']}`")
+            lines.append(f"• Mã lịch: {payload['job_id']}")
         if payload.get("cron"):
-            lines.append(f"• Cron: `{payload['cron']}`")
+            lines.append(f"• Cron: {payload['cron']}")
         if payload.get("interval_minutes") is not None:
             lines.append(f"• Chu kỳ tối thiểu: {payload['interval_minutes']} phút")
         if payload.get("channel"):
-            lines.append(f"• Kênh gửi: `{payload['channel']}`")
+            lines.append(f"• Kênh gửi: {payload['channel']}")
         if isinstance(payload.get("recipients"), list) and payload["recipients"]:
             lines.append(f"• Người nhận: {', '.join(str(r) for r in payload['recipients'])}")
     elif kind == "supplier_bank_change":
         if payload.get("supplier_name"):
             lines.append(f"• Nhà cung cấp: {payload['supplier_name']}")
         if payload.get("tax_code"):
-            lines.append(f"• Mã số thuế: `{payload['tax_code']}`")
+            lines.append(f"• Mã số thuế: {payload['tax_code']}")
         if payload.get("reason"):
             lines.append(f"• Lý do: {payload['reason']}")
     return "\n".join(lines)

@@ -109,7 +109,12 @@ def load_llm():
     class _LLM:
         def generate(self, messages, temperature=0.0, **kwargs):
             r = client.chat.completions.create(model=model, messages=messages, temperature=temperature)
-            return SimpleNamespace(content=r.choices[0].message.content)
+            usage = SimpleNamespace(
+                tokens_in=getattr(r.usage, "prompt_tokens", 0) or 0,
+                tokens_out=getattr(r.usage, "completion_tokens", 0) or 0,
+                cost_usd=None,  # adapter không có bảng giá theo model: để trống thay vì báo 0
+            )
+            return SimpleNamespace(content=r.choices[0].message.content, usage=usage)
 
     return _LLM()
 

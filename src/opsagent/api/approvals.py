@@ -90,21 +90,42 @@ class ApprovalService:
             return False
 
     @staticmethod
-    def _table_columns(conn: sqlite3.Connection) -> set[str]:
-        return {row[1] for row in conn.execute("PRAGMA table_info(approvals)").fetchall()}
+    def _table_columns(conn: sqlite3.Connection, table: str = "approvals") -> set[str]:
+        return {str(r[1]) for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
 
     @staticmethod
     def _normalize_row(row: sqlite3.Row | dict[str, Any]) -> dict[str, Any]:
+        """Chuẩn hoá 1 dòng `approvals` từ schema `seed.py` (`payload_json`) hoặc `ApprovalStore` (`body`).
+
+        Quy ước tin cậy:
+        - Các cột định danh/phân quyền (`approver_user_id`, `requested_by`, `status`, `kind`) trên bảng
+          luôn được ưu tiên giữ nguyên; tuyệt đối không đọc `approver_user_id` hay `requested_by` từ `payload_json`.
+        - Cột `body` chỉ do `opsagent.scheduler.store.ApprovalStore` (UC-06) ghi phía server từ model
+          `ApprovalRequest` đã kiểm duyệt; chỉ điền các trường ngoài cột của bảng khi không ghi đè cột sẵn có.
+        """
         item = dict(row)
         raw_body = item.pop("body", None)
-        if isinstance(raw_body, str) and "payload_json" not in item:
+        has_payload_json = "payload_json" in item
+        if isinstance(raw_body, str) and not has_payload_json:
             try:
                 parsed_body = json.loads(raw_body)
             except json.JSONDecodeError:
                 parsed_body = {}
             if isinstance(parsed_body, dict):
-                for key, value in parsed_body.items():
-                    item.setdefault(key, value)
+                for key in (
+                    "title",
+                    "run_id",
+                    "kind",
+                    "status",
+                    "created_at",
+                    "decided_at",
+                    "decision_note",
+                    "requested_by",
+                    "approver_user_id",
+                    "payload",
+                ):
+                    if key in parsed_body and (item.get(key) is None or item.get(key) == ""):
+                        item[key] = parsed_body[key]
         raw_payload = item.get("payload")
         if raw_payload is None:
             raw_payload = item.pop("payload_json", "{}")
@@ -147,6 +168,7 @@ class ApprovalService:
         identity: Identity,
         *,
         status: str | None = "pending_approval",
+        kind: str | None = None,
     ) -> list[dict[str, Any]]:
         """Trả danh sách yêu cầu duyệt liên quan tới người gọi (`approver_user_id` hoặc `requested_by`)."""
         seen: dict[str, dict[str, Any]] = {}
@@ -157,23 +179,36 @@ class ApprovalService:
                 raise ApprovalServiceError("internal", str(exc), 500) from exc
             for raw in hr_items:
                 item = dict(raw)
-                if status is None or item.get("status") == status:
+                if (status is None or item.get("status") == status) and (kind is None or item.get("kind") == kind):
                     seen[item["approval_id"]] = item
 
         db_path = self._db_path()
         if self._has_approvals_table(db_path):
             with closing(sqlite3.connect(db_path, timeout=10)) as conn:
                 conn.row_factory = sqlite3.Row
-                cols = self._table_columns(conn)
-                query = "SELECT * FROM approvals WHERE (approver_user_id = ? OR requested_by = ?)"
-                params: list[Any] = [identity.user_id, identity.user_id]
-                if status is not None:
-                    query += " AND status = ?"
-                    params.append(status)
-                if "created_at" in cols:
-                    query += " ORDER BY created_at"
-                for row in conn.execute(query, params).fetchall():
+                cols = self._table_columns(conn, "approvals")
+                if "approver_user_id" in cols and "requested_by" in cols:
+                    query = "SELECT * FROM approvals WHERE (approver_user_id = ? OR requested_by = ?)"
+                    params: list[Any] = [identity.user_id, identity.user_id]
+                    if status is not None and "status" in cols:
+                        query += " AND status = ?"
+                        params.append(status)
+                    if kind is not None and "kind" in cols:
+                        query += " AND kind = ?"
+                        params.append(kind)
+                    if "created_at" in cols:
+                        query += " ORDER BY created_at"
+                    rows = conn.execute(query, params).fetchall()
+                else:
+                    rows = conn.execute("SELECT * FROM approvals").fetchall()
+                for row in rows:
                     item = self._normalize_row(row)
+                    if identity.user_id not in {item.get("approver_user_id"), item.get("requested_by")}:
+                        continue
+                    if status is not None and item.get("status") != status:
+                        continue
+                    if kind is not None and item.get("kind") != kind:
+                        continue
                     seen.setdefault(item["approval_id"], item)
 
         return sorted(seen.values(), key=lambda x: str(x.get("created_at", "")))
@@ -259,7 +294,7 @@ class ApprovalService:
             kind = approval.get("kind", "unknown")
             run_id = approval.get("run_id", "")
 
-            if approval["approver_user_id"] != identity.user_id:
+            if approval.get("approver_user_id") != identity.user_id:
                 conn.rollback()
                 self._audit(
                     run_id=run_id,
@@ -286,7 +321,8 @@ class ApprovalService:
 
             decided_at = now_vn().isoformat(timespec="seconds")
             clean_note = note[:1000]
-            if "decided_at" in cols:
+            cols = self._table_columns(conn, "approvals")
+            if "decided_at" in cols and "decision_note" in cols:
                 conn.execute(
                     "UPDATE approvals SET status = ?, decided_at = ?, decision_note = ? WHERE approval_id = ?",
                     (decision, decided_at, clean_note, approval_id),

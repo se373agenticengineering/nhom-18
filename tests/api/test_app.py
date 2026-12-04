@@ -295,3 +295,20 @@ def test_evicting_run_ends_open_stream_without_error():
     threading.Thread(target=listen, daemon=True).start()
     svc.bus.drop(run_id)
     assert done.wait(2)
+
+
+def test_monitor_page_streams_run_and_avoids_innerhtml(client: TestClient):
+    r = client.get("/monitor")
+    assert r.status_code == 200
+    assert "EventSource" in r.text and "/runs/" in r.text
+    assert "innerHTML" not in r.text
+
+
+def test_monitor_page_listens_to_events_the_server_emits(client: TestClient):
+    page = client.get("/monitor").text
+    run_id = client.post("/runs", json={"message": "Xin chào"}).json()["run_id"]
+    events = parse_sse(client.get(f"/runs/{run_id}/events").text)
+    emitted = {e["event"] for e in events} - {"run_started"}
+    assert emitted and all(f'addEventListener("{name}"' in page for name in emitted)
+    # trang đọc payload qua phong bì `.data` của RunEvent
+    assert all("data" in e for e in events) and "parsed.data" in page

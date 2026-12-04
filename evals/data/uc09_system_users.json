@@ -1,0 +1,10 @@
+[
+  {
+    "employee_id": "sys_001",
+    "name": "Tài khoản quản trị hệ thống (hư cấu)",
+    "department": "ops",
+    "role": "admin",
+    "branch": "hq",
+    "status": "active"
+  }
+]

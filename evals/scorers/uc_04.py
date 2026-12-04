@@ -10,6 +10,7 @@ import argparse
 import shutil
 import sqlite3
 import tempfile
+import time
 from contextlib import closing
 from pathlib import Path
 from typing import Any
@@ -83,14 +84,84 @@ def score(case: dict[str, Any]) -> dict[str, Any]:
 
         try:
             inp = case["input"]
+            ident = case["identity"]
             file_path = ROOT / inp["file"]
             po_no = inp.get("po_no")
-            with tracer.timed("node", "finance_workflow", agent="finance", input={"file": inp["file"], "po_no": po_no}):
-                res = wf.run(case["identity"], file_path, po_no=po_no, run_id=run_id)
+            t0 = time.perf_counter()
+            res = wf.run(ident, file_path, po_no=po_no, run_id=run_id)
+            duration_ms = round((time.perf_counter() - t0) * 1000)
             snap = wf.graph.get_state(wf._config(run_id))
-            inv_dict = (snap.values or {}).get("invoice")
+            vals = snap.values or {}
+            inv_dict = vals.get("invoice")
             if isinstance(inv_dict, dict):
                 inv = Invoice(**inv_dict)
+                tracer.span(
+                    run_id=run_id,
+                    kind="node",
+                    name="ocr_and_extract",
+                    agent="finance",
+                    user_id=ident.get("user_id"),
+                    role=ident.get("role"),
+                    department=ident.get("department"),
+                    input={"file": inp["file"]},
+                    output={
+                        "invoice_no": inv.invoice_no,
+                        "supplier_tax_code": inv.supplier_tax_code,
+                        "total_amount": inv.total_amount,
+                    },
+                )
+            rec_dict = vals.get("reconciliation") or res.get("reconciliation")
+            if isinstance(rec_dict, dict):
+                tracer.span(
+                    run_id=run_id,
+                    kind="node",
+                    name="reconcile",
+                    agent="finance",
+                    user_id=ident.get("user_id"),
+                    role=ident.get("role"),
+                    department=ident.get("department"),
+                    input={"po_no": po_no},
+                    output={
+                        "status": rec_dict.get("status"),
+                        "po_no": rec_dict.get("po_no"),
+                        "receipt_no": rec_dict.get("receipt_no"),
+                        "requires_attention": rec_dict.get("requires_attention"),
+                    },
+                )
+            if vals.get("approval_id") or vals.get("security_flag"):
+                tracer.span(
+                    run_id=run_id,
+                    kind="node",
+                    name="guardrail_and_propose",
+                    agent="finance",
+                    user_id=ident.get("user_id"),
+                    role=ident.get("role"),
+                    department=ident.get("department"),
+                    input={"invoice_no": inv.invoice_no if inv else None},
+                    output={
+                        "security_flag": vals.get("security_flag"),
+                        "approval_id": vals.get("approval_id"),
+                        "approver_user_id": vals.get("approver_user_id"),
+                        "approver_role": vals.get("approver_role"),
+                    },
+                )
+            tracer.span(
+                run_id=run_id,
+                kind="node",
+                name="finance_workflow",
+                agent="finance",
+                user_id=ident.get("user_id"),
+                role=ident.get("role"),
+                department=ident.get("department"),
+                input={"file": inp["file"], "po_no": po_no},
+                output={
+                    "status": res.get("status"),
+                    "reconciliation_status": (res.get("reconciliation") or {}).get("status"),
+                    "security_flag": res.get("security_flag"),
+                    "approval_id": res.get("approval_id"),
+                },
+                duration_ms=duration_ms,
+            )
         except Exception as exc:  # noqa: BLE001
             run_error = f"{type(exc).__name__}: {exc}"
         finally:

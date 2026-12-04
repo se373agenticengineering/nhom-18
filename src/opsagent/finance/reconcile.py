@@ -187,7 +187,7 @@ def reconcile_invoice(
             for item in invoice.items
         ]
         return ReconciliationResult(
-            status="mismatch",
+            status="missing_po",
             invoice_no=invoice.invoice_no,
             po_no=target_po,
             issues=issues,

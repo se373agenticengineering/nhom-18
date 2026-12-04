@@ -90,19 +90,34 @@ class LedgerMCPClient:
         approvals_db: Path | str | None = None,
         transport: str = "inproc",
         server_tools: LedgerTools | None = None,
+        trace: Any = None,
+        audit_path: Path | str | None = None,
     ) -> None:
         self.transport = transport
+        base_path = Path(ledger_db)
+        if base_path.is_dir():
+            resolved_ledger_db = base_path / "ledger.db"
+            resolved_approvals_db = Path(approvals_db) if approvals_db is not None else base_path / "approvals.db"
+        else:
+            resolved_ledger_db = base_path
+            resolved_approvals_db = (
+                Path(approvals_db) if approvals_db is not None else base_path.with_name("approvals.db")
+            )
+
         if transport == "inproc":
-            self.server_tools = server_tools or LedgerTools(LedgerRepository(ledger_db, approvals_db=approvals_db))
+            self.server_tools = server_tools or LedgerTools(
+                LedgerRepository(resolved_ledger_db, approvals_db=resolved_approvals_db),
+                audit_path=audit_path,
+            )
             target = build_ledger_server(self.server_tools)
         elif transport == "stdio":
             self.server_tools = None
             target = stdio_params(
                 "opsagent.mcp.ledger_mcp",
                 "--ledger-db",
-                str(Path(ledger_db).resolve()),
+                str(resolved_ledger_db.resolve()),
                 "--approvals-db",
-                str(Path(approvals_db).resolve()) if approvals_db else str(Path(ledger_db).with_name("approvals.db")),
+                str(resolved_approvals_db.resolve()),
             )
         else:
             raise ValueError(f"Unknown MCP transport: {transport}")
@@ -117,7 +132,11 @@ class LedgerMCPClient:
         **kwargs: Any,
     ) -> dict[str, Any]:
         ident_dict = identity.model_dump() if hasattr(identity, "model_dump") else dict(identity)
-        return self.client.call(name.removeprefix("ledger_mcp."), {"identity": ident_dict, "run_id": run_id, **kwargs})
+        clean_name = name.removeprefix("ledger_mcp.").removeprefix("ledger-mcp.")
+        return self.client.call(clean_name, {"identity": ident_dict, "run_id": run_id, **kwargs})
+
+    def close(self) -> None:
+        self.client.close()
 
 
 def main() -> None:

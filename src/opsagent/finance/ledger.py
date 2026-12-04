@@ -316,7 +316,7 @@ class LedgerRepository:
                 "SELECT employee_id FROM employees WHERE department = 'finance' AND role = 'manager' "
                 "AND status = 'active' LIMIT 1"
             ).fetchone()
-            return (row["employee_id"] if row else "emp_004"), "accountant_lead"
+            return (row["employee_id"] if row else "emp_004"), "manager"
         row = conn.execute(
             "SELECT employee_id FROM employees WHERE role = 'director' AND status = 'active' LIMIT 1"
         ).fetchone()

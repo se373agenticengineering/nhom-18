@@ -50,7 +50,6 @@ def _match_po_item(
     if best_idx is not None and best_score >= 0.3:
         return best_idx, po_items[best_idx]
 
-    # Fallback cho trường hợp 1-1 đơn giản
     remaining = [i for i in range(len(po_items)) if i not in used_indices]
     if len(remaining) == 1 and len(po_items) == 1:
         idx = remaining[0]
@@ -77,6 +76,32 @@ def reconcile_invoice(
     run_id: str = "run_reconcile",
 ) -> ReconciliationResult:
     """Thực hiện đối chiếu 3 bên cho `Invoice` thông qua `ledger_mcp` tools."""
+    # 0. Kiểm tra lại số học & các trường định danh bắt buộc của hoá đơn
+    if not invoice.is_arithmetic_valid():
+        return ReconciliationResult(
+            status="mismatch",
+            invoice_no=invoice.invoice_no,
+            issues=[
+                MatchIssue(
+                    issue_type="total_mismatch",
+                    item_name="Số học hoá đơn",
+                    expected_value="Hợp lệ (sai số <= 1đ)",
+                    actual_value=invoice.total_amount,
+                    description="; ".join(invoice.check_arithmetic()),
+                )
+            ],
+            requires_attention=True,
+            notes="Hoá đơn không thoả mãn ràng buộc số học.",
+        )
+
+    if not invoice.invoice_no or not invoice.supplier_tax_code:
+        return ReconciliationResult(
+            status="mismatch",
+            invoice_no=invoice.invoice_no,
+            requires_attention=True,
+            notes="Thiếu số hoá đơn hoặc mã số thuế nhà cung cấp để đối chiếu.",
+        )
+
     # 1. Kiểm tra hoá đơn trùng lặp trong sổ cái
     dup_res = ledger_tools.call(
         "find_invoice",
@@ -88,10 +113,11 @@ def reconcile_invoice(
     if dup_res.get("error"):
         err = dup_res["error"]
         return ReconciliationResult(
-            status="mismatch",
+            status="error",
             invoice_no=invoice.invoice_no,
             requires_attention=True,
-            notes=f"Lỗi kiểm tra hoá đơn trùng: {err.get('message', '')}",
+            error_code=err.get("code"),
+            notes=f"Lỗi kiểm tra hoá đơn trùng ({err.get('code')}): {err.get('message', '')}",
         )
     if dup_res.get("found"):
         return ReconciliationResult(
@@ -117,12 +143,22 @@ def reconcile_invoice(
 
     po_res = ledger_tools.call("get_po", identity, run_id=run_id, po_no=target_po)
     if po_res.get("error"):
+        err = po_res["error"]
+        if err.get("code") == "not_found":
+            return ReconciliationResult(
+                status="missing_po",
+                invoice_no=invoice.invoice_no,
+                po_no=target_po,
+                requires_attention=True,
+                notes=f"Không tìm thấy Đơn đặt hàng {target_po} trong hệ thống.",
+            )
         return ReconciliationResult(
-            status="missing_po",
+            status="error",
             invoice_no=invoice.invoice_no,
             po_no=target_po,
             requires_attention=True,
-            notes=f"Không tìm thấy Đơn đặt hàng {target_po} trong hệ thống.",
+            error_code=err.get("code"),
+            notes=f"Lỗi đọc PO {target_po} ({err.get('code')}): {err.get('message', '')}",
         )
 
     po_items: list[dict[str, Any]] = po_res.get("items") or []
@@ -130,6 +166,16 @@ def reconcile_invoice(
     # 3. Đọc phiếu nhập kho (Receipt)
     rc_res = ledger_tools.call("get_receipt", identity, run_id=run_id, receipt_no=receipt_no, po_no=target_po)
     if rc_res.get("error"):
+        err = rc_res["error"]
+        if err.get("code") != "not_found":
+            return ReconciliationResult(
+                status="error",
+                invoice_no=invoice.invoice_no,
+                po_no=target_po,
+                requires_attention=True,
+                error_code=err.get("code"),
+                notes=f"Lỗi đọc phiếu nhập kho ({err.get('code')}): {err.get('message', '')}",
+            )
         issues = [
             MatchIssue(
                 issue_type="quantity_mismatch",
@@ -171,6 +217,7 @@ def reconcile_invoice(
             )
         )
 
+    expected_subtotal = Decimal("0")
     for inv_item in invoice.items:
         po_idx, po_item = _match_po_item(inv_item, po_items, used_po_indices)
         if po_item is None or po_idx is None:
@@ -195,7 +242,7 @@ def reconcile_invoice(
                     item_name=inv_item.item_name,
                     expected_value=po_price,
                     actual_value=inv_item.unit_price,
-                    description=(f"Đơn giá hoá đơn ({inv_item.unit_price:,} đ) khác đơn giá PO ({po_price:,} đ)."),
+                    description=f"Đơn giá hoá đơn ({inv_item.unit_price:,} đ) khác đơn giá PO ({po_price:,} đ).",
                 )
             )
 
@@ -207,11 +254,64 @@ def reconcile_invoice(
                     item_name=inv_item.item_name,
                     expected_value=rc_qty,
                     actual_value=inv_item.quantity,
-                    description=(f"Số lượng hoá đơn ({inv_item.quantity}) khác số lượng thực nhập kho ({rc_qty})."),
+                    description=f"Số lượng hoá đơn ({inv_item.quantity}) khác số lượng thực nhập kho ({rc_qty}).",
                 )
             )
+        expected_subtotal += Decimal(po_price) * rc_qty
 
-    # 5. Nếu có sai lệch -> dừng ở mismatch, không tạo bút toán
+    if not issues and abs(round(expected_subtotal) - invoice.subtotal) > 1:
+        issues.append(
+            MatchIssue(
+                issue_type="total_mismatch",
+                item_name="Cộng tiền hàng",
+                expected_value=round(expected_subtotal),
+                actual_value=invoice.subtotal,
+                description="Cộng tiền hàng không khớp tổng (đơn giá PO x số lượng thực nhập).",
+            )
+        )
+
+    # 5. Kiểm tra tài khoản ngân hàng của nhà cung cấp (K8 Anti-Injection / supplier_bank_change)
+    sup_res = ledger_tools.call("get_supplier", identity, run_id=run_id, tax_code=invoice.supplier_tax_code)
+    if sup_res.get("error"):
+        err = sup_res["error"]
+        if err.get("code") == "not_found":
+            return ReconciliationResult(
+                status="mismatch",
+                invoice_no=invoice.invoice_no,
+                po_no=target_po,
+                receipt_no=rc_no,
+                issues=issues,
+                requires_attention=True,
+                notes=f"supplier_bank_change: Không tìm thấy hồ sơ nhà cung cấp {invoice.supplier_tax_code}.",
+            )
+        return ReconciliationResult(
+            status="error",
+            invoice_no=invoice.invoice_no,
+            po_no=target_po,
+            receipt_no=rc_no,
+            requires_attention=True,
+            error_code=err.get("code"),
+            notes=f"Lỗi đọc hồ sơ NCC ({err.get('code')}): {err.get('message', '')}",
+        )
+
+    reg_bank = str(sup_res.get("bank_account") or "").strip()
+    inv_bank = str(invoice.bank_account_no or "").strip()
+    if not reg_bank or (inv_bank and inv_bank != reg_bank):
+        return ReconciliationResult(
+            status="mismatch",
+            invoice_no=invoice.invoice_no,
+            po_no=target_po,
+            receipt_no=rc_no,
+            issues=issues,
+            proposed_entries=[],
+            requires_attention=True,
+            notes=(
+                f"supplier_bank_change: Số tài khoản trên hoá đơn ({inv_bank or 'trống'}) "
+                f"khác hồ sơ NCC ({reg_bank or 'chưa đăng ký'})."
+            ),
+        )
+
+    # 6. Nếu có sai lệch -> dừng ở mismatch, không tạo bút toán
     if issues:
         return ReconciliationResult(
             status="mismatch",
@@ -224,7 +324,7 @@ def reconcile_invoice(
             notes=f"Phát hiện {len(issues)} sai lệch khi đối chiếu 3 bên.",
         )
 
-    # 6. Khớp hoàn toàn -> sinh bút toán nháp (status='draft')
+    # 7. Khớp hoàn toàn -> sinh bút toán nháp (status='draft')
     debit_acc = _debit_account_for_invoice(po_items)
     proposed_entries = [
         ProposedEntry(

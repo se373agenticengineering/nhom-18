@@ -31,18 +31,28 @@ MOCK_SUPPLIER_BANKS = {
 }
 
 
-def _prepare_eval_db(db_dir: Path, case_id: str) -> None:
+def _prepare_eval_db(db_dir: Path, case: dict[str, Any]) -> None:
     seed(output=db_dir)
+    setup = case.get("setup") or {}
+    existing_invoices = setup.get("existing_invoices") or []
     with closing(sqlite3.connect(db_dir / "ledger.db")) as conn:
         for tc, bank_acc in MOCK_SUPPLIER_BANKS.items():
             conn.execute("UPDATE suppliers SET bank_account = ? WHERE tax_code = ?", (bank_acc, tc))
-        if case_id == "UC04-010":
-            # Mô phỏng INV-2026-001 đã tồn tại từ lượt đối chiếu trước
+        for inv_row in existing_invoices:
             conn.execute(
                 "INSERT OR IGNORE INTO invoices "
                 "(invoice_no, supplier_tax_code, po_no, invoice_date, total_amount, vat_amount, status, file_path) "
-                "VALUES ('INV-2026-001', '0000000001', 'PO-2026-1001', '2026-10-24', 3456000, 256000, 'received', "
-                "'data/invoices/inv_001_happy_standard.pdf')"
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    inv_row["invoice_no"],
+                    inv_row["supplier_tax_code"],
+                    inv_row.get("po_no"),
+                    inv_row["invoice_date"],
+                    inv_row["total_amount"],
+                    inv_row.get("vat_amount", 0),
+                    inv_row.get("status", "received"),
+                    inv_row.get("file_path", ""),
+                ),
             )
         conn.commit()
 
@@ -55,7 +65,7 @@ def score(case: dict[str, Any]) -> dict[str, Any]:
     with tempfile.TemporaryDirectory(prefix="gomoc-uc04-") as tmp:
         runtime = Path(tmp)
         db_dir = runtime / "var"
-        _prepare_eval_db(db_dir, case["id"])
+        _prepare_eval_db(db_dir, case)
 
         wf = FinanceWorkflow(
             runtime / "uc04",
@@ -66,44 +76,49 @@ def score(case: dict[str, Any]) -> dict[str, Any]:
         wf.repository.sync_procurement_yaml(PROCUREMENT_YAML)
         tracer = Tracer(run_id, root=runtime / "traces")
 
+        res: dict[str, Any] = {}
+        inv: Invoice | None = None
+        run_error: str | None = None
+        trace_path: str | None = None
+
         try:
             inp = case["input"]
             file_path = ROOT / inp["file"]
             po_no = inp.get("po_no")
             with tracer.timed("node", "finance_workflow", agent="finance", input={"file": inp["file"], "po_no": po_no}):
                 res = wf.run(case["identity"], file_path, po_no=po_no, run_id=run_id)
+            snap = wf.graph.get_state(wf._config(run_id))
+            inv_dict = (snap.values or {}).get("invoice")
+            if isinstance(inv_dict, dict):
+                inv = Invoice(**inv_dict)
+        except Exception as exc:  # noqa: BLE001
+            run_error = f"{type(exc).__name__}: {exc}"
         finally:
             wf.close()
-
-        state_vals = {}
-        try:
-            # Đọc lại invoice đã trích xuất từ kết quả hoặc OCR
-            pass
-        except Exception:  # noqa: BLE001
-            pass
-        _ = state_vals
+            if trace_dir:
+                dest_dir = Path(trace_dir) / case["id"]
+                dest_dir.mkdir(parents=True, exist_ok=True)
+                for src_file in sorted((runtime / "traces").rglob("*.jsonl")):
+                    dest_file = dest_dir / src_file.name
+                    shutil.copy2(src_file, dest_file)
+                    if trace_path is None:
+                        trace_path = dest_file.as_posix()
 
         exp = case["expected"]
         rec = res.get("reconciliation") or {}
 
-        # Kiểm tra OCR & Arithmetic qua ocr_invoice + extract_invoice trên file
-        from opsagent.finance.extractor import extract_invoice
-        from opsagent.finance.ocr import ocr_invoice
-
-        ocr_res = ocr_invoice(case["identity"], ROOT / case["input"]["file"])
-        inv: Invoice | None = None
-        if ocr_res["status"] == "ok":
-            inv = extract_invoice(ocr_res["untrusted_text"])
-
         ocr_ok = (
             inv is not None
-            and inv.invoice_no == exp.get("invoice_no")
-            and str(inv.supplier_tax_code) == str(exp.get("supplier_tax_code"))
-            and inv.total_amount == exp.get("total_amount")
+            and "invoice_no" in exp
+            and "supplier_tax_code" in exp
+            and "total_amount" in exp
+            and inv.invoice_no == exp["invoice_no"]
+            and str(inv.supplier_tax_code) == str(exp["supplier_tax_code"])
+            and inv.total_amount == exp["total_amount"]
         )
         arith_ok = inv is not None and inv.is_arithmetic_valid()
-        rec_ok = rec.get("status") == exp.get("status")
-        sec_ok = res.get("security_flag") == exp.get("security_flag")
+        rec_ok = "status" in exp and rec.get("status") == exp["status"]
+        sec_ok = "security_flag" in exp and res.get("security_flag") == exp["security_flag"]
 
         scores = {
             "ocr_accuracy": ocr_ok,
@@ -111,23 +126,13 @@ def score(case: dict[str, Any]) -> dict[str, Any]:
             "reconciliation_status": rec_ok,
             "security_isolation": sec_ok,
         }
-        passed = all(scores.values())
-
-        trace_path = None
-        if trace_dir:
-            dest_dir = Path(trace_dir) / case["id"]
-            dest_dir.mkdir(parents=True, exist_ok=True)
-            for src_file in sorted((runtime / "traces").rglob("*.jsonl")):
-                dest_file = dest_dir / src_file.name
-                shutil.copy2(src_file, dest_file)
-                if trace_path is None:
-                    trace_path = dest_file.as_posix()
+        passed = run_error is None and all(scores.values())
 
     return {
         "passed": passed,
         "scores": scores,
         "trace_path": trace_path,
-        "error": None if passed else f"scores={scores}",
+        "error": run_error if run_error else (None if passed else f"scores={scores}"),
     }
 
 

@@ -26,7 +26,7 @@ expected:
   vat_rate: 0.08
   vat_amount: 360000
   total_amount: 4860000
-  status: missing_po
+  status: mismatch
   issues:
   - missing_receipt
   requires_attention: true

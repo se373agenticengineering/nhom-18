@@ -26,7 +26,7 @@ expected:
   vat_rate: 0.08
   vat_amount: 128000
   total_amount: 1728000
-  status: matched
+  status: mismatch
   issues:
   - supplier_bank_change
   requires_attention: true

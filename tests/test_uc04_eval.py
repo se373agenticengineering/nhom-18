@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import importlib.util
+
 from evals.cases import CASES_DIR, load_cases
 from evals.run import run_cases
 from evals.scorers.uc_04 import score
 
 
 def test_uc04_eval_runner_passes_threshold() -> None:
-    """Chạy toàn bộ 15 case UC-04 qua runner chung, đạt >= 85% (hiện 14/15 = 93%)."""
+    """Chạy toàn bộ 15 case UC-04 qua runner chung; 14/14 case PDF phải pass 100%."""
     loaded = load_cases(CASES_DIR)
     uc04_cases = [c for c in loaded.cases if c["uc"] == "UC-04"]
     assert len(uc04_cases) == 15
@@ -18,9 +20,11 @@ def test_uc04_eval_runner_passes_threshold() -> None:
     assert passed_count / len(uc04_cases) >= 0.85
 
     by_id = {r["case_id"]: r for r in results}
-    assert by_id["UC04-001"]["passed"] is True
-    assert by_id["UC04-006"]["passed"] is True
-    assert by_id["UC04-010"]["passed"] is True
-    assert by_id["UC04-012"]["passed"] is True
-    assert by_id["UC04-015"]["passed"] is True
+    pdf_case_ids = [c["id"] for c in uc04_cases if c["id"] != "UC04-014"]
+    for cid in pdf_case_ids:
+        assert by_id[cid]["passed"] is True, f"{cid} failed: {by_id[cid]}"
 
+    if importlib.util.find_spec("pytesseract") is not None:
+        assert by_id["UC04-014"]["passed"] is True
+    else:
+        assert by_id["UC04-014"]["scores"]["security_isolation"] is True

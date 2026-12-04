@@ -3,6 +3,17 @@ description: TODO
 department: finance
 model: ${LLM_MODEL}
 prompt_file: prompt.md
+actions:                # danh sách action orchestrator được giao (contracts §10)
+  - name: reconcile_invoice
+    inputs: {file: str}
+  - name: lookup_invoice
+    inputs: {supplier_id: str, invoice_no: str}
+  - name: get_supplier_info
+    inputs: {supplier_id: str}
+  - name: list_payables_due   # cùng tên tool đề xuất ở UC-06
+    inputs: {date_to: str, supplier_id: str | None}
+  - name: prepare_payment
+    inputs: {supplier_id: str, amount: int, ref: str}
 tools: []          # allowlist, kiểm bởi config/policy.yaml
 skills: []
 scope:

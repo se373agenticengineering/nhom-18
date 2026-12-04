@@ -1,0 +1,28 @@
+id: UC06-016
+uc: UC-06
+title: Hai tiến trình cùng kích hoạt một kỳ, đúng một báo cáo
+tags:
+- regression
+identity:
+  user_id: emp_001
+  department: ops
+  role: director
+  branch: hq
+  channel: eval
+  channel_user_id: eval-emp_001
+seed: default
+input:
+  trigger:
+    scenario: concurrent
+    job_id: job_01
+    scheduled_for: '2026-11-02T08:00:00+07:00'
+expected:
+  statuses:
+  - locked
+  - sent
+  messages: 1
+  run_status: sent
+metrics:
+- statuses_match
+- message_count_match
+- run_status_match

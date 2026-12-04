@@ -1,0 +1,318 @@
+"""Dịch vụ phê duyệt hợp nhất cho API nội bộ (web & Telegram bot, contracts §5).
+
+Hỗ trợ cả:
+1. Workflow HR (`HRWorkflow`, lưu trong `var/uc03/hr.db` có checkpoint LangGraph để `Command(resume=...)`).
+2. Bảng `approvals` dùng chung trong `var/approvals.db` (`scripts/seed.py`: `payment_request`,
+   `leave_request`, `scheduled_job`, `supplier_bank_change`).
+
+Mọi quyết định đều kiểm `approver_user_id == identity.user_id` tại server và ghi audit log.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+from collections.abc import Callable
+from contextlib import closing
+from pathlib import Path
+from typing import Any, Literal, Protocol
+
+from pydantic import BaseModel, Field
+
+from opsagent.core.schemas import Identity, now_vn
+from opsagent.policy import audit
+
+ROOT = Path(__file__).resolve().parents[3]
+
+
+class HRWorkflowLike(Protocol):
+    def approvals(self, identity: dict[str, Any] | Identity) -> list[dict[str, Any]]: ...
+
+    def resume(
+        self, identity: dict[str, Any] | Identity, approval_id: str, decision: str, note: str = ""
+    ) -> dict[str, Any]: ...
+
+
+class ApprovalDecisionBody(BaseModel):
+    decision: Literal["approved", "rejected"]
+    note: str = Field(default="", max_length=1000)
+
+
+class ApprovalServiceError(Exception):
+    def __init__(self, code: str, message: str, status_code: int = 409) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.status_code = status_code
+
+
+ApprovalError = ApprovalServiceError
+
+
+ResumeCallback = Callable[[dict[str, Any], Identity, str, str], Any]
+
+
+def _default_approvals_db() -> Path:
+    return Path(os.getenv("DB_DIR", ROOT / "var")) / "approvals.db"
+
+
+class ApprovalService:
+    """Đọc hàng đợi duyệt và xử lý quyết định duyệt/từ chối theo `Identity` đã xác thực."""
+
+    def __init__(
+        self,
+        *,
+        approvals_db: Path | str | None = None,
+        db_path: Path | str | None = None,
+        hr_workflow: HRWorkflowLike | None = None,
+        on_resume: ResumeCallback | None = None,
+        audit_path: Path | str | None = None,
+    ) -> None:
+        resolved_db = approvals_db if approvals_db is not None else db_path
+        self._explicit_db = resolved_db is not None
+        self.approvals_db = Path(resolved_db) if resolved_db is not None else _default_approvals_db()
+        self.hr_workflow = hr_workflow
+        self.on_resume = on_resume
+        self.audit_path = Path(audit_path) if audit_path is not None else None
+
+    def _db_path(self) -> Path:
+        return self.approvals_db if self._explicit_db else _default_approvals_db()
+
+    def _has_approvals_table(self, db_path: Path) -> bool:
+        if not db_path.is_file():
+            return False
+        try:
+            with closing(sqlite3.connect(db_path)) as conn:
+                row = conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='approvals'").fetchone()
+                return row is not None
+        except sqlite3.Error:
+            return False
+
+    @staticmethod
+    def _table_columns(conn: sqlite3.Connection, table: str) -> set[str]:
+        return {str(r[1]) for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+
+    @staticmethod
+    def _normalize_row(row: sqlite3.Row | dict[str, Any]) -> dict[str, Any]:
+        item = dict(row)
+        raw_payload = item.get("payload")
+        if raw_payload is None:
+            raw_payload = item.pop("payload_json", None)
+        if raw_payload is None and "body" in item:
+            raw_payload = item.pop("body", "{}")
+        if isinstance(raw_payload, str):
+            try:
+                item["payload"] = json.loads(raw_payload)
+            except json.JSONDecodeError:
+                item["payload"] = {}
+        else:
+            item["payload"] = dict(raw_payload or {})
+        item.pop("payload_json", None)
+        item.pop("body", None)
+        payload = item["payload"]
+        if isinstance(payload, dict):
+            for key in ("title", "requested_by", "approver_user_id", "kind", "run_id", "created_at"):
+                item.setdefault(key, payload.get(key, ""))
+        return item
+
+    def _audit(
+        self,
+        *,
+        run_id: str,
+        user_id: str,
+        kind: str,
+        decision: str,
+        reason: str,
+    ) -> None:
+        try:
+            audit.append(
+                run_id=run_id,
+                user_id=user_id,
+                agent=None,
+                tool=f"approval:{kind}",
+                resource=f"approval.{kind}",
+                action="decide",
+                decision=decision,
+                reason=reason,
+                path=self.audit_path,
+            )
+        except (audit.AuditCorrupt, OSError):
+            pass
+
+    def list_approvals(
+        self,
+        identity: Identity,
+        *,
+        status: str | None = "pending_approval",
+        kind: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Trả danh sách yêu cầu duyệt liên quan tới người gọi (`approver_user_id` hoặc `requested_by`)."""
+        seen: dict[str, dict[str, Any]] = {}
+        if self.hr_workflow is not None:
+            try:
+                hr_items = self.hr_workflow.approvals(identity.model_dump())
+            except Exception as exc:  # noqa: BLE001
+                raise ApprovalServiceError("internal", str(exc), 500) from exc
+            for raw in hr_items:
+                item = dict(raw)
+                if (status is None or item.get("status") == status) and (kind is None or item.get("kind") == kind):
+                    seen[item["approval_id"]] = item
+
+        db_path = self._db_path()
+        if self._has_approvals_table(db_path):
+            with closing(sqlite3.connect(db_path, timeout=10)) as conn:
+                conn.row_factory = sqlite3.Row
+                cols = self._table_columns(conn, "approvals")
+                if "approver_user_id" in cols and "requested_by" in cols:
+                    query = "SELECT * FROM approvals WHERE (approver_user_id = ? OR requested_by = ?)"
+                    params: list[Any] = [identity.user_id, identity.user_id]
+                    if status is not None and "status" in cols:
+                        query += " AND status = ?"
+                        params.append(status)
+                    if kind is not None and "kind" in cols:
+                        query += " AND kind = ?"
+                        params.append(kind)
+                    if "created_at" in cols:
+                        query += " ORDER BY created_at"
+                    rows = conn.execute(query, params).fetchall()
+                else:
+                    rows = conn.execute("SELECT * FROM approvals").fetchall()
+                for row in rows:
+                    item = self._normalize_row(row)
+                    if identity.user_id not in {item.get("approver_user_id"), item.get("requested_by")}:
+                        continue
+                    if status is not None and item.get("status") != status:
+                        continue
+                    if kind is not None and item.get("kind") != kind:
+                        continue
+                    seen.setdefault(item["approval_id"], item)
+
+        return sorted(seen.values(), key=lambda x: str(x.get("created_at", "")))
+
+    def get_approval(self, identity: Identity, approval_id: str) -> dict[str, Any]:
+        """Lấy chi tiết 1 `ApprovalRequest`; chỉ người yêu cầu, người duyệt hoặc director xem được."""
+        found = self._find_raw(identity, approval_id)
+        if found is None:
+            raise ApprovalServiceError("not_found", f"Không tìm thấy yêu cầu duyệt {approval_id}.", 404)
+        allowed_users = {found.get("approver_user_id"), found.get("requested_by")}
+        if identity.user_id not in allowed_users and identity.role not in {"director", "admin"}:
+            raise ApprovalServiceError("policy_denied", "Bạn không có quyền xem yêu cầu duyệt này.", 403)
+        return found
+
+    def _find_raw(self, identity: Identity, approval_id: str) -> dict[str, Any] | None:
+        if self.hr_workflow is not None:
+            repo = getattr(self.hr_workflow, "repository", None)
+            if repo is not None and hasattr(repo, "get_approval"):
+                try:
+                    return dict(repo.get_approval(approval_id))
+                except Exception:  # noqa: BLE001
+                    pass
+            else:
+                for item in self.hr_workflow.approvals(identity.model_dump()):
+                    if item.get("approval_id") == approval_id:
+                        return dict(item)
+
+        db_path = self._db_path()
+        if self._has_approvals_table(db_path):
+            with closing(sqlite3.connect(db_path, timeout=10)) as conn:
+                conn.row_factory = sqlite3.Row
+                row = conn.execute("SELECT * FROM approvals WHERE approval_id = ?", (approval_id,)).fetchone()
+                if row is not None:
+                    return self._normalize_row(row)
+        return None
+
+    def decide(
+        self,
+        identity: Identity,
+        approval_id: str,
+        decision: Literal["approved", "rejected"],
+        note: str = "",
+    ) -> dict[str, Any]:
+        """Xác thực `approver_user_id == identity.user_id`, cập nhật trạng thái và kích hoạt resume."""
+        if self.hr_workflow is not None:
+            repo = getattr(self.hr_workflow, "repository", None)
+            hr_owns = False
+            if repo is not None and hasattr(repo, "get_approval"):
+                try:
+                    repo.get_approval(approval_id)
+                    hr_owns = True
+                except Exception:  # noqa: BLE001
+                    hr_owns = False
+            if hr_owns:
+                res = self.hr_workflow.resume(identity.model_dump(), approval_id, decision, note)
+                if res.get("error"):
+                    err = res["error"]
+                    code = err.get("code", "internal")
+                    status = {"policy_denied": 403, "not_found": 404, "validation_failed": 422}.get(code, 409)
+                    raise ApprovalServiceError(code, err.get("message", "Không thể xử lý yêu cầu duyệt."), status)
+                approval = repo.get_approval(approval_id)
+                return {"approval": approval, "workflow_result": res}
+
+        db_path = self._db_path()
+        if not self._has_approvals_table(db_path):
+            raise ApprovalServiceError("not_found", f"Không tìm thấy yêu cầu duyệt {approval_id}.", 404)
+
+        with closing(sqlite3.connect(db_path, timeout=10)) as conn:
+            conn.row_factory = sqlite3.Row
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute("SELECT * FROM approvals WHERE approval_id = ?", (approval_id,)).fetchone()
+            if row is None:
+                conn.rollback()
+                raise ApprovalServiceError("not_found", f"Không tìm thấy yêu cầu duyệt {approval_id}.", 404)
+            approval = self._normalize_row(row)
+            kind = approval.get("kind", "unknown")
+            run_id = approval.get("run_id", "")
+
+            if approval["approver_user_id"] != identity.user_id:
+                conn.rollback()
+                self._audit(
+                    run_id=run_id,
+                    user_id=identity.user_id,
+                    kind=kind,
+                    decision="deny",
+                    reason="not_designated_approver",
+                )
+                raise ApprovalServiceError(
+                    "policy_denied",
+                    "Chỉ người duyệt được chỉ định mới có quyền quyết định yêu cầu này.",
+                    403,
+                )
+
+            if approval["status"] != "pending_approval":
+                conn.rollback()
+                if approval["status"] == decision:
+                    return {"approval": approval, "workflow_result": None}
+                raise ApprovalServiceError(
+                    "validation_failed",
+                    f"Yêu cầu duyệt đã ở trạng thái '{approval['status']}'.",
+                    409,
+                )
+
+            decided_at = now_vn().isoformat(timespec="seconds")
+            cols = self._table_columns(conn, "approvals")
+            if "decided_at" in cols and "decision_note" in cols:
+                conn.execute(
+                    "UPDATE approvals SET status = ?, decided_at = ?, decision_note = ? WHERE approval_id = ?",
+                    (decision, decided_at, note[:1000], approval_id),
+                )
+            else:
+                conn.execute(
+                    "UPDATE approvals SET status = ? WHERE approval_id = ?",
+                    (decision, approval_id),
+                )
+            updated = conn.execute("SELECT * FROM approvals WHERE approval_id = ?", (approval_id,)).fetchone()
+            conn.commit()
+
+        final_approval = self._normalize_row(updated)
+        self._audit(
+            run_id=run_id,
+            user_id=identity.user_id,
+            kind=kind,
+            decision="allow",
+            reason=decision,
+        )
+        resume_result = None
+        if self.on_resume is not None:
+            resume_result = self.on_resume(final_approval, identity, decision, note)
+        return {"approval": final_approval, "workflow_result": resume_result}

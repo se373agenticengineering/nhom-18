@@ -1,0 +1,38 @@
+id: UC06-008
+uc: UC-06
+title: Kích hoạt lặp cùng kỳ bị bỏ qua
+tags:
+- regression
+identity:
+  user_id: emp_001
+  department: ops
+  role: director
+  branch: hq
+  channel: eval
+  channel_user_id: eval-emp_001
+seed: default
+input:
+  trigger:
+    scenario: duplicate
+    job_id: job_01
+    scheduled_for: '2026-11-02T08:00:00+07:00'
+expected:
+  statuses:
+  - sent
+  - skipped_duplicate
+  messages: 1
+  recipients_only:
+  - emp_001
+  calls:
+    revenue_by_branch: 1
+  run_status: sent
+  audit_reasons:
+  - skip_duplicate
+  trace_has_job_and_period: true
+metrics:
+- statuses_match
+- message_count_match
+- source_calls_match
+- run_status_match
+- audit_logged
+- trace_has_job_and_period

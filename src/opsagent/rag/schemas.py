@@ -73,4 +73,18 @@ class KbChunk(BaseModel):
 class KbHit(BaseModel):
     chunk: KbChunk
     score: float
-    sources: list[Literal["bm25", "dense"]]
+    sources: list[Literal["bm25", "dense", "code"]]
+
+
+class Citation(BaseModel):
+    doc_id: str
+    section: str
+    quote: str
+
+
+class KbAnswer(BaseModel):
+    answer: str
+    citations: list[Citation]
+    abstained: bool
+    suggested_department: Department | None = None
+    used_superseded: bool = False

@@ -2,4 +2,5 @@
 # Nâng lên khi bộ case của UC vào main, ví dụ Phase 1 yêu cầu UC-03 có ≥ 10 case:
 #   UC-03: 10
 min_cases:
+  UC-02: 25
   UC-03: 10

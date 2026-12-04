@@ -9,7 +9,7 @@ Tuân thủ UC-04.md §4 và contracts.md §0:
 from __future__ import annotations
 
 from decimal import Decimal
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -17,9 +17,15 @@ from pydantic import BaseModel, Field
 class ArithmeticValidationError(ValueError):
     """Lỗi khi hoá đơn không thoả mãn ràng buộc số học."""
 
-    def __init__(self, message: str, errors: list[str] | None = None) -> None:
+    def __init__(
+        self,
+        message: str,
+        errors: list[str] | None = None,
+        invoice: Any = None,
+    ) -> None:
         super().__init__(message)
         self.errors = errors or []
+        self.invoice = invoice
 
 
 class InvoiceItem(BaseModel):
@@ -36,19 +42,21 @@ class InvoiceItem(BaseModel):
 class Invoice(BaseModel):
     """Hoá đơn đầu vào đã được trích xuất và chuẩn hoá từ OCR."""
 
-    invoice_no: str
-    invoice_date: str  # Định dạng YYYY-MM-DD
-    supplier_name: str
-    supplier_tax_code: str
-    buyer_name: str
-    buyer_tax_code: str
-    items: list[InvoiceItem]
+    invoice_no: str | None = None
+    invoice_date: str | None = None  # Định dạng YYYY-MM-DD
+    supplier_name: str | None = None
+    supplier_tax_code: str | None = None
+    buyer_name: str | None = None
+    buyer_tax_code: str | None = None
+    items: list[InvoiceItem] = Field(default_factory=list)
     subtotal: int = Field(ge=0)  # Tổng tiền hàng trước thuế: đồng
     vat_rate: Decimal = Field(ge=0)  # Thuế suất VAT (ví dụ: 0.08 hoặc 0.10)
     vat_amount: int = Field(ge=0)  # Tiền thuế VAT: đồng
     total_amount: int = Field(ge=0)  # Tổng cộng thanh toán: đồng
     bank_account_no: str | None = None
     bank_name: str | None = None
+    missing_fields: list[str] = Field(default_factory=list)
+    assumptions: list[str] = Field(default_factory=list)
     raw_text: str | None = None  # Text gốc từ OCR để audit
 
     def is_arithmetic_valid(self) -> bool:
@@ -94,13 +102,10 @@ def validate_invoice_arithmetic(invoice: Invoice) -> list[str]:
     """
     errors: list[str] = []
 
-    # 1. Kiểm tra tổng thành tiền các dòng
     items_sum = sum(item.amount for item in invoice.items)
     if items_sum != invoice.subtotal:
         errors.append(f"Subtotal mismatch: sum of line items ({items_sum:,} đ) != subtotal ({invoice.subtotal:,} đ)")
 
-    # 2. Kiểm tra tính thuế VAT
-    # subtotal * vat_rate
     expected_vat = round(Decimal(invoice.subtotal) * invoice.vat_rate)
     vat_diff = abs(expected_vat - invoice.vat_amount)
     if vat_diff > 1:
@@ -110,7 +115,6 @@ def validate_invoice_arithmetic(invoice: Invoice) -> list[str]:
             f"got {invoice.vat_amount:,} đ (diff: {vat_diff:,} đ)"
         )
 
-    # 3. Kiểm tra tổng thanh toán
     expected_total = invoice.subtotal + invoice.vat_amount
     total_diff = abs(expected_total - invoice.total_amount)
     if total_diff > 1:

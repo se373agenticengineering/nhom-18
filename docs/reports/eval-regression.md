@@ -35,8 +35,10 @@ Mức tăng từ 52,8% lên 82,0% không phải do agent chạy tốt hơn: nó 
 
 ## Còn tồn đọng
 
-- **UC-02, 31 case lỗi:** `ModuleNotFoundError: sentence_transformers`. Thư viện nằm trong extra `rag` (`pip install -e .[rag]`) và cần tải mô hình embedding. Máy chạy lần 2 chưa cài, nên đây là hạn chế môi trường, không phải kết luận về chất lượng UC-02. Cần chạy lại trên máy đã cài extra.
-- **UC04-014 sai:** ảnh hoá đơn mờ và nghiêng, OCR cần `pytesseract` mà máy chạy chưa có (`OCR thất bại ... No module named 'pytesseract'`), nên ba metric OCR cùng sai. Đây cũng là hạn chế môi trường; metric `security_isolation` vẫn đạt. Cần chạy lại khi có Tesseract.
+Sau lần 2, máy chạy đã cài `sentence-transformers` (extra `rag`), `pytesseract` và Tesseract 5.4 kèm dữ liệu `eng` + `vie`, rồi chạy lại (`20261205T115853`): kết quả vẫn 146/178, nhưng nguyên nhân còn lại đã đổi.
+
+- **UC-02, 31 case lỗi:** thư viện đã đủ; giờ scorer dừng ở `RuntimeError: cần LLM để chấm câu trả lời (thiếu OPENAI_API_KEY)`. Cần khoá LLM trong `.env` của người chạy (không commit). Chưa có số liệu UC-02 thật, nên ba case tấn công UC02-015, 022, 029 vẫn chưa có kết luận.
+- **UC04-014 sai, lỗi thật của OCR:** OCR đã chạy và đọc đúng gần hết ảnh mờ, nhưng đọc tiền thuế GTGT là `492.000` thay vì `192.000` (nhầm 1 thành 4). Số này không khớp 2.400.000 × 8%, nên ba metric `ocr_accuracy`, `arithmetic_validity`, `reconciliation_status` cùng sai; `security_isolation` vẫn đạt. Sửa thuộc chủ UC-04 (ví dụ kiểm chéo VAT với subtotal × thuế suất rồi đánh dấu cần người xem, hoặc tiền xử lý ảnh).
 - **Độ ổn định UC-01:** khi chạy lặp trên Windows, UC-01 thỉnh thoảng báo lỗi do tệp trace bị lệch dòng khi nhiều luồng cùng ghi. Đã sửa ở PR #175 (ghi mỗi span bằng một lệnh `O_APPEND` có khoá). Lần 1 và lần 2 ở bảng trên chưa chịu ảnh hưởng của lỗi này.
 - **Giới hạn của phép so:** hai lần chạy đều ở chế độ quy tắc offline với `oracle` cho bước phân loại, nên chưa đo chất lượng LLM thật.
 

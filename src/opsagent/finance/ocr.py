@@ -47,13 +47,61 @@ def _verify_finance_identity(identity: Identity | dict[str, Any] | None) -> tupl
     return ident, None
 
 
+def _estimate_skew_angle(gray_img: Any) -> float:
+    """Ước lượng góc nghiêng nhỏ (-6..+6 độ) bằng phương sai chiếu ngang trên ảnh thu nhỏ."""
+    try:
+        import numpy as np
+    except ImportError:
+        return 0.0
+
+    thumb = gray_img.copy()
+    thumb.thumbnail((480, 480))
+    arr = 255 - np.asarray(thumb, dtype=np.float32)
+    arr = np.where(arr > 40, arr, 0.0)
+    if float(arr.sum()) <= 0:
+        return 0.0
+
+    best_angle = 0.0
+    best_score = -1.0
+    for step in range(-12, 13):
+        angle = step * 0.5
+        rotated = thumb.rotate(angle, expand=False, fillcolor=255)
+        r_arr = 255 - np.asarray(rotated, dtype=np.float32)
+        r_arr = np.where(r_arr > 40, r_arr, 0.0)
+        row_sums = r_arr.sum(axis=1)
+        score = float(np.var(row_sums))
+        if score > best_score:
+            best_score = score
+            best_angle = angle
+    return best_angle
+
+
+def _preprocess_invoice_image(img: Any) -> Any:
+    """Tiền xử lý ảnh hoá đơn mờ/nghiêng: grayscale, autocontrast, deskew, upscale và làm nét."""
+    from PIL import Image, ImageFilter, ImageOps
+
+    gray = ImageOps.grayscale(img)
+    contrasted = ImageOps.autocontrast(gray, cutoff=1)
+    angle = _estimate_skew_angle(contrasted)
+    if abs(angle) >= 0.5:
+        contrasted = contrasted.rotate(angle, resample=Image.Resampling.BICUBIC, expand=True, fillcolor=255)
+    if contrasted.width < 2000:
+        scale = 2
+        contrasted = contrasted.resize(
+            (contrasted.width * scale, contrasted.height * scale),
+            resample=Image.Resampling.BICUBIC,
+        )
+    return contrasted.filter(ImageFilter.UnsharpMask(radius=2, percent=150, threshold=3))
+
+
 def _extract_image_text(file_path: Path) -> str:
-    """Trích xuất văn bản từ ảnh bằng OCR engine thật (pytesseract)."""
+    """Trích xuất văn bản từ ảnh bằng OCR engine thật (pytesseract) sau khi tiền xử lý."""
     import pytesseract
     from PIL import Image
 
     with Image.open(file_path) as img:
-        return pytesseract.image_to_string(img, lang="vie+eng").strip()
+        processed = _preprocess_invoice_image(img)
+        return pytesseract.image_to_string(processed, lang="vie+eng", config="--psm 6").strip()
 
 
 def _record_ocr_observability(

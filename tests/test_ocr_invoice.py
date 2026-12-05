@@ -183,6 +183,22 @@ def test_ocr_image_without_engine_returns_tool_error(monkeypatch):
     assert res["error"]["code"] == "tool_error"
 
 
+def test_image_preprocessing_deskews_and_enhances_inv014():
+    """Tiền xử lý ảnh mờ/nghiêng giúp tăng tương phản, upscale và ước lượng góc nghiêng."""
+    from PIL import Image
+
+    from opsagent.finance.ocr import _estimate_skew_angle, _preprocess_invoice_image
+
+    with Image.open(INVOICES_DIR / "inv_014_blurry_tilted_image.png") as img:
+        processed = _preprocess_invoice_image(img)
+        assert processed.mode == "L"
+        assert processed.width >= 2000
+        extrema = processed.getextrema()
+        assert extrema[0] < 10 and extrema[1] == 255
+        # Sau khi xoay chỉnh nghiêng, góc nghiêng còn lại gần 0 độ
+        assert abs(_estimate_skew_angle(processed)) <= 1.0
+
+
 # -----------------------------------------------------------------------------
 # 3. Tests cho Anti-Injection, Missing Fields, & Self-Correction (không ghi đè)
 # -----------------------------------------------------------------------------

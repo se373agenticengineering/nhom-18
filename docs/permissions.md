@@ -116,7 +116,7 @@ Checklist an toàn buổi 11 yêu cầu ghi rõ quyền, phạm vi và approval 
 | Tool | Loại | Tài nguyên · hành động | Agent được gọi | Phạm vi dữ liệu | Approval |
 |---|---|---|---|---|---|
 | `hr_mcp.get_employee` | đọc | `hr.employee` read | hr | Lọc dòng trong tool: staff chỉ thấy hồ sơ của mình | Không |
-| `hr_mcp.get_leave_balance` | đọc | `hr.leave` read | hr | Hồ sơ của người hỏi; manager thấy nhân viên mình duyệt | Không |
+| `hr_mcp.get_leave_balance` | đọc | `hr.leave` read | hr | Lọc dòng trong tool | Không |
 | `hr_mcp.get_shift_schedule` | đọc | `hr.schedule` read | hr | Lọc dòng trong tool | Không |
 | `hr_mcp.get_attendance` | đọc | `hr.schedule` read | hr | Lọc dòng trong tool | Không |
 | `hr_mcp.update_leave` | ghi | `hr.leave` write | hr | Một đơn nghỉ | Có: chỉ áp dụng khi phiếu đã `approved`; người duyệt gắn trong phiếu, payload băm đối chiếu |

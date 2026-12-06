@@ -383,8 +383,11 @@ def _default_sales_handler(db_dir: Path) -> AgentHandler:
 
             date_from = str(subtask.inputs.get("date_from") or "").strip() or None
             date_to = str(subtask.inputs.get("date_to") or "").strip() or None
-            conditions = ["branch = ?"]
-            params: list[Any] = [branch]
+            # `hq` không bán hàng: hỏi theo `hq` nghĩa là toàn chuỗi
+            whole_chain = branch == "hq"
+            scope_name = "Toàn chuỗi" if whole_chain else f"Chi nhánh {branch}"
+            conditions = ["1 = 1"] if whole_chain else ["branch = ?"]
+            params: list[Any] = [] if whole_chain else [branch]
             if date_from:
                 conditions.append("order_date >= ?")
                 params.append(date_from)
@@ -411,8 +414,9 @@ def _default_sales_handler(db_dir: Path) -> AgentHandler:
                 department="sales",
                 status="done",
                 summary=(
-                    f"Chi nhánh {branch}{range_note} ghi nhận {orders_count} đơn hàng, "
-                    f"tổng doanh thu {revenue:,}đ.".replace(",", ".")
+                    f"{scope_name}{range_note} ghi nhận {orders_count} đơn hàng, tổng doanh thu {revenue:,}đ.".replace(
+                        ",", "."
+                    )
                 ),
                 output={
                     "branch": branch,

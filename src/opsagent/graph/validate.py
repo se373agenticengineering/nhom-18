@@ -22,7 +22,10 @@ def validate_request(req: OpsRequest, catalog: Catalog) -> list[str]:
     if req.route == "multi" and len(req.subtasks) < 2:
         errors.append("route 'multi' requires at least 2 subtasks; use 'single' for one subtask")
     if req.route in ("reject", "ask_user") and req.subtasks:
-        errors.append(f"route '{req.route}' must not have subtasks")
+        msg = f"route '{req.route}' must not have subtasks"
+        if req.route == "ask_user":  # không gợi ý cho reject: yêu cầu bị từ chối không được thành việc giao
+            msg += "; if they can run, keep them, use 'single' or 'multi' and leave missing_info empty"
+        errors.append(msg)
 
     for s in req.subtasks:
         actions = catalog.get(s.department)

@@ -46,6 +46,8 @@ MISSING_LABELS = {
     "amount": "số tiền",
     "incident": "sự việc cụ thể",
     "report_type": "loại báo cáo",
+    "invoice": "hoá đơn",
+    "customer": "khách hàng",
 }
 
 

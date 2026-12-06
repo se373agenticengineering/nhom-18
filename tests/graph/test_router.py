@@ -294,3 +294,21 @@ def test_missing_agent_fails_cleanly(dept):
     )
     state, _ = run([one])
     assert state["results"]["t1"].error.code == "internal"
+
+
+def test_prompt_co_nguoi_gui_ngay_va_chi_nhanh(monkeypatch):
+    """Thiếu các dữ kiện này thì model thật hỏi lại mã nhân viên, ngày, chi nhánh."""
+    from opsagent.graph.classify import build_messages
+
+    monkeypatch.setenv("OPSAGENT_TODAY", "2026-10-28")
+    system = build_messages("Em còn bao nhiêu ngày phép?", ME, CATALOG, [])[0].content
+    assert "employee_id is emp_012" in system
+    assert "2026-10-28 (Wednesday)" in system
+    assert "own branch, q1" in system
+
+
+def test_moi_khoa_missing_info_co_nhan_tieng_viet():
+    from opsagent.graph.classify import MISSING_KEYS
+    from opsagent.graph.router import MISSING_LABELS
+
+    assert set(MISSING_KEYS) <= set(MISSING_LABELS)

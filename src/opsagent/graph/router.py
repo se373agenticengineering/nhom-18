@@ -5,9 +5,7 @@ classify → validate ─┬─ sai, còn lượt sửa → classify
                      └─ ok → sop | ask_user | reject
                              └ single | multi → policy_check_dispatch → dispatch ⇄ run_subtask → aggregate
 
-Các nút phụ thuộc phần khác được truyền vào từ ngoài để graph chạy được trước khi chúng xong:
-agent phòng ban (`agents`), hỏi đáp SOP (UC-02, `sop_handler`), kiểm quyền tầng 1 (UC-09, `policy_check`)
-và tracer cho coordination trace (`tracer`). Dispatch DAG nằm ở `graph/dispatch.py`.
+Dispatch DAG nằm ở `graph/dispatch.py`. Lý do: docs/design-notes.md "Định tuyến yêu cầu".
 """
 
 from __future__ import annotations

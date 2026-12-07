@@ -1,13 +1,10 @@
 """Scorer UC-01 (định tuyến, tách việc, dispatch DAG): chạy graph router rồi so với `expected` của case.
 
 Hai chế độ, chọn bằng biến môi trường `UC01_LLM`:
-- `oracle` (mặc định khi `LLM_PROVIDER` trống hoặc `fake`): `classify` nhận đúng `OpsRequest` kỳ vọng.
-  Đo phần sau classify (validate, policy, dispatch, aggregate, trace), không đo độ chính xác định tuyến.
-- `live`: gọi LLM thật qua `get_llm()`; đây mới là số liệu `routing_accuracy` / `subtask_match` có ý nghĩa.
+- `oracle` (mặc định khi `LLM_PROVIDER` trống hoặc `fake`): `classify` nhận sẵn `OpsRequest` kỳ vọng.
+- `live`: gọi LLM thật qua `get_llm()`.
 
-Agent phòng ban là agent giả (trả `done`, `prepare_payment` trả `waiting_approval`); `input.faults`
-cho agent ném lỗi hoặc cho LLM trả JSON hỏng. Nhãn đúng chỉ dùng ở đây, graph chỉ nhận `message` và `identity`.
-Catalog đọc từ `UC01_AGENTS_DIR` nếu có, mặc định `agents/`.
+Catalog đọc từ `UC01_AGENTS_DIR` nếu có, mặc định `agents/`. Lý do: docs/design-notes.md "Eval định tuyến".
 """
 
 from __future__ import annotations

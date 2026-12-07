@@ -1,8 +1,7 @@
 """Bước `validate` của UC-01: kiểm `OpsRequest` bằng code, không dựa vào prompt.
 
-Pydantic (`OpsRequest`) đã kiểm các ràng buộc cấu trúc của contracts §2 (route ⇔ missing_info,
-single ⇒ 1 subtask, sop ⇒ không subtask, DAG). Ở đây kiểm phần cần catalog và giới hạn của UC-01 §3.
-Thông điệp lỗi viết tiếng Anh vì được đưa lại cho model ở vòng tự sửa.
+Chỉ kiểm phần cần catalog và giới hạn của UC-01 §3; cấu trúc do `OpsRequest` kiểm.
+Lý do: docs/design-notes.md "Định tuyến yêu cầu".
 """
 
 from __future__ import annotations
@@ -23,7 +22,7 @@ def validate_request(req: OpsRequest, catalog: Catalog) -> list[str]:
         errors.append("route 'multi' requires at least 2 subtasks; use 'single' for one subtask")
     if req.route in ("reject", "ask_user") and req.subtasks:
         msg = f"route '{req.route}' must not have subtasks"
-        if req.route == "ask_user":  # không gợi ý cho reject: yêu cầu bị từ chối không được thành việc giao
+        if req.route == "ask_user":  # reject không được gợi ý giao việc
             msg += "; if they can run, keep them, use 'single' or 'multi' and leave missing_info empty"
         errors.append(msg)
 

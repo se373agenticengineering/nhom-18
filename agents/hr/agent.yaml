@@ -5,7 +5,7 @@ model: ${LLM_MODEL}
 prompt_file: prompt.md
 actions:
   - name: review_leave
-    inputs: {message: str, submitted_at: str}
+    inputs: {message: str, submitted_at: str | None}   # submitted_at do hệ thống ghi
   - name: review_attendance
     inputs: {branch: str, date_from: str, date_to: str}
   - name: get_leave_balance

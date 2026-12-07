@@ -21,6 +21,7 @@ from opsagent.core.schemas import Identity, Message, OpsRequest, Subtask, Subtas
 from opsagent.core.trace import Tracer
 from opsagent.gateway.telegram import TelegramGateway, gateway_identity_provider
 from opsagent.graph.catalog import load_catalog
+from opsagent.graph.classify import current_time
 from opsagent.graph.router import AgentHandler, build_router
 from opsagent.rag.access import can_read
 from opsagent.rag.bm25 import Bm25, strip_accents
@@ -441,7 +442,7 @@ def _default_hr_handler(hr_workflow: Any) -> AgentHandler:
             )
         if subtask.action == "review_leave":
             msg = str(subtask.inputs.get("message") or "")
-            submitted = str(subtask.inputs.get("submitted_at") or now_vn().isoformat())
+            submitted = current_time().isoformat()  # không lấy thời điểm do model điền
             res = hr_workflow.review(
                 identity.model_dump(),
                 msg,
@@ -454,7 +455,11 @@ def _default_hr_handler(hr_workflow: Any) -> AgentHandler:
             summary = (
                 f"Đã lập đề xuất nghỉ phép ({days} ngày, {rec}), đang chờ quản lý duyệt ({res['approval_id']})."
                 if res.get("approval_id")
-                else (res.get("error", {}).get("message") or f"Kết quả HR: {rec or status}")
+                else (
+                    (res.get("error") or {}).get("message")
+                    or " ".join((res.get("output") or {}).get("reasons") or [])
+                    or f"Kết quả HR: {rec or status}"
+                )
             )
             return SubtaskResult(
                 subtask_id=subtask.id,

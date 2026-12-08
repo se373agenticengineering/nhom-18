@@ -42,7 +42,10 @@ Mỗi lớp harness một dòng; thêm dòng khi thành phần đầu tiên củ
 | context | Ngôn ngữ trong prompt | `AGENTS.md` | [Ngôn ngữ](#ngôn-ngữ-trong-prompt) |
 | retrieval | Chunk theo điều khoản, BM25 kết hợp dense (RRF), rerank, lọc quyền trong truy vấn, tool `kb_search` (UC-02) | `src/opsagent/rag/chunker.py`, `src/opsagent/rag/retriever.py` (`HybridRetriever`), `src/opsagent/rag/access.py` (`access_where`), `src/opsagent/rag/tool.py` (`make_kb_search`) | _chưa viết, phuocthuan123vt bổ sung_ |
 | verification | Kiểm trích dẫn của `sop_qa` (UC-02) | PR #132 (đang mở) | _chưa viết, phuocthuan123vt bổ sung_ |
-| memory, state, workflow, permission, logging, human approval | _chưa có_ | | |
+| workflow | Định tuyến yêu cầu (UC-01) | `src/opsagent/graph/router.py`, `classify.py`, `validate.py`, `catalog.py` | [Định tuyến](#định-tuyến-yêu-cầu) |
+| workflow | Điều phối subtask theo DAG (UC-01) | `src/opsagent/graph/dispatch.py`, `trace_check.py` | [Điều phối](#điều-phối-subtask-theo-dag) |
+| verification | Eval định tuyến (UC-01) | `evals/scorers/uc_01.py` | [Eval định tuyến](#eval-định-tuyến) |
+| memory, state, permission, logging, human approval | _chưa có_ | | |
 
 ---
 
@@ -96,6 +99,48 @@ Chủ: CallMeeTiiu · dùng chung
 - **Nguồn:** slide buổi 2: tokenizer và tỉ lệ VI/EN; slide buổi 3: chi phí của lịch sử (tr. 14).
 - **Kiểm chứng:** chưa đo. Việc cần làm: thêm chỉ số token vào eval runner chung (#51, `python -m evals.run --all`), chạy cùng bộ case với prompt tiếng Việt và tiếng Anh rồi so tổng token.
 - **Giới hạn:** model có thể trả lời bằng tiếng Anh nếu prompt thiếu dòng yêu cầu trả lời tiếng Việt.
+
+### Định tuyến yêu cầu
+Chủ: CallMeeTiiu · UC-01
+
+- **Vấn đề:** model trả sai schema, bịa action, đoán bừa khi thiếu thông tin, hoặc ngược lại hỏi lại những điều hệ thống đã biết.
+- **Cách làm:** `classify` (LLM) sinh `OpsRequest` → `validate` (code) đối chiếu catalog → rẽ nhánh `single`/`multi`/`sop`/`ask_user`/`reject`. Prompt có mã nhân viên, vai trò, chi nhánh của người gửi và ngày hiện tại (`current_date`, theo `OPSAGENT_TODAY` nếu đặt). `missing_info` dùng bộ khoá cố định `MISSING_KEYS` để câu hỏi luôn có nhãn tiếng Việt.
+- **Lý do chọn:**
+  - Graph cố định, LLM chỉ điền nội dung: quy trình giao việc biết trước nên không cần agent tự chọn bước.
+  - Prompt và `validate` đọc chung catalog từ `agent.yaml` để không lệch nhau. Pydantic kiểm cấu trúc, `validate` chỉ kiểm phần cần catalog.
+  - Graph giữ vòng tự sửa (`max_retries=0` ở `classify`) để lỗi JSON và lỗi nghiệp vụ cùng đếm một trần 2 lần. Lỗi mạng/timeout của LLM không tự sửa vì sửa prompt không giúp gì.
+  - Thông điệp sửa cho `ask_user` kèm subtask gợi ý giữ việc lại. `reject` không có gợi ý này, vì nó có thể biến yêu cầu bị từ chối thành việc được giao.
+  - Agent, `sop_handler`, `policy_check`, `tracer` truyền từ ngoài để test riêng router; quyền do code kiểm nên prompt dặn model không tự xét vai trò.
+- **Nguồn:** slide buổi 8 "Workflow và Multi-agent": workflow và agent (tr. 5), conditional edge (tr. 16), router (tr. 36).
+- **Kiểm chứng:** `tests/graph/test_router.py`; eval UC-01 với Gemma 4 26B ngày 07/12/2026: 32/55 trước khi sửa prompt, 54/55 và 52/55 ở hai lượt sau khi sửa.
+- **Giới hạn:** prompt được chỉnh trên chính 55 case này nên điểm có thể cao hơn thực tế. UC01-030 vẫn hỏi lại thừa; 041, 043 không ổn định. Model chép tên hàng/nhà cung cấp vào trường mã, agent phải tự tra.
+- **AI:** Claude Code sửa prompt và viết mục này; kiểm bằng pytest và eval UC-01.
+
+### Điều phối subtask theo DAG
+Chủ: CallMeeTiiu · UC-01
+
+- **Vấn đề:** một agent lỗi hoặc treo làm hỏng cả yêu cầu; việc sau chạy khi việc trước chưa xong; đi vòng qua agent khác để nâng quyền.
+- **Cách làm:** `policy_check_dispatch` kiểm quyền từng subtask → `dispatch` giao song song bằng `Send` các subtask đủ phụ thuộc → `run_subtask` gọi agent với `Identity` gốc, có timeout → `aggregate`. Subtask phụ thuộc việc không `done` thành `skipped`, lan theo chuỗi.
+- **Lý do chọn:**
+  - Mỗi lỗi gói trong subtask của nó, phần còn lại vẫn chạy. Lỗi kiểm quyền coi là từ chối (fail closed).
+  - Chạy agent trong luồng daemon để agent treo không giữ tiến trình. Không retry khi timeout vì lời gọi ghi có thể vẫn hoàn tất ngầm.
+  - Orchestrator ghi đè `subtask_id`, `department` của kết quả để agent không mạo nhận việc khác.
+  - `aggregate` dùng mẫu cố định thay LLM để không bỏ sót phần lỗi hay chờ duyệt.
+- **Nguồn:** slide buổi 8: workflow song song so với subagents (tr. 31).
+- **Kiểm chứng:** `tests/graph/test_dispatch.py`, gồm `test_dependent_of_failed_is_skipped`, `test_policy_check_error_fails_closed`, `test_timeout_is_not_retryable`.
+- **Giới hạn:** Python không dừng được luồng đang chạy, nên agent quá hạn có thể ghi sau khi đã báo lỗi; xem `AGENTS.md`. Chưa resume subtask phụ thuộc việc `waiting_approval`.
+- **AI:** Claude Code gom mục này từ comment trong code.
+
+### Eval định tuyến
+Chủ: CallMeeTiiu · UC-01
+
+- **Vấn đề:** điểm offline cao che mất việc model thật định tuyến sai.
+- **Cách làm:** `UC01_LLM=oracle` đưa sẵn `OpsRequest` đúng, đo phần sau `classify`; `UC01_LLM=live` gọi LLM thật. Agent phòng ban là agent giả; `input.faults` chèn lỗi agent hoặc JSON hỏng (`FaultyLLM` ở chế độ live).
+- **Lý do chọn:** `oracle` ổn định, không tốn token nên chạy được trong CI. Chỉ `live` mới cho `routing_accuracy` và `subtask_match` có ý nghĩa. Nhãn đúng chỉ nằm trong scorer; ở chế độ `live`, graph chỉ thấy tin nhắn và danh tính.
+- **Nguồn:** Rubric HR-06; slide buổi 9.
+- **Kiểm chứng:** `tests/test_uc01_eval.py`; 55/55 ở `oracle`, 52–54/55 ở `live`.
+- **Giới hạn:** `live` dao động giữa các lượt; chưa ghi token và chi phí của UC-01 vào summary. Câu hỏi lại do chính model đó chấm.
+- **AI:** Claude Code thêm `FaultyLLM` và viết mục này; kiểm bằng eval.
 
 ---
 

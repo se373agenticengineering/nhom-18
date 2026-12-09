@@ -18,8 +18,31 @@ phần của mình, người dựng ghép theo thứ tự dưới đây. Mọi d
 | 8 | Eval, giới hạn và kết | phuocthuan123vt | 1:00 | 14:00 | mục 4 dưới đây |
 | | **Tổng** | | **15:00** | | |
 
-Nếu UC-04 không kịp hoàn thiện trước hạn, bỏ phần 5; tổng còn 13:00 và các mốc sau đó lùi 2 phút. Không quay phần
-chưa merge vào `main`.
+Không quay phần chưa merge vào `main`.
+
+## 1a. Màn hình dùng cho từng phần
+
+Hai app web chạy song song trên máy quay, cả hai chỉ nghe `127.0.0.1`:
+
+- App demo chính (`python -m uvicorn opsagent.api.app:app --port 8000`): `/` (đơn nghỉ phép UC-03), `/jobs` (job định kỳ
+  UC-06), `/agents` (sơ đồ đội agent), `/evals` (dashboard eval), `/audit` (tra cứu audit log và trace, sau khi #160 merge).
+- Trang chat nối agent thật (`python -m opsagent.api.demo_agent`, cổng 8001): gửi yêu cầu, theo dõi run, hàng đợi phê duyệt;
+  `/monitor` để xem từng bước của một run.
+
+| # | Phần | Màn hình |
+|---|---|---|
+| 0 | Mở đầu | `/agents` (cổng 8000) |
+| 1 | Kiến trúc và harness | Sơ đồ kiến trúc trong slide, `/monitor` (cổng 8001) |
+| 2 | UC-01 | Trang chat (cổng 8001), `/monitor`; Telegram cho bước hỏi lại có nút chọn |
+| 3 | UC-02 | Terminal `python scripts/uc02_demo.py --step N`, sau đó `/audit` mở trace |
+| 4 | UC-03 | `/` (cổng 8000) với mã đăng nhập demo, theo `docs/uc03-demo.md` |
+| 5 | UC-04 | Trang chat (cổng 8001), hàng đợi phê duyệt trên web hoặc Telegram |
+| 6 | UC-06 | Trang chat (cổng 8001) hoặc Telegram để tạo lịch, `/jobs` (cổng 8000) |
+| 7 | UC-09 | Telegram (tài khoản nhân viên kho), trang chat với tài khoản giám đốc, `/audit` |
+| 8 | Eval và kết | `/evals` (cổng 8000) |
+
+Trang chat cho UC-01, UC-04, UC-06 dùng được sau khi PR trang chat của CallMeeTiiu merge; cập nhật lệnh chạy ở đây nếu
+PR đó đổi cổng hay đường dẫn.
 
 ## 2. Mở đầu (0:00–1:00)
 
@@ -40,12 +63,13 @@ chưa merge vào `main`.
 
 - Mở dashboard eval (`/evals`): tỉ lệ đạt theo UC của lần chạy mới nhất, so với lần baseline.
 - Đọc số từ lần chạy eval mới nhất, không đọc số chép sẵn trong tài liệu.
-- Nêu giới hạn chung: dữ liệu hư cấu và bộ case nhỏ do nhóm tự viết; LLM chạy qua proxy nên tốc độ và độ ổn định phụ thuộc proxy; chưa có xác thực production.
+- Nêu giới hạn chung: dữ liệu hư cấu và bộ case nhỏ do nhóm tự viết; LLM là Gemma 4 26B do UIT cung cấp, chỉ gọi được khi bật VPN của trường nên tốc độ phụ thuộc mạng lúc quay; chưa có xác thực production.
 - Kết: link repo, tag `v1.0`, tài liệu phân công và minh bạch AI (`docs/team-and-ai.md`).
 
 ## 5. Quy định khi quay
 
 - Chỉ quay từ code đã merge vào `main` tại tag `v1.0`; ghi commit hash ở cuối video hoặc trong mô tả.
+- Bật VPN của UIT và chạy thử một yêu cầu trước khi quay để chắc LLM (Gemma 4 26B) đang trả lời.
 - Không để lộ `.env`, key, token hay đường dẫn chứa tên máy; đóng các tab không liên quan.
 - Phông terminal và trình duyệt đủ lớn để đọc (terminal ≥ 16pt, trình duyệt zoom 125%).
 - Không cắt ghép làm thay đổi kết quả; được cắt khoảng chờ LLM, và chèn chú thích "đã cắt thời gian chờ".

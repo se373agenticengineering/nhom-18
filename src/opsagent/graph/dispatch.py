@@ -4,16 +4,7 @@ policy_check_dispatch → dispatch ─┬─ Send(run_subtask, …) song song ch
                           ▲       └─ hết việc → aggregate
                           └──── run_subtask
 
-- `policy_check_dispatch` gọi `policy_check(identity, dept, action)` cho từng subtask (tầng 1 của UC-09);
-  subtask bị từ chối thành `failed` với `policy_denied`, không giao cho agent.
-- `dispatch` là bộ lập lịch: subtask phụ thuộc một subtask không `done` thì chuyển `skipped` kèm lý do;
-  các subtask còn lại đã đủ phụ thuộc được giao song song bằng `Send`.
-- `run_subtask` gọi agent phòng ban với `Subtask` và `Identity` gốc, có timeout; mọi exception chỉ đánh
-  dấu subtask đó `failed`, không làm hỏng run.
-- `aggregate` viết câu trả lời bằng mẫu cố định để luôn nêu đúng phần xong, lỗi, bỏ qua, chờ duyệt.
-
-Coordination trace: span `dispatch` bao cả DAG, mỗi subtask có span con `agent:<dept>` với
-`agent`, `input`, `output`, `duration_ms`; mỗi lần kiểm quyền có span `policy`.
+Lý do: docs/design-notes.md "Điều phối subtask theo DAG".
 """
 
 from __future__ import annotations
@@ -92,8 +83,7 @@ def call_agent(
         except BaseException as exc:  # noqa: BLE001 - chuyển về luồng điều phối
             box["exc"] = exc
 
-    # luồng daemon: agent treo không giữ tiến trình lại khi thoát. Python không dừng được luồng đang chạy,
-    # nên agent quá hạn vẫn có thể chạy tiếp ngầm (xem mục Giới hạn trong AGENTS.md)
+    # agent quá hạn vẫn có thể chạy tiếp ngầm; daemon để không giữ tiến trình lại khi thoát
     worker = threading.Thread(target=target, name=f"agent-{task.department}-{task.id}", daemon=True)
     worker.start()
     worker.join(timeout_s)

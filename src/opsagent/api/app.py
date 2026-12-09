@@ -5,6 +5,7 @@ Business requests cannot supply an Identity; it comes from a server session.
 """
 
 import json
+import os
 import secrets
 from contextlib import asynccontextmanager
 from datetime import datetime
@@ -34,10 +35,20 @@ DEMO_CODES = {
 }
 
 
-def _default_schedule(data_dir):
+def _default_schedule(data_dir, llm=None):
     from opsagent.scheduler.service import ScheduleService
 
-    return ScheduleService(data_dir)
+    return ScheduleService(data_dir, llm=llm)
+
+
+def _resolve_live_llm():
+    if os.environ.get("OPSAGENT_LIVE_LLM") != "1":
+        return None
+    from opsagent.core.llm import get_llm
+
+    if os.getenv("LLM_API_KEY") or os.getenv("LLM_PROVIDER") in {"local", "fake"}:
+        return get_llm()
+    return None
 
 
 class Payload(BaseModel):
@@ -74,6 +85,7 @@ def create_app(
     schedule_dir=None,
     eval_results_dir=None,
     agents_dir=None,
+    llm=None,
 ):
     """Construct local demo, with injectable workflow and schedule service for isolated HTTP tests."""
     if not demo:
@@ -81,16 +93,21 @@ def create_app(
     fixture_dir = Path(fixture_dir or ROOT / "data/hr")
     data_dir = Path(data_dir or ROOT / "var/uc03")
     employees = {e["employee_id"]: e for e in json.loads((fixture_dir / "employees.json").read_text(encoding="utf-8"))}
+    active_llm = llm if llm is not None else (_resolve_live_llm() if workflow_factory is None else None)
+    app_mode = "live_llm" if active_llm is not None else "offline_rule_engine_demo"
 
     @asynccontextmanager
     async def lifespan(application):
-        factory = workflow_factory
-        if factory is None:
+        if workflow_factory is not None:
+            application.state.workflow = workflow_factory(data_dir, fixture_dir)
+        else:
             from opsagent.hr.workflow import HRWorkflow
 
-            factory = HRWorkflow
-        application.state.workflow = factory(data_dir, fixture_dir)
-        application.state.schedule = (schedule_factory or _default_schedule)(schedule_dir or ROOT / "var")
+            application.state.workflow = HRWorkflow(data_dir, fixture_dir, llm=active_llm)
+        if schedule_factory is not None:
+            application.state.schedule = schedule_factory(schedule_dir or ROOT / "var")
+        else:
+            application.state.schedule = _default_schedule(schedule_dir or ROOT / "var", llm=active_llm)
         yield
         application.state.workflow.close()
 
@@ -269,11 +286,11 @@ def create_app(
         }
         application.state.sessions[token] = current
         response.set_cookie(COOKIE, token, httponly=True, samesite="strict", path="/")
-        return {**current, "mode": "offline_rule_engine_demo"}
+        return {**current, "mode": app_mode}
 
     @application.get("/api/me")
     def me(current: Annotated[dict, Depends(session)]):
-        return {**current, "mode": "offline_rule_engine_demo"}
+        return {**current, "mode": app_mode}
 
     @application.post("/api/logout")
     def logout(request: Request, response: Response, current: Annotated[dict, Depends(session)]):

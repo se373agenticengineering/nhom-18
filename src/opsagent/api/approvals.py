@@ -176,7 +176,11 @@ class ApprovalService:
             try:
                 hr_items = self.hr_workflow.approvals(identity.model_dump())
             except Exception as exc:  # noqa: BLE001
-                raise ApprovalServiceError("internal", str(exc), 500) from exc
+                err_code = getattr(getattr(exc, "info", None), "code", None)
+                if err_code == "policy_denied":
+                    hr_items = []
+                else:
+                    raise ApprovalServiceError("internal", str(exc), 500) from exc
             for raw in hr_items:
                 item = dict(raw)
                 if (status is None or item.get("status") == status) and (kind is None or item.get("kind") == kind):

@@ -211,6 +211,19 @@ def read_trace(run_id: str, root: Path | str | None = None) -> list[dict[str, An
     for path in sorted(base.glob(f"*/{run_id}.jsonl")):
         with path.open(encoding="utf-8") as f:
             records.extend(json.loads(line) for line in f if line.strip())
-    # span cha ghi sau con (ghi khi kết thúc), nên sắp lại theo ts bắt đầu
-    records.sort(key=lambda r: r["ts"])
+    # span cha ghi sau con (ghi khi kết thúc), nên sắp lại theo ts bắt đầu; khi trùng ts (độ phân giải đồng hồ
+    # trên Windows), span có độ sâu lồng nhau nhỏ hơn (cha) luôn đứng trước con
+    by_id = {r.get("span_id"): r for r in records if r.get("span_id")}
+
+    def _depth(rec: dict[str, Any]) -> int:
+        depth = 0
+        seen: set[str] = set()
+        parent = rec.get("parent_span_id")
+        while parent and parent in by_id and parent not in seen:
+            seen.add(parent)
+            depth += 1
+            parent = by_id[parent].get("parent_span_id")
+        return depth
+
+    records.sort(key=lambda r: (r["ts"], _depth(r)))
     return records

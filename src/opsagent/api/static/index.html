@@ -119,10 +119,17 @@ function onStep(d) {
   if (d.name === "agent_loop.end") return;
   const calls = d.input && d.input.tool_calls;
   const obs = (d.output && d.output.observations) || [];
-  const title = calls ? "Vòng " + d.step + " · gọi " + calls.map(c => c.name).join(", ") : "Vòng " + d.step + " · trả lời";
+  let title;
+  if (d.step !== undefined) {
+    title = calls ? "Vòng " + d.step + " · gọi " + calls.map(c => c.name).join(", ") : "Vòng " + d.step + " · trả lời";
+  } else {
+    title = (d.agent ? d.agent + " · " : "") + (d.name || d.kind || "bước");
+  }
   const stop = d.stop_reason;
   card(title, stop || null, stop === "done" ? "done" : stop ? "bad" : "", {
     tool_calls: calls, observations: obs.length ? obs : undefined,
+    input: d.step === undefined ? d.input : undefined,
+    output: d.step === undefined ? d.output : undefined,
     answer: d.output && d.output.answer, rejected: d.output && d.output.rejected,
     tokens: (d.tokens_in || 0) + (d.tokens_out || 0), duration_ms: d.duration_ms,
   });
@@ -130,18 +137,28 @@ function onStep(d) {
 
 function onFinished(r) {
   $("go").disabled = false;
-  const ok = r.stop_reason === "done";
-  const div = card("Kết quả", r.stop_reason, ok ? "done" : "bad");
+  const tagText = r.stop_reason || r.status || "done";
+  const ok = r.stop_reason === "done" || (!r.stop_reason && (r.status === "done" || r.status === "waiting_approval"));
+  const tagCls = r.status === "waiting_approval" ? "pending_approval" : (ok ? "done" : "bad");
+  const div = card("Kết quả", tagText, tagCls);
   const p = document.createElement("p");
   p.className = "answer";
-  p.textContent = ok ? r.answer : r.handoff.question;
+  p.textContent = r.answer || (r.handoff && r.handoff.question) || JSON.stringify(r);
   div.appendChild(p);
-  if (!ok) {
+  if (r.handoff) {
     const pre = document.createElement("pre");
     pre.textContent = JSON.stringify(r.handoff, null, 2);
     div.appendChild(pre);
+  } else if (r.route || (r.pending_approvals && r.pending_approvals.length)) {
+    const pre = document.createElement("pre");
+    pre.textContent = JSON.stringify({ route: r.route, approval_id: r.approval_id, pending_approvals: r.pending_approvals, results: r.results }, null, 2);
+    div.appendChild(pre);
   }
-  $("meta").textContent += " · " + r.steps + " vòng · " + (r.usage.tokens_in + r.usage.tokens_out) + " token";
+  if (r.steps !== undefined && r.usage) {
+    $("meta").textContent += " · " + r.steps + " vòng · " + (r.usage.tokens_in + r.usage.tokens_out) + " token";
+  } else if (r.route) {
+    $("meta").textContent += " · route: " + r.route;
+  }
   loadApprovals();
 }
 

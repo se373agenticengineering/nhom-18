@@ -12,7 +12,7 @@
   h1 { font-size:20px; margin:0 0 4px; }
   h2 { font-size:17px; margin:28px 0 8px; }
   p.sub { color:var(--muted); margin:0 0 20px; }
-  form { display:grid; gap:8px; grid-template-columns:1fr 1fr 1fr; }
+  form { display:grid; gap:8px; grid-template-columns:1fr 1fr; }
   textarea { grid-column:1 / -1; min-height:72px; }
   textarea, input, select, button { font:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:6px; background:var(--card); color:var(--fg); }
   button { background:var(--accent); color:#fff; border:0; cursor:pointer; }
@@ -29,7 +29,7 @@
   .tag.bad, .tag.rejected { background:#f6dedb; color:var(--bad); }
   .tag.pending_approval { background:#fcf3cf; color:var(--warn); }
   pre { margin:6px 0 0; white-space:pre-wrap; word-break:break-word; font-size:12.5px; color:var(--muted); }
-  .answer { font-size:15px; color:var(--fg); }
+  .answer { white-space:pre-wrap; font-size:15px; color:var(--fg); }
   .toolbar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:8px 0 12px; }
   .apr-meta { font-size:13px; color:var(--muted); margin-bottom:6px; }
   .apr-actions { display:flex; gap:8px; margin-top:10px; flex-wrap:wrap; align-items:center; }
@@ -43,11 +43,8 @@
   <p class="sub">Gửi yêu cầu, xem agent loop (SSE) và xử lý hàng đợi phê duyệt hợp nhất. Danh tính bên dưới chỉ dùng khi dev.</p>
   <form id="f">
     <textarea id="msg" required placeholder="Ví dụ: Em xin nghỉ phép 2 ngày 05–06/11 vì việc gia đình"></textarea>
-    <input id="uid" value="emp_017" aria-label="user_id">
-    <select id="dept" aria-label="department">
-      <option>hr</option><option>ops</option><option>sales</option><option>finance</option><option>marketing</option><option>cs</option>
-    </select>
-    <select id="role" aria-label="role"><option>staff</option><option>manager</option><option>director</option><option>admin</option></select>
+    <select id="who" aria-label="Đóng vai"></select>
+    <input id="file" type="file" accept=".pdf,.png,.jpg,.jpeg" aria-label="Tệp hoá đơn">
     <button id="go">Gửi yêu cầu</button>
   </form>
   <div id="meta"></div>
@@ -68,6 +65,7 @@
         <option value="payment_request">Lệnh chi thanh toán</option>
         <option value="scheduled_job">Job tần suất cao</option>
         <option value="supplier_bank_change">Thay đổi TK NCC</option>
+        <option value="stock_request">Phiếu nhập kho</option>
       </select>
       <button type="button" id="apr-refresh" class="ghost">Tải hàng đợi</button>
     </div>
@@ -83,14 +81,34 @@ const KIND_LABELS = {
   payment_request: "Lệnh chi thanh toán",
   scheduled_job: "Job tần suất cao",
   supplier_bank_change: "Thay đổi TK NCC",
+  stock_request: "Phiếu nhập kho",
 };
 
+// Nhân viên hư cấu để đóng vai, khớp data/company/employees.json: [mã, mô tả, phòng ban, vai trò, chi nhánh]
+const PEOPLE = [
+  ["emp_012", "Nhân viên quán Q1", "ops", "staff", "q1"],
+  ["emp_011", "Quản lý quán Q1", "ops", "manager", "q1"],
+  ["emp_009", "Quản lý kho Gò Vấp", "ops", "manager", "kho_go_vap"],
+  ["emp_005", "Nhân viên kế toán", "finance", "staff", "hq"],
+  ["emp_004", "Kế toán trưởng", "finance", "manager", "hq"],
+  ["emp_006", "Trưởng phòng kinh doanh", "sales", "manager", "hq"],
+  ["emp_002", "Trưởng phòng nhân sự", "hr", "manager", "hq"],
+  ["emp_001", "Giám đốc", "ops", "director", "hq"],
+];
+PEOPLE.forEach(([id, label], i) => $("who").add(new Option(label + " (" + id + ")", i)));
+function me() {
+  const [user_id, , department, role, branch] = PEOPLE[$("who").value];
+  return { user_id, department, role, branch, channel: "web", channel_user_id: "dev" };
+}
+
 function devHeaders() {
+  const who = me();
   return {
     "Content-Type": "application/json",
-    "X-Dev-User-Id": $("uid").value,
-    "X-Dev-Department": $("dept").value,
-    "X-Dev-Role": $("role").value,
+    "X-Dev-User-Id": who.user_id,
+    "X-Dev-Department": who.department,
+    "X-Dev-Role": who.role,
+    "X-Dev-Branch": who.branch,
   };
 }
 
@@ -117,6 +135,14 @@ function card(title, tagText, tagClass, body) {
 
 function onStep(d) {
   if (d.name === "agent_loop.end") return;
+  if (d.step === undefined) {  // span của orchestrator, không phải vòng lặp agent
+    const tokens = (d.tokens_in || 0) + (d.tokens_out || 0);
+    const bits = [d.duration_ms != null ? d.duration_ms + " ms" : "", tokens ? tokens + " token" : ""].filter(Boolean);
+    const status = d.output && typeof d.output.status === "string" ? d.output.status : "";
+    card((d.agent ? d.agent + " · " : "") + (d.name || d.kind), status, status === "failed" ? "bad" : "done",
+      (d.output && d.output.summary) || bits.join(" · ") || undefined);
+    return;
+  }
   const calls = d.input && d.input.tool_calls;
   const obs = (d.output && d.output.observations) || [];
   const title = calls ? "Vòng " + d.step + " · gọi " + calls.map(c => c.name).join(", ") : "Vòng " + d.step + " · trả lời";
@@ -130,18 +156,39 @@ function onStep(d) {
 
 function onFinished(r) {
   $("go").disabled = false;
+  if (r.stop_reason === undefined) {  // kết quả dạng workflow: {status, answer, ...}
+    const waiting = r.status === "waiting_approval";
+    const div = card("Kết quả", waiting ? "chờ duyệt" : "xong", waiting ? "pending_approval" : "done");
+    const p = document.createElement("p");
+    p.className = "answer";
+    p.textContent = r.answer || "Không có câu trả lời.";
+    div.appendChild(p);
+    if (r.confirmation_id) {
+      const row = document.createElement("div");
+      row.className = "apr-actions";
+      for (const [label, word, cls] of [["Xác nhận lưu lịch", "Xác nhận", "ok"], ["Huỷ", "Huỷ", "bad"]]) {
+        const b = document.createElement("button");
+        b.type = "button"; b.className = cls; b.textContent = label;
+        b.onclick = () => send(word + " " + r.confirmation_id, runIdentity);
+        row.appendChild(b);
+      }
+      div.appendChild(row);
+    }
+    loadApprovals();
+    return;
+  }
   const ok = r.stop_reason === "done";
   const div = card("Kết quả", r.stop_reason, ok ? "done" : "bad");
   const p = document.createElement("p");
   p.className = "answer";
-  p.textContent = ok ? r.answer : r.handoff.question;
+  p.textContent = ok ? r.answer : (r.handoff && r.handoff.question) || "Agent dừng giữa chừng.";
   div.appendChild(p);
   if (!ok) {
     const pre = document.createElement("pre");
     pre.textContent = JSON.stringify(r.handoff, null, 2);
     div.appendChild(pre);
   }
-  $("meta").textContent += " · " + r.steps + " vòng · " + (r.usage.tokens_in + r.usage.tokens_out) + " token";
+  if (r.usage) $("meta").append(" · " + r.steps + " vòng · " + (r.usage.tokens_in + r.usage.tokens_out) + " token");
   loadApprovals();
 }
 
@@ -190,7 +237,7 @@ async function loadApprovals() {
       container.replaceChildren(document.createTextNode("Không có yêu cầu phù hợp trong hàng đợi."));
       return;
     }
-    const currentUid = $("uid").value.trim();
+    const currentUid = me().user_id;
     const frag = document.createDocumentFragment();
     for (const item of approvals) {
       const el = document.createElement("div");
@@ -246,31 +293,47 @@ async function loadApprovals() {
   }
 }
 
-$("f").addEventListener("submit", async (e) => {
-  e.preventDefault();
+let runIdentity = null;
+
+async function uploadFile() {
+  const f = $("file").files[0];
+  if (!f) return {};
+  const ext = f.name.slice(f.name.lastIndexOf("."));
+  const res = await fetch("/uploads?ext=" + encodeURIComponent(ext), {
+    method: "POST", headers: { ...devHeaders(), "Content-Type": "application/octet-stream" }, body: f,
+  });
+  if (!res.ok) throw new Error((await res.json()).detail || "Không gửi được tệp.");
+  $("file").value = "";
+  return await res.json();
+}
+
+async function send(message, identity) {
   if (es) es.close();
   $("log").innerHTML = "";
   $("go").disabled = true;
-  const body = {
-    message: $("msg").value,
-    identity: { user_id: $("uid").value, department: $("dept").value, role: $("role").value, branch: "q1", channel: "web", channel_user_id: "dev" },
-  };
+  runIdentity = identity;
+  let inputs;
+  try { inputs = await uploadFile(); } catch (err) { $("go").disabled = false; card("Lỗi gửi tệp", "", "", err.message); return; }
+  const body = { message, identity, inputs };
   const res = await fetch("/runs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   if (!res.ok) { $("go").disabled = false; card("Lỗi", String(res.status), "bad", await res.text()); return; }
   const { run_id, events_url } = await res.json();
-  $("meta").textContent = run_id;
+  const link = document.createElement("a");
+  link.href = "/monitor?run=" + run_id;
+  link.textContent = "Theo dõi " + run_id;
+  $("meta").replaceChildren(link);
   es = new EventSource(events_url);
   es.addEventListener("step", (m) => onStep(JSON.parse(m.data).data));
   es.addEventListener("run_finished", (m) => { onFinished(JSON.parse(m.data).data); es.close(); });
   es.addEventListener("run_failed", (m) => { $("go").disabled = false; card("Run lỗi", "failed", "bad", JSON.parse(m.data).data.error.message); es.close(); });
-});
+}
+
+$("f").addEventListener("submit", (e) => { e.preventDefault(); send($("msg").value, me()); });
 
 $("apr-refresh").addEventListener("click", loadApprovals);
 $("apr-status").addEventListener("change", loadApprovals);
 $("apr-kind").addEventListener("change", loadApprovals);
-$("uid").addEventListener("change", loadApprovals);
-$("dept").addEventListener("change", loadApprovals);
-$("role").addEventListener("change", loadApprovals);
+$("who").addEventListener("change", loadApprovals);
 loadApprovals();
 </script>
 </body>

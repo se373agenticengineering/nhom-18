@@ -116,6 +116,22 @@ Chủ: CallMeeTiiu · UC-01
 - **Giới hạn:** prompt được chỉnh trên chính 55 case này nên điểm có thể cao hơn thực tế. UC01-030 vẫn hỏi lại thừa; 041, 043 không ổn định. Model chép tên hàng/nhà cung cấp vào trường mã, agent phải tự tra.
 - **AI:** Claude Code sửa prompt và viết mục này; kiểm bằng pytest và eval UC-01.
 
+### Nối chat với hoá đơn và lịch báo cáo
+Chủ: CallMeeTiiu · UC-04, UC-06
+
+- **Vấn đề:** UC-04 và UC-06 chỉ chạy qua eval, người dùng không gọi được từ chat; trang chat không hiện câu trả lời của workflow.
+- **Cách làm:** `DemoOpsAgent` giao việc kế toán cho `FinanceWorkflow`. Câu đặt lịch được `is_schedule_request` nhận ra bằng luật, kiểm quyền `schedule_job` rồi chuyển cho `ScheduleService`. Duyệt xong, `ApprovalService.on_resume` chạy tiếp workflow tương ứng.
+- **Lý do chọn:**
+  - Lịch báo cáo là việc của orchestrator, không thuộc phòng ban nào nên không đưa vào catalog action của router.
+  - Câu "Xác nhận cnf_…" khớp trên tin nhắn gốc trước khi gọi model, nên model không tự lưu lịch được.
+  - Tệp tải lên do server đặt tên; handler chỉ mở tên tệp trong thư mục hoá đơn, bỏ phần đường dẫn.
+  - `prepare_payment` cũng phải có hoá đơn và qua đối chiếu 3 bên, không lập lệnh chi từ số tiền trong câu chat.
+  - Tên hàng, nhà cung cấp chỉ nhận khi khớp đúng một dòng; không thì báo không tìm thấy, không đoán.
+  - Graph dựng riêng mỗi run để span việc con và token lên đúng trang theo dõi.
+- **Kiểm chứng:** `tests/api/test_demo_chat.py`.
+- **Giới hạn:** lịch đã lưu chỉ gửi báo cáo khi có tiến trình scheduler chạy riêng. Số dư phép, ca làm, công nợ chưa hỗ trợ qua chat. Duyệt xong không đổi trạng thái trong `ledger.db`/`inventory.db`.
+- **AI:** Claude Code viết code và mục này; kiểm bằng pytest và chạy thử trên trình duyệt.
+
 ### Điều phối subtask theo DAG
 Chủ: CallMeeTiiu · UC-01
 

@@ -151,7 +151,15 @@ class JobStore:
 
 
 class ApprovalStore:
-    """Hàng đợi `ApprovalRequest` tối thiểu cho job tần suất cao; UC-09 sở hữu luật duyệt và giao diện."""
+    """Hàng đợi `ApprovalRequest` tối thiểu cho job tần suất cao; UC-09 sở hữu luật duyệt và giao diện.
+
+    Bảng `approvals` có hai dạng: do lớp này tạo (cột `body`) hoặc do `scripts/seed.py` tạo (cột `payload_json`).
+    """
+
+    _SEED_COLUMNS = (
+        "approval_id, run_id, kind, title, payload_json, requested_by, approver_user_id, "
+        "status, created_at, decided_at, decision_note"
+    )
 
     def __init__(self, path: Path | str):
         self.path = Path(path)
@@ -161,8 +169,41 @@ class ApprovalStore:
     def _db(self):
         return _connect(self.path, _APPROVALS_SCHEMA)
 
+    @staticmethod
+    def _seeded(db: sqlite3.Connection) -> bool:
+        return "payload_json" in {r[1] for r in db.execute("PRAGMA table_info(approvals)")}
+
+    def _select(self, db: sqlite3.Connection, where: str, args: tuple = ()) -> list[ApprovalRequest]:
+        if not self._seeded(db):
+            rows = db.execute(f"SELECT body FROM approvals {where}", args)
+            return [ApprovalRequest.model_validate_json(r[0]) for r in rows]
+        names = [c.strip() for c in self._SEED_COLUMNS.split(",")]
+        out = []
+        for row in db.execute(f"SELECT {self._SEED_COLUMNS} FROM approvals {where}", args):
+            item = dict(zip(names, row, strict=True))
+            item["payload"] = json.loads(item.pop("payload_json") or "{}")
+            out.append(ApprovalRequest.model_validate(item))
+        return out
+
     def add(self, approval: ApprovalRequest) -> None:
         with self._db() as db:
+            if self._seeded(db):
+                a = approval
+                db.execute(
+                    f"INSERT INTO approvals ({self._SEED_COLUMNS}) VALUES (?,?,?,?,?,?,?,?,?,NULL,NULL)",
+                    (
+                        a.approval_id,
+                        a.run_id,
+                        a.kind,
+                        a.title,
+                        json.dumps(a.payload, ensure_ascii=False),
+                        a.requested_by,
+                        a.approver_user_id,
+                        a.status,
+                        a.created_at.isoformat(),
+                    ),
+                )
+                return
             db.execute(
                 "INSERT INTO approvals VALUES (?,?,?,?,?,?)",
                 (
@@ -177,28 +218,26 @@ class ApprovalStore:
 
     def get(self, approval_id: str) -> ApprovalRequest | None:
         with self._db() as db:
-            row = db.execute("SELECT body FROM approvals WHERE approval_id=?", (approval_id,)).fetchone()
-        return ApprovalRequest.model_validate_json(row[0]) if row else None
+            found = self._select(db, "WHERE approval_id=?", (approval_id,))
+        return found[0] if found else None
 
     def list(self, kind: str | None = None) -> list[ApprovalRequest]:
         with self._db() as db:
-            rows = db.execute(
-                "SELECT body FROM approvals" + (" WHERE kind=?" if kind else "") + " ORDER BY rowid",
-                (kind,) if kind else (),
-            ).fetchall()
-        return [ApprovalRequest.model_validate_json(r[0]) for r in rows]
+            return self._select(db, ("WHERE kind=? " if kind else "") + "ORDER BY rowid", (kind,) if kind else ())
 
     def decide(self, approval_id: str, status: str, decided_at: datetime, note: str | None) -> ApprovalRequest | None:
         """Đổi trạng thái nếu phiếu còn `pending_approval`; đã quyết rồi thì None (không quyết lần hai)."""
         with self._db() as db, _write_txn(db):
-            row = db.execute(
-                "SELECT body FROM approvals WHERE approval_id=? AND status='pending_approval'", (approval_id,)
-            ).fetchone()
-            if row is None:
+            found = self._select(db, "WHERE approval_id=? AND status='pending_approval'", (approval_id,))
+            if not found:
                 return None
-            approval = ApprovalRequest.model_validate_json(row[0]).model_copy(
-                update={"status": status, "decided_at": decided_at, "decision_note": note}
-            )
+            approval = found[0].model_copy(update={"status": status, "decided_at": decided_at, "decision_note": note})
+            if self._seeded(db):
+                db.execute(
+                    "UPDATE approvals SET status=?, decided_at=?, decision_note=? WHERE approval_id=?",
+                    (status, decided_at.isoformat(), note, approval_id),
+                )
+                return approval
             db.execute(
                 "UPDATE approvals SET status=?, body=? WHERE approval_id=?",
                 (status, approval.model_dump_json(), approval_id),

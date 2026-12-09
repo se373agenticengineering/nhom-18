@@ -1,4 +1,6 @@
-"""Demo-only agent backend harness nối UC-01 (router), UC-02 (SOP/RAG) và UC-03 (HR) (#64).
+"""Demo-only agent backend harness nối UC-01 (router), UC-02 (SOP), UC-03 (HR), UC-04 (hoá đơn), UC-06 (lịch).
+
+Chạy trang chat: `python -m opsagent.api.demo_agent` rồi mở http://127.0.0.1:8001.
 
 CHỈ DÙNG ĐỂ DEMO CỤC BỘ (`--with-demo-api`) VÀ INTEGRATION TEST — TUYỆT ĐỐI KHÔNG dùng làm backend thật.
 Bot Telegram chỉ giao tiếp qua HTTP/SSE với API (`/runs`, `/approvals`), không gọi trực tiếp agent này.
@@ -10,6 +12,7 @@ import logging
 import os
 import re
 import sqlite3
+import time
 from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path
@@ -17,16 +20,29 @@ from typing import TYPE_CHECKING, Any
 
 from opsagent.api.approvals import ApprovalService
 from opsagent.core.llm import BaseLLMClient, LLMResponse, Usage, get_llm
-from opsagent.core.schemas import Identity, Message, OpsRequest, Subtask, SubtaskResult, now_vn
+from opsagent.core.schemas import (
+    ApprovalRequest,
+    ErrorInfo,
+    Identity,
+    Message,
+    OpsRequest,
+    Subtask,
+    SubtaskResult,
+    now_vn,
+)
 from opsagent.core.trace import Tracer
 from opsagent.gateway.telegram import TelegramGateway, gateway_identity_provider
 from opsagent.graph.catalog import load_catalog
 from opsagent.graph.classify import current_time
 from opsagent.graph.router import AgentHandler, build_router
+from opsagent.policy.hooks import check_tool
+from opsagent.policy.messages import denial_message
 from opsagent.rag.access import can_read
 from opsagent.rag.bm25 import Bm25, strip_accents
 from opsagent.rag.chunker import chunk_document
 from opsagent.rag.loader import load_kb
+from opsagent.scheduler.parser import is_schedule_request
+from opsagent.scheduler.service import ScheduleService
 from opsagent.service import RunOutput, RunService
 
 if TYPE_CHECKING:
@@ -111,6 +127,14 @@ class RuleBasedDemoLLM(BaseLLMClient):
             )
         ):
             return OpsRequest(intent="sop_lookup", route="sop")
+
+        if "hoa don" in plain:
+            return OpsRequest(
+                intent="reconcile_invoice",
+                departments=["finance"],
+                subtasks=[Subtask(id="t1", department="finance", action="reconcile_invoice")],
+                route="single",
+            )
 
         if any(k in plain for k in ("nghi phep", "xin nghi", "phep nam")):
             return OpsRequest(
@@ -284,6 +308,189 @@ def _default_sop_handler(
     return sop
 
 
+def _fail(subtask: Subtask, code: str, summary: str) -> SubtaskResult:
+    return SubtaskResult(
+        subtask_id=subtask.id,
+        department=subtask.department,
+        status="failed",
+        summary=summary,
+        error=ErrorInfo(code=code, message=summary, retryable=False),
+    )
+
+
+def _words(text: Any) -> set[str]:
+    return set(re.findall(r"[^\W_]+", strip_accents(str(text or "")).lower()))
+
+
+def _match_name(query: Any, rows: list[tuple[str, str]]) -> str | None:
+    """Mã hoặc tên người dùng gõ → mã. Phải có đúng một dòng chứa mọi từ, không thì None (không đoán)."""
+    words = _words(query)
+    if not words:
+        return None
+    exact = [code for code, name in rows if str(query).strip().lower() == code.lower() or words == _words(name)]
+    found = exact or [code for code, name in rows if words <= _words(name)]
+    return found[0] if len(found) == 1 else None
+
+
+def _resolve_sku(inv_db: Path, query: Any) -> str | None:
+    with closing(sqlite3.connect(inv_db)) as conn:
+        return _match_name(query, conn.execute("SELECT sku, name FROM items").fetchall())
+
+
+def _create_stock_request(
+    db_dir: Path, subtask: Subtask, identity: Identity, sku: str | None, branch: str
+) -> SubtaskResult:
+    from opsagent.mcp.inventory_mcp import InventoryTools
+
+    qty = subtask.inputs.get("qty")
+    res = InventoryTools(db_dir).call("create_stock_request", identity, sku=sku, branch=branch, quantity=qty)
+    if res.get("error"):
+        return _fail(subtask, res["error"]["code"], "Không tạo được phiếu nhập kho.")
+    return SubtaskResult(
+        subtask_id=subtask.id,
+        department="ops",
+        status="waiting_approval",
+        summary=f"Đã lập phiếu nhập {res['quantity']} {sku} cho chi nhánh {branch}, đang chờ duyệt.",
+        output=res,
+        approval_id=res["approval_id"],
+    )
+
+
+def _vnd(amount: Any) -> str:
+    return f"{int(amount):,}đ".replace(",", ".")
+
+
+RECONCILE_LABELS = {
+    "matched": "khớp đơn đặt hàng và phiếu nhập kho",
+    "mismatch": "không khớp",
+    "duplicate": "bị trùng với hoá đơn đã có",
+    "missing_po": "thiếu đơn đặt hàng hoặc phiếu nhập kho",
+    "error": "chưa đối chiếu được",
+}
+
+
+def _find_invoice_file(name: Any, folders: list[Path]) -> Path | None:
+    """Chỉ nhận tên tệp trong các thư mục hoá đơn; bỏ mọi phần đường dẫn người dùng hay model đưa vào."""
+    base = re.split(r"[\\/]", str(name or "").strip())[-1]
+    if not re.fullmatch(r"[\w-]+\.(?:pdf|png|jpe?g)", base, re.IGNORECASE):
+        return None
+    return next((f / base for f in folders if (f / base).is_file()), None)
+
+
+def _reconcile_result(subtask: Subtask, res: dict[str, Any]) -> SubtaskResult:
+    if res.get("error") or not res.get("reconciliation"):
+        err = res.get("error") or {}
+        summary = {
+            "policy_denied": "Bạn không có quyền xử lý hoá đơn.",
+            "validation_failed": "Hoá đơn sai số học hoặc sai định dạng nên không xử lý được.",
+        }.get(err.get("code"), "Không đọc được hoá đơn này.")
+        return _fail(subtask, err.get("code", "internal"), summary)
+    rec = res["reconciliation"]
+    pay = res.get("payment_request") or {}
+    approval_id = res.get("approval_id")
+    lines = [f"Hoá đơn {rec.get('invoice_no')} {RECONCILE_LABELS.get(rec['status'], rec['status'])}."]
+    if res.get("security_flag"):
+        lines.append("Cảnh báo: thông tin nhận tiền bất thường nên không lập lệnh chi, đã chuyển người xác minh.")
+    else:
+        lines += [f"• {i['item_name']}: {i['description']}" for i in rec.get("issues") or []]
+        if not rec.get("issues") and rec["status"] != "matched" and rec.get("notes"):
+            lines.append(rec["notes"])
+    if pay.get("deduplicated"):
+        status = {"pending_approval": "đang chờ duyệt"}.get(pay["status"], pay["status"])
+        lines.append(f"Đơn đặt hàng này đã có lệnh chi {_vnd(pay['amount'])} ({status}) nên không lập thêm.")
+    elif pay:
+        entries = ", ".join(
+            f"Nợ {e['debit_account']}/Có {e['credit_account']} {_vnd(e['amount'])}"
+            for e in rec.get("proposed_entries") or []
+        )
+        if entries:
+            lines.append(f"Bút toán nháp: {entries}.")
+        lines.append(f"Đã lập lệnh chi {_vnd(pay['amount'])} cho {pay['supplier_name']}, chưa chi tiền.")
+    if approval_id:
+        lines.append(f"Người duyệt: {res.get('approver_user_id')}.")
+    return SubtaskResult(
+        subtask_id=subtask.id,
+        department="finance",
+        status="waiting_approval" if approval_id else "done",
+        summary="\n".join(lines),
+        output={"reconciliation": rec, "security_flag": res.get("security_flag")},
+        approval_id=approval_id,
+    )
+
+
+def _finance_handler(workflow: Any, folders: list[Path], run_id: str, file_hint: str | None) -> AgentHandler:
+    """Handler kế toán của một run: hoá đơn qua `FinanceWorkflow`, tra cứu qua tool của `ledger_mcp`."""
+
+    def handle(subtask: Subtask, identity: Identity) -> SubtaskResult:
+        if workflow is None:
+            return _fail(subtask, "internal", "Dịch vụ kế toán chưa khả dụng.")
+        inputs = subtask.inputs
+        if subtask.action in ("reconcile_invoice", "prepare_payment"):
+            path = _find_invoice_file(file_hint or inputs.get("file") or inputs.get("ref"), folders)
+            if path is None:
+                return _fail(
+                    subtask, "not_found", "Mình cần tệp hoá đơn (PDF hoặc ảnh) để đối chiếu trước khi lập lệnh chi."
+                )
+            # thread riêng cho từng việc con: hai hoá đơn trong một run không ghi đè checkpoint của nhau
+            return _reconcile_result(subtask, workflow.run(identity, path, run_id=f"{run_id}_{subtask.id}"))
+        if subtask.action not in ("get_supplier_info", "lookup_invoice"):
+            return _fail(subtask, "internal", "Việc kế toán này chưa hỗ trợ qua chat.")
+
+        with closing(sqlite3.connect(workflow.repository.ledger_db)) as conn:
+            suppliers = conn.execute("SELECT tax_code, name FROM suppliers").fetchall()
+        tax_code = _match_name(inputs.get("supplier_id"), suppliers)
+        if tax_code is None:
+            return _fail(subtask, "not_found", f"Không xác định được nhà cung cấp '{inputs.get('supplier_id')}'.")
+        if subtask.action == "get_supplier_info":
+            res = workflow.tools.call("get_supplier", identity, run_id=run_id, tax_code=tax_code)
+            if res.get("error"):
+                return _fail(subtask, res["error"]["code"], "Không xem được nhà cung cấp.")
+            text = f"{res['name']}, mã số thuế {tax_code}, người liên hệ {res.get('contact_person') or 'chưa có'}."
+        else:
+            number = inputs.get("invoice_no")
+            res = workflow.tools.call(
+                "find_invoice", identity, run_id=run_id, supplier_tax_code=tax_code, invoice_no=number
+            )
+            if res.get("error"):
+                return _fail(subtask, res["error"]["code"], "Không tra được hoá đơn.")
+            inv = res.get("invoice")
+            if inv is None:
+                return _fail(subtask, "not_found", f"Không có hoá đơn {number} trong sổ cái.")
+            text = f"Hoá đơn {inv['invoice_no']} ngày {inv['invoice_date']}: {_vnd(inv['total_amount'])}."
+        return SubtaskResult(subtask_id=subtask.id, department="finance", status="done", summary=text, output=res)
+
+    return handle
+
+
+class _TracedLLM(BaseLLMClient):
+    """Ghi span `llm` (thời gian, token) cho từng lần gọi model trong một run."""
+
+    def __init__(self, inner: BaseLLMClient, tracer: Tracer, run_id: str) -> None:
+        self.inner, self.tracer, self.run_id = inner, tracer, run_id
+        self.model, self.provider = getattr(inner, "model", ""), getattr(inner, "provider", "")
+
+    def generate(self, *args: Any, **kwargs: Any) -> LLMResponse:
+        started = time.perf_counter()
+        usage: Usage | None = None
+        try:
+            res = self.inner.generate(*args, **kwargs)
+            usage = res.usage
+            return res
+        finally:
+            self.tracer.span(
+                run_id=self.run_id,
+                kind="llm",
+                name=f"llm:{self.model}",
+                agent="orchestrator",
+                tokens_in=usage.tokens_in if usage else None,
+                tokens_out=usage.tokens_out if usage else None,
+                duration_ms=round((time.perf_counter() - started) * 1000),
+            )
+
+
+_CONFIRM_RE = re.compile(r"\s*(xác nhận|huỷ|hủy)\s+(cnf_[0-9a-f]{12})\s*", re.IGNORECASE)
+
+
 def _default_ops_handler(db_dir: Path) -> AgentHandler:
     """Handler phòng vận hành đọc tồn kho từ `inventory.db` (chỉ đọc)."""
 
@@ -297,20 +504,25 @@ def _default_ops_handler(db_dir: Path) -> AgentHandler:
                 summary=f"Không tìm thấy dữ liệu tồn kho tại {inv_db}.",
             )
         branch = str(subtask.inputs.get("branch") or identity.branch)
+        sku = _resolve_sku(inv_db, subtask.inputs.get("sku"))
+        if subtask.inputs.get("sku") and sku is None:
+            return _fail(subtask, "not_found", f"Không xác định được mặt hàng '{subtask.inputs['sku']}' trong kho.")
+        if subtask.action == "create_stock_request":
+            return _create_stock_request(db_dir, subtask, identity, sku, branch)
         with closing(sqlite3.connect(inv_db)) as conn:
             conn.row_factory = sqlite3.Row
-            if subtask.action == "get_stock" and subtask.inputs.get("sku"):
+            if subtask.action == "get_stock" and sku:
                 row = conn.execute(
                     "SELECT s.sku, i.name, i.unit, s.quantity, i.min_stock_level "
                     "FROM stocks s JOIN items i ON i.sku = s.sku WHERE s.branch = ? AND s.sku = ?",
-                    (branch, subtask.inputs["sku"]),
+                    (branch, sku),
                 ).fetchone()
                 if row is None:
                     return SubtaskResult(
                         subtask_id=subtask.id,
                         department="ops",
                         status="done",
-                        summary=f"Không có dữ liệu tồn kho mã {subtask.inputs['sku']} tại chi nhánh {branch}.",
+                        summary=f"Không có dữ liệu tồn kho mã {sku} tại chi nhánh {branch}.",
                     )
                 item = dict(row)
                 return SubtaskResult(
@@ -484,13 +696,7 @@ def _default_hr_handler(hr_workflow: Any) -> AgentHandler:
                 summary=f"Phát hiện {len(anomalies)} bất thường chấm công.",
                 output=res.get("output") or {},
             )
-        return SubtaskResult(
-            subtask_id=subtask.id,
-            department="hr",
-            status="done",
-            summary=f"Đã tiếp nhận yêu cầu HR {subtask.action}.",
-            output=subtask.inputs,
-        )
+        return _fail(subtask, "internal", "Việc nhân sự này chưa hỗ trợ qua chat.")
 
     return handle
 
@@ -509,22 +715,77 @@ class DemoOpsAgent:
         db_dir: Path | str | None = None,
         kb_dir: Path | str | None = None,
         retriever: Any = None,
+        finance_workflow: Any = None,
+        schedule_service: Any = None,
+        upload_dir: Path | str | None = None,
     ) -> None:
+        self.finance_workflow = finance_workflow
+        self.schedule_service = schedule_service
         self.llm = llm or _default_llm()
         self.hr_workflow = hr_workflow
         self.db_dir = Path(db_dir or os.getenv("DB_DIR", ROOT / "var"))
         self.kb_dir = Path(kb_dir or ROOT / "data" / "kb")
+        self.invoice_dirs = [ROOT / "data" / "invoices"]
+        if upload_dir is not None:
+            self.invoice_dirs.insert(0, Path(upload_dir))
         dept_agents = dict(agents or {})
         dept_agents.setdefault("ops", _default_ops_handler(self.db_dir))
         dept_agents.setdefault("sales", _default_sales_handler(self.db_dir))
         dept_agents.setdefault("hr", _default_hr_handler(hr_workflow))
-        kwargs: dict[str, Any] = {
-            "catalog": load_catalog(),
-            "sop_handler": sop_handler or _default_sop_handler(self.llm, self.kb_dir, retriever=retriever),
+        self.agents = dept_agents
+        self.sop_handler, self.retriever, self.policy_check = sop_handler, retriever, policy_check
+        self.catalog = load_catalog()
+
+    def _build_graph(self, run_id: str, tracer: Tracer, file_hint: str | None) -> Any:
+        """Graph dựng riêng cho mỗi run để span của run nào lên đúng luồng sự kiện của run đó."""
+        llm = _TracedLLM(self.llm, tracer, run_id)
+        agents = dict(self.agents)
+        agents.setdefault("finance", _finance_handler(self.finance_workflow, self.invoice_dirs, run_id, file_hint))
+        return build_router(
+            llm,
+            agents,
+            catalog=self.catalog,
+            policy_check=self.policy_check,
+            sop_handler=self.sop_handler or _default_sop_handler(llm, self.kb_dir, retriever=self.retriever),
+            tracer=tracer,
+        )
+
+    def _schedule(self, message: str, identity: Identity, run_id: str, tracer: Tracer) -> RunOutput | None:
+        """UC-06: đề xuất hoặc xác nhận lịch. None nếu câu không phải về lịch.
+
+        Câu xác nhận khớp bằng code trên tin nhắn gốc, trước khi gọi model, nên model không tự xác nhận được.
+        """
+        if self.schedule_service is None:
+            return None
+        confirm = _CONFIRM_RE.fullmatch(message)
+        if confirm is None and not is_schedule_request(message):
+            return None
+        extra: dict[str, Any] = {}
+        decision = check_tool(identity, "orchestrator", "schedule_job", run_id=run_id)
+        if not decision.allowed:
+            answer = denial_message(decision.reason)
+        else:
+            if confirm is not None:
+                accept = confirm.group(1).lower() == "xác nhận"
+                res = self.schedule_service.confirm(identity, confirm.group(2), accept=accept)
+            else:
+                res = self.schedule_service.request(identity, message, run_id=run_id)
+            answer = res.message
+            if res.confirmation_id:
+                answer += f"\nNhắn “Xác nhận {res.confirmation_id}” để lưu, hoặc “Huỷ {res.confirmation_id}”."
+            extra = {"confirmation_id": res.confirmation_id, "approval_id": res.approval_id, "outcome": res.outcome}
+        tracer.span(run_id=run_id, kind="node", name="uc06.schedule", agent="orchestrator", output=extra)
+        approval_id = extra.get("approval_id")
+        return {
+            "run_id": run_id,
+            "status": "waiting_approval" if approval_id else "done",
+            "route": "schedule",
+            "answer": answer,
+            "pending_approvals": [approval_id] if approval_id else [],
+            "results": {},
+            "errors": [],
+            **extra,
         }
-        if policy_check is not None:
-            kwargs["policy_check"] = policy_check
-        self.graph = build_router(self.llm, dept_agents, **kwargs)
 
     def run(
         self,
@@ -535,9 +796,14 @@ class DemoOpsAgent:
         tracer: Tracer,
         inputs: dict[str, Any],
     ) -> RunOutput:
-        _ = inputs
+        scheduled = self._schedule(message, identity, run_id, tracer)
+        if scheduled is not None:
+            return scheduled
+        file_hint = str(inputs.get("file") or "") or None
+        if file_hint:
+            message = f"{message}\n(Đính kèm tệp hoá đơn {file_hint})"
         tracer.span(kind="node", name="uc01.classify", agent="orchestrator", input={"message": message})
-        state = self.graph.invoke(
+        state = self._build_graph(run_id, tracer, file_hint).invoke(
             {
                 "run_id": run_id,
                 "identity": identity,
@@ -566,12 +832,31 @@ class DemoOpsAgent:
         }
 
     def close(self) -> None:
-        close = getattr(self.hr_workflow, "close", None)
-        if callable(close):
-            close()
+        for workflow in (self.hr_workflow, self.finance_workflow):
+            close = getattr(workflow, "close", None)
+            if callable(close):
+                close()
 
 
 OpsDemoAgent = DemoOpsAgent
+
+
+def _build_finance_workflow(db_dir: Path, audit_path: Path | str | None) -> Any:
+    if not (db_dir / "ledger.db").is_file():
+        log.warning("Chưa có %s nên UC-04 tắt; chạy scripts/seed.py trước.", db_dir / "ledger.db")
+        return None
+    from opsagent.finance.workflow import FinanceWorkflow
+    from opsagent.policy import audit
+
+    workflow = FinanceWorkflow(
+        db_dir / "uc04",
+        ledger_db=db_dir / "ledger.db",
+        approvals_db=db_dir / "approvals.db",
+        audit_path=audit_path or audit.audit_path(),
+    )
+    # bộ hoá đơn mẫu dùng các PO trong procurement.yaml
+    workflow.repository.sync_procurement_yaml(ROOT / "data" / "company" / "procurement.yaml")
+    return workflow
 
 
 def create_demo_backend_app(
@@ -586,6 +871,7 @@ def create_demo_backend_app(
     internal_secret: str | None = None,
     audit_path: Path | str | None = None,
     heartbeat_s: float = 15.0,
+    dev: bool = False,
 ) -> FastAPI:
     """Dựng FastAPI backend CHỈ DÙNG ĐỂ DEMO/TEST cục bộ (--with-demo-api), không dùng làm backend thật."""
     from opsagent.api.runs_app import create_app
@@ -600,6 +886,24 @@ def create_demo_backend_app(
         except Exception as exc:  # noqa: BLE001
             log.warning("Không khởi tạo được HRWorkflow (%s); các yêu cầu HR sẽ báo chưa khả dụng.", exc)
 
+    finance_workflow = _build_finance_workflow(resolved_db_dir, audit_path)
+    schedule_service = ScheduleService(resolved_db_dir, audit_path=audit_path)
+    upload_dir = resolved_db_dir / "uploads"
+
+    def on_resume(approval: dict[str, Any], identity: Identity, decision: str, note: str) -> Any:
+        """Quyết định đã được ghi; chạy tiếp phần nghiệp vụ. Lỗi ở đây không đổi quyết định của người duyệt."""
+        kind = approval.get("kind")
+        try:
+            if kind in ("payment_request", "supplier_bank_change") and finance_workflow is not None:
+                return finance_workflow.resume(identity, approval["approval_id"], decision, note)
+            if kind == "scheduled_job":
+                request = ApprovalRequest.model_validate(approval)
+                return schedule_service.apply_decision(identity, request).model_dump(mode="json")
+        except Exception as exc:  # noqa: BLE001
+            log.exception("Không chạy tiếp được sau khi duyệt %s", approval.get("approval_id"))
+            return {"error": {"code": "internal", "message": type(exc).__name__}}
+        return None
+
     secret = (internal_secret if internal_secret is not None else os.getenv("OPSAGENT_GATEWAY_SECRET") or "").strip()
     gw = gateway or TelegramGateway(
         db_path=resolved_db_dir / "hr.db",
@@ -611,16 +915,22 @@ def create_demo_backend_app(
         db_dir=resolved_db_dir,
         kb_dir=kb_dir,
         retriever=retriever,
+        finance_workflow=finance_workflow,
+        schedule_service=schedule_service,
+        upload_dir=upload_dir,
     )
     service = RunService(agent=agent)
     approval_service = ApprovalService(
         approvals_db=resolved_db_dir / "approvals.db",
         hr_workflow=hr_workflow,
+        on_resume=on_resume,
         audit_path=audit_path,
     )
     return create_app(
         service,
-        identity_provider=gateway_identity_provider(gw, internal_secret=secret),
+        dev=dev,
+        identity_provider=None if dev else gateway_identity_provider(gw, internal_secret=secret),
+        upload_dir=upload_dir,
         heartbeat_s=heartbeat_s,
         approval_service=approval_service,
     )
@@ -647,3 +957,22 @@ def create_uc06_report_workflow(
         db_dir=db_dir,
         **kwargs,
     )
+
+
+def main() -> None:
+    """Trang chat trên máy local (danh tính tự chọn, chỉ để demo)."""
+    import argparse
+
+    import uvicorn
+    from dotenv import load_dotenv
+
+    parser = argparse.ArgumentParser(description=main.__doc__)
+    parser.add_argument("--port", type=int, default=8001)
+    parser.add_argument("--env-file", default=None)
+    args = parser.parse_args()
+    load_dotenv(args.env_file)
+    uvicorn.run(create_demo_backend_app(with_hr=True, dev=True), host="127.0.0.1", port=args.port)
+
+
+if __name__ == "__main__":
+    main()

@@ -399,6 +399,11 @@ class ScheduleService:
         decided = self.approvals.decide(approval_id, decision, self.clock(), note)
         if decided is None:
             return self._reject(approver, run_id, "already_decided")
+        return self.apply_decision(approver, decided)
+
+    def apply_decision(self, approver: Identity, decided: ApprovalRequest) -> ScheduleResult:
+        """Áp quyết định đã ghi vào job. Bên gọi phải kiểm đúng người duyệt trước (`ApprovalService.decide`)."""
+        run_id, approval_id, decision = decided.run_id, decided.approval_id, decided.status
         job_id = decided.payload["job_id"]
         self._audit(run_id, approver, "allow", decision, tool="schedule_job.approval", resource="scheduler.approvals")
         if decision == "rejected":

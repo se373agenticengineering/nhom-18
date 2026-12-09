@@ -145,7 +145,7 @@ Các schema dùng chung đặt tại `src/opsagent/core/schemas.py` và đặc t
 ### UC-02 — Hỏi đáp SOP và quy định nội bộ có trích dẫn
 
 **Ưu tiên / phase:** P1 — Phase 2 (trên nhánh `feature/rag`, đã tích hợp vào `main`).
-**Chủ UC:** `phuocthuan123vt` · **Reviewer:** `ngocxuyen0629` (chủ UC-06) · **Mảng K:** `K3` · **Trạng thái đặc tả:** `review` ([docs/uc/UC-02.md](uc/UC-02.md)).
+**Chủ UC:** `phuocthuan123vt` · **Reviewer:** `ngocxuyen0629` (chủ UC-06) · **Mảng K:** `K3` · **Trạng thái đặc tả:** `approved` ([docs/uc/UC-02.md](uc/UC-02.md)).
 **Tác nhân chính:** nhân viên / quản lý / giám đốc; `sop_qa` / `kb_search`; các agent khác (UC-01, 03, 04, 06) gọi lại `kb_search`.
 **Mục tiêu:** Trả lời ngắn gọn các câu hỏi tiếng Việt (kể cả không dấu, sai chính tả) về quy định, SOP, chính sách nội bộ kèm trích dẫn `[doc_id §n.m]` đã được kiểm chứng, chỉ dựa trên tài liệu người hỏi được phép đọc; thiếu căn cứ thì từ chối và gợi ý phòng ban phụ trách.
 
@@ -191,7 +191,7 @@ Các schema dùng chung đặt tại `src/opsagent/core/schemas.py` và đặc t
 ### UC-03 — HR: xử lý đơn nghỉ phép và rà soát chấm công
 
 **Ưu tiên / phase:** P0 — Vertical slice Phase 1 (đề xuất nghỉ phép từ web → agent + tool + skill + trace + ≥ 10 eval case); Phase 2 (LangGraph `interrupt`/resume bền vững, cập nhật HR idempotent sau duyệt, rà soát chấm công); Phase 3 (chuyển tool sang `hr_mcp`).
-**Chủ UC:** `truongto1110` · **Reviewer:** `CallMeeTiiu` (theo `plan.md`) / `huynhhoangtuvan-ops` (đã APPROVED đặc tả tại PR #109 theo [UC-03.md](uc/UC-03.md#L6)) · **Mảng K:** `K2, K5` · **Trạng thái đặc tả:** `approved` ([docs/uc/UC-03.md](uc/UC-03.md)).
+**Chủ UC:** `truongto1110` · **Reviewer:** `CallMeeTiiu` (chủ UC-09, thống nhất theo `plan.md`; `huynhhoangtuvan-ops` đồng duyệt đặc tả tại PR #109) · **Mảng K:** `K2, K5` · **Trạng thái đặc tả:** `approved` ([docs/uc/UC-03.md](uc/UC-03.md)).
 **Tác nhân chính:** nhân viên (gửi đơn); quản lý trực tiếp (duyệt/từ chối); HR manager (xem báo cáo chấm công); HR Agent (`hr_mcp` + skill `leave-request-review`).
 **Mục tiêu:** Trích xuất đơn nghỉ phép tự nhiên, đối chiếu lịch ca và số dư phép năm để đề xuất có căn cứ; chỉ ghi cập nhật HR đúng 1 lần sau quyết định hợp lệ của đúng quản lý trực tiếp; rà soát bất thường chấm công cuối tuần kèm bằng chứng để HR xác minh, không tự sửa công.
 
@@ -286,7 +286,7 @@ Các schema dùng chung đặt tại `src/opsagent/core/schemas.py` và đặc t
 ### UC-06 — Báo cáo định kỳ theo lịch, tổng hợp nhiều phòng ban
 
 **Ưu tiên / phase:** P1 — Phase 1 (eval runner chung `python -m evals.run`); Phase 2 (spec + bộ câu NL → cron); Phase 3 (scheduler có giới hạn, workflow báo cáo 5 nhóm có checkpoint/resume/idempotency, validator đối chiếu nguồn, trang `/jobs` và `/evals`).
-**Chủ UC:** `ngocxuyen0629` (kiêm eval runner chung) · **Reviewer:** `phuocthuan123vt` (chủ UC-02) · **Mảng K:** `K4, K5, K7` · **Trạng thái đặc tả:** `review` ([docs/uc/UC-06.md](uc/UC-06.md)).
+**Chủ UC:** `ngocxuyen0629` (kiêm eval runner chung) · **Reviewer:** `phuocthuan123vt` (chủ UC-02) · **Mảng K:** `K4, K5, K7` · **Trạng thái đặc tả:** `approved` ([docs/uc/UC-06.md](uc/UC-06.md)).
 **Tác nhân chính:** quản lý (`manager`) hoặc giám đốc (`director`); Scheduler (APScheduler); Workflow báo cáo + skill `weekly-ops-report`; 4 hệ thống nguồn (`crm_mcp`, `inventory_mcp`, `hr_mcp`, `ledger_mcp`).
 **Mục tiêu:** Chuyển câu tiếng Việt thành `ScheduledJob` đọc lại cho người dùng xác nhận trước khi lưu; đến kỳ chạy workflow tổng hợp 5 nhóm số liệu có checkpoint sau từng nhóm, đối chiếu 100% con số với DB nguồn, gửi đúng 1 lần mỗi kỳ và chặn lịch spam/job tự tạo job.
 
@@ -413,7 +413,7 @@ Hệ thống sử dụng trực tiếp mã UC theo danh mục Đề tài 07 (`UC
 |---|---|---|---|
 | `CallMeeTiiu` | *(chưa điền trong `plan.md`)* | `UC-01`, `UC-09` | `huynhhoangtuvan-ops` (UC-01), `truongto1110` (UC-09) |
 | `phuocthuan123vt` | *(chưa điền trong `plan.md`)* | `UC-02` | `ngocxuyen0629` |
-| `truongto1110` | *(chưa điền trong `plan.md`)* | `UC-03` | `CallMeeTiiu` *(lưu ý: `UC-03.md` ghi `huynhhoangtuvan-ops` đã approve đặc tả PR #109 — cần thống nhất 1 nơi trước khi nộp)* |
+| `truongto1110` | *(bổ sung Họ tên / MSSV trong `plan.md`)* | `UC-03` | `CallMeeTiiu` *(đã thống nhất; `huynhhoangtuvan-ops` đồng duyệt PR #109)* |
 | `huynhhoangtuvan-ops` | *(chưa điền trong `plan.md`)* | `UC-04` | `CallMeeTiiu` |
 | `ngocxuyen0629` | *(chưa điền trong `plan.md`)* | `UC-06` | `phuocthuan123vt` |
 

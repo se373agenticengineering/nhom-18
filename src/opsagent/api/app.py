@@ -5,8 +5,10 @@ Business requests cannot supply an Identity; it comes from a server session.
 """
 
 import json
+import logging
 import os
 import secrets
+import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
@@ -14,14 +16,21 @@ from typing import Annotated, Literal
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from opsagent.api.audit_routes import audit_router
+from opsagent.api.invoices_routes import invoices_router
+from opsagent.api.sop_routes import _UNSET as _SOP_UNSET
+from opsagent.api.sop_routes import sop_router
+from opsagent.api.trace_routes import trace_router
 from opsagent.core.schemas import Identity
 from opsagent.hr.schemas import HRFailure
+from opsagent.policy import hooks
+from opsagent.policy.messages import denial_message
 
+log = logging.getLogger(__name__)
 ROOT = Path(__file__).resolve().parents[3]
 COOKIE = "gomoc_demo_session"
 DEMO_CODES = {
@@ -34,8 +43,32 @@ DEMO_CODES = {
     "ketoan": "emp_005",
     "ketoantruong": "emp_004",
     "giamdoc": "emp_001",
-    "quantri": "emp_admin",
+    "quantri": "admin",
 }
+
+_FICTIONAL_ADMIN = {
+    "employee_id": "admin",
+    "name": "Quản trị hệ thống (hư cấu)",
+    "department": "ops",
+    "role": "admin",
+    "branch": "hq",
+    "status": "active",
+}
+
+
+def _load_demo_employees(fixture_dir: Path) -> dict[str, dict]:
+    """Nạp danh bạ demo từ `fixture_dir/employees.json`, bổ sung nhân viên công ty và tài khoản admin hư cấu."""
+    employees: dict[str, dict] = {}
+    company_emp = ROOT / "data" / "company" / "employees.json"
+    if company_emp.is_file():
+        for e in json.loads(company_emp.read_text(encoding="utf-8-sig")):
+            employees[e["employee_id"]] = e
+    hr_emp = fixture_dir / "employees.json"
+    if hr_emp.is_file():
+        for e in json.loads(hr_emp.read_text(encoding="utf-8-sig")):
+            employees[e["employee_id"]] = e
+    employees.setdefault("admin", dict(_FICTIONAL_ADMIN))
+    return employees
 
 
 def _default_schedule(data_dir, llm=None):
@@ -62,6 +95,12 @@ def _default_schedule(data_dir, llm=None):
 
 
 def _resolve_live_llm():
+    try:
+        from dotenv import load_dotenv
+
+        load_dotenv(ROOT / ".env")
+    except ImportError:
+        pass
     if os.environ.get("OPSAGENT_LIVE_LLM") != "1":
         return None
     from opsagent.core.llm import get_llm
@@ -102,10 +141,7 @@ class JobPropose(Payload):
 
 class JobConfirm(Payload):
     confirmation_id: str = Field(min_length=1, max_length=128)
-
-
-class SopQuestion(Payload):
-    question: str = Field(min_length=1, max_length=2000)
+    accept: bool = True
 
 
 def create_app(
@@ -119,30 +155,26 @@ def create_app(
     trace_dir=None,
     agents_dir=None,
     llm=None,
+    db_dir=None,
+    trace_root=None,
+    kb_dir=None,
+    sop_retriever=_SOP_UNSET,
+    sop_llm=_SOP_UNSET,
+    enable_scheduler=None,
 ):
     """Construct local demo, with injectable workflow and schedule service for isolated HTTP tests."""
     if not demo:
         raise ValueError("Production authentication adapter is not configured.")
     fixture_dir = Path(fixture_dir or ROOT / "data/hr")
     data_dir = Path(data_dir or ROOT / "var/uc03")
-    employees = {e["employee_id"]: e for e in json.loads((fixture_dir / "employees.json").read_text(encoding="utf-8"))}
-    company_emp_file = ROOT / "data/company/employees.json"
-    if company_emp_file.is_file():
-        for e in json.loads(company_emp_file.read_text(encoding="utf-8")):
-            employees.setdefault(e["employee_id"], e)
-    employees.setdefault(
-        "emp_admin",
-        {
-            "employee_id": "emp_admin",
-            "name": "Quản trị hệ thống (Demo)",
-            "department": "ops",
-            "role": "admin",
-            "branch": "hq",
-            "status": "active",
-        },
-    )
+    resolved_schedule_dir = Path(schedule_dir or ROOT / "var")
+    resolved_db_dir = Path(db_dir or os.getenv("DB_DIR", ROOT / "var"))
+    employees = _load_demo_employees(fixture_dir)
     active_llm = llm if llm is not None else (_resolve_live_llm() if workflow_factory is None else None)
     app_mode = "live_llm" if active_llm is not None else "offline_rule_engine_demo"
+    run_scheduler = (
+        bool(enable_scheduler) if enable_scheduler is not None else os.getenv("OPSAGENT_ENABLE_SCHEDULER") == "1"
+    )
 
     @asynccontextmanager
     async def lifespan(application):
@@ -153,11 +185,52 @@ def create_app(
 
             application.state.workflow = HRWorkflow(data_dir, fixture_dir, llm=active_llm)
         if schedule_factory is not None:
-            application.state.schedule = schedule_factory(schedule_dir or ROOT / "var")
+            application.state.schedule = schedule_factory(resolved_schedule_dir)
         else:
-            application.state.schedule = _default_schedule(schedule_dir or ROOT / "var", llm=active_llm)
-        yield
-        application.state.workflow.close()
+            application.state.schedule = _default_schedule(resolved_schedule_dir, llm=active_llm)
+
+        application.state.job_scheduler = None
+        report_wf = None
+        if run_scheduler and application.state.schedule is not None:
+            from opsagent.graph.report import ReportWorkflow
+            from opsagent.scheduler.narrator import LLMNarrator
+            from opsagent.scheduler.runner import JobScheduler
+
+            report_wf = ReportWorkflow(
+                data_dir=resolved_schedule_dir,
+                db_dir=resolved_db_dir,
+                narrator=LLMNarrator(active_llm) if active_llm is not None else None,
+                sender=lambda _owner, _user_id, _text: None,
+            )
+
+            def _trigger(job_id: str, period: str, scheduled_for: datetime) -> None:
+                try:
+                    report_wf.trigger(job_id, period, scheduled_for)
+                except Exception:  # noqa: BLE001
+                    log.exception("Lỗi khi chạy job định kỳ %s kỳ %s", job_id, period)
+
+            def _missed(job_id: str, period: str, scheduled_for: datetime) -> None:
+                try:
+                    report_wf.on_missed(job_id, period, scheduled_for)
+                except Exception:  # noqa: BLE001
+                    log.exception("Lỗi ghi nhận misfire cho job %s kỳ %s", job_id, period)
+
+            job_scheduler = JobScheduler(resolved_schedule_dir / "scheduler.db", handler=_trigger, on_missed=_missed)
+            job_scheduler.start()
+            application.state.schedule.scheduler = job_scheduler
+            if hasattr(application.state.schedule, "list_all_active"):
+                job_scheduler.sync(application.state.schedule.list_all_active())
+            application.state.job_scheduler = job_scheduler
+
+        try:
+            yield
+        finally:
+            if application.state.job_scheduler is not None:
+                application.state.job_scheduler.shutdown(wait=False)
+                application.state.job_scheduler = None
+            if report_wf is not None:
+                report_wf.close()
+            application.state.workflow.close()
 
     application = FastAPI(title="Cà phê Gỗ Mộc · UC-03 demo", lifespan=lifespan)
     application.state.sessions = {}
@@ -199,6 +272,25 @@ def create_app(
         return current
 
     application.include_router(audit_router(lambda request: session(request)["identity"]))
+    application.include_router(
+        invoices_router(
+            session,
+            db_dir=resolved_db_dir,
+            workflow_dir=resolved_db_dir / "uc04",
+            llm=active_llm,
+        )
+    )
+    application.include_router(
+        sop_router(
+            session,
+            kb_dir=kb_dir,
+            retriever=sop_retriever,
+            llm=sop_llm if sop_llm is not _SOP_UNSET else (active_llm if active_llm is not None else _SOP_UNSET),
+        )
+    )
+    application.include_router(
+        trace_router(lambda request: session(request)["identity"], trace_dir if trace_dir is not None else trace_root)
+    )
 
     def result(value):
         if isinstance(value, dict) and value.get("error"):
@@ -228,135 +320,9 @@ def create_app(
             (ROOT / "web/shared.js").read_text(encoding="utf-8"), media_type="application/javascript"
         )
 
-    @application.get("/invoices", response_class=HTMLResponse)
-    def invoices_page():
-        return (ROOT / "web/invoices.html").read_text(encoding="utf-8")
-
-    @application.get("/api/invoices/samples")
-    def invoice_samples(current: Annotated[dict, Depends(session)]):
-        inv_dir = ROOT / "data/invoices"
-        files = []
-        if inv_dir.is_dir():
-            for p in sorted(inv_dir.iterdir()):
-                if p.is_file() and p.suffix.lower() in {".pdf", ".png", ".jpg", ".jpeg"}:
-                    files.append({"name": p.name, "size": p.stat().st_size})
-        return {"samples": files}
-
-    @application.post("/api/invoices/reconcile")
-    async def reconcile_invoice_endpoint(
-        current: Annotated[dict, Depends(session)],
-        file: Annotated[UploadFile | None, File()] = None,
-        sample_name: Annotated[str | None, Form()] = None,
-        po_no: Annotated[str | None, Form()] = None,
-    ):
-        ident = Identity(**current["identity"])
-        if ident.department != "finance" and ident.role != "director":
-            raise HTTPException(403, "Chỉ phòng Tài chính (finance) hoặc Giám đốc được đối chiếu hoá đơn.")
-
-        import tempfile
-
-        from opsagent.finance.ocr import ALLOWED_EXTENSIONS, MAX_FILE_SIZE_BYTES, ocr_invoice
-        from opsagent.finance.workflow import FinanceWorkflow
-
-        clean_po = (po_no or "").strip() or None
-        var_dir = ROOT / "var"
-        if not (var_dir / "ledger.db").is_file() or not (var_dir / "approvals.db").is_file():
-            from scripts.seed import seed
-
-            seed(output=var_dir)
-
-        tmp_cleanup: Path | None = None
-        if file is not None and file.filename:
-            ext = Path(file.filename).suffix.lower()
-            if ext not in ALLOWED_EXTENSIONS:
-                raise HTTPException(422, f"Định dạng '{ext}' không được hỗ trợ. Chỉ nhận PDF, PNG, JPG.")
-            raw_bytes = await file.read()
-            if len(raw_bytes) > MAX_FILE_SIZE_BYTES:
-                raise HTTPException(422, "Kích thước tệp vượt quá giới hạn 10 MB.")
-            with tempfile.NamedTemporaryFile(delete=False, suffix=ext) as tf:
-                tf.write(raw_bytes)
-                target_path = Path(tf.name)
-                tmp_cleanup = target_path
-        elif sample_name:
-            candidate = (ROOT / "data/invoices" / Path(sample_name).name).resolve()
-            if not candidate.is_file() or candidate.parent != (ROOT / "data/invoices").resolve():
-                raise HTTPException(404, "Không tìm thấy hoá đơn mẫu.")
-            target_path = candidate
-        else:
-            raise HTTPException(422, "Vui lòng chọn tệp hoá đơn hoặc chọn hoá đơn mẫu.")
-
-        wf = FinanceWorkflow(
-            var_dir / "uc04",
-            ledger_db=var_dir / "ledger.db",
-            approvals_db=var_dir / "approvals.db",
-            audit_path=ROOT / "audit/audit.jsonl",
-        )
-        try:
-            proc_yaml = ROOT / "data/company/procurement.yaml"
-            if proc_yaml.is_file():
-                wf.repository.sync_procurement_yaml(proc_yaml)
-            run_res = wf.run(ident, target_path, po_no=clean_po)
-            snap = wf.graph.get_state(wf._config(run_res["run_id"]))
-            vals = snap.values or {}
-            ocr_res = ocr_invoice(ident, target_path, run_id=run_res["run_id"], audit_path=ROOT / "audit/audit.jsonl")
-            return {
-                **run_res,
-                "invoice": vals.get("invoice"),
-                "raw_text": ocr_res.get("untrusted_text") or ocr_res.get("raw_text") or "",
-            }
-        finally:
-            wf.close()
-            if tmp_cleanup is not None and tmp_cleanup.exists():
-                tmp_cleanup.unlink(missing_ok=True)
-
-    @application.get("/sop", response_class=HTMLResponse)
-    def sop_page():
-        return (ROOT / "web/sop.html").read_text(encoding="utf-8")
-
-    @application.post("/api/sop/ask")
-    def sop_ask(payload: SopQuestion, current: Annotated[dict, Depends(session)]):
-        import os
-
-        from opsagent.core.llm import get_llm
-        from opsagent.rag.answer import answer_question
-        from opsagent.rag.retriever import HybridRetriever
-
-        ident = Identity(**current["identity"])
-        os.environ.setdefault("EMBEDDING_MODEL", "hash")
-        retriever = HybridRetriever.from_kb(ROOT / "data/kb")
-        llm = get_llm()
-        ans = answer_question(payload.question, ident, retriever, llm=llm)
-        return ans.model_dump(mode="json")
-
     @application.get("/jobs", response_class=HTMLResponse)
     def jobs_page():
         return (ROOT / "web/jobs.html").read_text(encoding="utf-8")
-
-    @application.post("/api/jobs/propose")
-    def propose_job(payload: JobPropose, current: Annotated[dict, Depends(session)]):
-        res = application.state.schedule.propose(Identity(**current["identity"]), payload.message)
-        return {
-            "outcome": res.outcome,
-            "reason": res.reason,
-            "message": res.message,
-            "confirmation_id": res.confirmation_id,
-            "job": res.job.model_dump(mode="json") if res.job else None,
-            "approval": res.approval.model_dump(mode="json") if getattr(res, "approval", None) else None,
-        }
-
-    @application.post("/api/jobs/confirm")
-    def confirm_job(payload: JobConfirm, current: Annotated[dict, Depends(session)]):
-        res = application.state.schedule.confirm(Identity(**current["identity"]), payload.confirmation_id)
-        if res.outcome == "rejected":
-            status = {"not_allowed": 403, "confirmation_not_found": 404}.get(res.reason or "", 409)
-            raise HTTPException(status, detail=res.message)
-        return {
-            "outcome": res.outcome,
-            "reason": res.reason,
-            "message": res.message,
-            "job": res.job.model_dump(mode="json") if res.job else None,
-            "approval": res.approval.model_dump(mode="json") if getattr(res, "approval", None) else None,
-        }
 
     def job_result(value):
         """ScheduleResult của pause/resume/delete thành phản hồi HTTP; từ chối thì kèm lý do tiếng Việt."""
@@ -372,10 +338,6 @@ def create_app(
     @application.get("/audit", response_class=HTMLResponse)
     def audit_page():
         return (ROOT / "web/audit.html").read_text(encoding="utf-8")
-
-    from opsagent.api.trace_routes import trace_router
-
-    application.include_router(trace_router(lambda request: session(request)["identity"], trace_dir))
 
     @application.get("/agents", response_class=HTMLResponse)
     def agents_page():
@@ -435,6 +397,35 @@ def create_app(
     @application.get("/api/jobs")
     def list_jobs(current: Annotated[dict, Depends(session)]):
         return {"jobs": application.state.schedule.list_jobs(Identity(**current["identity"]))}
+
+    @application.post("/api/jobs/propose")
+    def propose_job(payload: JobPropose, current: Annotated[dict, Depends(session)]):
+        ident = Identity(**current["identity"])
+        verdict = hooks.check_resource(
+            ident, "scheduler.job", "create", run_id=f"sch_prop_{uuid.uuid4().hex[:8]}", tool="api:jobs_propose"
+        )
+        if not verdict.allowed:
+            raise HTTPException(403, denial_message(verdict.reason, "scheduler.job"))
+        res = application.state.schedule.propose(ident, payload.message)
+        return res.model_dump(mode="json")
+
+    @application.post("/api/jobs/confirm")
+    def confirm_job(payload: JobConfirm, current: Annotated[dict, Depends(session)]):
+        ident = Identity(**current["identity"])
+        verdict = hooks.check_resource(
+            ident, "scheduler.job", "create", run_id=f"sch_conf_{uuid.uuid4().hex[:8]}", tool="api:jobs_confirm"
+        )
+        if not verdict.allowed:
+            raise HTTPException(403, denial_message(verdict.reason, "scheduler.job"))
+        res = application.state.schedule.confirm(ident, payload.confirmation_id, accept=payload.accept)
+        if (
+            res.outcome == "saved"
+            and res.job is not None
+            and res.job.status == "active"
+            and application.state.job_scheduler is not None
+        ):
+            application.state.job_scheduler.register(res.job)
+        return res.model_dump(mode="json")
 
     @application.get("/api/jobs/{job_id}/runs")
     def job_runs(job_id: str, current: Annotated[dict, Depends(session)]):

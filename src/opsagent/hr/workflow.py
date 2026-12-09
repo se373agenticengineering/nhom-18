@@ -2,16 +2,15 @@
 
 from __future__ import annotations
 
-import sqlite3
 from pathlib import Path
 from threading import RLock
 from typing import TypedDict
 from uuid import uuid4
 
-from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
+from opsagent.core.checkpointer import open_checkpointer
 from opsagent.mcp.hr_mcp import HRMCPClient
 
 from .agent import HRAgent, _identity
@@ -51,7 +50,7 @@ class HRWorkflow:
             repository=self.repository,
         )
         self.agent = HRAgent(self.tools, llm=llm)
-        self._connection = sqlite3.connect(self.data_dir / "checkpoints.db", check_same_thread=False)
+        saver, self._connection = open_checkpointer(self.data_dir / "checkpoints.db")
         self._lock = RLock()
         builder = StateGraph(HRState)
         builder.add_node("review", self._review_node)
@@ -67,7 +66,7 @@ class HRWorkflow:
         builder.add_edge("create_approval", "await_manager")
         builder.add_edge("await_manager", "apply_decision")
         builder.add_edge("apply_decision", END)
-        self.graph = builder.compile(checkpointer=SqliteSaver(self._connection))
+        self.graph = builder.compile(checkpointer=saver)
 
     @staticmethod
     def _config(run_id):

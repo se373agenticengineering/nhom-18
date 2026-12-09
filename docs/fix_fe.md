@@ -156,6 +156,15 @@
 
 ---
 
+### FE-07. Hộp thoại bổ sung thông tin khi thiếu ngữ cảnh (`needs_info` / `ask_user`) — ✅ Đã triển khai
+
+- **File đã cập nhật:** `web/uc03.html` (cổng `8000`), `src/opsagent/api/static/index.html` và `src/opsagent/api/demo_agent.py` (cổng `8001`).
+- **Hành vi đã hoàn thiện:**
+  1. **Trên `web/uc03.html` (UC-03):** Khi `POST /api/leave` trả `recommendation == "needs_info"`, tự động mở `<dialog id="clarify-dialog">` hiển thị `reasons` và chip `missing_info`, điền sẵn các trường đã trích xuất (`date_from`, `date_to`, `leave_type`, `session`) và cho người dùng chọn bổ sung rồi gửi lại tự động (có nút mở lại nếu đóng nhầm).
+  2. **Trên `src/opsagent/api/static/index.html` (UC-01 / UC-06):** Khi `run_finished` trả `route == "ask_user"`, `stop_reason == "needs_human"` hoặc `schedule_result.outcome == "ask_user"`, tự động mở `<dialog id="clarify-dialog">` với câu hỏi cụ thể và ô nhập sinh động theo `missing_info` (dropdown 7 chi nhánh cho `branch`, input ngày/số/chữ cho các trường khác), sau đó gửi tiếp qua `POST /runs` kèm `inputs.thread_id` để giữ nguyên ngữ cảnh lượt trước.
+
+---
+
 ## 4. Thứ tự triển khai Frontend gợi ý & Kiểm thử
 
 | Thứ tự | Hạng mục | Ưu tiên | Tiêu chí xong |

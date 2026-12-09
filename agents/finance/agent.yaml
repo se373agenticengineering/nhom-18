@@ -1,5 +1,5 @@
 name: finance
-description: TODO
+description: Đọc OCR hoá đơn, đối chiếu 3 bên (Hoá đơn – PO – Phiếu nhập kho), đề xuất bút toán nháp và lệnh chi chờ duyệt; tuyệt đối không tự chi tiền.
 department: finance
 model: ${LLM_MODEL}
 prompt_file: prompt.md
@@ -14,8 +14,9 @@ actions:                # danh sách action orchestrator được giao (contract
     inputs: {date_to: str, supplier_id: str | None}
   - name: prepare_payment
     inputs: {supplier_id: str, amount: int | None, ref: str | None}
-tools: []          # allowlist, kiểm bởi config/policy.yaml
-skills: []
+tools: [ocr_invoice, ledger_mcp.get_po, ledger_mcp.get_receipt, ledger_mcp.find_invoice, ledger_mcp.get_supplier, ledger_mcp.create_entry, ledger_mcp.create_payment_request, hr_mcp.get_payroll, kb_search]
+approval_tools: [ledger_mcp.create_payment_request]
+skills: [invoice-reconciliation]
 scope:
-  read: []
-  write: []
+  read: [finance.invoice, finance.ledger, finance.supplier, hr.payroll_summary]
+  write: [finance.draft_entry, finance.payment_pending_approval]

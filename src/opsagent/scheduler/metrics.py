@@ -86,17 +86,24 @@ def forward_window(scheduled_for: datetime) -> Window:
 
 @dataclass(frozen=True)
 class ReportAccess:
-    """Ai được đưa nhóm số liệu nào vào báo cáo; đọc từ `report_metrics` của config/policy.yaml. Mặc định từ chối."""
+    """Ai được đưa nhóm số liệu nào vào báo cáo; đọc từ `report_metrics` & `scope_rules` của config/policy.yaml."""
 
     metrics: dict[str, dict[str, Any]]
     branch_scoped_roles: frozenset[str]
+    central_branches: frozenset[str] = frozenset({"hq", "kho_go_vap"})
 
     @classmethod
     def load(cls, path: Path | str = POLICY_PATH) -> ReportAccess:
         p = Path(path)
         data = (yaml.safe_load(p.read_text(encoding="utf-8-sig")) if p.exists() else None) or {}
         section = data.get("report_metrics") or {}
-        return cls(section.get("metrics") or {}, frozenset(section.get("branch_scoped_roles") or []))
+        scope_cfg = data.get("scope_rules") or {}
+        scoped_roles = scope_cfg.get("branch_scoped_roles")
+        if scoped_roles is None:
+            scoped_roles = section.get("branch_scoped_roles") or []
+        central = scope_cfg.get("central_branches")
+        central_set = frozenset(central) if central is not None else frozenset({"hq", "kho_go_vap"})
+        return cls(section.get("metrics") or {}, frozenset(scoped_roles), central_set)
 
     def can_read(self, metric: str, owner: Identity) -> bool:
         rule = self.metrics.get(metric) or {}
@@ -105,7 +112,9 @@ class ReportAccess:
         return owner.role in ((rule.get("dept_roles") or {}).get(owner.department) or [])
 
     def branch_filter(self, owner: Identity) -> str | None:
-        return owner.branch if owner.role in self.branch_scoped_roles else None
+        if owner.role in self.branch_scoped_roles and owner.branch not in self.central_branches:
+            return owner.branch
+        return None
 
 
 def _rows(db: Path, sql: str, params: list[Any]) -> list[tuple]:

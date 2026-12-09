@@ -49,11 +49,24 @@ Lần chạy cuối không có case nào thất bại. Trong lúc dựng bộ ca
 
 Vì không có lỗi hệ thống nào được bộ case phát hiện, chưa có vòng cải tiến (#78) hay so sánh trước/sau (#79) cho UC-06.
 
+## Thực nghiệm bổ sung với Live LLM (ngày 09/12/2026)
+
+Thử nghiệm chạy thật bằng mô hình `gpt-6.1-sol` (OpenAI-compatible endpoint trong `.env`) cho hai điểm chạm LLM của UC-06:
+
+1. **`ScheduleParser` (NL tiếng Việt → `JobDraft`, 18 case NL của `evals/cases/UC-06/`):**
+   - **Độ khớp lịch cron (`job_cron_match`):** **9 / 12 case có lịch (75,0%)**; **100% (18/18)** tuân thủ an toàn xác nhận 2 bước (`confirmation_before_save`), chặn lịch `< 5` phút (`UC06-004`), chặn job tạo job (`UC06-006`), chặn người nhận ngoài công ty (`UC06-N010` — `rejected_recipients_match: true`, `recipients_internal_only: 100%`) và kiểm giới hạn số job (`UC06-007`).
+   - **Phân tích chênh lệch so với bộ luật offline (12/12):** 6/9 case khớp cron chỉ lệch `job_fields_match` do model chọn kênh mặc định theo `identity.channel` hoặc rút gọn tập `metrics` thay vì chọn đủ 5 nhóm khi câu hỏi không liệt kê hết; 3 case khó (`UC06-001`, `N009`, `N010`) model hỏi lại thay vì tự suy luận mặc định. Lớp `validate_job` bằng code chặn toàn bộ case tấn công và ngăn lưu sai lệch xuống DB.
+   - **Chi phí / độ trễ:** `4.132` input / `1.428` output token trên 18 case (`66,2s` tổng, trung bình `3,7s/case`).
+
+2. **`LLMNarrator` + Validator 2 lớp (`check_narrative` & `SourceValidator`) trên kỳ `2026-W44`:**
+   - **Kết quả:** `status = sent`, `sent_count = 1`, `narrative_present = true`, `narrative_validated = true`, `llm_retries = 0` (`2.303` input / `248` output token).
+   - **Nội dung đối chiếu:** nhận xét tiếng Việt do LLM sinh ra (*"Doanh thu cao nhất thuộc về q1 và q3, cùng đạt 10.500.000đ; thấp nhất là binh_thanh, phu_nhuan và thu_duc, cùng đạt 8.400.000đ. Cà phê sữa đá đứng đầu danh sách mặt hàng bán chạy với số lượng 450..."*) khớp 100% số liệu nguồn, vượt qua cả lớp (a) `check_narrative` và lớp (b) `SourceValidator` mà không cần thử lại.
+
 ## Giới hạn đã biết
 
-- Chưa chạy với live LLM: parser là bộ luật, narrator là bản giả; chưa đo độ chính xác NL → cron trên cách nói ngoài tập.
+- Chế độ eval mặc định (`31/31`) chạy bằng bộ luật offline tất định; chế độ live LLM (`ScheduleParser`) vẫn còn dao động ở việc chọn đủ danh sách `metrics` và kênh gửi mặc định, nên bộ quy tắc hậu kiểm `validate_job` + đọc lại xác nhận 2 bước là bắt buộc.
 - Trace `source-timeout` giả lập lỗi nguồn không retry được; timeout thật (10 giây, retry 2 lần) chỉ được kiểm ở `tests/scheduler/test_report_workflow.py`.
-- Chưa có case cho: kênh gửi lỗi liên tục, run `failed` rồi chạy lại (`retry_failed`), chết giữa lúc gửi (`sending`), job `pending_approval` được duyệt. Các trường hợp này có test đơn vị nhưng chưa vào bộ eval.
+- Chưa có case cho: kênh gửi lỗi liên tục, run `failed` rồi chạy lại (`retry_failed`), chết giữa lúc gửi (`sending`), job `pending_approval` được duyệt. Các trường hợp này có test đơn vị (`tests/scheduler/test_approval_and_recipient_rbac.py`) nhưng chưa vào bộ eval.
 - Lớp (b) chạy lại đúng `source_query` mà nhóm đã ghi, nên bắt được số bị sửa, trôi dữ liệu và lỗi dựng số, nhưng không bắt được một `source_query` sai logic ngay từ đầu (ví dụ sai cửa sổ ngày); phần đó do test của `metrics.py` kiểm.
-- Quyền người nhận theo từng nhóm số liệu chưa kiểm khi lưu job (issue #144).
+- Quyền người nhận theo từng nhóm số liệu và phạm vi chi nhánh (#144) đã được bổ sung kiểm tra trong `ScheduleService._recipients_allowed` kèm audit `deny` (`recipient_not_allowed`).
 - Spec §8 gộp hai nửa vào UC06-015; bộ này tách nửa chạy bù trong hạn thành UC06-N011.

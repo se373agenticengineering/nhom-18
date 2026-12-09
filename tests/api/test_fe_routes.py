@@ -40,7 +40,52 @@ def test_fe_pages_served_without_innerhtml(tmp_path: Path) -> None:
             assert "innerHTML" not in resp.text, route
             assert "/web/shared.js" in resp.text, route
         assert client.get("/web/shared.css").status_code == 200
-        assert client.get("/web/shared.js").status_code == 200
+        shared_js = client.get("/web/shared.js")
+        assert shared_js.status_code == 200
+        for code in DEMO_CODES:
+            assert f'"{code}"' in shared_js.text, f"shared.js thiếu mã demo {code}"
+
+        # Kiểm tra các thành phần chi tiết của FE-02..FE-06
+        inv_html = client.get("/invoices").text
+        assert "Số học hợp lệ" in inv_html and "TK Nợ" in inv_html and "kind=payment_request" in inv_html
+        jobs_html = client.get("/jobs").text
+        assert "job-create-denied" in jobs_html and "kind=scheduled_job" in jobs_html
+        audit_html = client.get("/audit").text
+        assert "a-only-deny" in audit_html and "a-limit" in audit_html and "<th>Hash</th>" in audit_html
+        sop_html = client.get("/sop").text
+        assert "cite-ref" in sop_html and "superseded" in sop_html
+
+        # Cổng 8001 index.html cũng không dùng innerHTML và có bảng DAG subtask
+        portal_html = (ROOT / "src/opsagent/api/static/index.html").read_text(encoding="utf-8")
+        assert "innerHTML" not in portal_html
+        assert "dag-table" in portal_html and 'initParams.get("kind")' in portal_html
+
+
+def test_sop_citations_include_full_metadata(tmp_path: Path) -> None:
+    app = create_app(
+        tmp_path / "uc03",
+        ROOT / "data/hr",
+        workflow_factory=_FakeWorkflow,
+        schedule_factory=lambda _d: _FakeSchedule(),
+        trace_dir=tmp_path / "traces",
+        kb_dir=ROOT / "data/kb",
+        sop_retriever=None,
+        sop_llm=None,
+    )
+    with TestClient(app) as client:
+        csrf = client.post("/api/login", json={"code": "nhanvien-012"}).json()["csrf_token"]
+        res = client.post(
+            "/api/sop/ask",
+            headers={"X-CSRF-Token": csrf},
+            json={"question": "Nhân viên chính thức có bao nhiêu ngày phép năm?"},
+        )
+        assert res.status_code == 200, res.text
+        cites = res.json()["citations"]
+        assert cites
+        first = cites[0]
+        assert first["doc_id"] and first["version"] and first["status"] in {"active", "superseded"}
+        assert first["access_level"] in {"public", "internal", "confidential"}
+        assert first["title"] and first["excerpt"]
 
 
 def test_demo_codes_and_invoice_rbac(tmp_path: Path, monkeypatch) -> None:

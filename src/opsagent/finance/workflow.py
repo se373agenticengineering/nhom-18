@@ -10,10 +10,10 @@ from threading import RLock
 from typing import Any, TypedDict
 from uuid import uuid4
 
-from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
+from opsagent.core.checkpointer import open_checkpointer
 from opsagent.core.schemas import Identity, now_vn
 from opsagent.finance.audit import record_finance_audit
 from opsagent.finance.extractor import extract_invoice
@@ -54,16 +54,18 @@ class FinanceWorkflow:
         ledger_db: Path | str | None = None,
         approvals_db: Path | str | None = None,
         audit_path: Path | str | None = None,
+        llm: Any = None,
     ) -> None:
         self.data_dir = Path(data_dir)
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self.ledger_db = Path(ledger_db) if ledger_db is not None else self.data_dir / "ledger.db"
         self.approvals_db = Path(approvals_db) if approvals_db is not None else self.data_dir / "approvals.db"
         self.audit_path = Path(audit_path) if audit_path is not None else self.data_dir / "audit.jsonl"
+        self.llm = llm
 
         self.repository = LedgerRepository(self.ledger_db, approvals_db=self.approvals_db)
         self.tools = LedgerTools(self.repository, audit_path=self.audit_path)
-        self._connection = sqlite3.connect(self.data_dir / "checkpoints.db", check_same_thread=False)
+        saver, self._connection = open_checkpointer(self.data_dir / "checkpoints.db")
         self._lock = RLock()
         self._approval_threads: dict[str, str] = {}
 
@@ -92,7 +94,7 @@ class FinanceWorkflow:
         )
         builder.add_edge("await_approval", "resume_after_approval")
         builder.add_edge("resume_after_approval", END)
-        self.graph = builder.compile(checkpointer=SqliteSaver(self._connection))
+        self.graph = builder.compile(checkpointer=saver)
 
     @staticmethod
     def _route_after_reconcile(state: FinanceState) -> str:
@@ -126,7 +128,7 @@ class FinanceWorkflow:
                 }
             }
         try:
-            invoice = extract_invoice(ocr_res["untrusted_text"])
+            invoice = extract_invoice(ocr_res["untrusted_text"], llm=self.llm)
         except ArithmeticValidationError as exc:
             return {
                 "result": {
@@ -442,6 +444,25 @@ class FinanceWorkflow:
                     }
                 }
             state = snapshot.values
+            requested_by = (state.get("identity") or {}).get("user_id")
+            if requested_by and ident.user_id == requested_by:
+                record_finance_audit(
+                    run_id=thread_id,
+                    user_id=ident.user_id,
+                    action="decide_payment_request",
+                    decision="deny",
+                    reason="self_approval_denied",
+                    audit_path=self.audit_path,
+                )
+                return {
+                    "error": {
+                        "code": "policy_denied",
+                        "reason": "self_approval_denied",
+                        "message": (
+                            "Người tạo lệnh chi không được tự duyệt yêu cầu của chính mình (self_approval_denied)."
+                        ),
+                    }
+                }
             expected_approver = state.get("approver_user_id")
             if ident.user_id != expected_approver:
                 record_finance_audit(

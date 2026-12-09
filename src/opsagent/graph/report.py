@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import hashlib
 import logging
-import sqlite3
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
@@ -27,10 +26,10 @@ from functools import partial
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
 from typing_extensions import TypedDict
 
+from opsagent.core.checkpointer import open_checkpointer
 from opsagent.core.schemas import ErrorInfo, Identity, MetricType, ScheduledJob, merge_dict
 from opsagent.core.trace import Tracer
 from opsagent.policy import audit
@@ -121,8 +120,8 @@ class ReportWorkflow:
         self.trace_root = Path(trace_root) if trace_root else None
         self.lease, self.misfire_grace, self.section_timeout = lease, misfire_grace, section_timeout
         self._pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="metric")
-        self._conn = sqlite3.connect(data_dir / "checkpoints.db", check_same_thread=False)
-        self.graph = self._build(SqliteSaver(self._conn))
+        saver, self._conn = open_checkpointer(data_dir / "checkpoints.db")
+        self.graph = self._build(saver)
 
     def close(self) -> None:
         self._pool.shutdown(wait=False)
@@ -157,7 +156,7 @@ class ReportWorkflow:
 
     # ---- đồ thị ----------------------------------------------------------------------------------------------
 
-    def _build(self, saver: SqliteSaver):
+    def _build(self, saver: Any):
         g = StateGraph(ReportState)
         previous: str = START
         for metric in ALL_METRICS:

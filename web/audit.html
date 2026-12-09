@@ -75,6 +75,8 @@
   </div>
 </main>
 <script>
+// API lọc theo khoảng nửa mở [from, to): "đến ngày X" nghĩa là trước 00:00 của ngày X+1.
+function nextDay(day) { const d = new Date(day + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10); }
 'use strict';
 let csrf = '';
 const $ = id => document.getElementById(id);
@@ -97,7 +99,7 @@ async function searchAudit() {
   const user = $('a-user').value.trim(), run = $('a-run').value.trim(), from = $('a-from').value, to = $('a-to').value;
   if (user) params.set('user_id', user);
   if (run) params.set('run_id', run);
-  if (from && to) { params.set('from', from + 'T00:00:00+07:00'); params.set('to', to + 'T23:59:59+07:00'); }
+  if (from && to) { params.set('from', from + 'T00:00:00+07:00'); params.set('to', nextDay(to) + 'T00:00:00+07:00'); }
   else if (from || to) params.set('date', from || to);
   if ($('a-decision').value) params.set('decision', $('a-decision').value);
   const body = $('audit-table').querySelector('tbody'); body.replaceChildren(); $('audit-table').hidden = true; $('chain').hidden = true;

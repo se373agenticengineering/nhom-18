@@ -21,7 +21,10 @@ MAX_RUNS = 200
 def _can_view(viewer: dict[str, Any], spans: list[dict[str, Any]]) -> bool:
     if viewer.get("role") in TRACE_VIEWER_ROLES:
         return True
-    return bool(spans) and all(s.get("user_id") == viewer.get("user_id") for s in spans)
+    # Span không ghi `user_id` (vd span hệ thống) không quyết định quyền; cần ít nhất một span có chủ,
+    # và mọi span có chủ đều phải là người xem.
+    owners = {s.get("user_id") for s in spans if s.get("user_id")}
+    return owners == {viewer.get("user_id")}
 
 
 def summarize_run(run_id: str, spans: list[dict[str, Any]]) -> dict[str, Any]:

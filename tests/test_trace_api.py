@@ -80,3 +80,19 @@ def test_bad_or_missing_run_id_is_404_and_empty_day_lists_nothing(client):
     assert client.get("/api/traces/..%2Fsecret").status_code == 404
     assert client.get("/api/traces/run_khong_co").status_code == 404
     assert client.get("/api/traces", params={"date": "2020-01-01"}).json()["runs"] == []
+
+
+def test_span_without_user_id_does_not_hide_own_run(client, tmp_path):
+    tracer = Tracer("run_mixed", root=tmp_path / "traces", user_id="emp_012", role="staff", department="ops")
+    tracer.span(kind="node", name="classify", input={}, output={"ok": True})
+    tracer._ctx["user_id"] = None  # span hệ thống không gắn người dùng
+    tracer.span(kind="node", name="aggregate", input={}, output={"ok": True})
+    login(client, "nhanvien-012")
+    assert client.get("/api/traces/run_mixed").status_code == 200
+    login(client, "nhanvien-014")
+    assert client.get("/api/traces/run_mixed").status_code == 404
+
+
+def test_audit_page_range_includes_whole_last_day(client):
+    page = client.get("/audit").text
+    assert "T23:59:59" not in page and "nextDay(to)" in page

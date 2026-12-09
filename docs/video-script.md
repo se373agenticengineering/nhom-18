@@ -26,14 +26,14 @@ Hai app web chạy song song trên máy quay, cả hai chỉ nghe `127.0.0.1`:
 
 - App demo chính (`python -m uvicorn opsagent.api.app:app --port 8000`): `/` (đơn nghỉ phép UC-03), `/jobs` (job định kỳ
   UC-06), `/agents` (sơ đồ đội agent), `/evals` (dashboard eval), `/audit` (tra cứu audit log và trace, sau khi #160 merge).
-- Trang chat nối agent thật (`python -m opsagent.api.demo_agent`, cổng 8001): gửi yêu cầu, theo dõi run, hàng đợi phê duyệt;
+- Trang chat nối agent thật (`python scripts/seed.py` rồi `python -m opsagent.api.demo_agent`, cổng 8001, theo #181): gửi yêu cầu, theo dõi run, hàng đợi phê duyệt;
   `/monitor` để xem từng bước của một run.
 
 | # | Phần | Màn hình |
 |---|---|---|
 | 0 | Mở đầu | `/agents` (cổng 8000) |
 | 1 | Kiến trúc và harness | Sơ đồ kiến trúc trong slide, `/monitor` (cổng 8001) |
-| 2 | UC-01 | Trang chat (cổng 8001), `/monitor`; Telegram cho bước hỏi lại có nút chọn |
+| 2 | UC-01 | Trang chat (cổng 8001), `/monitor` |
 | 3 | UC-02 | Terminal `python scripts/uc02_demo.py --step N`, sau đó `/audit` mở trace |
 | 4 | UC-03 | `/` (cổng 8000) với mã đăng nhập demo, theo `docs/uc03-demo.md` |
 | 5 | UC-04 | Trang chat (cổng 8001), hàng đợi phê duyệt trên web hoặc Telegram |
@@ -70,6 +70,7 @@ PR đó đổi cổng hay đường dẫn.
 
 - Chỉ quay từ code đã merge vào `main` tại tag `v1.0`; ghi commit hash ở cuối video hoặc trong mô tả.
 - Bật VPN của UIT và chạy thử một yêu cầu trước khi quay để chắc LLM (Gemma 4 26B) đang trả lời.
+- Chạy lại `python scripts/seed.py` trước khi quay: #181 đổi số tài khoản nhà cung cấp trong dữ liệu mẫu cho khớp hoá đơn, DB cũ sẽ làm UC-04 lệch.
 - Không để lộ `.env`, key, token hay đường dẫn chứa tên máy; đóng các tab không liên quan.
 - Phông terminal và trình duyệt đủ lớn để đọc (terminal ≥ 16pt, trình duyệt zoom 125%).
 - Không cắt ghép làm thay đổi kết quả; được cắt khoảng chờ LLM, và chèn chú thích "đã cắt thời gian chờ".

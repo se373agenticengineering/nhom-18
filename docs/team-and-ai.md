@@ -72,7 +72,7 @@ Mỗi thành viên tự điền phần của mình theo mẫu: công cụ, phầ
 | Thành viên | Công cụ | Phần việc có AI hỗ trợ | Cách kiểm chứng |
 |---|---|---|---|
 | phuocthuan123vt | Claude Code | Viết nháp code RAG (chunker, BM25, hybrid retrieval, validator trích dẫn), scorer eval UC-02, các màn hình web #69 #71 #74; soạn nháp review PR | Tự đọc lại toàn bộ diff; test đơn vị cho từng module; chạy eval UC-02 trên 31 case và đối chiếu thủ công các case trượt; nội dung kho tri thức do người viết và rà lại số liệu với `data/company` |
-| CallMeeTiiu | _(bổ sung)_ | | |
+| CallMeeTiiu | Claude Code | UC-01 (router, dispatch DAG), UC-09, agent loop harness, web chat nối UC-04/UC-06, soạn nháp review PR | Tự đọc lại diff; chạy pytest, ruff, eval UC-01 với Gemma 4 26B; bấm thử trên trình duyệt |
 | ngocxuyen0629 | _(bổ sung)_ | | |
 | huynhhoangtuvan-ops | _(bổ sung)_ | | |
 | truongto1110 | Antigravity (coding agent) | Dữ liệu công ty hư cấu (`data/company/`), luồng HR UC-03 (`src/opsagent/hr/`), gateway Telegram (`src/opsagent/gateway/telegram.py`), Telegram bot: adapter, nút duyệt, thông báo (`src/opsagent/bot/`, `src/opsagent/api/approvals.py`) | Tự đọc lại toàn bộ diff; kiểm tuân thủ `AGENTS.md` và `contracts.md`; chạy `pytest`, `python -m evals.run --uc UC-03`, `ruff`, `scripts/check_skills.py`; sửa theo review trên PR |

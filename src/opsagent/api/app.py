@@ -73,6 +73,7 @@ def create_app(
     schedule_factory=None,
     schedule_dir=None,
     eval_results_dir=None,
+    trace_dir=None,
     agents_dir=None,
 ):
     """Construct local demo, with injectable workflow and schedule service for isolated HTTP tests."""
@@ -167,6 +168,14 @@ def create_app(
             "message": value.message,
             "job": value.job.model_dump(mode="json") if value.job else None,
         }
+
+    @application.get("/audit", response_class=HTMLResponse)
+    def audit_page():
+        return (ROOT / "web/audit.html").read_text(encoding="utf-8")
+
+    from opsagent.api.trace_routes import trace_router
+
+    application.include_router(trace_router(lambda request: session(request)["identity"], trace_dir))
 
     @application.get("/agents", response_class=HTMLResponse)
     def agents_page():

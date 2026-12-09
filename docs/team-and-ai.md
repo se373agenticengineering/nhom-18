@@ -4,9 +4,6 @@ Bảng dưới lấy theo assignee của các issue trên GitHub Project "Nhóm 
 Hai issue giao cho cả nhóm, mỗi người làm phần thuộc UC của mình: #78 (cải tiến theo kết quả eval lần 1) và
 #96 (chuẩn bị trình bày và vấn đáp).
 
-> **Bản nháp:** mục 4 còn chờ các thành viên điền dòng khai báo dùng AI.
-> Cần điền đủ trước khi nộp.
-
 ## 1. Thành viên
 
 | GitHub | Họ tên |

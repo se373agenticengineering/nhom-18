@@ -4,7 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Gỗ Mộc · Đội agent</title>
+  <link rel="stylesheet" href="/web/shared.css">
   <style>
+    .approval-tag { background: #fff4df; color: #8a5300; border: 1px solid #ecc98a; padding: 2px 6px; border-radius: 4px; font-size: 12px; font-weight: 600; }
     :root { color-scheme: light; font-family: system-ui,sans-serif; color:#233d31; background:#f5f4ee; }
     * { box-sizing:border-box; } body { margin:0; } main { max-width:1180px; margin:auto; padding:32px 22px; }
     header { display:flex; justify-content:space-between; align-items:center; gap:20px; border-bottom:1px solid #c9d2c8; padding-bottom:22px; }
@@ -36,6 +38,8 @@
     <section>
       <button id="refresh" type="button" class="secondary">Tải lại</button>
       <button id="logout" type="button" class="secondary">Đăng xuất</button>
+      <a href="/audit" style="margin-left:10px; font-size:13px">Xem Audit & Trace →</a>
+      <a href="/evals" style="margin-left:10px; font-size:13px">Xem Dashboard Eval →</a>
       <p id="summary" class="small"></p>
       <div id="hub"></div>
       <div class="edges" id="edges" hidden>giao <code>Subtask</code> + <code>Identity</code> gốc ↓ · nhận <code>SubtaskResult</code> ↑</div>
@@ -74,7 +78,15 @@ function card(agent, hub) {
   const dl = el('dl');
   dl.append(el('dt', 'Action được giao'), list(agent.actions, hub ? 'chỉ giao việc, không nhận action' : 'chưa khai'));
   dl.append(el('dt', 'Tool được phép (allowlist)'), list(agent.tools, 'chưa có tool'));
-  if (agent.approval_tools.length) dl.append(el('dt', 'Tool cần người duyệt'), list(agent.approval_tools));
+  if (agent.approval_tools.length) {
+    dl.append(el('dt', 'Tool cần người duyệt (approval_tools)'));
+    const dd = el('dd');
+    agent.approval_tools.forEach((t, i) => {
+      if (i) dd.append(' ');
+      dd.append(el('span', t, 'approval-tag'));
+    });
+    dl.append(dd);
+  }
   if (agent.skills.length) dl.append(el('dt', 'Skill'), list(agent.skills));
   dl.append(el('dt', 'Prompt'), el('dd', agent.prompt_exists ? 'có' : 'chưa có file prompt', agent.prompt_exists ? '' : 'none'));
   dl.append(el('dt', 'Cấu hình'), el('dd')); dl.lastChild.append(el('code', agent.config_path));
@@ -97,5 +109,6 @@ $('refresh').onclick = () => run($('refresh'), async () => { await load(); statu
 $('logout').onclick = () => run($('logout'), async () => { await api('/api/logout', {method:'POST'}); csrf = ''; $('team').replaceChildren(); $('hub').replaceChildren(); $('summary').textContent = ''; $('edges').hidden = true; $('empty').hidden = true; $('workspace').hidden = true; $('login-panel').hidden = false; $('account').textContent = 'Chưa đăng nhập'; status('Đã đăng xuất.'); });
 api('/api/me').then(data => signedIn(data).catch(error => status(error.message))).catch(() => {});
 </script>
+<script src="/web/shared.js"></script>
 </body>
 </html>

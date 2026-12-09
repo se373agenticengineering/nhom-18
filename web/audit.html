@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Gỗ Mộc · Audit và trace</title>
+  <link rel="stylesheet" href="/web/shared.css">
+  <style>
+    :root { color-scheme: light; font-family: system-ui,sans-serif; color:#233d31; background:#f5f4ee; }
+    * { box-sizing:border-box; } body { margin:0; } main { max-width:1180px; margin:auto; padding:32px 22px; }
+    header { display:flex; justify-content:space-between; align-items:center; gap:20px; border-bottom:1px solid #c9d2c8; padding-bottom:22px; }
+    h1 { font-size:30px; margin:4px 0; } h2 { font-size:21px; margin-top:0; } .small { font-size:14px; color:#516359; }
+    .notice { background:#e8eadf; padding:14px 18px; line-height:1.55; border-left:4px solid #527455; margin:22px 0; }
+    section { border:1px solid #cad2c5; padding:24px; background:#fffefa; margin-bottom:22px; }
+    label { display:block; font-weight:600; margin:10px 0 5px; font-size:14px; } input,select,button { font:inherit; }
+    input,select { width:100%; border:1px solid #a8b6a8; padding:9px; border-radius:4px; background:white; color:#233d31; }
+    .filters { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:0 14px; align-items:end; }
+    button { padding:8px 14px; border:1px solid #28543c; border-radius:4px; background:#28543c; color:white; cursor:pointer; margin:10px 6px 0 0; }
+    button.secondary { background:transparent; color:#28543c; } button.link { background:none; border:none; color:#28543c; text-decoration:underline; padding:0; margin:0; }
+    button:disabled { opacity:.5; cursor:not-allowed; } [hidden] { display:none !important; }
+    .msg { min-height:22px; margin:12px 0; font-weight:600; } .table-wrap { overflow-x:auto; }
+    table { width:100%; border-collapse:collapse; font-size:14px; } th,td { text-align:left; padding:8px; border-bottom:1px solid #d8dfd3; vertical-align:top; }
+    .badge { display:inline-block; padding:2px 9px; border-radius:12px; font-size:13px; font-weight:600; white-space:nowrap; }
+    .allow,.ok { background:#dcebd9; color:#1f5a2f; } .deny,.bad { background:#f5d9d4; color:#8a2417; } .kind { background:#e3e6e0; color:#4a5a50; }
+    code { background:#eef0e8; padding:1px 5px; border-radius:3px; font-size:13px; } pre { white-space:pre-wrap; word-break:break-word; margin:4px 0 0; font-size:12px; background:#f6f8f2; padding:6px; max-height:180px; overflow:auto; }
+    details summary { cursor:pointer; color:#516359; font-size:13px; }
+    @media(max-width:760px) { header { align-items:start; flex-direction:column; } main { padding:22px 14px; } section { padding:18px; } }
+  </style>
+</head>
+<body>
+<main>
+  <header><div><div class="small">CÀ PHÊ GỖ MỘC · WEB QUẢN TRỊ · UC-09</div><h1>Tra cứu audit log và trace</h1><div class="small">Lọc theo người dùng, khoảng thời gian, <code>run_id</code></div></div><div id="account">Chưa đăng nhập</div></header>
+  <div class="notice"><strong>Bản demo cục bộ · Dữ liệu hoàn toàn hư cấu.</strong><br>Audit log chỉ giám đốc hoặc quản trị xem được, mỗi lần tra cứu cũng được ghi vào audit. Trace: giám đốc, quản trị xem mọi run; người khác chỉ thấy run của chính mình. Dữ liệu nhạy cảm đã được che (<code>***</code>) lúc ghi.</div>
+  <section id="login-panel"><h2>Chọn vai trò diễn tập</h2><form id="login-form"><label for="code">Mã demo</label><select id="code"><option value="giamdoc">Giám đốc · xem audit và mọi trace</option><option value="quanly-q1">Quản lý quán Quận 1</option><option value="nhanvien-012">Nhân viên Quỳnh Mộc</option></select><button>Đăng nhập demo</button></form></section>
+  <div id="workspace" hidden>
+    <button id="logout" type="button" class="secondary">Đăng xuất</button>
+    <section>
+      <h2>Audit log</h2>
+      <form id="audit-form" class="filters">
+        <div><label for="a-user">Người dùng</label><input id="a-user" placeholder="emp_012"></div>
+        <div><label for="a-from">Từ ngày</label><input id="a-from" type="date"></div>
+        <div><label for="a-to">Đến ngày</label><input id="a-to" type="date"></div>
+        <div><label for="a-run">run_id</label><input id="a-run" placeholder="run_…"></div>
+        <div><label for="a-decision">Quyết định</label><select id="a-decision"><option value="">Tất cả</option><option value="allow">allow</option><option value="deny">deny</option></select></div>
+        <div><button>Tra cứu</button></div>
+      </form>
+      <div id="audit-msg" class="msg" role="status" aria-live="polite"></div>
+      <p id="chain" class="small" hidden></p>
+      <div class="table-wrap"><table id="audit-table" hidden>
+        <thead><tr><th>Thời điểm</th><th>Người dùng</th><th>Agent · tool</th><th>Tài nguyên · hành động</th><th>Quyết định</th><th>Lý do</th><th>run_id</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+    </section>
+    <section>
+      <h2>Trace theo ngày</h2>
+      <form id="trace-form" class="filters">
+        <div><label for="t-date">Ngày</label><input id="t-date" type="date" required></div>
+        <div><label for="t-user">Người dùng (tuỳ chọn)</label><input id="t-user" placeholder="emp_012"></div>
+        <div><label for="t-run">Hoặc mở run_id</label><input id="t-run" placeholder="run_…"></div>
+        <div><button>Xem</button></div>
+      </form>
+      <div id="trace-msg" class="msg" role="status" aria-live="polite"></div>
+      <div class="table-wrap"><table id="runs-table" hidden>
+        <thead><tr><th>Bắt đầu</th><th>run_id</th><th>Người dùng</th><th>Agent</th><th>Span</th><th>Lỗi</th><th>Thời gian</th><th>Token</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+    </section>
+    <section id="detail" hidden>
+      <h2 id="detail-title">Chi tiết run</h2>
+      <p id="detail-summary" class="small"></p>
+      <div class="table-wrap"><table id="spans-table">
+        <thead><tr><th>Thời điểm</th><th>Loại</th><th>Bước</th><th>Agent</th><th>Thời gian</th><th>Vào · ra</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+    </section>
+  </div>
+</main>
+<script>
+// API lọc theo khoảng nửa mở [from, to): "đến ngày X" nghĩa là trước 00:00 của ngày X+1.
+function nextDay(day) { const d = new Date(day + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10); }
+'use strict';
+let csrf = '';
+const $ = id => document.getElementById(id);
+function el(tag, text, cls) { const e = document.createElement(tag); if (text !== undefined && text !== null) e.textContent = text; if (cls) e.className = cls; return e; }
+function cell(...children) { const td = el('td'); children.forEach(c => td.append(c)); return td; }
+function when(iso) { return iso ? new Date(iso).toLocaleString('vi-VN', {timeZone:'Asia/Ho_Chi_Minh', dateStyle:'short', timeStyle:'medium'}) : '—'; }
+async function api(path, options = {}) {
+  const headers = {'Content-Type':'application/json', ...options.headers};
+  if (csrf) headers['X-CSRF-Token'] = csrf;
+  const response = await fetch(path, {...options, headers});
+  const text = await response.text(); let data;
+  try { data = JSON.parse(text); } catch { data = {detail:text}; }
+  if (!response.ok) { const err = new Error(typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail || data)); err.status = response.status; throw err; }
+  return data;
+}
+function today() { return new Date().toLocaleDateString('sv-SE', {timeZone:'Asia/Ho_Chi_Minh'}); }
+
+async function searchAudit() {
+  const params = new URLSearchParams();
+  const user = $('a-user').value.trim(), run = $('a-run').value.trim(), from = $('a-from').value, to = $('a-to').value;
+  if (user) params.set('user_id', user);
+  if (run) params.set('run_id', run);
+  if (from && to) { params.set('from', from + 'T00:00:00+07:00'); params.set('to', nextDay(to) + 'T00:00:00+07:00'); }
+  else if (from || to) params.set('date', from || to);
+  if ($('a-decision').value) params.set('decision', $('a-decision').value);
+  const body = $('audit-table').querySelector('tbody'); body.replaceChildren(); $('audit-table').hidden = true; $('chain').hidden = true;
+  $('audit-msg').textContent = 'Đang tra cứu…';
+  try {
+    const data = await api('/api/audit?' + params);
+    data.records.forEach(r => {
+      const runCell = r.run_id ? (() => { const b = el('button', r.run_id, 'link'); b.type = 'button'; b.onclick = () => openRun(r.run_id); return b; })() : el('span', '—');
+      const tr = el('tr');
+      tr.append(cell(when(r.ts)), cell(r.user_id || '—'), cell(`${r.agent || '—'} · ${r.tool || '—'}`), cell(`${r.resource || '—'} · ${r.action || '—'}`),
+        cell(el('span', r.decision, 'badge ' + r.decision)), cell(r.reason || '—'), cell(runCell));
+      body.append(tr);
+    });
+    $('audit-table').hidden = !data.records.length;
+    const chain = data.chain || {};
+    $('chain').hidden = false;
+    $('chain').replaceChildren(el('span', chain.ok ? 'Chuỗi hash nguyên vẹn' : 'Chuỗi hash bị sửa', 'badge ' + (chain.ok ? 'ok' : 'bad')),
+      ` ${chain.lines ?? '?'} dòng audit` + (chain.ok ? '' : `, lỗi ở dòng ${chain.bad_line}`));
+    $('audit-msg').textContent = data.records.length ? `${data.count} bản ghi${data.truncated ? ' (đã cắt bớt, thu hẹp bộ lọc để xem đủ)' : ''}.` : 'Không có bản ghi nào khớp bộ lọc.';
+  } catch (error) {
+    $('audit-msg').textContent = error.status === 404 ? 'API tra cứu audit chưa được bật trên máy chủ này.' : error.status === 403 ? 'Chỉ giám đốc hoặc quản trị được xem audit log.' : error.message;
+  }
+}
+
+async function listRuns() {
+  const run = $('t-run').value.trim();
+  if (run) return openRun(run);
+  const params = new URLSearchParams({date: $('t-date').value || today()});
+  if ($('t-user').value.trim()) params.set('user_id', $('t-user').value.trim());
+  const body = $('runs-table').querySelector('tbody'); body.replaceChildren(); $('runs-table').hidden = true;
+  $('trace-msg').textContent = 'Đang tải…';
+  try {
+    const data = await api('/api/traces?' + params);
+    data.runs.forEach(r => {
+      const b = el('button', r.run_id, 'link'); b.type = 'button'; b.onclick = () => openRun(r.run_id);
+      const tr = el('tr');
+      tr.append(cell(when(r.started_at)), cell(b), cell(r.user_id || '—'), cell(r.agents.join(', ') || '—'), cell(String(r.spans)),
+        cell(r.errors ? el('span', String(r.errors), 'badge bad') : '0'), cell(`${r.duration_ms} ms`), cell(`${r.tokens_in} / ${r.tokens_out}`));
+      body.append(tr);
+    });
+    $('runs-table').hidden = !data.runs.length;
+    $('trace-msg').textContent = data.runs.length ? `${data.count} run ngày ${data.date}.` : `Không có run nào bạn được xem trong ngày ${data.date}.`;
+  } catch (error) { $('trace-msg').textContent = error.message; }
+}
+
+async function openRun(runId) {
+  $('detail').hidden = false; $('detail-title').textContent = 'Chi tiết run ' + runId; $('detail-summary').textContent = 'Đang tải…';
+  const body = $('spans-table').querySelector('tbody'); body.replaceChildren();
+  try {
+    const {summary, spans} = await api('/api/traces/' + encodeURIComponent(runId));
+    const depth = {}; spans.forEach(s => { depth[s.span_id] = s.parent_span_id ? (depth[s.parent_span_id] || 0) + 1 : 0; });
+    spans.forEach(s => {
+      const step = el('span', s.name || '—'); step.style.paddingLeft = (depth[s.span_id] * 18) + 'px';
+      const io = el('details'); io.append(el('summary', 'xem'), el('pre', JSON.stringify({input: s.input, output: s.output}, null, 2)));
+      const tr = el('tr');
+      tr.append(cell(when(s.ts)), cell(el('span', s.kind || '—', 'badge kind')), cell(step), cell(s.agent || '—'), cell(s.duration_ms != null ? `${s.duration_ms} ms` : '—'), cell(io));
+      body.append(tr);
+    });
+    $('detail-summary').textContent = `${summary.user_id || '—'} · ${summary.spans} span · ${summary.errors} lỗi · ${summary.duration_ms} ms · token ${summary.tokens_in}/${summary.tokens_out} · $${summary.cost_usd}`;
+    $('detail').scrollIntoView({behavior:'smooth'});
+  } catch (error) { $('detail-summary').textContent = error.message; }
+}
+
+function signedIn(data) { csrf = data.csrf_token; $('login-panel').hidden = true; $('workspace').hidden = false; $('account').textContent = `${data.name} · ${data.identity.user_id} · ${data.identity.role}`; $('t-date').value = today(); }
+$('login-form').addEventListener('submit', async event => { event.preventDefault(); try { signedIn(await api('/api/login', {method:'POST', body:JSON.stringify({code:$('code').value})})); } catch (error) { $('account').textContent = error.message; } });
+$('audit-form').addEventListener('submit', event => { event.preventDefault(); searchAudit(); });
+$('trace-form').addEventListener('submit', event => { event.preventDefault(); listRuns(); });
+$('logout').onclick = async () => { await api('/api/logout', {method:'POST'}).catch(() => {}); csrf = ''; $('workspace').hidden = true; $('login-panel').hidden = false; $('account').textContent = 'Chưa đăng nhập'; };
+api('/api/me').then(signedIn).catch(() => {});
+</script>
+<script src="/web/shared.js"></script>
+</body>
+</html>

@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Hỏi đáp SOP có trích dẫn (UC-02) — Cà phê Gỗ Mộc</title>
+<link rel="stylesheet" href="/web/shared.css">
+<style>
+  textarea, button { font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; }
+  textarea { width: 100%; min-height: 76px; }
+  button { background: var(--accent); color: #fff; border-color: var(--accent); cursor: pointer; }
+  button.chip { background: var(--accent-soft); color: var(--accent); border-color: #b7d2c6; font-size: 12px; padding: 5px 9px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 12px; }
+  .cite-card { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-top: 8px; background: #fbfcfa; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<div class="gm-wrap">
+  <div class="gm-card">
+    <h1 style="margin:0 0 6px">Hỏi đáp Quy chế / SOP có trích dẫn (UC-02)</h1>
+    <p style="margin:0 0 10px; color:var(--muted); font-size:14px">
+      Hệ thống tìm kiếm trong 25 tài liệu SOP của Cà phê Gỗ Mộc, lọc theo mức truy cập (`public` / `internal` / `confidential`) của vai trò đang đăng nhập.
+    </p>
+    <div class="chips">
+      <button type="button" class="chip" data-q="Nhân viên chính thức có bao nhiêu ngày phép năm?">Phép năm (active)</button>
+      <button type="button" class="chip" data-q="quy trinh QT-FIN-02 dieu 2 noi gi">QT-FIN-02 điều 2 (không dấu)</button>
+      <button type="button" class="chip" data-q="Công ty có chính sách mang thú cưng lên văn phòng không?">Ngoài kho (abstain)</button>
+      <button type="button" class="chip" data-q="Khung lương quản lý quán năm 2026 là bao nhiêu?">Khung lương (confidential)</button>
+    </div>
+    <form id="sop-form">
+      <textarea id="sop-q" placeholder="Nhập câu hỏi về quy trình, nội quy, chính sách..."></textarea>
+      <div style="margin-top:8px">
+        <button id="sop-btn" type="submit">Hỏi SOP</button>
+      </div>
+    </form>
+  </div>
+
+  <div id="sop-res" class="gm-card hidden"></div>
+</div>
+<script src="/web/shared.js"></script>
+<script>
+for (const btn of document.querySelectorAll(".chip")) {
+  btn.addEventListener("click", () => {
+    document.getElementById("sop-q").value = btn.getAttribute("data-q") || "";
+  });
+}
+
+function renderSop(data) {
+  const box = document.getElementById("sop-res");
+  box.classList.remove("hidden");
+  const frag = document.createDocumentFragment();
+
+  const h = document.createElement("h3");
+  h.style.margin = "0 0 8px";
+  h.textContent = data.abstained ? "Không tìm thấy trong tài liệu bạn được phép xem" : "Câu trả lời";
+  frag.appendChild(h);
+
+  const ans = document.createElement("p");
+  ans.style.whiteSpace = "pre-wrap";
+  ans.textContent = data.answer || "";
+  frag.appendChild(ans);
+
+  if (data.abstained && data.suggested_department) {
+    const pill = document.createElement("span");
+    pill.className = "gm-pill warn";
+    pill.textContent = "Gợi ý liên hệ phòng: " + data.suggested_department;
+    frag.appendChild(pill);
+  }
+
+  const cites = data.citations || [];
+  if (cites.length) {
+    const ch = document.createElement("h4");
+    ch.style.margin = "14px 0 6px";
+    ch.textContent = "Nguồn trích dẫn (" + cites.length + ")";
+    frag.appendChild(ch);
+    for (const c of cites) {
+      const card = document.createElement("div");
+      card.className = "cite-card";
+      const top = document.createElement("div");
+      top.style.fontWeight = "600";
+      top.textContent = "[" + c.doc_id + " §" + (c.section || "?") + "] " + (c.title || "");
+      const meta = document.createElement("div");
+      meta.style.fontSize = "12px";
+      meta.style.color = "var(--muted)";
+      meta.textContent = "Phiên bản: " + (c.version || "—") + " · Trạng thái: " + (c.status || "active") + " · Mức: " + (c.access_level || "internal");
+      const excerpt = document.createElement("p");
+      excerpt.style.margin = "6px 0 0";
+      excerpt.style.fontSize = "13px";
+      excerpt.textContent = c.excerpt || c.text || "";
+      card.appendChild(top);
+      card.appendChild(meta);
+      card.appendChild(excerpt);
+      frag.appendChild(card);
+    }
+  }
+  box.replaceChildren(frag);
+}
+
+document.getElementById("sop-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const q = document.getElementById("sop-q").value.trim();
+  if (!q) return;
+  const btn = document.getElementById("sop-btn");
+  btn.disabled = true;
+  try {
+    const res = await fetch("/api/sop/ask", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRF-Token": window.gmAuth.csrfToken || "",
+      },
+      body: JSON.stringify({ question: q }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      alert("Lỗi (" + res.status + "): " + (data.detail || JSON.stringify(data)));
+      return;
+    }
+    renderSop(data);
+  } finally {
+    btn.disabled = false;
+  }
+});
+</script>
+</body>
+</html>

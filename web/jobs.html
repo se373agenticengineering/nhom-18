@@ -6,17 +6,17 @@
   <title>Gỗ Mộc · Báo cáo theo lịch</title>
   <link rel="stylesheet" href="/web/shared.css">
   <style>
-    :root { color-scheme: light; font-family: system-ui,sans-serif; color:#233d31; background:#f5f4ee; }
+    
     * { box-sizing:border-box; } body { margin:0; } main { max-width:1180px; margin:auto; padding:32px 22px; }
-    header { display:flex; justify-content:space-between; align-items:center; gap:20px; border-bottom:1px solid #c9d2c8; padding-bottom:22px; }
-    h1 { font-size:30px; margin:4px 0; } h2 { font-size:21px; margin-top:0; } .small { font-size:14px; color:#516359; }
-    .notice { background:#e8eadf; padding:14px 18px; line-height:1.55; border-left:4px solid #527455; margin:22px 0; }
-    section { border:1px solid #cad2c5; padding:24px; background:#fffefa; margin-bottom:22px; }
-    label { display:block; font-weight:600; margin:14px 0 7px; } select,button { font:inherit; } select { width:100%; border:1px solid #a8b6a8; padding:11px; border-radius:4px; background:white; color:#233d31; }
-    button { padding:8px 14px; border:1px solid #28543c; border-radius:4px; background:#28543c; color:white; cursor:pointer; margin:4px 6px 0 0; }
-    button.secondary { background:transparent; color:#28543c; } button.danger { background:transparent; color:#9a2b1f; border-color:#9a2b1f; } button:disabled { opacity:.5; cursor:not-allowed; }
+    header { display:flex; justify-content:space-between; align-items:center; gap:20px; border-bottom:1px solid var(--line); padding-bottom:22px; }
+    h1 { font-size:30px; margin:4px 0; } h2 { font-size:21px; margin-top:0; } .small { font-size:14px; color:var(--muted); }
+    .notice { background:var(--accent-soft); padding:14px 18px; line-height:1.55; border-left:4px solid #527455; margin:22px 0; }
+    section { border:1px solid var(--line); padding:24px; background:var(--card); border-radius:16px; box-shadow:0 10px 28px rgba(58,38,24,0.06); margin-bottom:22px; }
+    label { display:block; font-weight:600; margin:14px 0 7px; } select,button { font:inherit; } select { width:100%; border:1px solid var(--line); padding:11px; border-radius:4px; background:white; color:var(--fg); }
+    button { padding:8px 14px; border:1px solid var(--accent); border-radius:4px; background:var(--accent); color:white; cursor:pointer; margin:4px 6px 0 0; }
+    button.secondary { background:transparent; color:var(--accent); } button.danger { background:transparent; color:#9a2b1f; border-color:#9a2b1f; } button:disabled { opacity:.5; cursor:not-allowed; }
     #status { min-height:24px; margin:16px 0; font-weight:600; } .table-wrap { overflow-x:auto; } [hidden] { display:none !important; }
-    table { width:100%; border-collapse:collapse; font-size:14px; } th,td { text-align:left; padding:10px 8px; border-bottom:1px solid #d8dfd3; vertical-align:top; }
+    table { width:100%; border-collapse:collapse; font-size:14px; } th,td { text-align:left; padding:10px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
     .badge { display:inline-block; padding:2px 9px; border-radius:12px; font-size:13px; font-weight:600; white-space:nowrap; }
     .active,.sent { background:#dcebd9; color:#1f5a2f; } .pending_approval,.running { background:#f3e8c6; color:#6b5300; }
     .paused,.skipped_misfire { background:#e3e6e0; color:#4a5a50; } .failed { background:#f5d9d4; color:#8a2417; }
@@ -40,9 +40,9 @@
         <button type="button" class="secondary job-chip" data-msg="Cứ 1 phút báo doanh thu một lần">Chặn spam (1 phút)</button>
         <button type="button" class="secondary job-chip" data-msg="Cuối tháng gửi báo cáo tổng hợp">Mơ hồ (ask_user)</button>
       </div>
-      <textarea id="job-msg" style="width:100%; min-height:68px; border:1px solid #a8b6a8; padding:9px; border-radius:4px" placeholder="Nhập yêu cầu đặt lịch bằng tiếng Việt..."></textarea>
+      <textarea id="job-msg" style="width:100%; min-height:68px; border:1px solid var(--line); padding:9px; border-radius:4px" placeholder="Nhập yêu cầu đặt lịch bằng tiếng Việt..."></textarea>
       <div><button id="job-propose-btn" type="button">Phân tích lịch (Bước 1)</button></div>
-      <div id="job-preview" hidden style="margin-top:12px; padding:12px; border:1px solid #cad2c5; background:#f6f8f2; border-radius:6px"></div>
+      <div id="job-preview" hidden style="margin-top:12px; padding:12px; border:1px solid var(--line); background:#f6f8f2; border-radius:6px"></div>
     </section>
     <section>
       <h2>Job của bạn</h2>

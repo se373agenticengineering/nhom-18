@@ -111,6 +111,7 @@ def create_app(
     """Construct local demo, with injectable workflow and schedule service for isolated HTTP tests."""
     if not demo:
         raise ValueError("Production authentication adapter is not configured.")
+    custom_fixture = fixture_dir is not None
     fixture_dir = Path(fixture_dir or ROOT / "data/hr")
     data_dir = Path(data_dir or ROOT / "var/uc03")
     employees = {e["employee_id"]: e for e in json.loads((fixture_dir / "employees.json").read_text(encoding="utf-8"))}
@@ -138,6 +139,8 @@ def create_app(
 
             factory = HRWorkflow
         application.state.workflow = factory(data_dir, fixture_dir)
+        if not custom_fixture and hasattr(application.state.workflow, "repository"):
+            application.state.workflow.repository.sync_company_data(ROOT / "data/company")
         application.state.schedule = (schedule_factory or _default_schedule)(schedule_dir or ROOT / "var")
         yield
         application.state.workflow.close()
@@ -438,9 +441,34 @@ def create_app(
     def delete_job(job_id: str, current: Annotated[dict, Depends(session)]):
         return job_result(application.state.schedule.delete(Identity(**current["identity"]), job_id))
 
+    effective_codes = {
+        **{f"demo-{emp_id}": emp_id for emp_id in employees if emp_id not in set(DEMO_CODES.values())},
+        **DEMO_CODES,
+    }
+
+    @application.get("/api/demo-accounts")
+    def demo_accounts():
+        reverse_codes = {emp_id: code for code, emp_id in effective_codes.items()}
+        accounts = []
+        for emp_id in sorted(employees):
+            emp = employees[emp_id]
+            if emp.get("status") != "active":
+                continue
+            accounts.append(
+                {
+                    "code": reverse_codes.get(emp_id, f"demo-{emp_id}"),
+                    "user_id": emp_id,
+                    "name": emp["name"],
+                    "department": emp["department"],
+                    "role": emp["role"],
+                    "branch": emp["branch"],
+                }
+            )
+        return {"accounts": accounts}
+
     @application.post("/api/login")
     def login(payload: Login, request: Request, response: Response):
-        employee_id = DEMO_CODES.get(payload.code)
+        employee_id = effective_codes.get(payload.code)
         employee = employees.get(employee_id)
         if employee is None or employee.get("status") != "active":
             raise HTTPException(401, "Mã demo không hợp lệ.")

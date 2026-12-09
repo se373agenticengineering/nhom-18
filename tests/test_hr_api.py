@@ -308,3 +308,20 @@ def test_real_workflow_web_hr_attendance_report(tmp_path):
             "missing_check_out",
             "excess_overtime",
         }
+
+
+def test_duplicate_pending_leave_same_date_is_rejected(tmp_path):
+    application = create_app(tmp_path, FIXTURES)
+    with TestClient(application) as client:
+        headers = login(client, "nhanvien-012")
+        payload = {
+            "message": "Cho em nghỉ phép năm ngày 02/11/2026 để giải quyết việc riêng.",
+            "submitted_at": "2026-10-31T09:00:00+07:00",
+            "request_approval": True,
+        }
+        first = client.post("/api/leave", headers=headers, json=payload)
+        assert first.status_code == 200, first.text
+        second = client.post("/api/leave", headers=headers, json=payload)
+        assert second.status_code == 422, second.text
+        assert second.json()["detail"]["error"]["code"] == "validation_failed"
+        assert len(client.get("/api/approvals").json()) == 1

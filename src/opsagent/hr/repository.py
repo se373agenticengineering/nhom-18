@@ -115,6 +115,76 @@ class HRRepository:
             ]:
                 db.execute("INSERT INTO metadata VALUES (?,?)", (key, canonical(value)))
 
+    def sync_company_data(self, company_dir: Path):
+        """Bổ sung nhân viên, quỹ phép, ca làm và chấm công từ data/company nếu chưa có."""
+        company_dir = Path(company_dir)
+        if not company_dir.is_dir():
+            return
+
+        def read_json(name):
+            path = company_dir / name
+            return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else []
+
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            for employee in read_json("employees.json"):
+                db.execute(
+                    "INSERT OR IGNORE INTO employees VALUES (?,?)",
+                    (employee["employee_id"], canonical(employee)),
+                )
+            for balance in read_json("leave_balance.json"):
+                remaining = balance.get("annual_leave_remaining", balance.get("annual_days", 0))
+                db.execute(
+                    "INSERT OR IGNORE INTO balances(employee_id,year,annual_days) VALUES (?,?,?)",
+                    (balance["employee_id"], balance["year"], str(remaining)),
+                )
+            shift_by_emp_date = {}
+            for shift in read_json("shifts.json"):
+                work_date = shift["shift_date"]
+                normalized_shift = {
+                    "shift_id": shift["shift_id"],
+                    "employee_id": shift["employee_id"],
+                    "branch": shift["branch"],
+                    "work_date": work_date,
+                    "starts_at": f"{work_date}T{shift['start_time']}:00+07:00",
+                    "ends_at": f"{work_date}T{shift['end_time']}:00+07:00",
+                    "break_minutes": 60,
+                }
+                shift_by_emp_date[(shift["employee_id"], work_date)] = shift["shift_id"]
+                db.execute(
+                    "INSERT OR IGNORE INTO shifts VALUES (?,?,?,?,?)",
+                    (
+                        shift["shift_id"],
+                        shift["employee_id"],
+                        shift["branch"],
+                        work_date,
+                        canonical(normalized_shift),
+                    ),
+                )
+            for record in read_json("attendance.json"):
+                work_date = record["work_date"]
+                check_in = f"{work_date}T{record['check_in']}+07:00" if record.get("check_in") else None
+                check_out = f"{work_date}T{record['check_out']}+07:00" if record.get("check_out") else None
+                normalized_att = {
+                    "attendance_id": record["attendance_id"],
+                    "employee_id": record["employee_id"],
+                    "branch": record["branch"],
+                    "work_date": work_date,
+                    "shift_id": shift_by_emp_date.get((record["employee_id"], work_date)),
+                    "check_in": check_in,
+                    "check_out": check_out,
+                }
+                db.execute(
+                    "INSERT OR IGNORE INTO attendance VALUES (?,?,?,?,?)",
+                    (
+                        record["attendance_id"],
+                        record["employee_id"],
+                        record["branch"],
+                        work_date,
+                        canonical(normalized_att),
+                    ),
+                )
+
     @property
     def policy(self):
         with self.connect() as db:
@@ -262,6 +332,25 @@ class HRRepository:
                         "Run already has a different approval payload",
                     )
                 return self.approval_row(existing)
+            req_from = payload.get("date_from")
+            req_to = payload.get("date_to")
+            if req_from and req_to:
+                pending_rows = db.execute(
+                    "SELECT * FROM approvals WHERE requested_by=? AND status='pending_approval'",
+                    (who["user_id"],),
+                ).fetchall()
+                for prow in pending_rows:
+                    if prow["expires_at"] and prow["expires_at"] <= now.isoformat():
+                        continue
+                    p_payload = self.approval_row(prow)["payload"]
+                    p_from = p_payload.get("date_from")
+                    p_to = p_payload.get("date_to")
+                    if p_from and p_to and not (req_to < p_from or req_from > p_to):
+                        raise HRFailure(
+                            "validation_failed",
+                            f"Đã có đơn nghỉ phép chờ duyệt trùng ngày ({p_from} → {p_to}, "
+                            f"mã {prow['approval_id']}). Vui lòng chờ quản lý xử lý trước khi gửi lại.",
+                        )
             approval_id = "apr_" + uuid4().hex
             db.execute(
                 "INSERT INTO approvals VALUES (?,?,?,?,?,?,?,?,?,?,?)",

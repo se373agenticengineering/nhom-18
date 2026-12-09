@@ -6,24 +6,24 @@
   <title>Gỗ Mộc · Audit và trace</title>
   <link rel="stylesheet" href="/web/shared.css">
   <style>
-    :root { color-scheme: light; font-family: system-ui,sans-serif; color:#233d31; background:#f5f4ee; }
+    
     * { box-sizing:border-box; } body { margin:0; } main { max-width:1180px; margin:auto; padding:32px 22px; }
-    header { display:flex; justify-content:space-between; align-items:center; gap:20px; border-bottom:1px solid #c9d2c8; padding-bottom:22px; }
-    h1 { font-size:30px; margin:4px 0; } h2 { font-size:21px; margin-top:0; } .small { font-size:14px; color:#516359; }
-    .notice { background:#e8eadf; padding:14px 18px; line-height:1.55; border-left:4px solid #527455; margin:22px 0; }
-    section { border:1px solid #cad2c5; padding:24px; background:#fffefa; margin-bottom:22px; }
+    header { display:flex; justify-content:space-between; align-items:center; gap:20px; border-bottom:1px solid var(--line); padding-bottom:22px; }
+    h1 { font-size:30px; margin:4px 0; } h2 { font-size:21px; margin-top:0; } .small { font-size:14px; color:var(--muted); }
+    .notice { background:var(--accent-soft); padding:14px 18px; line-height:1.55; border-left:4px solid #527455; margin:22px 0; }
+    section { border:1px solid var(--line); padding:24px; background:var(--card); border-radius:16px; box-shadow:0 10px 28px rgba(58,38,24,0.06); margin-bottom:22px; }
     label { display:block; font-weight:600; margin:10px 0 5px; font-size:14px; } input,select,button { font:inherit; }
-    input,select { width:100%; border:1px solid #a8b6a8; padding:9px; border-radius:4px; background:white; color:#233d31; }
+    input,select { width:100%; border:1px solid var(--line); padding:9px; border-radius:4px; background:white; color:var(--fg); }
     .filters { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:0 14px; align-items:end; }
-    button { padding:8px 14px; border:1px solid #28543c; border-radius:4px; background:#28543c; color:white; cursor:pointer; margin:10px 6px 0 0; }
-    button.secondary { background:transparent; color:#28543c; } button.link { background:none; border:none; color:#28543c; text-decoration:underline; padding:0; margin:0; }
+    button { padding:8px 14px; border:1px solid var(--accent); border-radius:4px; background:var(--accent); color:white; cursor:pointer; margin:10px 6px 0 0; }
+    button.secondary { background:transparent; color:var(--accent); } button.link { background:none; border:none; color:var(--accent); text-decoration:underline; padding:0; margin:0; }
     button:disabled { opacity:.5; cursor:not-allowed; } [hidden] { display:none !important; }
     .msg { min-height:22px; margin:12px 0; font-weight:600; } .table-wrap { overflow-x:auto; }
-    table { width:100%; border-collapse:collapse; font-size:14px; } th,td { text-align:left; padding:8px; border-bottom:1px solid #d8dfd3; vertical-align:top; }
+    table { width:100%; border-collapse:collapse; font-size:14px; } th,td { text-align:left; padding:8px; border-bottom:1px solid var(--line); vertical-align:top; }
     .badge { display:inline-block; padding:2px 9px; border-radius:12px; font-size:13px; font-weight:600; white-space:nowrap; }
     .allow,.ok { background:#dcebd9; color:#1f5a2f; } .deny,.bad { background:#f5d9d4; color:#8a2417; } .kind { background:#e3e6e0; color:#4a5a50; }
     code { background:#eef0e8; padding:1px 5px; border-radius:3px; font-size:13px; } pre { white-space:pre-wrap; word-break:break-word; margin:4px 0 0; font-size:12px; background:#f6f8f2; padding:6px; max-height:180px; overflow:auto; }
-    details summary { cursor:pointer; color:#516359; font-size:13px; }
+    details summary { cursor:pointer; color:var(--muted); font-size:13px; }
     @media(max-width:760px) { header { align-items:start; flex-direction:column; } main { padding:22px 14px; } section { padding:18px; } }
   </style>
 </head>

@@ -7,7 +7,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from qdrant_client import QdrantClient
 from sqlalchemy import create_engine, text
 
 from opsagent.core.checkpointer import open_checkpointer, resolve_postgres_url
@@ -45,7 +44,8 @@ def _make_chunk(chunk_id: str, doc_id: str, text_val: str, *, access_level: str 
 
 
 def test_qdrant_kb_store_crud_rbac_and_hybrid_search():
-    client = QdrantClient(":memory:")
+    qdrant_client = pytest.importorskip("qdrant_client")
+    client = qdrant_client.QdrantClient(":memory:")
     embedder = HashEmbedder()
     store = QdrantKbStore(embedder, client=client, collection="test_kb")
 

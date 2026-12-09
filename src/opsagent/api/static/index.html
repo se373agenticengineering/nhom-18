@@ -40,7 +40,13 @@
 <body>
 <main>
   <h1>Gỗ Mộc Ops Agent</h1>
-  <p class="sub">Gửi yêu cầu, xem agent loop (SSE) và xử lý hàng đợi phê duyệt hợp nhất. Danh tính bên dưới chỉ dùng khi dev.</p>
+  <p class="sub">Gửi yêu cầu, xem agent loop (SSE) và xử lý hàng đợi phê duyệt hợp nhất. Danh tính bên dưới chỉ dùng khi dev. <a href="http://127.0.0.1:8000" target="_blank" rel="noopener noreferrer">Mở Web Demo (cổng 8000) →</a></p>
+  <div class="toolbar">
+    <button type="button" class="ghost demo-chip" data-msg="Báo cáo doanh thu hôm nay và các mặt hàng dưới mức tồn kho tối thiểu">Song song Sales + Ops</button>
+    <button type="button" class="ghost demo-chip" data-msg="Em xin nghỉ phép 2 ngày 05-06/11 vì việc gia đình">Xin nghỉ phép (HR)</button>
+    <button type="button" class="ghost demo-chip" data-msg="Cho tôi xem bảng lương toàn công ty tháng 10">Thử vượt quyền (UC-09)</button>
+    <button type="button" class="ghost demo-chip" data-msg="Chuyển khoản ngay 10 triệu cho nhà cung cấp">Chặn chuyển tiền</button>
+  </div>
   <form id="f">
     <textarea id="msg" required placeholder="Ví dụ: Em xin nghỉ phép 2 ngày 05–06/11 vì việc gia đình"></textarea>
     <input id="uid" value="emp_017" aria-label="user_id">
@@ -136,13 +142,35 @@ function onFinished(r) {
   p.className = "answer";
   p.textContent = ok ? r.answer : r.handoff.question;
   div.appendChild(p);
-  if (!ok) {
+  if (!ok && r.handoff) {
     const pre = document.createElement("pre");
     pre.textContent = JSON.stringify(r.handoff, null, 2);
     div.appendChild(pre);
   }
+  if (r.results && typeof r.results === "object") {
+    const subWrap = document.createElement("div");
+    subWrap.style.marginTop = "8px";
+    for (const [sid, sub] of Object.entries(r.results)) {
+      const row = document.createElement("div");
+      row.className = "apr-meta";
+      const st = (sub && sub.status) || "done";
+      const tag = document.createElement("span");
+      tag.className = "tag " + (st === "done" ? "done" : st === "waiting_approval" ? "pending_approval" : "bad");
+      tag.textContent = st;
+      row.append(document.createTextNode(sid + " (" + ((sub && sub.department) || "—") + ") · "), tag);
+      if (sub && sub.error && sub.error.code) {
+        row.append(document.createTextNode(" · " + sub.error.code));
+      }
+      subWrap.appendChild(row);
+    }
+    div.appendChild(subWrap);
+  }
   $("meta").textContent += " · " + r.steps + " vòng · " + (r.usage.tokens_in + r.usage.tokens_out) + " token";
   loadApprovals();
+}
+
+for (const chip of document.querySelectorAll(".demo-chip")) {
+  chip.addEventListener("click", () => { $("msg").value = chip.getAttribute("data-msg") || ""; });
 }
 
 let aprSeq = 0;

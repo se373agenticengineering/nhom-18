@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Gỗ Mộc · Nhân sự</title>
+  <link rel="stylesheet" href="/web/shared.css">
   <style>
     :root { color-scheme: light; font-family: system-ui,sans-serif; color:#233d31; background:#f5f4ee; }
     * { box-sizing:border-box; } body { margin:0; } main { max-width:1080px; margin:auto; padding:32px 22px; }
@@ -78,5 +79,6 @@ $('attendance-form').addEventListener('submit',event=>{event.preventDefault();ru
 $('logout').onclick=()=>run($('logout'),async()=>{await api('/api/logout',{method:'POST'});csrf='';activeIdentity=null;clearWorkspace();$('workspace').hidden=true;$('login-panel').hidden=false;$('account').textContent='Chưa đăng nhập';status('Đã đăng xuất.');});
 api('/api/me').then(signedIn).catch(()=>{});
 </script>
+<script src="/web/shared.js"></script>
 </body>
 </html>

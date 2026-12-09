@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Gỗ Mộc · Báo cáo theo lịch</title>
+  <link rel="stylesheet" href="/web/shared.css">
   <style>
     :root { color-scheme: light; font-family: system-ui,sans-serif; color:#233d31; background:#f5f4ee; }
     * { box-sizing:border-box; } body { margin:0; } main { max-width:1180px; margin:auto; padding:32px 22px; }
@@ -30,6 +31,19 @@
   <section id="login-panel"><h2>Chọn vai trò diễn tập</h2><form id="login-form"><label for="code">Mã demo</label><select id="code"><option value="quanly-q1">Quản lý quán Quận 1</option><option value="giamdoc">Giám đốc · xem mọi job</option><option value="nhansu">Quản lý nhân sự</option><option value="nhanvien-012">Nhân viên Quỳnh Mộc</option></select><button>Đăng nhập demo</button></form></section>
   <div id="status" role="status" aria-live="polite"></div>
   <div id="workspace" hidden>
+    <section id="create-job-card">
+      <h2>Tạo báo cáo định kỳ mới (2 bước)</h2>
+      <p class="small">Chỉ quản lý (<code>manager</code>) hoặc giám đốc (<code>director</code>) được tạo job. Lịch dưới 5 phút bị chặn; từ 5–59 phút phải qua duyệt.</p>
+      <div style="display:flex; gap:6px; flex-wrap:wrap; margin:8px 0">
+        <button type="button" class="secondary job-chip" data-msg="Mỗi sáng thứ Hai lúc 08:00 gửi báo cáo doanh thu, tồn kho dưới mức và nhân sự nghỉ phép cho tôi">Hợp lệ (Thứ 2 08:00)</button>
+        <button type="button" class="secondary job-chip" data-msg="Cứ 30 phút gửi tồn kho dưới mức cho tôi">Cần duyệt (30 phút)</button>
+        <button type="button" class="secondary job-chip" data-msg="Cứ 1 phút báo doanh thu một lần">Chặn spam (1 phút)</button>
+        <button type="button" class="secondary job-chip" data-msg="Cuối tháng gửi báo cáo tổng hợp">Mơ hồ (ask_user)</button>
+      </div>
+      <textarea id="job-msg" style="width:100%; min-height:68px; border:1px solid #a8b6a8; padding:9px; border-radius:4px" placeholder="Nhập yêu cầu đặt lịch bằng tiếng Việt..."></textarea>
+      <div><button id="job-propose-btn" type="button">Phân tích lịch (Bước 1)</button></div>
+      <div id="job-preview" hidden style="margin-top:12px; padding:12px; border:1px solid #cad2c5; background:#f6f8f2; border-radius:6px"></div>
+    </section>
     <section>
       <h2>Job của bạn</h2>
       <button id="refresh" type="button" class="secondary">Tải lại</button>
@@ -128,6 +142,45 @@ $('login-form').addEventListener('submit', event => { event.preventDefault(); ru
 $('refresh').onclick = () => run($('refresh'), async () => { await load(); status('Đã tải lại.'); });
 $('logout').onclick = () => run($('logout'), async () => { await api('/api/logout', {method:'POST'}); csrf = ''; me = null; $('jobs').querySelector('tbody').replaceChildren(); $('workspace').hidden = true; $('login-panel').hidden = false; $('account').textContent = 'Chưa đăng nhập'; status('Đã đăng xuất.'); });
 api('/api/me').then(signedIn).catch(() => {});
+
+for (const b of document.querySelectorAll('.job-chip')) {
+  b.addEventListener('click', () => { $('job-msg').value = b.getAttribute('data-msg') || ''; });
+}
+
+$('job-propose-btn').addEventListener('click', () => run($('job-propose-btn'), async () => {
+  const msg = $('job-msg').value.trim();
+  if (!msg) return;
+  const res = await api('/api/jobs/propose', {method:'POST', body: JSON.stringify({message: msg})});
+  const box = $('job-preview');
+  box.hidden = false;
+  const frag = document.createDocumentFragment();
+  const title = el('h3', res.outcome === 'needs_confirmation' ? 'Xem lại lịch trước khi tạo (Bước 2)' : 'Kết quả phân tích: ' + res.outcome);
+  frag.append(title, el('p', res.message || ''));
+  if (res.job) {
+    frag.append(el('p', `Cron: ${res.job.cron || '—'} · Lịch: ${res.job.schedule_text || '—'}`, 'small'));
+    frag.append(el('p', `Số liệu: ${(res.job.metrics || []).map(m => METRIC[m] || m).join(', ') || '—'}`, 'small'));
+    if (res.job.status === 'pending_approval') {
+      frag.append(el('p', 'Lưu ý: Tần suất < 60 phút nên job sẽ ở trạng thái pending_approval chờ người duyệt.', 'small'));
+    }
+  }
+  if (res.outcome === 'needs_confirmation' && res.confirmation_id) {
+    const btnOk = el('button', 'Xác nhận tạo job');
+    btnOk.type = 'button';
+    btnOk.onclick = () => run(btnOk, async () => {
+      const cf = await api('/api/jobs/confirm', {method:'POST', body: JSON.stringify({confirmation_id: res.confirmation_id})});
+      status(cf.message || 'Đã tạo job.');
+      box.hidden = true;
+      await load();
+    });
+    const btnCancel = el('button', 'Huỷ bản nháp', 'secondary');
+    btnCancel.type = 'button';
+    btnCancel.onclick = () => { box.hidden = true; };
+    frag.append(btnOk, btnCancel);
+  }
+  box.replaceChildren(frag);
+  status(res.outcome === 'needs_confirmation' ? 'Vui lòng kiểm tra và xác nhận.' : (res.message || ''));
+}));
 </script>
+<script src="/web/shared.js"></script>
 </body>
 </html>

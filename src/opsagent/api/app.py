@@ -13,8 +13,8 @@ from typing import Annotated, Literal
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from opsagent.api.audit_routes import audit_router
@@ -30,14 +30,34 @@ DEMO_CODES = {
     "quanly-q1": "emp_011",
     "quanly-kho": "emp_009",
     "nhansu": "emp_002",
+    "ketoan": "emp_005",
+    "ketoantruong": "emp_004",
     "giamdoc": "emp_001",
+    "quantri": "emp_admin",
 }
 
 
 def _default_schedule(data_dir):
-    from opsagent.scheduler.service import ScheduleService
+    try:
+        from opsagent.scheduler.service import ScheduleService
 
-    return ScheduleService(data_dir)
+        return ScheduleService(data_dir)
+    except ImportError:
+
+        class _FallbackSchedule:
+            def list_jobs(self, _ident):
+                return []
+
+            def list_runs(self, _ident, _job_id):
+                return []
+
+            def propose(self, _ident, _msg):
+                raise HTTPException(503, "Scheduler chưa sẵn sàng (thiếu sqlalchemy).")
+
+            def confirm(self, _ident, _cid):
+                raise HTTPException(503, "Scheduler chưa sẵn sàng (thiếu sqlalchemy).")
+
+        return _FallbackSchedule()
 
 
 class Payload(BaseModel):
@@ -65,6 +85,18 @@ class Attendance(Payload):
     date_to: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
 
 
+class JobPropose(Payload):
+    message: str = Field(min_length=1, max_length=2000)
+
+
+class JobConfirm(Payload):
+    confirmation_id: str = Field(min_length=1, max_length=128)
+
+
+class SopQuestion(Payload):
+    question: str = Field(min_length=1, max_length=2000)
+
+
 def create_app(
     data_dir=None,
     fixture_dir=None,
@@ -82,6 +114,21 @@ def create_app(
     fixture_dir = Path(fixture_dir or ROOT / "data/hr")
     data_dir = Path(data_dir or ROOT / "var/uc03")
     employees = {e["employee_id"]: e for e in json.loads((fixture_dir / "employees.json").read_text(encoding="utf-8"))}
+    company_emp_file = ROOT / "data/company/employees.json"
+    if company_emp_file.is_file():
+        for e in json.loads(company_emp_file.read_text(encoding="utf-8")):
+            employees.setdefault(e["employee_id"], e)
+    employees.setdefault(
+        "emp_admin",
+        {
+            "employee_id": "emp_admin",
+            "name": "Quản trị hệ thống (Demo)",
+            "department": "ops",
+            "role": "admin",
+            "branch": "hq",
+            "status": "active",
+        },
+    )
 
     @asynccontextmanager
     async def lifespan(application):
@@ -154,9 +201,145 @@ def create_app(
     def index():
         return (ROOT / "web/uc03.html").read_text(encoding="utf-8")
 
+    @application.get("/web/shared.css")
+    def shared_css():
+        return PlainTextResponse((ROOT / "web/shared.css").read_text(encoding="utf-8"), media_type="text/css")
+
+    @application.get("/web/shared.js")
+    def shared_js():
+        return PlainTextResponse(
+            (ROOT / "web/shared.js").read_text(encoding="utf-8"), media_type="application/javascript"
+        )
+
+    @application.get("/invoices", response_class=HTMLResponse)
+    def invoices_page():
+        return (ROOT / "web/invoices.html").read_text(encoding="utf-8")
+
+    @application.get("/api/invoices/samples")
+    def invoice_samples(current: Annotated[dict, Depends(session)]):
+        inv_dir = ROOT / "data/invoices"
+        files = []
+        if inv_dir.is_dir():
+            for p in sorted(inv_dir.iterdir()):
+                if p.is_file() and p.suffix.lower() in {".pdf", ".png", ".jpg", ".jpeg"}:
+                    files.append({"name": p.name, "size": p.stat().st_size})
+        return {"samples": files}
+
+    @application.post("/api/invoices/reconcile")
+    async def reconcile_invoice_endpoint(
+        current: Annotated[dict, Depends(session)],
+        file: Annotated[UploadFile | None, File()] = None,
+        sample_name: Annotated[str | None, Form()] = None,
+        po_no: Annotated[str | None, Form()] = None,
+    ):
+        ident = Identity(**current["identity"])
+        if ident.department != "finance" and ident.role != "director":
+            raise HTTPException(403, "Chỉ phòng Tài chính (finance) hoặc Giám đốc được đối chiếu hoá đơn.")
+
+        import tempfile
+
+        from opsagent.finance.ocr import ALLOWED_EXTENSIONS, MAX_FILE_SIZE_BYTES, ocr_invoice
+        from opsagent.finance.workflow import FinanceWorkflow
+
+        clean_po = (po_no or "").strip() or None
+        var_dir = ROOT / "var"
+        if not (var_dir / "ledger.db").is_file() or not (var_dir / "approvals.db").is_file():
+            from scripts.seed import seed
+
+            seed(output=var_dir)
+
+        tmp_cleanup: Path | None = None
+        if file is not None and file.filename:
+            ext = Path(file.filename).suffix.lower()
+            if ext not in ALLOWED_EXTENSIONS:
+                raise HTTPException(422, f"Định dạng '{ext}' không được hỗ trợ. Chỉ nhận PDF, PNG, JPG.")
+            raw_bytes = await file.read()
+            if len(raw_bytes) > MAX_FILE_SIZE_BYTES:
+                raise HTTPException(422, "Kích thước tệp vượt quá giới hạn 10 MB.")
+            with tempfile.NamedTemporaryFile(delete=False, suffix=ext) as tf:
+                tf.write(raw_bytes)
+                target_path = Path(tf.name)
+                tmp_cleanup = target_path
+        elif sample_name:
+            candidate = (ROOT / "data/invoices" / Path(sample_name).name).resolve()
+            if not candidate.is_file() or candidate.parent != (ROOT / "data/invoices").resolve():
+                raise HTTPException(404, "Không tìm thấy hoá đơn mẫu.")
+            target_path = candidate
+        else:
+            raise HTTPException(422, "Vui lòng chọn tệp hoá đơn hoặc chọn hoá đơn mẫu.")
+
+        wf = FinanceWorkflow(
+            var_dir / "uc04",
+            ledger_db=var_dir / "ledger.db",
+            approvals_db=var_dir / "approvals.db",
+            audit_path=ROOT / "audit/audit.jsonl",
+        )
+        try:
+            proc_yaml = ROOT / "data/company/procurement.yaml"
+            if proc_yaml.is_file():
+                wf.repository.sync_procurement_yaml(proc_yaml)
+            run_res = wf.run(ident, target_path, po_no=clean_po)
+            snap = wf.graph.get_state(wf._config(run_res["run_id"]))
+            vals = snap.values or {}
+            ocr_res = ocr_invoice(ident, target_path, run_id=run_res["run_id"], audit_path=ROOT / "audit/audit.jsonl")
+            return {
+                **run_res,
+                "invoice": vals.get("invoice"),
+                "raw_text": ocr_res.get("untrusted_text") or ocr_res.get("raw_text") or "",
+            }
+        finally:
+            wf.close()
+            if tmp_cleanup is not None and tmp_cleanup.exists():
+                tmp_cleanup.unlink(missing_ok=True)
+
+    @application.get("/sop", response_class=HTMLResponse)
+    def sop_page():
+        return (ROOT / "web/sop.html").read_text(encoding="utf-8")
+
+    @application.post("/api/sop/ask")
+    def sop_ask(payload: SopQuestion, current: Annotated[dict, Depends(session)]):
+        import os
+
+        from opsagent.core.llm import get_llm
+        from opsagent.rag.answer import answer_question
+        from opsagent.rag.retriever import HybridRetriever
+
+        ident = Identity(**current["identity"])
+        os.environ.setdefault("EMBEDDING_MODEL", "hash")
+        retriever = HybridRetriever.from_kb(ROOT / "data/kb")
+        llm = get_llm()
+        ans = answer_question(payload.question, ident, retriever, llm=llm)
+        return ans.model_dump(mode="json")
+
     @application.get("/jobs", response_class=HTMLResponse)
     def jobs_page():
         return (ROOT / "web/jobs.html").read_text(encoding="utf-8")
+
+    @application.post("/api/jobs/propose")
+    def propose_job(payload: JobPropose, current: Annotated[dict, Depends(session)]):
+        res = application.state.schedule.propose(Identity(**current["identity"]), payload.message)
+        return {
+            "outcome": res.outcome,
+            "reason": res.reason,
+            "message": res.message,
+            "confirmation_id": res.confirmation_id,
+            "job": res.job.model_dump(mode="json") if res.job else None,
+            "approval": res.approval.model_dump(mode="json") if getattr(res, "approval", None) else None,
+        }
+
+    @application.post("/api/jobs/confirm")
+    def confirm_job(payload: JobConfirm, current: Annotated[dict, Depends(session)]):
+        res = application.state.schedule.confirm(Identity(**current["identity"]), payload.confirmation_id)
+        if res.outcome == "rejected":
+            status = {"not_allowed": 403, "confirmation_not_found": 404}.get(res.reason or "", 409)
+            raise HTTPException(status, detail=res.message)
+        return {
+            "outcome": res.outcome,
+            "reason": res.reason,
+            "message": res.message,
+            "job": res.job.model_dump(mode="json") if res.job else None,
+            "approval": res.approval.model_dump(mode="json") if getattr(res, "approval", None) else None,
+        }
 
     def job_result(value):
         """ScheduleResult của pause/resume/delete thành phản hồi HTTP; từ chối thì kèm lý do tiếng Việt."""

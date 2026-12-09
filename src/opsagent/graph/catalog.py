@@ -1,7 +1,6 @@
 """Danh sách action của các agent phòng ban, đọc từ `agents/<dept>/agent.yaml` (contracts §10).
 
-Orchestrator chỉ được giao những action có trong catalog này; prompt của `classify`
-và bước `validate` dùng chung một nguồn để không lệch nhau.
+Dùng chung cho prompt của `classify` và bước `validate`.
 """
 
 from __future__ import annotations

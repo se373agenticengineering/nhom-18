@@ -24,6 +24,7 @@ from fastapi.responses import HTMLResponse, PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from opsagent.api.approvals import ApprovalDecisionBody, ApprovalError, ApprovalService
+from opsagent.api.audit_routes import audit_router
 from opsagent.core.schemas import Identity
 from opsagent.service import RunRecord, RunService, dev_identity
 
@@ -80,7 +81,15 @@ def create_app(
     def _viewer(request: Request) -> Identity:
         if identity_provider is not None:
             return identity_provider(request)
-        return dev_identity()
+        base = dev_identity()
+        dev_uid = request.headers.get("x-dev-user-id", "").strip()
+        if dev_uid:
+            return dev_identity(
+                user_id=dev_uid,
+                department=request.headers.get("x-dev-department", "").strip() or base.department,
+                role=request.headers.get("x-dev-role", "").strip() or base.role,
+            )
+        return base
 
     def _identity(body: RunCreate, request: Request) -> Identity:
         if identity_provider is not None:
@@ -145,9 +154,10 @@ def create_app(
     def list_approvals(
         request: Request,
         status: str | None = Query(default=None),
+        kind: str | None = Query(default=None),
     ) -> dict[str, Any]:
         viewer = _viewer(request)
-        return {"approvals": apr_svc.list_approvals(viewer, status=status)}
+        return {"approvals": apr_svc.list_approvals(viewer, status=status, kind=kind)}
 
     @app.get("/approvals/{approval_id}")
     def get_approval(approval_id: str, request: Request) -> dict[str, Any]:
@@ -170,6 +180,10 @@ def create_app(
                 status_code=exc.status_code,
                 detail={"code": exc.code, "message": exc.message},
             ) from exc
+
+    # Tra cứu audit (UC-09) chỉ có khi danh tính do gateway gắn; chế độ dev tự khai danh tính nên không mở.
+    if identity_provider is not None:
+        app.include_router(audit_router(identity_provider))
 
     return app
 

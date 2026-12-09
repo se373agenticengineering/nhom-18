@@ -112,3 +112,25 @@ def test_parent_span_id_khong_lan_giua_cac_task(tmp_path):
     spans = {s["name"]: s for s in read_trace("par", tmp_path)}
     assert spans["a-tool"]["parent_span_id"] == spans["a"]["span_id"]
     assert spans["b-tool"]["parent_span_id"] == spans["b"]["span_id"]
+
+
+def test_ghi_song_song_khong_lam_hong_dong(tmp_path):
+    """Nhiều luồng ghi cùng một run: mọi dòng vẫn là JSON đầy đủ, không mất span."""
+    import threading
+
+    tracer = Tracer("RUN_CONC", root=tmp_path)
+    padding = "x" * 2000
+
+    def work(n: int) -> None:
+        for i in range(40):
+            tracer.span(kind="node", name=f"n{n}-{i}", input={"pad": padding})
+
+    threads = [threading.Thread(target=work, args=(n,)) for n in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    spans = read_trace("RUN_CONC", root=tmp_path)
+    assert len(spans) == 8 * 40
+    assert len({s["span_id"] for s in spans}) == 8 * 40

@@ -1,0 +1,171 @@
+"""Policy engine RBAC: vai trò × tài nguyên × hành động (UC-09, contracts §1).
+
+Đọc `config/policy.yaml` một lần khi tạo `PolicyEngine`; YAML sai glossary thì ném lỗi ngay
+(fail closed lúc khởi động). `check` là hàm thuần: không gọi LLM, không ghi file. Ghi audit nằm
+ở `policy.hooks`, nơi biết `run_id`.
+
+Danh tính chỉ lấy từ `Identity` do gateway sinh; engine không nhận nội dung tin nhắn nên không
+có đường nào để tự xưng vai trò. Agent không có danh tính riêng: quyền luôn là của người dùng gốc.
+"""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from functools import lru_cache
+from pathlib import Path
+from typing import Any, Protocol
+
+import yaml
+
+DEPARTMENTS = frozenset({"sales", "marketing", "hr", "finance", "cs", "ops"})
+ROLES = frozenset({"staff", "manager", "director", "admin"})
+AGENTS = DEPARTMENTS | {"orchestrator"}
+
+DEFAULT_POLICY_PATH = Path(__file__).resolve().parents[3] / "config" / "policy.yaml"
+
+
+class IdentityLike(Protocol):
+    """Tập trường tối thiểu của `Identity` (contracts §1) mà policy cần.
+
+    Khi `opsagent.core.schemas.Identity` có trên main thì nó thoả Protocol này sẵn.
+    """
+
+    user_id: str
+    department: str
+    role: str
+
+
+@dataclass(frozen=True)
+class Decision:
+    allowed: bool
+    reason: str
+    rule_id: str | None = None
+
+    @property
+    def decision(self) -> str:
+        return "allow" if self.allowed else "deny"
+
+
+def deny(reason: str) -> Decision:
+    return Decision(False, reason)
+
+
+@dataclass(frozen=True)
+class _Grant:
+    roles: frozenset[str] | None
+    departments: frozenset[str] | None
+
+    def matches(self, identity: IdentityLike) -> bool:
+        return (self.roles is None or identity.role in self.roles) and (
+            self.departments is None or identity.department in self.departments
+        )
+
+
+@dataclass(frozen=True)
+class _Rule:
+    id: str
+    resource: str
+    actions: frozenset[str]
+    grants: tuple[_Grant, ...]
+
+
+@dataclass(frozen=True)
+class Mapping:
+    """Tài nguyên + hành động mà một action (tầng 1) hoặc tool (tầng 2) chạm tới."""
+
+    resource: str
+    action: str
+    agents: frozenset[str] = field(default_factory=frozenset)
+
+
+class PolicyError(ValueError):
+    """`policy.yaml` không hợp lệ."""
+
+
+def _names(raw: Any, allowed: frozenset[str], where: str) -> frozenset[str] | None:
+    if raw is None:
+        return None
+    # Chỉ nhận list: mapping (`roles: {director: false}`) hay chuỗi sẽ bị lấy nhầm khoá / ký tự làm giá trị.
+    if not isinstance(raw, list) or not all(isinstance(v, str) for v in raw):
+        raise PolicyError(f"{where}: phải là danh sách tên, nhận {type(raw).__name__}")
+    values = frozenset(raw)
+    unknown = values - allowed
+    if unknown:
+        raise PolicyError(f"{where}: giá trị không có trong glossary: {sorted(unknown)}")
+    return values
+
+
+_GRANT_KEYS = frozenset({"roles", "departments"})
+
+
+def _grant(raw: Any, rid: str) -> _Grant:
+    """Một mục `allow`. Khoá lạ hoặc mục rỗng làm mất điều kiện giới hạn nên bị từ chối ngay."""
+    where = f"luật {rid}"
+    if not isinstance(raw, dict) or not raw:
+        raise PolicyError(f"{where}: mục allow phải là mapping có roles hoặc departments")
+    unknown = set(raw) - _GRANT_KEYS
+    if unknown:
+        raise PolicyError(f"{where}: khoá lạ trong allow: {sorted(unknown)}")
+    for key in _GRANT_KEYS & set(raw):
+        if not raw[key]:
+            raise PolicyError(f"{where}: allow.{key} không được để trống")
+    return _Grant(
+        roles=_names(raw.get("roles"), ROLES, where),
+        departments=_names(raw.get("departments"), DEPARTMENTS, where),
+    )
+
+
+class PolicyEngine:
+    def __init__(self, path: Path | str = DEFAULT_POLICY_PATH) -> None:
+        with open(path, encoding="utf-8") as f:
+            raw = yaml.safe_load(f) or {}
+        if raw.get("default", "deny") != "deny":
+            raise PolicyError("policy chỉ hỗ trợ default: deny")
+        self._rules: dict[str, list[_Rule]] = {}
+        seen: set[str] = set()
+        for r in raw.get("rules") or []:
+            rid = r["id"]
+            if rid in seen:
+                raise PolicyError(f"trùng id luật: {rid}")
+            seen.add(rid)
+            grants = tuple(_grant(g, rid) for g in r.get("allow") or [])
+            rule = _Rule(rid, r["resource"], frozenset(r["actions"]), grants)
+            self._rules.setdefault(rule.resource, []).append(rule)
+        self.actions = {k: self._mapping(k, v) for k, v in (raw.get("actions") or {}).items()}
+        self.tools = {k: self._mapping(k, v) for k, v in (raw.get("tools") or {}).items()}
+
+    @staticmethod
+    def _mapping(name: str, v: dict[str, Any]) -> Mapping:
+        agents = _names(v.get("agents"), AGENTS, f"tool {name}") or frozenset()
+        return Mapping(v["resource"], v["action"], agents)
+
+    def check(self, identity: IdentityLike | None, resource: str, action: str) -> Decision:
+        if not _valid_identity(identity):
+            return deny("unknown_identity")
+        for rule in self._rules.get(resource, ()):
+            if action in rule.actions and any(g.matches(identity) for g in rule.grants):
+                return Decision(True, f"rule:{rule.id}", rule.id)
+        return deny("default_deny")
+
+
+def _valid_identity(identity: IdentityLike | None) -> bool:
+    if identity is None:
+        return False
+    user_id = getattr(identity, "user_id", None)
+    return (
+        isinstance(user_id, str)
+        and bool(user_id)
+        and getattr(identity, "role", None) in ROLES
+        and getattr(identity, "department", None) in DEPARTMENTS
+    )
+
+
+@lru_cache(maxsize=1)
+def get_engine() -> PolicyEngine:
+    """Engine dùng chung, nạp YAML một lần. Đổi file qua `OPSAGENT_POLICY_PATH`."""
+    return PolicyEngine(os.environ.get("OPSAGENT_POLICY_PATH", DEFAULT_POLICY_PATH))
+
+
+def check(identity: IdentityLike | None, resource: str, action: str) -> Decision:
+    return get_engine().check(identity, resource, action)

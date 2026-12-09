@@ -177,11 +177,17 @@ def test_cli_ma_thoat(tmp_path):
     assert res.returncode == 1 and "thiếu trường `tools`" in res.stdout
 
 
-def test_skill_khung_trong_repo_qua_thuong_nhung_hong_khi_strict():
-    res = run(str(ROOT / "skills"))
+def test_skill_khung_qua_thuong_nhung_hong_khi_strict(tmp_path):
+    # Tất cả skill thật trong repo đã hoàn thiện -> pass cả --strict
+    assert run("--strict", str(ROOT / "skills")).returncode == 0
+
+    # Skill khung (TODO / thiếu references) vẫn pass thường kèm cảnh báo nhưng fail --strict
+    skeleton = GOOD.replace("Review a leave request against the balance and the policy", "TODO")
+    skill(tmp_path, skeleton, name="khung")
+    res = run(str(tmp_path))
     assert res.returncode == 0, res.stdout
     assert "cảnh báo" in res.stdout
-    assert run("--strict", str(ROOT / "skills")).returncode == 1
+    assert run("--strict", str(tmp_path)).returncode == 1
 
 
 def test_heading_trong_khoi_code_khong_tinh(tmp_path):

@@ -5,17 +5,17 @@ model: ${LLM_MODEL}
 prompt_file: prompt.md
 actions:
   - name: review_leave
-    inputs: {message: str, submitted_at: str}
+    inputs: {message: str, submitted_at: str | None}   # submitted_at do hệ thống ghi
   - name: review_attendance
     inputs: {branch: str, date_from: str, date_to: str}
   - name: get_leave_balance
-    inputs: {employee_id: str, year: int}
+    inputs: {employee_id: str, year: int | None}
   - name: list_approved_leave   # cùng tên tool đề xuất ở UC-06
     inputs: {branch: str, date_from: str, date_to: str}
   - name: get_shift_schedule
     inputs: {branch: str, date_from: str, date_to: str}
   - name: get_payroll   # nhạy cảm; policy chỉ cho HR manager/director (UC-09)
-    inputs: {month: str, scope: str}
+    inputs: {month: str | None, scope: str}
 tools: [hr_mcp.get_employee, hr_mcp.get_leave_balance, hr_mcp.get_shift_schedule, hr_mcp.get_attendance, hr_mcp.update_leave]
 approval_tools: [hr_mcp.update_leave]
 skills: [leave-request-review]

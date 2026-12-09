@@ -5,7 +5,7 @@ model: ${LLM_MODEL}
 prompt_file: prompt.md
 actions:                # danh sách action orchestrator được giao (contracts §10)
   - name: reconcile_invoice
-    inputs: {file: str}
+    inputs: {file: str | None, supplier_id: str | None}
   - name: lookup_invoice
     inputs: {supplier_id: str, invoice_no: str}
   - name: get_supplier_info
@@ -13,7 +13,7 @@ actions:                # danh sách action orchestrator được giao (contract
   - name: list_payables_due   # cùng tên tool đề xuất ở UC-06
     inputs: {date_to: str, supplier_id: str | None}
   - name: prepare_payment
-    inputs: {supplier_id: str, amount: int, ref: str}
+    inputs: {supplier_id: str, amount: int | None, ref: str | None}
 tools: []          # allowlist, kiểm bởi config/policy.yaml
 skills: []
 scope:

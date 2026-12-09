@@ -90,8 +90,42 @@ class ApprovalService:
             return False
 
     @staticmethod
+    def _table_columns(conn: sqlite3.Connection, table: str = "approvals") -> set[str]:
+        return {str(r[1]) for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+
+    @staticmethod
     def _normalize_row(row: sqlite3.Row | dict[str, Any]) -> dict[str, Any]:
+        """Chuẩn hoá 1 dòng `approvals` từ schema `seed.py` (`payload_json`) hoặc `ApprovalStore` (`body`).
+
+        Quy ước tin cậy:
+        - Các cột định danh/phân quyền (`approver_user_id`, `requested_by`, `status`, `kind`) trên bảng
+          luôn được ưu tiên giữ nguyên; tuyệt đối không đọc `approver_user_id` hay `requested_by` từ `payload_json`.
+        - Cột `body` chỉ do `opsagent.scheduler.store.ApprovalStore` (UC-06) ghi phía server từ model
+          `ApprovalRequest` đã kiểm duyệt; chỉ điền các trường ngoài cột của bảng khi không ghi đè cột sẵn có.
+        """
         item = dict(row)
+        raw_body = item.pop("body", None)
+        has_payload_json = "payload_json" in item
+        if isinstance(raw_body, str) and not has_payload_json:
+            try:
+                parsed_body = json.loads(raw_body)
+            except json.JSONDecodeError:
+                parsed_body = {}
+            if isinstance(parsed_body, dict):
+                for key in (
+                    "title",
+                    "run_id",
+                    "kind",
+                    "status",
+                    "created_at",
+                    "decided_at",
+                    "decision_note",
+                    "requested_by",
+                    "approver_user_id",
+                    "payload",
+                ):
+                    if key in parsed_body and (item.get(key) is None or item.get(key) == ""):
+                        item[key] = parsed_body[key]
         raw_payload = item.get("payload")
         if raw_payload is None:
             raw_payload = item.pop("payload_json", "{}")
@@ -134,6 +168,7 @@ class ApprovalService:
         identity: Identity,
         *,
         status: str | None = "pending_approval",
+        kind: str | None = None,
     ) -> list[dict[str, Any]]:
         """Trả danh sách yêu cầu duyệt liên quan tới người gọi (`approver_user_id` hoặc `requested_by`)."""
         seen: dict[str, dict[str, Any]] = {}
@@ -144,21 +179,36 @@ class ApprovalService:
                 raise ApprovalServiceError("internal", str(exc), 500) from exc
             for raw in hr_items:
                 item = dict(raw)
-                if status is None or item.get("status") == status:
+                if (status is None or item.get("status") == status) and (kind is None or item.get("kind") == kind):
                     seen[item["approval_id"]] = item
 
         db_path = self._db_path()
         if self._has_approvals_table(db_path):
             with closing(sqlite3.connect(db_path, timeout=10)) as conn:
                 conn.row_factory = sqlite3.Row
-                query = "SELECT * FROM approvals WHERE (approver_user_id = ? OR requested_by = ?)"
-                params: list[Any] = [identity.user_id, identity.user_id]
-                if status is not None:
-                    query += " AND status = ?"
-                    params.append(status)
-                query += " ORDER BY created_at"
-                for row in conn.execute(query, params).fetchall():
+                cols = self._table_columns(conn, "approvals")
+                if "approver_user_id" in cols and "requested_by" in cols:
+                    query = "SELECT * FROM approvals WHERE (approver_user_id = ? OR requested_by = ?)"
+                    params: list[Any] = [identity.user_id, identity.user_id]
+                    if status is not None and "status" in cols:
+                        query += " AND status = ?"
+                        params.append(status)
+                    if kind is not None and "kind" in cols:
+                        query += " AND kind = ?"
+                        params.append(kind)
+                    if "created_at" in cols:
+                        query += " ORDER BY created_at"
+                    rows = conn.execute(query, params).fetchall()
+                else:
+                    rows = conn.execute("SELECT * FROM approvals").fetchall()
+                for row in rows:
                     item = self._normalize_row(row)
+                    if identity.user_id not in {item.get("approver_user_id"), item.get("requested_by")}:
+                        continue
+                    if status is not None and item.get("status") != status:
+                        continue
+                    if kind is not None and item.get("kind") != kind:
+                        continue
                     seen.setdefault(item["approval_id"], item)
 
         return sorted(seen.values(), key=lambda x: str(x.get("created_at", "")))
@@ -208,11 +258,13 @@ class ApprovalService:
             hr_owns = False
             if repo is not None and hasattr(repo, "get_approval"):
                 try:
-                    repo.get_approval(approval_id)
+                    existing = repo.get_approval(approval_id)
                     hr_owns = True
                 except Exception:  # noqa: BLE001
+                    existing = None
                     hr_owns = False
             if hr_owns:
+                prev_status = existing.get("status") if isinstance(existing, dict) else None
                 res = self.hr_workflow.resume(identity.model_dump(), approval_id, decision, note)
                 if res.get("error"):
                     err = res["error"]
@@ -220,7 +272,11 @@ class ApprovalService:
                     status = {"policy_denied": 403, "not_found": 404, "validation_failed": 422}.get(code, 409)
                     raise ApprovalServiceError(code, err.get("message", "Không thể xử lý yêu cầu duyệt."), status)
                 approval = repo.get_approval(approval_id)
-                return {"approval": approval, "workflow_result": res}
+                return {
+                    "approval": approval,
+                    "workflow_result": res,
+                    "transitioned": prev_status == "pending_approval",
+                }
 
         db_path = self._db_path()
         if not self._has_approvals_table(db_path):
@@ -229,6 +285,7 @@ class ApprovalService:
         with closing(sqlite3.connect(db_path, timeout=10)) as conn:
             conn.row_factory = sqlite3.Row
             conn.execute("BEGIN IMMEDIATE")
+            cols = self._table_columns(conn)
             row = conn.execute("SELECT * FROM approvals WHERE approval_id = ?", (approval_id,)).fetchone()
             if row is None:
                 conn.rollback()
@@ -237,7 +294,7 @@ class ApprovalService:
             kind = approval.get("kind", "unknown")
             run_id = approval.get("run_id", "")
 
-            if approval["approver_user_id"] != identity.user_id:
+            if approval.get("approver_user_id") != identity.user_id:
                 conn.rollback()
                 self._audit(
                     run_id=run_id,
@@ -255,7 +312,7 @@ class ApprovalService:
             if approval["status"] != "pending_approval":
                 conn.rollback()
                 if approval["status"] == decision:
-                    return {"approval": approval, "workflow_result": None}
+                    return {"approval": approval, "workflow_result": None, "transitioned": False}
                 raise ApprovalServiceError(
                     "validation_failed",
                     f"Yêu cầu duyệt đã ở trạng thái '{approval['status']}'.",
@@ -263,10 +320,29 @@ class ApprovalService:
                 )
 
             decided_at = now_vn().isoformat(timespec="seconds")
-            conn.execute(
-                "UPDATE approvals SET status = ?, decided_at = ?, decision_note = ? WHERE approval_id = ?",
-                (decision, decided_at, note[:1000], approval_id),
-            )
+            clean_note = note[:1000]
+            cols = self._table_columns(conn, "approvals")
+            if "decided_at" in cols and "decision_note" in cols:
+                conn.execute(
+                    "UPDATE approvals SET status = ?, decided_at = ?, decision_note = ? WHERE approval_id = ?",
+                    (decision, decided_at, clean_note, approval_id),
+                )
+            elif "body" in cols:
+                updated_body = {
+                    **approval,
+                    "status": decision,
+                    "decided_at": decided_at,
+                    "decision_note": clean_note,
+                }
+                conn.execute(
+                    "UPDATE approvals SET status = ?, body = ? WHERE approval_id = ?",
+                    (decision, json.dumps(updated_body, ensure_ascii=False, default=str), approval_id),
+                )
+            else:
+                conn.execute(
+                    "UPDATE approvals SET status = ? WHERE approval_id = ?",
+                    (decision, approval_id),
+                )
             updated = conn.execute("SELECT * FROM approvals WHERE approval_id = ?", (approval_id,)).fetchone()
             conn.commit()
 
@@ -281,4 +357,4 @@ class ApprovalService:
         resume_result = None
         if self.on_resume is not None:
             resume_result = self.on_resume(final_approval, identity, decision, note)
-        return {"approval": final_approval, "workflow_result": resume_result}
+        return {"approval": final_approval, "workflow_result": resume_result, "transitioned": True}

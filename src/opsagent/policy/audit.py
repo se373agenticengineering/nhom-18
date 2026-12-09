@@ -20,9 +20,11 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
+from datetime import time as dt_time
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 GENESIS_HASH = "0" * 64
 DECISIONS = ("allow", "deny")
@@ -215,3 +217,68 @@ def verify(path: Path | str | None = None) -> VerifyResult:
             return VerifyResult(False, count, count + 1, "file bị cắt bớt dòng ở cuối (ngắn hơn audit.jsonl.head)")
         return VerifyResult(False, count, count, "audit.jsonl.head không khớp dòng cuối")
     return VerifyResult(ok=True, lines=count)
+
+
+LOCAL_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
+
+
+def day_range(day: date | str, tz: ZoneInfo = LOCAL_TZ) -> tuple[datetime, datetime]:
+    """Khoảng [00:00, 24:00) của một ngày theo giờ địa phương (contracts §0), trả về giờ UTC."""
+    if isinstance(day, str):
+        day = date.fromisoformat(day)
+    start = datetime.combine(day, dt_time.min, tzinfo=tz)
+    return start.astimezone(UTC), (start + timedelta(days=1)).astimezone(UTC)
+
+
+def as_utc(value: datetime | str) -> datetime:
+    if isinstance(value, str):
+        value = datetime.fromisoformat(value)
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=LOCAL_TZ)  # giờ không kèm múi giờ hiểu là giờ Việt Nam
+    return value.astimezone(UTC)
+
+
+def query(
+    *,
+    user_id: str | None = None,
+    run_id: str | None = None,
+    start: datetime | str | None = None,
+    end: datetime | str | None = None,
+    decision: str | None = None,
+    limit: int | None = None,
+    path: Path | str | None = None,
+) -> list[dict[str, Any]]:
+    """Đọc audit theo bộ lọc (AND), giữ thứ tự ghi. Chỉ đọc: module không có hàm xoá hay sửa.
+
+    `start` tính cả biên, `end` không tính (nửa mở). Dòng không đọc được bị bỏ qua ở đây;
+    `verify` mới là nơi báo hỏng.
+    """
+    if decision is not None and decision not in DECISIONS:
+        raise ValueError(f"decision không hợp lệ: {decision!r}")
+    target = Path(path) if path is not None else audit_path()
+    if not target.exists():
+        return []
+    lo = as_utc(start) if start is not None else None
+    hi = as_utc(end) if end is not None else None
+    out: list[dict[str, Any]] = []
+    with target.open(encoding="utf-8") as f:
+        for line in f:
+            if not line.strip():
+                continue
+            try:
+                record = json.loads(line)
+                ts = datetime.fromisoformat(record["ts"]).astimezone(UTC)
+            except (json.JSONDecodeError, KeyError, TypeError, ValueError):
+                continue
+            if user_id is not None and record.get("user_id") != user_id:
+                continue
+            if run_id is not None and record.get("run_id") != run_id:
+                continue
+            if decision is not None and record.get("decision") != decision:
+                continue
+            if (lo is not None and ts < lo) or (hi is not None and ts >= hi):
+                continue
+            out.append(record)
+            if limit is not None and len(out) >= limit:
+                break
+    return out

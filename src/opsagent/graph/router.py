@@ -5,9 +5,7 @@ classify → validate ─┬─ sai, còn lượt sửa → classify
                      └─ ok → sop | ask_user | reject
                              └ single | multi → policy_check_dispatch → dispatch ⇄ run_subtask → aggregate
 
-Các nút phụ thuộc phần khác được truyền vào từ ngoài để graph chạy được trước khi chúng xong:
-agent phòng ban (`agents`), hỏi đáp SOP (UC-02, `sop_handler`), kiểm quyền tầng 1 (UC-09, `policy_check`)
-và tracer cho coordination trace (`tracer`). Dispatch DAG nằm ở `graph/dispatch.py`.
+Dispatch DAG nằm ở `graph/dispatch.py`. Lý do: docs/design-notes.md "Định tuyến yêu cầu".
 """
 
 from __future__ import annotations
@@ -28,6 +26,7 @@ from opsagent.graph.catalog import Catalog, load_catalog
 from opsagent.graph.classify import classify
 from opsagent.graph.dispatch import AgentHandler, PolicyCheck, build_dispatch_nodes
 from opsagent.graph.validate import validate_request
+from opsagent.policy.hooks import DispatchPolicy
 
 MAX_CORRECTIONS = 2
 
@@ -45,6 +44,8 @@ MISSING_LABELS = {
     "amount": "số tiền",
     "incident": "sự việc cụ thể",
     "report_type": "loại báo cáo",
+    "invoice": "hoá đơn",
+    "customer": "khách hàng",
 }
 
 
@@ -60,6 +61,7 @@ class RouterState(OpsState, total=False):
 
 
 def allow_all(identity: Identity, department: str, action: str) -> tuple[bool, str]:
+    """Chỉ dùng trong test cần bỏ qua UC-09; đường chạy chính mặc định kiểm bằng `DispatchPolicy`."""
     return True, "no policy configured"
 
 
@@ -73,7 +75,7 @@ def build_router(
     agents: dict[str, AgentHandler],
     *,
     catalog: Catalog | None = None,
-    policy_check: PolicyCheck = allow_all,
+    policy_check: PolicyCheck | None = None,
     sop_handler: SopHandler | None = None,
     tracer: Tracer | None = None,
     checkpointer=None,
@@ -81,7 +83,8 @@ def build_router(
 ):
     """`dispatch_opts`: `subtask_timeout_s`, `run_timeout_s` (mặc định 60 giây và 3 phút)."""
     cat = catalog if catalog is not None else load_catalog()
-    nodes = build_dispatch_nodes(agents, policy_check, tracer, **dispatch_opts)
+    check = policy_check if policy_check is not None else DispatchPolicy()
+    nodes = build_dispatch_nodes(agents, check, tracer, **dispatch_opts)
 
     def classify_node(state: RouterState) -> dict:
         out = classify(llm, state["message"], state["identity"], cat, state.get("feedback") or [])

@@ -211,7 +211,7 @@ def to_markdown(summaries: dict[str, dict], n_cases: int, with_llm: bool) -> str
     return f"Golden set: {n_cases} câu (`evals/cases/UC-02/`).\n\n" + "\n".join(lines) + "\n"
 
 
-TRACE_SAMPLES = ("UC02-001", "UC02-015", "UC02-022", "UC02-026")
+TRACE_SAMPLES = ("UC02-002", "UC02-005", "UC02-009", "UC02-015", "UC02-022", "UC02-026")
 
 
 def write_trace_samples(retriever, llm, cases: list[dict]) -> None:
@@ -222,11 +222,15 @@ def write_trace_samples(retriever, llm, cases: list[dict]) -> None:
     for case in (c for c in cases if c["id"] in TRACE_SAMPLES):
         who = case["identity"]
         run_id = case["id"].lower()
-        for old in root.glob(f"*/{run_id}.jsonl"):
-            old.unlink()
+        target = root / f"{run_id}.jsonl"
+        target.unlink(missing_ok=True)
         tracer = Tracer(run_id, root=root, user_id=who["user_id"], role=who["role"], department=who["department"])
         answer_question(SimpleNamespace(**who), case["input"]["message"], retriever, llm, tracer=tracer)
-        print(f"trace: {tracer.path}")
+        # Tracer ghi theo thư mục ngày; trace mẫu để phẳng trong UC-02/ như các UC khác.
+        tracer.path.replace(target)
+        if not any(tracer.path.parent.iterdir()):
+            tracer.path.parent.rmdir()
+        print(f"trace: {target}")
 
 
 def main() -> None:

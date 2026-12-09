@@ -4,7 +4,7 @@ Bảng dưới lấy theo assignee của các issue trên GitHub Project "Nhóm 
 Hai issue giao cho cả nhóm, mỗi người làm phần thuộc UC của mình: #78 (cải tiến theo kết quả eval lần 1) và
 #96 (chuẩn bị trình bày và vấn đáp).
 
-> **Bản nháp:** mục 4 còn chờ các thành viên điền dòng khai báo dùng AI, mục 1 còn thiếu họ tên của truongto1110.
+> **Bản nháp:** mục 4 còn chờ các thành viên điền dòng khai báo dùng AI.
 > Cần điền đủ trước khi nộp.
 
 ## 1. Thành viên
@@ -13,9 +13,9 @@ Hai issue giao cho cả nhóm, mỗi người làm phần thuộc UC của mình
 |---|---|
 | CallMeeTiiu | Nguyễn Xuân Nhật Tân (trưởng nhóm) |
 | phuocthuan123vt | Lý Phước Thuận |
-| ngocxuyen0629 | Ngọc Xuyến |
+| ngocxuyen0629 | Trần Thị Ngọc Xuyến |
 | huynhhoangtuvan-ops | Huỳnh Hoàng Tứ Văn |
-| truongto1110 | _(bổ sung họ tên)_ |
+| truongto1110 | Tô Quang Trường |
 
 ## 2. Người sở hữu use case
 

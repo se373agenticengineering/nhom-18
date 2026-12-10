@@ -286,6 +286,28 @@ def test_llm_extraction_uses_progressive_disclosure_and_strips_json_fence(workfl
     assert any(e["kind"] == "skill" and e["output"]["progressive_disclosure"] is True for e in events)
 
 
+def test_llm_extraction_strips_json_fence_after_intro_text(workflow):
+    with_intro = (
+        "Dưới đây là kết quả trích xuất đơn nghỉ phép:\n"
+        "```json\n"
+        + json.dumps(
+            {
+                "date_from": "2026-11-02",
+                "date_to": "2026-11-02",
+                "leave_type": "annual",
+                "session": "full_day",
+                "missing_info": [],
+            }
+        )
+        + "\n```\nKiểm tra giúp tôi."
+    )
+    model = FakeLLM([with_intro])
+    agent = HRAgent(workflow.tools, llm=model)
+    result = agent.review(STAFF, MESSAGE, SUBMITTED, "run_llm_intro_fence")
+    assert result["recommendation"] == "recommend_approve"
+    assert model.calls == 1
+
+
 def test_llm_extraction_include_full_skill_flag_supports_ab_comparison(workflow):
     valid = json.dumps(
         {

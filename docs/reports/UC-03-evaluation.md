@@ -84,32 +84,33 @@ Không sửa nhãn vàng để làm cho các case lỗi thành pass. Report cu�
 
 1. **Triệu chứng:**
    - Trong lần chạy eval baseline 1 (`20261201T144604`), UC-03 báo 30/30 lỗi môi trường khi thiếu gói `mcp` trên máy chạy runner; sau khi cài đủ phụ thuộc ở lần 2 (`20261205T114617`), chế độ offline đạt **30/30 (100%)**.
-   - Khi chuyển sang chạy thử **live LLM thật** trên toàn bộ 18 đơn nghỉ phép (`UC03-D001`..`UC03-D018`, đối chiếu `UC03-022`), 5 ca biên (`UC03-D004`, `D005`, `D009`, `D014`, `D016`) trả `session=null` thay vì `full_day`, kéo tỷ lệ đề xuất đúng xuống **14/18 (77,8%)**, đạt đủ chi tiết xuống **13/18 (72,2%)**, và tốn tới **9.333 input token**. Ngoài ra một số phản hồi LLM bọc JSON trong markdown fence (` ```json ... ``` `) gây tốn thêm lượt sửa không cần thiết.
+   - Trong lượt tiền kiểm **live LLM** ban đầu trên 18 đơn nghỉ phép (`UC03-D001`..`UC03-D018`, dùng `gpt-6.1-sol` trước khi sửa), 5 ca biên (`UC03-D004`, `D005`, `D009`, `D014`, `D016`) trả `session=null` thay vì `full_day`, kéo tỷ lệ đề xuất đúng xuống **14/18 (77,8%)**, đạt đủ chi tiết xuống **13/18 (72,2%)**, và tốn **9.333 input token**. Ngoài ra một số phản hồi LLM bọc JSON trong markdown fence (` ```json ... ``` `) gây tốn thêm lượt sửa không cần thiết.
 2. **Đọc trace & tìm nguyên nhân gốc:**
-   - `HRAgent._extract` (`src/opsagent/hr/agent.py`) đang nối nguyên thân `skills/leave-request-review/SKILL.md` vào system prompt của bước trích xuất JSON hẹp — vi phạm nguyên tắc *progressive disclosure* (~376 input token thừa/đơn) và làm loãng hướng dẫn schema.
-   - System prompt trích xuất chưa nêu tường minh quy ước mặc định `session="full_day"` khi đơn không đề cập nửa ngày/buổi sáng/buổi chiều.
-   - Validator gọi thẳng `json.loads(client.candidate)` mà chưa bóc markdown code fence.
+   - System prompt trích xuất ban đầu chưa nêu tường minh quy ước mặc định `session="full_day"` khi đơn không đề cập nửa ngày/buổi sáng/buổi chiều — đây là nguyên nhân chính khiến 5 ca biên bị `session=null`.
+   - `HRAgent._extract` (`src/opsagent/hr/agent.py`) đang nối nguyên thân `skills/leave-request-review/SKILL.md` vào system prompt của bước trích xuất JSON hẹp — vi phạm nguyên tắc *progressive disclosure* (tốn thêm 376 input token/đơn).
+   - Validator gọi thẳng `json.loads(client.candidate)` mà chưa bóc markdown code fence (kể cả trường hợp LLM viết câu dẫn trước khối mã).
 3. **Thay đổi đã áp dụng (PR gắn `#78`):**
-   - `src/opsagent/hr/agent.py` & `src/opsagent/hr/workflow.py`: áp dụng **progressive disclosure** mặc định (`include_full_skill=False`), chỉ chèn toàn văn `SKILL.md` khi bật cờ `include_full_skill=True` để tái lập phép đo A/B `UC03-022`; bổ sung quy ước tường minh `Default session to "full_day" unless half-day, morning, or afternoon is mentioned; set session to null only when half-day is requested without specifying morning or afternoon`; bổ sung `_strip_json_fence` trước khi validate Pydantic (`extra="forbid"` giữ nguyên); ghi cờ `progressive_disclosure` vào span `skill` của trace.
-   - `tests/test_hr_workflow.py`: thêm 2 unit test regression (`test_llm_extraction_uses_progressive_disclosure_and_strips_json_fence`, `test_llm_extraction_include_full_skill_flag_supports_ab_comparison`).
+   - `src/opsagent/hr/agent.py` & `src/opsagent/hr/workflow.py`: áp dụng **progressive disclosure** mặc định (`include_full_skill=False`), giữ cờ `include_full_skill=True` để so sánh A/B có kiểm soát cho `UC03-022`; bổ sung quy ước tường minh `Default session to "full_day" unless half-day, morning, or afternoon is mentioned; set session to null only when half-day is requested without specifying morning or afternoon`; bổ sung `_strip_json_fence` (bóc khối mã markdown đầu tiên, ưu tiên ` ```json ... ``` `, ngay cả khi có câu dẫn phía trước) trước khi validate Pydantic (`extra="forbid"` giữ nguyên); ghi cờ `progressive_disclosure` vào span `skill` của trace.
+   - `tests/test_hr_workflow.py`: thêm 3 unit test regression (`test_llm_extraction_uses_progressive_disclosure_and_strips_json_fence`, `test_llm_extraction_strips_json_fence_after_intro_text`, `test_llm_extraction_include_full_skill_flag_supports_ab_comparison`).
 4. **Kiểm chứng sau sửa:**
    - Offline eval `python -m evals.run --uc UC-03`: **30/30 (100%)**, 0 sai, 0 lỗi.
-   - Kết quả thực nghiệm live LLM trên 18 đơn nghỉ phép (ngày 09/12/2026, `temperature=0.0`):
+   - Kết quả thực nghiệm **live LLM so sánh A/B có kiểm soát trên cùng một model `gpt-6-luna`** (ngày 10/12/2026, `temperature=0.0`, `response_format={"type": "json_object"}`), giữ nguyên quy ước `session="full_day"` và `_strip_json_fence` ở cả hai nhánh, chỉ bật/tắt `include_full_skill` trên 18 đơn `UC03-D001`..`UC03-D018`:
 
 | Cấu hình (`18` đơn nghỉ phép) | Trích xuất đúng (`date_from/to`, `leave_type`) | Đề xuất đúng (`recommendation`) | Đạt đủ chi tiết (`session`, `days`, `missing_info`) | Tổng token (in / out) | Thời gian |
 |---|---|---|---|---|---|
 | **Offline rule engine** (baseline) | 18 / 18 (100%) | 18 / 18 (100%) | 18 / 18 (100%) | 0 / 0 | ~0,5s |
-| **Live LLM + chèn toàn văn `SKILL.md`** (`gpt-6.1-sol`) | **18 / 18 (100%)** | 14 / 18 (77,8%) | 13 / 18 (72,2%) | `9.333 / 1.347` | 67,1s |
-| **Live LLM + progressive disclosure** (`gpt-6-luna`) | **18 / 18 (100%)** | **18 / 18 (100%)** | **18 / 18 (100%)** | **`2.565 / 821`** | 54,8s |
+| **Tiền kiểm lịch sử trước sửa** (`gpt-6.1-sol`, chèn full `SKILL.md`, chưa có luật `session`) | 18 / 18 (100%) | 14 / 18 (77,8%) | 13 / 18 (72,2%) | `9.333 / 1.347` | 67,1s |
+| **A/B trên cùng `gpt-6-luna`: `include_full_skill=True`** (chèn full `SKILL.md` + luật `session`) | **18 / 18 (100%)** | **18 / 18 (100%)** | **18 / 18 (100%)** | `9.945 / 1.576` | 73,2s |
+| **A/B trên cùng `gpt-6-luna`: `include_full_skill=False`** (progressive disclosure + luật `session`) | **18 / 18 (100%)** | **18 / 18 (100%)** | **18 / 18 (100%)** | **`3.177 / 1.267`** | 69,5s |
 
 **Phân tích rút ra cho mảng K2 (`UC03-022`):**
-- Cả hai cấu hình live LLM đều đạt **18/18 (100%) độ chính xác trích xuất ngày & loại phép**, vượt ngưỡng `≥ 90%`, và **0 lần ghi HR trái phép** nhờ lớp kiểm soát `HRWorkflow` + `hr_mcp`.
-- Progressive disclosure đưa kết quả live LLM lên **18/18 (100%)** đồng thời giảm **72,5% input token** và **39,0% output token** so với việc nhồi toàn văn `SKILL.md` vào bước trích xuất JSON hẹp.
+- **Tách rõ nguyên nhân cải thiện độ chính xác (14/18 → 18/18):** khi đặt cùng quy ước `Default session to "full_day"` và `_strip_json_fence` trên cùng model `gpt-6-luna`, cả hai nhánh `include_full_skill=True` và `include_full_skill=False` đều đạt **18/18 (100%)** với 18 lượt gọi (0 lượt tự sửa). Như vậy bước nhảy từ 14/18 lên 18/18 chủ yếu đến từ việc chốt quy ước `session="full_day"` (xử lý 5 ca biên trước đây bị `session=null` trên `gpt-6.1-sol`), không suy diễn là do riêng việc bỏ `SKILL.md`.
+- **Tác động đo riêng được của progressive disclosure (`include_full_skill=False` so với `True` trên cùng `gpt-6-luna`):** giữ nguyên độ chính xác **18/18 (100%)**, đồng thời giảm **68,1% input token** (`9.945 → 3.177`, tiết kiệm cố định 376 input token/đơn) và giảm **19,6% output token** (`1.576 → 1.267`).
 - Skill `leave-request-review` vẫn giữ nguyên vai trò hợp đồng quy trình, ranh giới công cụ và validator; không chèn nguyên văn tràn lan vào bước trích xuất.
 
 ## Giới hạn và việc còn lại
 
-- Thực nghiệm `UC03-022` ở bảng trên chạy trên hai biến thể model khác nhau từ endpoint trong `.env` (`gpt-6.1-sol` và `gpt-6-luna`); khi trình bày vấn đáp cần nêu rõ giới hạn này và chạy lại trên cùng 1 model cố định bằng cờ `include_full_skill=True/False` nếu muốn so sánh chặt hơn.
+- Phép so A/B ngày 10/12/2026 (`include_full_skill=True/False`) đã chạy trên cùng một model `gpt-6-luna` (giữ nguyên quy ước `session` và `_strip_json_fence`); còn mốc tiền kiểm 14/18 trước sửa chạy trên `gpt-6.1-sol` trước khi thêm quy ước `session="full_day"`. Kết quả live LLM vẫn phụ thuộc model/endpoint và tập dữ liệu 18 đơn.
 - Bộ dữ liệu chỉ có 18 đơn và 20 bản ghi công. Ngưỡng và lịch đều là giả lập có phiên bản, không phải quy chế lao động thực tế.
 - Timeout registry áp dụng cho tool đọc bằng worker có giới hạn. Tool ghi chạy đồng bộ trong transaction SQLite với timeout khóa DB, tránh báo timeout rồi để background thread vẫn ghi sau đó; không retry write tự động trong registry.
 - Trace mẫu tại [traces/samples/UC-03](../../traces/samples/UC-03/README.md) là bằng chứng chạy thực tế được chọn; report đầy đủ mỗi lần chạy nằm trong `evals/results/` và không commit runtime DB/session.

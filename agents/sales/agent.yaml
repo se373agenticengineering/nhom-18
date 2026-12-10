@@ -1,5 +1,5 @@
 name: sales
-description: TODO
+description: Tra cứu khách hàng CRM và tổng hợp số liệu doanh thu, đơn hàng theo chi nhánh và khoảng thời gian (chỉ đọc).
 department: sales
 model: ${LLM_MODEL}
 prompt_file: prompt.md
@@ -8,8 +8,9 @@ actions:                # danh sách action orchestrator được giao (contract
     inputs: {date_from: str, date_to: str, branch: str}
   - name: search_customer
     inputs: {query: str}
-tools: []          # allowlist, kiểm bởi config/policy.yaml
+tools: [crm_mcp.get_sales_summary, crm_mcp.search_customer, kb_search]
+approval_tools: []
 skills: []
 scope:
-  read: []
+  read: [sales.crm, sales.report]
   write: []

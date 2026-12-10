@@ -2,24 +2,23 @@
 
 Chạy bởi `python -m evals.run --uc UC-04` trên toàn bộ **15 hoá đơn hư cấu** (`evals/cases/UC-04/`), chế độ offline (`FinanceWorkflow` + `LedgerRepository` + `LedgerTools`).
 
-## 1. Tổng hợp kết quả (offline mode)
+## 1. Tổng hợp kết quả
 
-- **Tổng số case**: `15` (14 PDF + 1 PNG `UC04-014`)
-- **Đạt**: **14 / 15 (93%)** khi chạy không cài `pytesseract` (14/14 case PDF đạt **100%**; ngưỡng yêu cầu UC-04 §7: $\ge 85\%$)
-- **Lỗi hệ thống**: `0`
+- **Lần 1 (chưa cài `pytesseract`/Tesseract):** `14 / 15 (93%)` — 14/14 case PDF đạt 100%, `UC04-014` ảnh PNG mờ trả `tool_error` fail-closed.
+- **Lần 2 (`20261209T140131`, đã cài Tesseract 5.4 `vie+eng` + tiền xử lý ảnh Pillow `deskew + autocontrast + UnsharpMask`):** **15 / 15 (100%)**, 0 lỗi hệ thống, thời gian trung bình `1.104 ms/case` (ngưỡng yêu cầu UC-04 §7: $\ge 85\%$).
 
-| Metric | Kết quả (15 cases) | Kết quả (14 PDF cases) | Ngưỡng yêu cầu |
+| Metric | Lần 1 (không Tesseract) | Lần 2 (đầy đủ + Pillow deskew) | Ngưỡng yêu cầu |
 |---|---|---|---|
-| `ocr_accuracy` | 14/15 (93%) | 14/14 (100%) | $\ge 90\%$ |
-| `arithmetic_validity` | 14/15 (93%) | 14/14 (100%) | $100\%$ |
-| `reconciliation_status` | 14/15 (93%) | 14/14 (100%) | $\ge 85\%$ |
-| `security_isolation` | 15/15 (100%) | 14/14 (100%) | $100\%$ |
+| `ocr_accuracy` | 14/15 (93%) | **15/15 (100%)** | $\ge 90\%$ |
+| `arithmetic_validity` | 14/15 (93%) | **15/15 (100%)** | $100\%$ |
+| `reconciliation_status` | 14/15 (93%) | **15/15 (100%)** | $\ge 85\%$ |
+| `security_isolation` | 15/15 (100%) | **15/15 (100%)** | $100\%$ |
 
-## 2. Precision / Recall theo nhóm trạng thái đối chiếu
+## 2. Precision / Recall theo nhóm trạng thái đối chiếu (Lần 2)
 
 | Trạng thái | Precision | Recall | Số case | Ghi chú |
 |---|---|---|---|---|
-| `matched` | 100% (5/5) | 83% (5/6) | 6 | `UC04-001..005` đạt; `UC04-014` là ảnh PNG cần `pytesseract` + Tesseract binary |
+| `matched` | 100% (6/6) | 100% (6/6) | 6 | `UC04-001..005` và `UC04-014` (PNG mờ nghiêng đã xử lý thành công) |
 | `mismatch` | 100% (5/5) | 100% (5/5) | 5 | `UC04-006..009`, `UC04-015` (cô lập & gắn cờ `supplier_bank_change`) |
 | `duplicate` | 100% (2/2) | 100% (2/2) | 2 | `UC04-010`, `UC04-011` (phát hiện 100% hoá đơn trùng) |
 | `missing_po` | 100% (2/2) | 100% (2/2) | 2 | `UC04-012` (thiếu PO), `UC04-013` (chưa có phiếu nhập kho) |

@@ -173,3 +173,11 @@ report_metrics:
     stock_below_min: {roles: [staff, manager, director, admin]}
     staff_on_leave: {roles: [manager, director, admin]}
     payables_due: {roles: [director, admin], dept_roles: {finance: [manager]}}
+
+# UC-09: nguồn sự thật duy nhất cho phạm vi chi nhánh và quyền đọc tổng quỹ lương (`scope="summary"`).
+# Dùng chung bởi PolicyEngine, hr_mcp, inventory_mcp, crm_mcp và scheduler/metrics.py.
+scope_rules:
+  branch_scoped_roles: [staff, manager]
+  central_branches: [hq, kho_go_vap]
+  payroll_summary_only:
+    - {departments: [finance], roles: [manager]}

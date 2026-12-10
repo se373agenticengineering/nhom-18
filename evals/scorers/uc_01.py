@@ -1,13 +1,10 @@
 """Scorer UC-01 (định tuyến, tách việc, dispatch DAG): chạy graph router rồi so với `expected` của case.
 
 Hai chế độ, chọn bằng biến môi trường `UC01_LLM`:
-- `oracle` (mặc định khi `LLM_PROVIDER` trống hoặc `fake`): `classify` nhận đúng `OpsRequest` kỳ vọng.
-  Đo phần sau classify (validate, policy, dispatch, aggregate, trace), không đo độ chính xác định tuyến.
-- `live`: gọi LLM thật qua `get_llm()`; đây mới là số liệu `routing_accuracy` / `subtask_match` có ý nghĩa.
+- `oracle` (mặc định khi `LLM_PROVIDER` trống hoặc `fake`): `classify` nhận sẵn `OpsRequest` kỳ vọng.
+- `live`: gọi LLM thật qua `get_llm()`.
 
-Agent phòng ban là agent giả (trả `done`, `prepare_payment` trả `waiting_approval`); `input.faults`
-cho agent ném lỗi hoặc cho LLM trả JSON hỏng. Nhãn đúng chỉ dùng ở đây, graph chỉ nhận `message` và `identity`.
-Catalog đọc từ `UC01_AGENTS_DIR` nếu có, mặc định `agents/`.
+Catalog đọc từ `UC01_AGENTS_DIR` nếu có, mặc định `agents/`. Lý do: docs/design-notes.md "Eval định tuyến".
 """
 
 from __future__ import annotations
@@ -80,11 +77,26 @@ def oracle_request(expected: dict[str, Any], catalog) -> dict[str, Any]:
     }
 
 
+class FaultyLLM(BaseLLMClient):
+    """Chế độ live: trả JSON hỏng `bad` lượt đầu theo `input.faults`, sau đó gọi LLM thật."""
+
+    def __init__(self, llm: BaseLLMClient, bad: int):
+        self.llm = llm
+        self.bad = FakeLLMClient(responses=["{not json"] * bad)
+        self.left = bad
+
+    def generate(self, *args: Any, **kwargs: Any):
+        if self.left > 0:
+            self.left -= 1
+            return self.bad.generate(*args, **kwargs)
+        return self.llm.generate(*args, **kwargs)
+
+
 def make_llm(case: dict[str, Any], catalog) -> BaseLLMClient:
     faults = case["input"].get("faults") or []
     bad = sum(f.get("times", 1) for f in faults if f.get("llm") == "invalid_json")
     if mode() == "live":
-        return get_llm()
+        return FaultyLLM(get_llm(), bad) if bad else get_llm()
     return FakeLLMClient(responses=["{not json"] * bad + [json.dumps(oracle_request(case["expected"], catalog))])
 
 

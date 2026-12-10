@@ -134,6 +134,26 @@ class PolicyEngine:
             self._rules.setdefault(rule.resource, []).append(rule)
         self.actions = {k: self._mapping(k, v) for k, v in (raw.get("actions") or {}).items()}
         self.tools = {k: self._mapping(k, v) for k, v in (raw.get("tools") or {}).items()}
+        scope_cfg = raw.get("scope_rules") or {}
+        report_cfg = raw.get("report_metrics") or {}
+        raw_scoped_roles = scope_cfg.get("branch_scoped_roles")
+        if raw_scoped_roles is None:
+            raw_scoped_roles = report_cfg.get("branch_scoped_roles")
+        self.branch_scoped_roles: frozenset[str] = (
+            _names(raw_scoped_roles, ROLES, "scope_rules.branch_scoped_roles")
+            if raw_scoped_roles is not None
+            else frozenset({"staff", "manager"})
+        )
+        raw_central = scope_cfg.get("central_branches")
+        if raw_central is None:
+            self.central_branches: frozenset[str] = frozenset({"hq", "kho_go_vap"})
+        elif isinstance(raw_central, list) and all(isinstance(v, str) for v in raw_central):
+            self.central_branches = frozenset(raw_central)
+        else:
+            raise PolicyError("scope_rules.central_branches phải là danh sách tên chi nhánh")
+        self._payroll_summary_grants: tuple[_Grant, ...] = tuple(
+            _grant(g, "hr-payroll-summary-only") for g in (scope_cfg.get("payroll_summary_only") or [])
+        )
 
     @staticmethod
     def _mapping(name: str, v: dict[str, Any]) -> Mapping:
@@ -147,6 +167,47 @@ class PolicyEngine:
             if action in rule.actions and any(g.matches(identity) for g in rule.grants):
                 return Decision(True, f"rule:{rule.id}", rule.id)
         return deny("default_deny")
+
+    def is_branch_scoped(self, identity: IdentityLike | None, *, allow_central_branches: bool = True) -> bool:
+        """True nếu danh tính bị giới hạn chỉ xem/thao tác dữ liệu chi nhánh của mình."""
+        if not _valid_identity(identity):
+            return True
+        if identity.role not in self.branch_scoped_roles:
+            return False
+        branch = getattr(identity, "branch", None)
+        return not (allow_central_branches and branch in self.central_branches)
+
+    def resolve_branch_scope(
+        self,
+        identity: IdentityLike | None,
+        requested_branch: str | None = None,
+        *,
+        allow_central_branches: bool = True,
+    ) -> tuple[bool, str | None, str]:
+        """Kiểm phạm vi chi nhánh dùng chung cho MCP server & scheduler.
+
+        Trả `(allowed, effective_branch, reason)`. `effective_branch=None` nghĩa là được xem toàn chuỗi.
+        """
+        if not _valid_identity(identity):
+            return False, None, "unknown_identity"
+        branch = str(requested_branch or "").strip() or None
+        if not self.is_branch_scoped(identity, allow_central_branches=allow_central_branches):
+            return True, branch, "central_scope"
+        own_branch = str(getattr(identity, "branch", "") or "").strip() or None
+        if branch is not None and branch != own_branch:
+            return False, None, "branch_scope_denied"
+        return True, own_branch, "own_branch"
+
+    def check_payroll_scope(self, identity: IdentityLike | None, scope: str = "all") -> Decision:
+        """Kiểm quyền đọc bảng lương: HR manager/director đọc mọi scope; finance manager chỉ đọc `summary`."""
+        base = self.check(identity, "hr.payroll", "read")
+        if base.allowed:
+            return base
+        if not _valid_identity(identity):
+            return deny("unknown_identity")
+        if scope == "summary" and any(g.matches(identity) for g in self._payroll_summary_grants):
+            return Decision(True, "rule:hr-payroll-summary-only", "hr-payroll-summary-only")
+        return deny("payroll_scope_denied")
 
 
 def _valid_identity(identity: IdentityLike | None) -> bool:
@@ -169,3 +230,20 @@ def get_engine() -> PolicyEngine:
 
 def check(identity: IdentityLike | None, resource: str, action: str) -> Decision:
     return get_engine().check(identity, resource, action)
+
+
+def is_branch_scoped(identity: IdentityLike | None, *, allow_central_branches: bool = True) -> bool:
+    return get_engine().is_branch_scoped(identity, allow_central_branches=allow_central_branches)
+
+
+def resolve_branch_scope(
+    identity: IdentityLike | None,
+    requested_branch: str | None = None,
+    *,
+    allow_central_branches: bool = True,
+) -> tuple[bool, str | None, str]:
+    return get_engine().resolve_branch_scope(identity, requested_branch, allow_central_branches=allow_central_branches)
+
+
+def check_payroll_scope(identity: IdentityLike | None, scope: str = "all") -> Decision:
+    return get_engine().check_payroll_scope(identity, scope=scope)

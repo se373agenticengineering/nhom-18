@@ -97,6 +97,12 @@ def parse_invoice_text_deterministic(text: str) -> Invoice:
             clean_text,
             re.IGNORECASE,
         )
+    if not inv_no_match:
+        inv_no_match = re.search(
+            r"^\s*S[ốo]\s*[:\.]\s*([A-Za-z0-9_-]+)",
+            clean_text,
+            re.IGNORECASE | re.MULTILINE,
+        )
     invoice_no = inv_no_match.group(1).strip() if inv_no_match else None
     if not invoice_no:
         missing_fields.append("invoice_no")
@@ -111,7 +117,7 @@ def parse_invoice_text_deterministic(text: str) -> Invoice:
         missing_fields.append("invoice_date")
 
     seller_name_match = re.search(
-        r"(?:Đơn vị bán hàng|Người bán|Seller)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([^\n\r]+)",
+        r"(?:Đơn vị b[aá]n h[aà]ng|Người b[aá]n|Seller)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([^\n\r]+)",
         clean_text,
         re.IGNORECASE,
     )
@@ -120,7 +126,8 @@ def parse_invoice_text_deterministic(text: str) -> Invoice:
         missing_fields.append("supplier_name")
 
     seller_tc_match = re.search(
-        r"(?:Đơn vị bán hàng|Seller|Người bán).*?(?:Mã số thuế|Tax Code)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([0-9A-Za-z-]+)",
+        r"(?:Đơn vị b[aá]n h[aà]ng|Seller|Người b[aá]n).*?"
+        r"(?:Mã số thuế|Tax Code)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([0-9A-Za-z-]+)",
         clean_text,
         re.IGNORECASE | re.DOTALL,
     )
@@ -147,14 +154,14 @@ def parse_invoice_text_deterministic(text: str) -> Invoice:
         missing_fields.append("buyer_tax_code")
 
     bank_no_match = re.search(
-        r"(?:Số tài khoản|Bank Account)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([0-9A-Za-z-]+)",
+        r"(?:Số tài khoản|STK|Bank Account)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([0-9A-Za-z-]+)",
         clean_text,
         re.IGNORECASE,
     )
     bank_account_no = bank_no_match.group(1).strip() if bank_no_match else None
 
     bank_name_match = re.search(
-        r"(?:tại\s+Ngân hàng|tại\s+NH|Ngân hàng)\s*[:\.]?\s*([^\n\r]+)",
+        r"(?:t[ạa]i\s+Ng[âa]n h[aà]ng|t[ạa]i\s+NH|Ng[âa]n h[aà]ng)\s*[:\.]?\s*([^\n\r]+)",
         clean_text,
         re.IGNORECASE,
     )
@@ -184,8 +191,27 @@ def parse_invoice_text_deterministic(text: str) -> Invoice:
             )
         )
 
+    if not items:
+        no_stt_pattern = re.compile(
+            r"^\s*([A-Za-zÀ-ỹ][^\n\r]*?)\s+([A-Za-zÀ-ỹ]+)\s+([0-9.,]+)\s+([0-9.,]+)\s+([0-9.,]+)\s*$",
+            re.MULTILINE,
+        )
+        for item_name, unit, qty_str, price_str, amount_str in no_stt_pattern.findall(clean_text):
+            cleaned_name = item_name.strip()
+            if re.match(r"^(?:C[ộo]ng|T[ổôo]ng|Ti[ềe]n|Thu[ếe]|T[êe]n\s+h[aà]ng)\b", cleaned_name, re.IGNORECASE):
+                continue
+            items.append(
+                InvoiceItem(
+                    item_name=cleaned_name,
+                    unit=unit.strip(),
+                    quantity=parse_quantity_decimal(qty_str),
+                    unit_price=parse_money_amount(price_str),
+                    amount=parse_money_amount(amount_str),
+                )
+            )
+
     subtotal_match = re.search(
-        r"(?:Cộng tiền hàng|Tiền hàng|Subtotal)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([0-9.,]+)",
+        r"(?:C[ộo]ng ti[ềe]n h[aà]ng|Ti[ềe]n h[aà]ng|Subtotal)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([0-9.,]+)",
         clean_text,
         re.IGNORECASE,
     )
@@ -227,7 +253,8 @@ def parse_invoice_text_deterministic(text: str) -> Invoice:
         vat_amount = parse_money_amount(combined_vat_match.group(2))
 
     total_match = re.search(
-        r"(?:Tổng cộng thanh toán|Tổng thanh toán|Tổng cộng|Total)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([0-9.,]+)",
+        r"(?:T[ổôo]ng c[ộo]ng thanh to[aá]n|T[ổôo]ng thanh to[aá]n|T[ổôo]ng c[ộo]ng|Total)"
+        r"\s*(?:\([^\)]*\))?\s*[:\.]?\s*([0-9.,]+)",
         clean_text,
         re.IGNORECASE,
     )

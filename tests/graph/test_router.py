@@ -294,3 +294,58 @@ def test_missing_agent_fails_cleanly(dept):
     )
     state, _ = run([one])
     assert state["results"]["t1"].error.code == "internal"
+
+
+def test_prompt_co_nguoi_gui_ngay_va_chi_nhanh(monkeypatch):
+    """Thiếu các dữ kiện này thì model thật hỏi lại mã nhân viên, ngày, chi nhánh."""
+    from opsagent.graph.classify import build_messages
+
+    monkeypatch.setenv("OPSAGENT_TODAY", "2026-10-28")
+    system = build_messages("Em còn bao nhiêu ngày phép?", ME, CATALOG, [])[0].content
+    assert "employee_id is emp_012" in system
+    assert "2026-10-28 (Wednesday)" in system
+    assert "own branch, q1" in system
+
+
+def test_moi_khoa_missing_info_co_nhan_tieng_viet():
+    from opsagent.graph.classify import MISSING_KEYS
+    from opsagent.graph.router import MISSING_LABELS
+
+    assert set(MISSING_KEYS) <= set(MISSING_LABELS)
+
+
+def test_don_nghi_dung_gio_he_thong_co_mui_gio(monkeypatch):
+    """HR từ chối thời điểm thiếu múi giờ, nên không dùng giá trị model điền."""
+    from datetime import datetime
+
+    from opsagent.api.demo_agent import _default_hr_handler
+    from opsagent.core.schemas import Subtask
+
+    monkeypatch.setenv("OPSAGENT_TODAY", "2026-10-28")
+    seen = {}
+
+    class Workflow:
+        def review(self, identity, message, submitted_at, request_approval):
+            seen["at"] = datetime.fromisoformat(submitted_at)
+            return {"approval_id": "apr_1", "output": {}}
+
+    inputs = {"message": "xin nghỉ", "submitted_at": "2020-01-01"}
+    task = Subtask(id="t1", department="hr", action="review_leave", inputs=inputs)
+    _default_hr_handler(Workflow())(task, ME)
+    assert seen["at"].tzinfo is not None
+    assert seen["at"].date().isoformat() == "2026-10-28"
+
+
+def test_don_nghi_can_bo_sung_hien_ly_do_cua_hr():
+    """HR trả `error: None` khi cần thêm thông tin; không được thành lỗi nội bộ."""
+    from opsagent.api.demo_agent import _default_hr_handler
+    from opsagent.core.schemas import Subtask
+
+    class Workflow:
+        def review(self, *args, **kwargs):
+            output = {"recommendation": "needs_info", "reasons": ["Thiếu lịch ca."]}
+            return {"approval_id": None, "error": None, "output": output}
+
+    task = Subtask(id="t1", department="hr", action="review_leave", inputs={"message": "xin nghỉ"})
+    res = _default_hr_handler(Workflow())(task, ME)
+    assert (res.status, res.summary) == ("done", "Thiếu lịch ca.")

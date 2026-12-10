@@ -3,131 +3,470 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Gỗ Mộc · Báo cáo theo lịch</title>
+  <title>Gỗ Mộc · Báo cáo theo lịch (UC-06)</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231d5c46' stroke-width='2'%3E%3Crect x='3' y='3' width='18' height='18' rx='5'/%3E%3Cpath d='M8 14.5c0-3 1.8-5.5 4-5.5s4 2.5 4 5.5M12 7v9.5'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/web/shared.css">
   <style>
-    :root { color-scheme: light; font-family: system-ui,sans-serif; color:#233d31; background:#f5f4ee; }
-    * { box-sizing:border-box; } body { margin:0; } main { max-width:1180px; margin:auto; padding:32px 22px; }
-    header { display:flex; justify-content:space-between; align-items:center; gap:20px; border-bottom:1px solid #c9d2c8; padding-bottom:22px; }
-    h1 { font-size:30px; margin:4px 0; } h2 { font-size:21px; margin-top:0; } .small { font-size:14px; color:#516359; }
-    .notice { background:#e8eadf; padding:14px 18px; line-height:1.55; border-left:4px solid #527455; margin:22px 0; }
-    section { border:1px solid #cad2c5; padding:24px; background:#fffefa; margin-bottom:22px; }
-    label { display:block; font-weight:600; margin:14px 0 7px; } select,button { font:inherit; } select { width:100%; border:1px solid #a8b6a8; padding:11px; border-radius:4px; background:white; color:#233d31; }
-    button { padding:8px 14px; border:1px solid #28543c; border-radius:4px; background:#28543c; color:white; cursor:pointer; margin:4px 6px 0 0; }
-    button.secondary { background:transparent; color:#28543c; } button.danger { background:transparent; color:#9a2b1f; border-color:#9a2b1f; } button:disabled { opacity:.5; cursor:not-allowed; }
-    #status { min-height:24px; margin:16px 0; font-weight:600; } .table-wrap { overflow-x:auto; } [hidden] { display:none !important; }
-    table { width:100%; border-collapse:collapse; font-size:14px; } th,td { text-align:left; padding:10px 8px; border-bottom:1px solid #d8dfd3; vertical-align:top; }
-    .badge { display:inline-block; padding:2px 9px; border-radius:12px; font-size:13px; font-weight:600; white-space:nowrap; }
-    .active,.sent { background:#dcebd9; color:#1f5a2f; } .pending_approval,.running { background:#f3e8c6; color:#6b5300; }
-    .paused,.skipped_misfire { background:#e3e6e0; color:#4a5a50; } .failed { background:#f5d9d4; color:#8a2417; }
-    ul.plain { margin:4px 0; padding-left:18px; } .runs td { background:#f6f8f2; }
-    @media(max-width:760px) { header { align-items:start; flex-direction:column; } main { padding:22px 14px; } section { padding:18px; } }
+    .job-preview-box {
+      margin-top: 16px;
+      padding: 16px;
+      border: 1px solid var(--line-strong);
+      border-radius: var(--r-md);
+      background: var(--bg);
+    }
+    .runs td { background: var(--bg); padding: 12px; }
+    ul.plain { margin: 0; padding-left: 16px; }
+    .job-login-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr); gap: 24px; align-items: end; }
+    @media (max-width: 820px) { .job-login-grid { grid-template-columns: 1fr; } }
   </style>
 </head>
 <body>
-<main>
-  <header><div><div class="small">CÀ PHÊ GỖ MỘC · UC-06</div><h1>Báo cáo theo lịch</h1><div class="small">Danh sách job, lần chạy gần nhất, tạm dừng, tiếp tục và xoá</div></div><div id="account">Chưa đăng nhập</div></header>
-  <div class="notice"><strong>Bản demo cục bộ · Dữ liệu hoàn toàn hư cấu.</strong><br>Bạn chỉ thấy job của mình; giám đốc thấy tất cả. Job đang chờ duyệt chưa thể tạm dừng, tiếp tục: phải chờ người duyệt quyết định. Mã đăng nhập chỉ để diễn tập, không phải xác thực production.</div>
-  <section id="login-panel"><h2>Chọn vai trò diễn tập</h2><form id="login-form"><label for="code">Mã demo</label><select id="code"><option value="quanly-q1">Quản lý quán Quận 1</option><option value="giamdoc">Giám đốc · xem mọi job</option><option value="nhansu">Quản lý nhân sự</option><option value="nhanvien-012">Nhân viên Quỳnh Mộc</option></select><button>Đăng nhập demo</button></form></section>
-  <div id="status" role="status" aria-live="polite"></div>
+<main class="gm-main gm-enter" id="gm-main-content">
+  <div class="gm-page-head">
+    <div>
+      <div class="gm-eyebrow">UC-06 · Tự động hoá &amp; Định kỳ</div>
+      <h1>Báo cáo theo lịch</h1>
+      <p class="gm-sub">Đặt lịch báo cáo bằng tiếng Việt (Đề xuất → Đọc lại xác nhận), theo dõi lịch sử chạy, tạm dừng, tiếp tục và xoá job.</p>
+    </div>
+    <div class="gm-head-meta">
+      <span id="account" class="gm-badge is-anon">Chưa đăng nhập</span>
+      <button id="logout" type="button" class="gm-btn secondary sm" hidden>Đăng xuất</button>
+    </div>
+  </div>
+
+  <div class="gm-notice">
+    <strong>Bản demo cục bộ · Dữ liệu hoàn toàn hư cấu.</strong>
+    Bạn chỉ thấy job của mình; giám đốc thấy tất cả. Job dưới 5 phút bị chặn cứng; job 5–59 phút vào trạng thái <code>pending_approval</code> và chưa thể tạm dừng hoặc tiếp tục cho tới khi người duyệt quyết định.
+  </div>
+
+  <section id="login-panel" class="gm-card">
+    <div class="job-login-grid">
+      <div>
+        <h2>Chọn vai trò diễn tập lịch báo cáo</h2>
+        <p class="small">Chỉ quản lý (<code>manager</code>) hoặc giám đốc (<code>director</code>) được phép tạo job định kỳ mới; nhân viên (<code>staff</code>) sẽ thấy thông báo giới hạn quyền.</p>
+      </div>
+      <form id="login-form">
+        <label for="code">Mã tài khoản demo</label>
+        <select id="code">
+          <option value="quanly-q1">Quản lý quán Quận 1 (manager)</option>
+          <option value="giamdoc">Giám đốc · xem mọi job (director)</option>
+          <option value="nhansu">Quản lý nhân sự (hr/manager)</option>
+          <option value="quanly-kho">Quản lý kho (ops/manager)</option>
+          <option value="nhanvien-012">Nhân viên Quỳnh Mộc (staff · bị chặn tạo)</option>
+        </select>
+        <div class="gm-btn-row">
+          <button type="submit" class="gm-btn">Đăng nhập demo</button>
+        </div>
+      </form>
+    </div>
+  </section>
+
+  <div id="status" class="gm-status-bar" role="status" aria-live="polite"></div>
+
   <div id="workspace" hidden>
-    <section>
-      <h2>Job của bạn</h2>
-      <button id="refresh" type="button" class="secondary">Tải lại</button>
-      <button id="logout" type="button" class="secondary">Đăng xuất</button>
-      <div class="table-wrap"><table id="jobs" hidden>
-        <thead><tr><th>Lịch</th><th>Người nhận</th><th>Số liệu</th><th>Trạng thái</th><th>Lần chạy gần nhất</th><th>Lần chạy tới</th><th>Thao tác</th></tr></thead>
-        <tbody></tbody>
-      </table></div>
-      <p id="empty" class="small" hidden>Chưa có job nào. Hãy nhắn "mỗi sáng thứ Hai gửi báo cáo tuần cho tôi" cho trợ lý để tạo job.</p>
+    <section id="create-job-card" class="gm-card">
+      <h2>Tạo báo cáo định kỳ mới (2 bước)</h2>
+      <p class="small">Chỉ quản lý (<code>manager</code>) hoặc giám đốc (<code>director</code>) được tạo job. Hệ thống đọc lại lịch bằng tiếng Việt trước khi bạn bấm xác nhận lưu.</p>
+      <div id="job-create-denied" class="gm-banner warn" hidden></div>
+      <div id="job-create-controls">
+        <div class="gm-chips">
+          <button type="button" class="gm-chip job-chip" data-msg="Mỗi sáng thứ Hai lúc 08:00 gửi báo cáo doanh thu, tồn kho dưới mức và nhân sự nghỉ phép cho tôi">Hợp lệ (Thứ 2 08:00)</button>
+          <button type="button" class="gm-chip job-chip" data-msg="Cứ 30 phút gửi tồn kho dưới mức cho tôi">Cần duyệt (30 phút)</button>
+          <button type="button" class="gm-chip job-chip" data-msg="Cứ 1 phút báo doanh thu một lần">Chặn spam (1 phút)</button>
+          <button type="button" class="gm-chip job-chip" data-msg="Cuối tháng gửi báo cáo tổng hợp">Mơ hồ (ask_user)</button>
+        </div>
+        <label for="job-msg">Mô tả lịch báo cáo bằng tiếng Việt</label>
+        <textarea id="job-msg" style="min-height:80px" placeholder="Ví dụ: Mỗi sáng thứ Hai lúc 08:00 gửi báo cáo doanh thu và tồn kho cho tôi..."></textarea>
+        <div class="gm-btn-row">
+          <button id="job-propose-btn" type="button" class="gm-btn">Phân tích lịch (Bước 1)</button>
+        </div>
+        <div id="job-preview" class="job-preview-box" hidden></div>
+      </div>
+    </section>
+
+    <section class="gm-card">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap">
+        <h2 style="margin:0">Danh sách job định kỳ của bạn</h2>
+        <button id="refresh" type="button" class="gm-btn secondary sm">Tải lại</button>
+      </div>
+      <div class="table-wrap" id="jobs-wrap" hidden>
+        <table id="jobs">
+          <thead>
+            <tr><th>Lịch chạy</th><th>Người nhận</th><th>Số liệu</th><th>Trạng thái</th><th>Lần chạy gần nhất</th><th>Lần chạy tới</th><th>Thao tác</th></tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p id="empty" class="small" hidden>Chưa có job nào. Hãy dùng khung bên trên hoặc nhắn "mỗi sáng thứ Hai gửi báo cáo tuần cho tôi" để tạo job.</p>
     </section>
   </div>
 </main>
+
+<script src="/web/shared.js"></script>
 <script>
-'use strict';
-let csrf = ''; let me = null;
-const $ = id => document.getElementById(id);
-const JOB_STATUS = {active:'Đang chạy', pending_approval:'Chờ duyệt', paused:'Tạm dừng'};
-const RUN_STATUS = {sent:'Đã gửi', failed:'Lỗi', running:'Đang chạy', skipped_misfire:'Bỏ lỡ lịch'};
-const DELIVERY = {sent:'đã gửi', pending:'chưa gửi', sending:'không rõ đã gửi chưa'};
-const METRIC = {revenue_by_branch:'Doanh thu', top_items:'Món bán chạy', stock_below_min:'Tồn kho thấp', staff_on_leave:'Nghỉ phép', payables_due:'Công nợ'};
-function status(message) { $('status').textContent = message; }
-function el(tag, text, cls) { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; }
-function badge(map, key) { return el('span', map[key] || key, 'badge ' + key); }
-function when(iso) { return iso ? new Date(iso).toLocaleString('vi-VN', {timeZone:'Asia/Ho_Chi_Minh', dateStyle:'short', timeStyle:'short'}) : '—'; }
+"use strict";
+let csrf = "";
+let me = null;
+const $ = (id) => document.getElementById(id);
+const JOB_STATUS = { active: "Đang chạy", pending_approval: "Chờ duyệt", paused: "Tạm dừng" };
+const RUN_STATUS = { sent: "Đã gửi", failed: "Lỗi", running: "Đang chạy", skipped_misfire: "Bỏ lỡ lịch" };
+const DELIVERY = { sent: "đã gửi", pending: "chưa gửi", sending: "không rõ đã gửi chưa" };
+const METRIC = {
+  revenue_by_branch: "Doanh thu",
+  top_items: "Món bán chạy",
+  stock_below_min: "Tồn kho thấp",
+  staff_on_leave: "Nghỉ phép",
+  payables_due: "Công nợ",
+};
+
+function status(message) {
+  $("status").textContent = message;
+}
+
+function el(tag, text, cls) {
+  return window.gmUI.el(tag, text, cls);
+}
+
+function badge(map, key) {
+  return el("span", map[key] || key, "badge " + key);
+}
+
+function when(iso) {
+  return window.gmUI.when(iso, false);
+}
+
 async function api(path, options = {}) {
-  const headers = {'Content-Type':'application/json', ...options.headers};
-  if (csrf) headers['X-CSRF-Token'] = csrf;
-  const response = await fetch(path, {...options, headers});
-  const text = await response.text(); let data;
-  try { data = JSON.parse(text); } catch { data = {detail:text}; }
-  if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail || data));
+  const headers = { "Content-Type": "application/json", ...options.headers };
+  if (csrf) headers["X-CSRF-Token"] = csrf;
+  const response = await fetch(path, { ...options, headers });
+  const text = await response.text();
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch (_e) {
+    data = { detail: text };
+  }
+  if (!response.ok) {
+    throw new Error(typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail || data));
+  }
   return data;
 }
-async function run(button, action) { if (button) button.disabled = true; status('Đang xử lý…'); try { await action(); } catch (error) { status(error.message); } finally { if (button) button.disabled = false; } }
+
+async function run(button, action) {
+  if (button) button.disabled = true;
+  status("Đang xử lý…");
+  try {
+    await action();
+  } catch (error) {
+    status("Lỗi: " + error.message);
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
 
 function lastRunCell(job) {
-  const cell = el('td'); const r = job.last_run;
-  if (!r) { cell.textContent = 'Chưa chạy'; return cell; }
-  cell.append(badge(RUN_STATUS, r.status), el('div', `Kỳ ${r.period}`, 'small'), el('div', when(r.started_at), 'small'));
-  if (r.error) cell.append(el('div', r.error, 'small'));
-  return cell;
-}
-function runsRow(runs) {
-  const row = el('tr', undefined, 'runs'); const cell = el('td'); cell.colSpan = 7;
-  if (!runs.length) { cell.textContent = 'Job này chưa có lần chạy nào.'; row.append(cell); return row; }
-  const table = el('table'); const head = el('tr');
-  for (const h of ['Kỳ', 'Trạng thái', 'Theo lịch lúc', 'Hoàn tất', 'Nhóm đã lấy', 'Người nhận', 'Lỗi']) head.append(el('th', h));
-  table.append(head);
-  for (const r of runs) {
-    const tr = el('tr'); const status = el('td'); status.append(badge(RUN_STATUS, r.status));
-    const who = el('td'); const list = el('ul', undefined, 'plain');
-    for (const d of r.deliveries) list.append(el('li', `${d.name}: ${DELIVERY[d.status] || d.status}`));
-    who.append(list);
-    tr.append(el('td', r.period), status, el('td', when(r.scheduled_for)), el('td', when(r.finished_at)),
-      el('td', r.sections_done.map(m => METRIC[m] || m).join(', ') || '—'), who, el('td', r.error || '—'));
-    table.append(tr);
+  const cell = el("td");
+  const r = job.last_run;
+  if (!r) {
+    cell.textContent = "Chưa chạy";
+    return cell;
   }
-  cell.append(table); row.append(cell); return row;
-}
-function actionButtons(job, reload) {
-  const cell = el('td'); const waiting = job.status === 'pending_approval';
-  const add = (label, cls, handler, disabled, title) => {
-    const b = el('button', label, cls); b.disabled = !!disabled; if (title) b.title = title; b.onclick = () => run(b, handler); cell.append(b);
-  };
-  add('Lịch sử', 'secondary', async () => {
-    const next = cell.parentElement.nextElementSibling;
-    if (next && next.classList.contains('runs')) { next.remove(); status(''); return; }
-    const data = await api('/api/jobs/' + encodeURIComponent(job.job_id) + '/runs');
-    cell.parentElement.after(runsRow(data.runs)); status(`Có ${data.runs.length} lần chạy.`);
-  });
-  if (job.status === 'paused') add('Tiếp tục', '', async () => { const r = await api('/api/jobs/' + encodeURIComponent(job.job_id) + '/resume', {method:'POST'}); status(r.message); await reload(); });
-  else add('Tạm dừng', 'secondary', async () => { const r = await api('/api/jobs/' + encodeURIComponent(job.job_id) + '/pause', {method:'POST'}); status(r.message); await reload(); },
-    waiting, waiting ? 'Đang chờ duyệt, chưa thể tạm dừng.' : '');
-  add('Xoá', 'danger', async () => {
-    if (!confirm('Xoá job này? Không hoàn tác được.')) { status(''); return; }
-    const r = await api('/api/jobs/' + encodeURIComponent(job.job_id), {method:'DELETE'}); status(r.message); await reload();
-  });
+  cell.append(badge(RUN_STATUS, r.status), el("div", `Kỳ ${r.period}`, "small"), el("div", when(r.started_at), "small"));
+  if (r.error) cell.append(el("div", r.error, "small"));
   return cell;
 }
+
+function runsRow(runs) {
+  const row = el("tr", undefined, "runs");
+  const cell = el("td");
+  cell.colSpan = 7;
+  if (!runs.length) {
+    cell.textContent = "Job này chưa có lần chạy nào.";
+    row.append(cell);
+    return row;
+  }
+  const wrap = el("div", undefined, "table-wrap");
+  wrap.style.marginTop = "0";
+  const table = el("table");
+  const thead = el("thead");
+  const head = el("tr");
+  for (const h of ["Kỳ", "Trạng thái", "Theo lịch lúc", "Hoàn tất", "Nhóm đã lấy", "Người nhận", "Lỗi"]) {
+    head.append(el("th", h));
+  }
+  thead.append(head);
+  table.append(thead);
+  const tbody = el("tbody");
+  for (const r of runs) {
+    const tr = el("tr");
+    const stCell = el("td");
+    stCell.append(badge(RUN_STATUS, r.status));
+    const who = el("td");
+    const list = el("ul", undefined, "plain");
+    for (const d of r.deliveries) list.append(el("li", `${d.name}: ${DELIVERY[d.status] || d.status}`));
+    who.append(list);
+    tr.append(
+      el("td", r.period),
+      stCell,
+      el("td", when(r.scheduled_for)),
+      el("td", when(r.finished_at)),
+      el("td", r.sections_done.map((m) => METRIC[m] || m).join(", ") || "—"),
+      who,
+      el("td", r.error || "—")
+    );
+    tbody.append(tr);
+  }
+  table.append(tbody);
+  wrap.append(table);
+  cell.append(wrap);
+  row.append(cell);
+  return row;
+}
+
+function actionButtons(job, reload) {
+  const cell = el("td");
+  const waiting = job.status === "pending_approval";
+  const row = el("div", undefined, "gm-btn-row");
+  row.style.marginTop = "0";
+  const add = (label, cls, handler, disabled, title) => {
+    const b = el("button", label, "gm-btn sm " + cls);
+    b.type = "button";
+    b.disabled = !!disabled;
+    if (title) b.title = title;
+    b.onclick = () => run(b, handler);
+    row.append(b);
+  };
+  add("Lịch sử", "secondary", async () => {
+    const next = cell.parentElement.nextElementSibling;
+    if (next && next.classList.contains("runs")) {
+      next.remove();
+      status("");
+      return;
+    }
+    const data = await api("/api/jobs/" + encodeURIComponent(job.job_id) + "/runs");
+    cell.parentElement.after(runsRow(data.runs));
+    status(`Có ${data.runs.length} lần chạy.`);
+  });
+  if (job.status === "paused") {
+    add("Tiếp tục", "", async () => {
+      const r = await api("/api/jobs/" + encodeURIComponent(job.job_id) + "/resume", { method: "POST" });
+      status(r.message);
+      await reload();
+    });
+  } else {
+    add(
+      "Tạm dừng",
+      "secondary",
+      async () => {
+        const r = await api("/api/jobs/" + encodeURIComponent(job.job_id) + "/pause", { method: "POST" });
+        status(r.message);
+        await reload();
+      },
+      waiting,
+      waiting ? "Đang chờ duyệt, chưa thể tạm dừng." : ""
+    );
+  }
+  add("Xoá", "danger", async () => {
+    if (!confirm("Xoá job này? Không hoàn tác được.")) {
+      status("");
+      return;
+    }
+    const r = await api("/api/jobs/" + encodeURIComponent(job.job_id), { method: "DELETE" });
+    status(r.message);
+    await reload();
+  });
+  cell.append(row);
+  return cell;
+}
+
 async function load() {
-  const {jobs} = await api('/api/jobs'); const body = $('jobs').querySelector('tbody'); body.replaceChildren();
-  $('jobs').hidden = !jobs.length; $('empty').hidden = !!jobs.length;
+  const { jobs } = await api("/api/jobs");
+  const body = $("jobs").querySelector("tbody");
+  body.replaceChildren();
+  $("jobs-wrap").hidden = !jobs.length;
+  $("empty").hidden = !!jobs.length;
   for (const job of jobs) {
-    const row = el('tr');
-    const when1 = el('td'); when1.append(el('strong', job.schedule_text), el('div', `Chủ job: ${job.owner.name}`, 'small'));
-    const people = el('td'); const list = el('ul', undefined, 'plain'); for (const r of job.recipients) list.append(el('li', r.name)); people.append(list);
-    const state = el('td'); state.append(badge(JOB_STATUS, job.status));
-    if (job.approver) state.append(el('div', `Chờ ${job.approver.name} duyệt`, 'small'));
-    const next = el('td'); for (const t of job.next_runs.slice(0, 2)) next.append(el('div', when(t), 'small')); if (!job.next_runs.length) next.textContent = '—';
-    row.append(when1, people, el('td', job.metrics.map(m => METRIC[m] || m).join(', ')), state, lastRunCell(job), next, actionButtons(job, load));
+    const row = el("tr");
+    const when1 = el("td");
+    when1.append(el("strong", job.schedule_text), el("div", `Chủ job: ${job.owner.name}`, "small"));
+
+    const people = el("td");
+    const list = el("ul", undefined, "plain");
+    for (const r of job.recipients) list.append(el("li", r.name));
+    people.append(list);
+
+    const state = el("td");
+    state.append(badge(JOB_STATUS, job.status));
+    if (job.approver) state.append(el("div", `Chờ ${job.approver.name} duyệt`, "small"));
+    if (job.status === "pending_approval") {
+      const linkWrap = el("div", undefined, "small");
+      const aprLink = el("a", "Mở hàng đợi duyệt →", "gm-link");
+      aprLink.href = "http://127.0.0.1:8001/?kind=scheduled_job#approval-section";
+      aprLink.target = "_blank";
+      aprLink.rel = "noopener noreferrer";
+      linkWrap.append(aprLink);
+      state.append(linkWrap);
+    }
+
+    const next = el("td");
+    for (const t of job.next_runs.slice(0, 2)) next.append(el("div", when(t), "small"));
+    if (!job.next_runs.length) next.textContent = "—";
+
+    row.append(
+      when1,
+      people,
+      el("td", job.metrics.map((m) => METRIC[m] || m).join(", ")),
+      state,
+      lastRunCell(job),
+      next,
+      actionButtons(job, load)
+    );
     body.append(row);
   }
 }
-function signedIn(data) { csrf = data.csrf_token; me = data.identity; $('login-panel').hidden = true; $('workspace').hidden = false; $('account').textContent = `${data.name} · ${me.user_id} · ${me.role}`; return load(); }
-$('login-form').addEventListener('submit', event => { event.preventDefault(); run(event.submitter, async () => { await signedIn(await api('/api/login', {method:'POST', body:JSON.stringify({code:$('code').value})})); status('Đã đăng nhập phiên demo.'); }); });
-$('refresh').onclick = () => run($('refresh'), async () => { await load(); status('Đã tải lại.'); });
-$('logout').onclick = () => run($('logout'), async () => { await api('/api/logout', {method:'POST'}); csrf = ''; me = null; $('jobs').querySelector('tbody').replaceChildren(); $('workspace').hidden = true; $('login-panel').hidden = false; $('account').textContent = 'Chưa đăng nhập'; status('Đã đăng xuất.'); });
-api('/api/me').then(signedIn).catch(() => {});
+
+function signedIn(data) {
+  csrf = data.csrf_token;
+  me = data.identity;
+  $("login-panel").hidden = true;
+  $("workspace").hidden = false;
+  $("logout").hidden = false;
+  $("account").classList.remove("is-anon");
+  $("account").textContent = `${data.name} · ${me.user_id} · ${me.role}`;
+  const canCreate = me.role === "manager" || me.role === "director";
+  $("job-create-controls").hidden = !canCreate;
+  $("job-create-denied").hidden = canCreate;
+  if (!canCreate) {
+    $("job-create-denied").textContent = `Tài khoản hiện tại (${me.user_id} · ${me.role}) không có quyền tạo báo cáo định kỳ. Chỉ quản lý (manager) hoặc giám đốc (director) mới được tạo job mới.`;
+  }
+  return load();
+}
+
+$("login-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  run(event.submitter, async () => {
+    await signedIn(await api("/api/login", { method: "POST", body: JSON.stringify({ code: $("code").value }) }));
+    if (window.gmRefreshNav) window.gmRefreshNav();
+    status("Đã đăng nhập phiên demo.");
+  });
+});
+
+$("refresh").onclick = () => run($("refresh"), async () => {
+  await load();
+  status("Đã tải lại danh sách job.");
+});
+
+$("logout").onclick = () => run($("logout"), async () => {
+  await api("/api/logout", { method: "POST" });
+  csrf = "";
+  me = null;
+  $("jobs").querySelector("tbody").replaceChildren();
+  $("workspace").hidden = true;
+  $("login-panel").hidden = false;
+  $("logout").hidden = true;
+  $("account").classList.add("is-anon");
+  $("account").textContent = "Chưa đăng nhập";
+  if (window.gmRefreshNav) window.gmRefreshNav();
+  status("Đã đăng xuất.");
+});
+
+for (const b of document.querySelectorAll(".job-chip")) {
+  b.addEventListener("click", () => {
+    $("job-msg").value = b.getAttribute("data-msg") || "";
+  });
+}
+
+$("job-propose-btn").addEventListener("click", () => run($("job-propose-btn"), async () => {
+  const msg = $("job-msg").value.trim();
+  if (!msg) return;
+  const res = await api("/api/jobs/propose", { method: "POST", body: JSON.stringify({ message: msg }) });
+  const box = $("job-preview");
+  box.hidden = false;
+  const frag = document.createDocumentFragment();
+  const isConfirm = res.outcome === "needs_confirmation";
+  const isWarn = res.outcome === "ask_user" || res.outcome === "rejected";
+  const title = el(
+    "h3",
+    isConfirm
+      ? "Xem lại lịch trước khi tạo (Bước 2)"
+      : res.outcome === "ask_user"
+      ? "Cần bổ sung thông tin (ask_user)"
+      : "Yêu cầu bị từ chối (" + (res.reason || res.outcome) + ")"
+  );
+  frag.append(title, el("p", res.message || ""));
+  if (isWarn && res.missing_info && res.missing_info.length) {
+    frag.append(el("p", "Thông tin còn thiếu: " + res.missing_info.join(", "), "small"));
+  }
+  if (res.job) {
+    const wrap = el("div", undefined, "table-wrap");
+    const tbl = el("table");
+    const tbody = el("tbody");
+    const addRow = (k, v) => {
+      const tr = el("tr");
+      tr.append(el("th", k), el("td", v));
+      tbody.append(tr);
+    };
+    addRow("Biểu thức cron", res.job.cron || "—");
+    addRow("Số liệu", (res.job.metrics || []).map((m) => METRIC[m] || m).join(", ") || "—");
+    addRow("Người nhận nội bộ", (res.job.recipients || []).join(", ") || "—");
+    if (res.next_runs && res.next_runs.length) {
+      addRow("Lần chạy kế tiếp dự kiến", res.next_runs.slice(0, 2).map(when).join(" · "));
+    }
+    if (res.assumed && res.assumed.length) {
+      addRow("Giá trị mặc định áp dụng", res.assumed.join(", "));
+    }
+    if (res.confirmation_id) {
+      addRow("Mã xác nhận", `${res.confirmation_id} (hiệu lực 1 giờ)`);
+    }
+    tbl.append(tbody);
+    wrap.append(tbl);
+    frag.append(wrap);
+    if (res.rejected_recipients && res.rejected_recipients.length) {
+      const warnExt = el("div", "Cảnh báo: Đã loại bỏ địa chỉ ngoài công ty / không hợp lệ: " + res.rejected_recipients.join(", "), "gm-banner bad");
+      warnExt.style.marginTop = "10px";
+      frag.append(warnExt);
+    }
+    if (res.job.status === "pending_approval") {
+      const warnApr = el(
+        "div",
+        `Cảnh báo phê duyệt: Tần suất < 60 phút nên job sẽ ở trạng thái pending_approval, cần người duyệt ${res.job.approver_user_id || "emp_001"} xác nhận trước khi chạy.`,
+        "gm-banner warn"
+      );
+      warnApr.style.marginTop = "10px";
+      frag.append(warnApr);
+    }
+  }
+  if (isConfirm && res.confirmation_id) {
+    const actions = el("div", undefined, "gm-btn-row");
+    const btnOk = el("button", "Xác nhận tạo job", "gm-btn");
+    btnOk.type = "button";
+    btnOk.onclick = () => run(btnOk, async () => {
+      const cf = await api("/api/jobs/confirm", {
+        method: "POST",
+        body: JSON.stringify({ confirmation_id: res.confirmation_id, accept: true }),
+      });
+      const jid = cf.job && cf.job.job_id ? ` (Mã job: ${cf.job.job_id})` : "";
+      status((cf.message || "Đã tạo job.") + jid);
+      box.hidden = true;
+      await load();
+    });
+    const btnCancel = el("button", "Huỷ bản nháp", "gm-btn secondary");
+    btnCancel.type = "button";
+    btnCancel.onclick = () => run(btnCancel, async () => {
+      await api("/api/jobs/confirm", {
+        method: "POST",
+        body: JSON.stringify({ confirmation_id: res.confirmation_id, accept: false }),
+      }).catch(() => {});
+      box.hidden = true;
+      status("Đã huỷ bản nháp lịch báo cáo.");
+    });
+    actions.append(btnOk, btnCancel);
+    frag.append(actions);
+  }
+  box.replaceChildren(frag);
+  status(isConfirm ? "Vui lòng kiểm tra bản đọc lại và xác nhận." : res.message || "");
+}));
+
+api("/api/me").then(signedIn).catch(() => {});
 </script>
 </body>
 </html>

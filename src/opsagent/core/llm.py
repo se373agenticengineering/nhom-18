@@ -40,6 +40,9 @@ DEFAULT_PRICING: dict[str, tuple[float, float, float]] = {
     "gemini-2.5-flash": (0.075, 0.30, 0.01875),
     "claude-3-5-sonnet-20241022": (3.00, 15.00, 0.30),
     "claude-3-5-haiku-20241022": (0.80, 4.00, 0.08),
+    "openai/gpt-oss-120b": (0.15, 0.60, 0.075),
+    "openai/gpt-oss-20b": (0.075, 0.30, 0.0375),
+    "qwen/qwen3.8-27b": (0.29, 0.59, 0.145),
 }
 
 
@@ -211,7 +214,7 @@ class OpenAILLMClient(BaseLLMClient):
         self.api_key = api_key or env_key
 
         # Báo lỗi rõ nếu provider bắt buộc API key mà không có
-        if self.provider in ("openai", "gemini") and not self.api_key:
+        if self.provider in ("openai", "gemini", "groq") and not self.api_key:
             raise ValueError(
                 f"Provider '{self.provider}' bắt buộc phải cấu hình API key "
                 "(qua tham số api_key hoặc biến môi trường LLM_API_KEY)."
@@ -221,7 +224,11 @@ class OpenAILLMClient(BaseLLMClient):
         if model:
             self.model = model
         else:
-            self.model = os.getenv("LLM_MODEL") or ("gemini-3.8-flash" if self.provider == "gemini" else "gpt-4o-mini")
+            default_model = {
+                "gemini": "gemini-3.8-flash",
+                "groq": "openai/gpt-oss-120b",
+            }.get(self.provider, "gpt-4o-mini")
+            self.model = os.getenv("LLM_MODEL") or default_model
 
         # Cấu hình base_url
         env_base_url = os.getenv("LLM_BASE_URL")
@@ -231,6 +238,8 @@ class OpenAILLMClient(BaseLLMClient):
             self.base_url = env_base_url
         elif self.provider == "gemini":
             self.base_url = "https://generativelanguage.googleapis.com/v1beta/openai/"
+        elif self.provider == "groq":
+            self.base_url = "https://api.groq.com/openai/v1"
         elif self.provider == "local":
             self.base_url = os.getenv("LOCAL_LLM_URL") or "http://localhost:11434/v1"
         else:
@@ -239,6 +248,7 @@ class OpenAILLMClient(BaseLLMClient):
         self.client = openai.OpenAI(
             api_key=self.api_key or "local-key",
             base_url=self.base_url,
+            max_retries=5,
         )
 
     def generate(
@@ -291,10 +301,38 @@ class OpenAILLMClient(BaseLLMClient):
             "messages": formatted_messages,
             "temperature": effective_temp,
         }
+        reasoning_effort = os.getenv("LLM_REASONING_EFFORT", "").strip()
+        if reasoning_effort:
+            kwargs["reasoning_effort"] = reasoning_effort
         if response_format:
             kwargs["response_format"] = response_format
+        tool_name_map: dict[str, str] = {}
         if tools:
-            kwargs["tools"] = tools
+            normalized_tools: list[dict[str, Any]] = []
+            for raw_tool in tools:
+                if (
+                    isinstance(raw_tool, dict)
+                    and raw_tool.get("type") == "function"
+                    and isinstance(raw_tool.get("function"), dict)
+                ):
+                    fn_def = dict(raw_tool["function"])
+                elif isinstance(raw_tool, dict) and "name" in raw_tool:
+                    fn_def = {
+                        "name": raw_tool["name"],
+                        "description": raw_tool.get("description", ""),
+                        "parameters": raw_tool.get("parameters", {"type": "object", "properties": {}}),
+                    }
+                else:
+                    normalized_tools.append(raw_tool)
+                    continue
+                orig_name = str(fn_def.get("name", ""))
+                safe_name = orig_name.replace(".", "__")
+                if safe_name != orig_name:
+                    tool_name_map[safe_name] = orig_name
+                    fn_def["name"] = safe_name
+                normalized_tools.append({"type": "function", "function": fn_def})
+            if normalized_tools:
+                kwargs["tools"] = normalized_tools
 
         res = self.client.chat.completions.create(**kwargs)
         choice = res.choices[0]
@@ -306,7 +344,8 @@ class OpenAILLMClient(BaseLLMClient):
             for raw_tc in choice.message.tool_calls:
                 tc_id = getattr(raw_tc, "id", "") or ""
                 fn = getattr(raw_tc, "function", None)
-                fn_name = getattr(fn, "name", "") if fn else ""
+                raw_fn_name = getattr(fn, "name", "") if fn else ""
+                fn_name = tool_name_map.get(raw_fn_name, raw_fn_name)
                 fn_args_str = getattr(fn, "arguments", "") if fn else "{}"
 
                 try:
@@ -384,6 +423,13 @@ def get_llm(
             api_key=k,
             base_url=b or "https://generativelanguage.googleapis.com/v1beta/openai/",
             provider="gemini",
+        )
+    elif p == "groq":
+        return OpenAILLMClient(
+            model=m or "openai/gpt-oss-120b",
+            api_key=k,
+            base_url=b or "https://api.groq.com/openai/v1",
+            provider="groq",
         )
     elif p == "local":
         return OpenAILLMClient(

@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import threading
 import time
 import uuid
 from collections.abc import Iterator
@@ -70,6 +71,9 @@ class Span:
         self.record["tokens_in"] = tokens_in
         self.record["tokens_out"] = tokens_out
         self.record["cost_usd"] = cost_usd
+
+
+_WRITE_LOCK = threading.Lock()
 
 
 class Tracer:
@@ -188,9 +192,15 @@ class Tracer:
     def _write(self, record: dict[str, Any]) -> None:
         path = self.path_for(record["run_id"], record["ts"])
         path.parent.mkdir(parents=True, exist_ok=True)
-        line = json.dumps(record, ensure_ascii=False, default=str) + "\n"
-        with path.open("a", encoding="utf-8") as f:
-            f.write(line)
+        data = (json.dumps(record, ensure_ascii=False, default=str) + "\n").encode("utf-8")
+        # subtask song song chạy ở nhiều luồng: mỗi span ghi bằng đúng một lệnh ghi O_APPEND, không qua
+        # bộ đệm văn bản (trên Windows ghi văn bản có lúc làm lệch dòng, để lại mảnh đuôi dòng trước)
+        with _WRITE_LOCK:
+            fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_BINARY", 0), 0o644)
+            try:
+                os.write(fd, data)
+            finally:
+                os.close(fd)
 
 
 def read_trace(run_id: str, root: Path | str | None = None) -> list[dict[str, Any]]:
@@ -201,6 +211,19 @@ def read_trace(run_id: str, root: Path | str | None = None) -> list[dict[str, An
     for path in sorted(base.glob(f"*/{run_id}.jsonl")):
         with path.open(encoding="utf-8") as f:
             records.extend(json.loads(line) for line in f if line.strip())
-    # span cha ghi sau con (ghi khi kết thúc), nên sắp lại theo ts bắt đầu
-    records.sort(key=lambda r: r["ts"])
+    # span cha ghi sau con (ghi khi kết thúc), nên sắp lại theo ts bắt đầu; khi trùng ts (độ phân giải đồng hồ
+    # trên Windows), span có độ sâu lồng nhau nhỏ hơn (cha) luôn đứng trước con
+    by_id = {r.get("span_id"): r for r in records if r.get("span_id")}
+
+    def _depth(rec: dict[str, Any]) -> int:
+        depth = 0
+        seen: set[str] = set()
+        parent = rec.get("parent_span_id")
+        while parent and parent in by_id and parent not in seen:
+            seen.add(parent)
+            depth += 1
+            parent = by_id[parent].get("parent_span_id")
+        return depth
+
+    records.sort(key=lambda r: (r["ts"], _depth(r)))
     return records

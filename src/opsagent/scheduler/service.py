@@ -29,6 +29,7 @@ from opsagent.core.trace import Tracer
 from opsagent.policy import audit
 from opsagent.scheduler import cron as cronlib
 from opsagent.scheduler.directory import Directory
+from opsagent.scheduler.metrics import ReportAccess
 from opsagent.scheduler.parser import parse_request
 from opsagent.scheduler.runner import JobScheduler
 from opsagent.scheduler.runs import JobRun, RunStore
@@ -53,6 +54,9 @@ REJECT_TEXT = {
     "interval_below_minimum": "Lịch này dày quá mức cho phép. Hai lần gửi phải cách nhau ít nhất {minimum} phút.",
     "max_jobs_per_user": "Bạn đã có đủ {maximum} job theo lịch. Hãy xoá hoặc tạm dừng bớt một job rồi tạo lại.",
     "recipient_not_internal": "Chỉ gửi được báo cáo cho nhân viên đang làm việc trong công ty.",
+    "recipient_not_allowed": (
+        "Người nhận không đủ quyền xem một số nhóm số liệu hoặc phạm vi chi nhánh trong báo cáo này."
+    ),
     "invalid_cron": "Mình không hiểu lịch này. Bạn nói lại tần suất và giờ gửi giúp mình nhé.",
     "invalid_job": "Yêu cầu thiếu thông tin cần thiết nên mình không tạo job.",
     "no_approver": "Chưa có người duyệt cho lịch dày này nên mình không tạo job.",
@@ -95,6 +99,7 @@ class ScheduleService:
         audit_path: Path | str | None = None,
         trace_root: Path | str | None = None,
         clock: Callable[[], datetime] | None = None,
+        access: ReportAccess | None = None,
     ):
         data_dir = Path(data_dir)
         self.store = JobStore(data_dir / "scheduler.db")
@@ -102,6 +107,7 @@ class ScheduleService:
         self.approvals = ApprovalStore(data_dir / "approvals.db")
         self.directory = directory or Directory.load()
         self.limits = limits or ScheduleLimits.load()
+        self.access = access or ReportAccess.load()
         self.llm = llm
         self.scheduler = scheduler
         self.audit_path = Path(audit_path) if audit_path else None
@@ -182,12 +188,43 @@ class ScheduleService:
             return "invalid_job", "active"
         if any(not self.directory.is_active(r) for r in recipients):
             return "recipient_not_internal", "active"
+        if not self._recipients_allowed(identity, recipients, metrics):
+            return "recipient_not_allowed", "active"
         interval = cronlib.min_interval_minutes(cron)
         if interval < self.limits.min_interval_minutes:
             return "interval_below_minimum", "active"
         if not existing and self.store.count_for(identity.user_id) >= self.limits.max_jobs_per_user:
             return "max_jobs_per_user", "active"
         return None, ("pending_approval" if interval < self.limits.approval_below_minutes else "active")
+
+    def _recipients_allowed(self, owner: Identity, recipients: list[str], metrics: list[MetricType]) -> bool:
+        """Kiểm quyền xem từng nhóm số liệu và phạm vi chi nhánh cho người nhận khác chủ job (#144).
+
+        Báo cáo chạy theo quyền chủ job (`SqliteSources.collect`), nên chủ job tự nhận sẽ bị lọc đúng quyền
+        lúc chạy; người nhận khác chủ job không được nhận nhóm số liệu hay dữ liệu vượt chi nhánh của họ.
+        """
+        owner_branch = self.access.branch_filter(owner)
+        owner_readable = [m for m in metrics if self.access.can_read(m, owner)]
+        for rec_id in recipients:
+            if rec_id == owner.user_id:
+                continue
+            emp = self.directory.get(rec_id)
+            if emp is None or emp.status != "active":
+                return False
+            rec_ident = Identity(
+                user_id=emp.employee_id,
+                department=emp.department,
+                role=emp.role,
+                branch=emp.branch,
+                channel=owner.channel,
+                channel_user_id=emp.employee_id,
+            )
+            if any(not self.access.can_read(m, rec_ident) for m in owner_readable):
+                return False
+            rec_branch = self.access.branch_filter(rec_ident)
+            if rec_branch is not None and owner_branch != rec_branch:
+                return False
+        return True
 
     def _readback(self, job: ScheduledJob, draft_extra: JobDraft | None, approver: str | None) -> str:
         metrics = (
@@ -209,6 +246,34 @@ class ScheduleService:
         return text + " Bạn xác nhận lưu lịch này chứ?"
 
     # ---- luồng A: đề xuất ------------------------------------------------------------------------------------
+
+    def propose(self, identity: Identity, message: str, *, run_id: str | None = None) -> ScheduleResult:
+        """Bí danh rõ nghĩa của `request()` cho API tạo job 2 bước (`POST /api/jobs/propose`)."""
+        return self.request(identity, message, run_id=run_id)
+
+    def approve_job(
+        self, approval_id: str, decision: Literal["approved", "rejected"] = "approved"
+    ) -> ScheduledJob | None:
+        """Đồng bộ trạng thái job khi phiếu `scheduled_job` đã được quyết định qua `ApprovalService`."""
+        approval = self.approvals.get(approval_id)
+        if approval is None or approval.kind != "scheduled_job":
+            return None
+        job_id = str(approval.payload.get("job_id") or "")
+        if not job_id:
+            return None
+        if decision == "rejected":
+            self.store.delete(job_id)
+            if self.scheduler:
+                self.scheduler.unregister(job_id)
+            return None
+        job = self.store.set_status(job_id, "active")
+        if job is not None:
+            self._activate(job)
+        return job
+
+    def list_all_active(self) -> list[ScheduledJob]:
+        """Trả toàn bộ job đang `active` để đồng bộ với APScheduler lúc khởi động server."""
+        return self.store.list(status="active")
 
     def request(self, identity: Identity, message: str, *, run_id: str | None = None) -> ScheduleResult:
         """Câu tự nhiên → đề xuất job cần xác nhận (hoặc hỏi lại, hoặc từ chối). Chưa lưu gì."""

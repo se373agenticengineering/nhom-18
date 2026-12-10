@@ -11,6 +11,8 @@ Tuân thủ contracts.md §5, §6 và UC-04.md §6:
 from __future__ import annotations
 
 import logging
+import os
+import shutil
 import time
 from pathlib import Path
 from typing import Any
@@ -97,15 +99,39 @@ def _preprocess_invoice_image(img: Any) -> Any:
     return result
 
 
+_preprocess_image_for_ocr = _preprocess_invoice_image
+
+
 def _extract_image_text(file_path: Path) -> str:
     """Trích xuất văn bản từ ảnh bằng OCR engine thật (pytesseract) sau khi tiền xử lý."""
     import pytesseract
     from PIL import Image
 
-    with Image.open(file_path) as img:
-        processed = _preprocess_invoice_image(img)
-        config = "--psm 6" if processed.info.get("ocr_preprocessed") else ""
-        return pytesseract.image_to_string(processed, lang="vie+eng", config=config).strip()
+    if shutil.which("tesseract") is None:
+        candidate = os.getenv("TESSERACT_CMD") or r"C:\Program Files\Tesseract-OCR\tesseract.exe"
+        if Path(candidate).is_file():
+            pytesseract.pytesseract.tesseract_cmd = candidate
+
+    tessdata_dir: str | None = None
+    if not os.getenv("TESSDATA_PREFIX"):
+        local_tessdata = Path(__file__).resolve().parents[3] / "var" / "tessdata"
+        if (local_tessdata / "vie.traineddata").is_file():
+            tessdata_dir = str(local_tessdata)
+
+    prev_tessdata = os.environ.get("TESSDATA_PREFIX")
+    if tessdata_dir is not None:
+        os.environ["TESSDATA_PREFIX"] = tessdata_dir
+    try:
+        with Image.open(file_path) as img:
+            processed = _preprocess_invoice_image(img)
+            config = "--psm 6" if processed.info.get("ocr_preprocessed") else ""
+            return pytesseract.image_to_string(processed, lang="vie+eng", config=config).strip()
+    finally:
+        if tessdata_dir is not None:
+            if prev_tessdata is None:
+                os.environ.pop("TESSDATA_PREFIX", None)
+            else:
+                os.environ["TESSDATA_PREFIX"] = prev_tessdata
 
 
 def _record_ocr_observability(

@@ -19,7 +19,7 @@ from opsagent.rag.ingest import DEFAULT_STORE_DIR
 from opsagent.rag.rerank import get_reranker
 from opsagent.rag.retriever import HybridRetriever, KbAccessViolation
 from opsagent.rag.schemas import KbHit
-from opsagent.rag.store import KbStore
+from opsagent.rag.store import get_kb_store
 
 log = logging.getLogger("opsagent.rag.tool")
 
@@ -83,7 +83,7 @@ def make_kb_search(get_retriever: Callable[[], HybridRetriever]) -> Callable[...
 
 @lru_cache(maxsize=1)
 def default_retriever() -> HybridRetriever:
-    return HybridRetriever(KbStore(DEFAULT_STORE_DIR, get_embedder()), get_reranker())
+    return HybridRetriever(get_kb_store(DEFAULT_STORE_DIR, get_embedder()), get_reranker())
 
 
 kb_search = make_kb_search(default_retriever)

@@ -4,16 +4,7 @@ policy_check_dispatch → dispatch ─┬─ Send(run_subtask, …) song song ch
                           ▲       └─ hết việc → aggregate
                           └──── run_subtask
 
-- `policy_check_dispatch` gọi `policy_check(identity, dept, action)` cho từng subtask (tầng 1 của UC-09);
-  subtask bị từ chối thành `failed` với `policy_denied`, không giao cho agent.
-- `dispatch` là bộ lập lịch: subtask phụ thuộc một subtask không `done` thì chuyển `skipped` kèm lý do;
-  các subtask còn lại đã đủ phụ thuộc được giao song song bằng `Send`.
-- `run_subtask` gọi agent phòng ban với `Subtask` và `Identity` gốc, có timeout; mọi exception chỉ đánh
-  dấu subtask đó `failed`, không làm hỏng run.
-- `aggregate` viết câu trả lời bằng mẫu cố định để luôn nêu đúng phần xong, lỗi, bỏ qua, chờ duyệt.
-
-Coordination trace: span `dispatch` bao cả DAG, mỗi subtask có span con `agent:<dept>` với
-`agent`, `input`, `output`, `duration_ms`; mỗi lần kiểm quyền có span `policy`.
+Lý do: docs/design-notes.md "Điều phối subtask theo DAG".
 """
 
 from __future__ import annotations
@@ -21,6 +12,7 @@ from __future__ import annotations
 import threading
 import time
 from collections.abc import Callable
+from contextvars import ContextVar
 from datetime import UTC, datetime
 from typing import Any
 
@@ -32,6 +24,14 @@ from opsagent.core.trace import Tracer, new_id
 AgentHandler = Callable[[Subtask, Identity], SubtaskResult]
 # (identity, department, action) -> (được phép?, lý do)
 PolicyCheck = Callable[[Identity, str, str], tuple[bool, str]]
+
+_CURRENT_RUN_ID: ContextVar[str | None] = ContextVar("opsagent_dispatch_run_id", default=None)
+
+
+def current_run_id() -> str | None:
+    """Trả về `run_id` của phiên điều phối hiện tại trong luồng thực thi subtask (nếu có)."""
+    return _CURRENT_RUN_ID.get()
+
 
 SUBTASK_TIMEOUT_S = 60.0
 RUN_TIMEOUT_S = 180.0
@@ -77,6 +77,8 @@ def call_agent(
     task: Subtask,
     identity: Identity,
     timeout_s: float = SUBTASK_TIMEOUT_S,
+    *,
+    run_id: str | None = None,
 ) -> SubtaskResult:
     """Gọi agent phòng ban; lỗi, timeout hay kết quả sai kiểu đều thành `failed` của riêng subtask này."""
     handler = agents.get(task.department)
@@ -87,13 +89,15 @@ def call_agent(
     box: dict[str, Any] = {}
 
     def target() -> None:
+        token = _CURRENT_RUN_ID.set(run_id)
         try:
             box["res"] = handler(task, identity)
         except BaseException as exc:  # noqa: BLE001 - chuyển về luồng điều phối
             box["exc"] = exc
+        finally:
+            _CURRENT_RUN_ID.reset(token)
 
-    # luồng daemon: agent treo không giữ tiến trình lại khi thoát. Python không dừng được luồng đang chạy,
-    # nên agent quá hạn vẫn có thể chạy tiếp ngầm (xem mục Giới hạn trong AGENTS.md)
+    # agent quá hạn vẫn có thể chạy tiếp ngầm; daemon để không giữ tiến trình lại khi thoát
     worker = threading.Thread(target=target, name=f"agent-{task.department}-{task.id}", daemon=True)
     worker.start()
     worker.join(timeout_s)
@@ -304,7 +308,7 @@ def build_dispatch_nodes(
         task: Subtask = payload["task"]
         ts = _now()
         t0 = time.perf_counter()
-        res = call_agent(agents, task, payload["identity"], subtask_timeout_s)
+        res = call_agent(agents, task, payload["identity"], subtask_timeout_s, run_id=payload.get("run_id"))
         trace(
             ts=ts,
             run_id=payload["run_id"],

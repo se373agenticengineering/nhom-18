@@ -1,10 +1,11 @@
 name: orchestrator
-description: TODO
+description: Phân loại yêu cầu, định tuyến SOP/đơn phòng/liên phòng (DAG), hỏi lại khi thiếu thông tin và gom kết quả; không ghi dữ liệu nghiệp vụ.
 department: orchestrator
 model: ${LLM_MODEL}
 prompt_file: prompt.md
-tools: []          # orchestrator KHÔNG có tool ghi vào hệ thống nghiệp vụ
+tools: [kb_search, ledger_mcp.get_supplier, inventory_mcp.get_stock, send_chat_message, schedule_job]  # chỉ đọc + điều phối, không ghi hệ thống nghiệp vụ
+approval_tools: [schedule_job]  # khi lịch dày < 60 phút
 skills: []
 scope:
-  read: []
+  read: [kb.document, finance.supplier, ops.inventory]
   write: []

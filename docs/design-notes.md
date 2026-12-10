@@ -45,6 +45,7 @@ Mỗi lớp harness một dòng; thêm dòng khi thành phần đầu tiên củ
 | workflow | Định tuyến yêu cầu (UC-01) | `src/opsagent/graph/router.py`, `classify.py`, `validate.py`, `catalog.py` | [Định tuyến](#định-tuyến-yêu-cầu) |
 | workflow | Điều phối subtask theo DAG (UC-01) | `src/opsagent/graph/dispatch.py`, `trace_check.py` | [Điều phối](#điều-phối-subtask-theo-dag) |
 | verification | Eval định tuyến (UC-01) | `evals/scorers/uc_01.py` | [Eval định tuyến](#eval-định-tuyến) |
+| skill / context | Skill `leave-request-review` & progressive disclosure (UC-03) | `skills/leave-request-review/SKILL.md`, `src/opsagent/hr/agent.py` (`HRAgent._extract`) | [Skill nghỉ phép](#skill-nghỉ-phép-và-progressive-disclosure) |
 | memory, state, permission, logging, human approval | _chưa có_ | | |
 
 ---
@@ -141,6 +142,17 @@ Chủ: CallMeeTiiu · UC-01
 - **Kiểm chứng:** `tests/test_uc01_eval.py`; 55/55 ở `oracle`, 52–54/55 ở `live`.
 - **Giới hạn:** `live` dao động giữa các lượt; chưa ghi token và chi phí của UC-01 vào summary. Câu hỏi lại do chính model đó chấm.
 - **AI:** Claude Code thêm `FaultyLLM` và viết mục này; kiểm bằng eval.
+
+### Skill nghỉ phép và progressive disclosure
+Chủ: truongto1110 · UC-03
+
+- **Vấn đề:** nhồi toàn văn `skills/leave-request-review/SKILL.md` vào bước trích xuất JSON hẹp làm tốn ~376 input token/đơn và khiến live LLM trả `session=null` ở 5/18 ca biên (`UC03-D004`, `D005`, `D009`, `D014`, `D016`); một số model còn bọc JSON trong markdown fence.
+- **Cách làm:** `HRAgent.__init__(..., include_full_skill=False)` (`src/opsagent/hr/agent.py`) giữ prompt trích xuất gọn theo progressive disclosure kèm quy ước mặc định `session="full_day"`, `_strip_json_fence` bóc code fence trước khi validate Pydantic (`extra="forbid"`), và ghi `progressive_disclosure` vào span `skill` của trace. Bật `include_full_skill=True` để tái lập phép so A/B `UC03-022`.
+- **Lý do chọn:** tách rõ vai trò — skill là hợp đồng quy trình/ranh giới cho tầng điều phối, còn bước trích xuất JSON chỉ cần schema ngắn gọn; tránh tốn token và giảm nhiễu prompt.
+- **Nguồn:** slide buổi 4 "From Prompt Engineering to Reusable Skills" (tr. 55–59: progressive disclosure, tách suy luận khỏi tính toán tất định); issue `#78`.
+- **Kiểm chứng:** `tests/test_hr_workflow.py` (`test_llm_extraction_uses_progressive_disclosure_and_strips_json_fence`, `test_llm_extraction_include_full_skill_flag_supports_ab_comparison`), `evals.run --uc UC-03` (30/30), bảng `UC03-022` trong `docs/reports/UC-03-evaluation.md`.
+- **Giới hạn:** phép đo live `UC03-022` ngày 09/12/2026 dùng hai biến thể model khác nhau từ endpoint `.env`; cần chạy lại cùng 1 model cố định nếu muốn so sánh chặt hơn.
+- **AI:** Antigravity hỗ trợ cài đặt cờ `include_full_skill`, `_strip_json_fence` và viết unit test; kiểm chứng bằng `pytest`, `ruff`, `check_skills.py` và `evals.run --uc UC-03`.
 
 ---
 

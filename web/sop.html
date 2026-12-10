@@ -109,12 +109,17 @@ function renderSop(data) {
 
   const metaRow = document.createElement("div");
   metaRow.className = "sop-meta-row";
+  const isSearchOnly = data.mode === "search_only";
   const h = document.createElement("h2");
   h.style.margin = "0";
-  h.textContent = data.abstained ? "Không tìm thấy trong tài liệu bạn được phép xem" : "Câu trả lời";
+  h.textContent = isSearchOnly
+    ? "Chế độ tìm kiếm (chưa có câu trả lời tổng hợp)"
+    : (data.abstained ? "Không tìm thấy trong tài liệu bạn được phép xem" : "Câu trả lời");
   const statusPill = window.gmUI.pill(
-    data.abstained ? "Từ chối bịa (abstained)" : "Có trích dẫn xác thực",
-    data.abstained ? "warn" : "ok"
+    isSearchOnly
+      ? "Chế độ tìm kiếm · chưa cấu hình LLM"
+      : (data.abstained ? "Từ chối bịa (abstained)" : "Có trích dẫn xác thực"),
+    isSearchOnly || data.abstained ? "warn" : "ok"
   );
   metaRow.append(h, statusPill);
   frag.appendChild(metaRow);

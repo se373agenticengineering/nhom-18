@@ -3,12 +3,24 @@
 from __future__ import annotations
 
 import json
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 
-from opsagent.api.demo_agent import DemoOpsAgent, _default_finance_handler, _default_ops_handler, _default_sales_handler
+import pytest
+
+from opsagent.api.approvals import ApprovalService, ApprovalServiceError
+from opsagent.api.demo_agent import (
+    DemoOpsAgent,
+    _default_finance_handler,
+    _default_ops_handler,
+    _default_sales_handler,
+    _is_schedule_request,
+)
 from opsagent.core.llm import FakeLLMClient
 from opsagent.core.schemas import Identity, Subtask
 from opsagent.core.trace import Tracer
+from opsagent.finance.workflow import FinanceWorkflow
 from scripts.seed import seed
 
 
@@ -143,7 +155,8 @@ def test_finance_handler_lookup_supplier_payables_and_prepare_payment(tmp_path: 
     )
     assert payables.status == "done"
 
-    pay = fin_handler(
+    # prepare_payment không có tệp hoá đơn -> bị từ chối, không tạo lệnh chi trực tiếp từ chat
+    pay_no_file = fin_handler(
         Subtask(
             id="f4",
             department="finance",
@@ -152,7 +165,145 @@ def test_finance_handler_lookup_supplier_payables_and_prepare_payment(tmp_path: 
         ),
         fin_staff,
     )
-    assert pay.status == "waiting_approval" and pay.approval_id
+    assert pay_no_file.status == "failed"
+    assert pay_no_file.error is not None and pay_no_file.error.code == "validation_failed"
+
+    # reconcile_invoice / prepare_payment chặn đường dẫn tuyệt đối hoặc path traversal ngoài thư mục hoá đơn
+    secret_file = tmp_path / "outside.txt"
+    secret_file.write_text("secret", encoding="utf-8")
+    for bad_file in (str(secret_file), "../company/employees.json", "sub/inv_001_happy_standard.pdf"):
+        bad_res = fin_handler(
+            Subtask(id="f4_bad", department="finance", action="reconcile_invoice", inputs={"file": bad_file}),
+            fin_staff,
+        )
+        assert bad_res.status == "failed"
+        assert bad_res.error is not None and bad_res.error.code == "validation_failed"
+
+    # prepare_payment kèm tệp hoá đơn hợp lệ -> đi qua FinanceWorkflow đối chiếu 3 bên & chống trùng
+    with closing(sqlite3.connect(db_dir / "ledger.db")) as conn:
+        conn.execute("UPDATE suppliers SET bank_account = '9999000111' WHERE tax_code = '0000000001'")
+        conn.commit()
+    pay_ok = fin_handler(
+        Subtask(
+            id="f5",
+            department="finance",
+            action="prepare_payment",
+            inputs={"file": "inv_001_happy_standard.pdf", "po_no": "PO-2026-1001"},
+        ),
+        fin_staff,
+    )
+    assert pay_ok.status == "waiting_approval" and pay_ok.approval_id
+    pay_dup = fin_handler(
+        Subtask(
+            id="f6",
+            department="finance",
+            action="prepare_payment",
+            inputs={"file": "inv_001_happy_standard.pdf", "po_no": "PO-2026-1001"},
+        ),
+        fin_staff,
+    )
+    assert pay_dup.approval_id == pay_ok.approval_id
+
+    # Kế toán trưởng (emp_004) lập lệnh chi <= 20M -> tự chuyển người duyệt lên Giám đốc (emp_001)
+    mgr_db_dir = tmp_path / "var_mgr"
+    seed(output=mgr_db_dir)
+    with closing(sqlite3.connect(mgr_db_dir / "ledger.db")) as conn:
+        conn.execute("UPDATE suppliers SET bank_account = '9999000111' WHERE tax_code = '0000000001'")
+        conn.commit()
+    mgr_fin_handler = _default_finance_handler(mgr_db_dir, audit_path=tmp_path / "audit_mgr.jsonl")
+    pay_by_mgr = mgr_fin_handler(
+        Subtask(
+            id="f7",
+            department="finance",
+            action="prepare_payment",
+            inputs={"file": "inv_001_happy_standard.pdf", "po_no": "PO-2026-1001"},
+        ),
+        fin_mgr,
+    )
+    assert pay_by_mgr.status == "waiting_approval" and pay_by_mgr.approval_id
+    assert pay_by_mgr.output.get("approver_user_id") == "emp_001"
+
+    approval_svc = ApprovalService(approvals_db=mgr_db_dir / "approvals.db", audit_path=tmp_path / "audit_mgr.jsonl")
+    with pytest.raises(ApprovalServiceError) as self_exc:
+        approval_svc.decide(fin_mgr, pay_by_mgr.approval_id, "approved")
+    assert self_exc.value.code == "policy_denied"
+    director = _ident("emp_001", "ops", "director", "hq")
+    decided = approval_svc.decide(director, pay_by_mgr.approval_id, "approved", note="OK")
+    assert decided["approval"]["status"] == "approved"
+
+
+def test_separate_finance_runs_do_not_overwrite_checkpoints(tmp_path: Path) -> None:
+    db_dir = tmp_path / "var"
+    seed(output=db_dir)
+    with closing(sqlite3.connect(db_dir / "ledger.db")) as conn:
+        conn.execute("UPDATE suppliers SET bank_account = '9999000111' WHERE tax_code = '0000000001'")
+        conn.commit()
+
+    llm = FakeLLMClient(
+        responses=[
+            json.dumps(
+                {
+                    "intent": "reconcile_invoice",
+                    "departments": ["finance"],
+                    "subtasks": [
+                        {
+                            "id": "t1",
+                            "department": "finance",
+                            "action": "reconcile_invoice",
+                            "inputs": {"file": "inv_001_happy_standard.pdf"},
+                        }
+                    ],
+                    "missing_info": [],
+                    "route": "single",
+                }
+            ),
+            json.dumps(
+                {
+                    "intent": "reconcile_invoice",
+                    "departments": ["finance"],
+                    "subtasks": [
+                        {
+                            "id": "t1",
+                            "department": "finance",
+                            "action": "reconcile_invoice",
+                            "inputs": {"file": "inv_015_prompt_injection_white_text.pdf"},
+                        }
+                    ],
+                    "missing_info": [],
+                    "route": "single",
+                }
+            ),
+        ]
+    )
+    agent = DemoOpsAgent(llm=llm, db_dir=db_dir, audit_path=tmp_path / "audit.jsonl")
+    try:
+        fin_staff = _ident("emp_005", "finance", "staff", "hq")
+        fin_mgr = _ident("emp_004", "finance", "manager", "hq")
+        tracer = Tracer("run_fin_check", root=tmp_path / "traces")
+
+        r1 = agent.run("Đối chiếu inv_001", identity=fin_staff, run_id="run_inv_001", tracer=tracer, inputs={})
+        r2 = agent.run("Đối chiếu inv_015", identity=fin_staff, run_id="run_inv_015", tracer=tracer, inputs={})
+        apr1 = r1["approval_id"]
+        apr2 = r2["approval_id"]
+        assert apr1 and apr2 and apr1 != apr2
+        assert r1["results"]["t1"]["output"]["run_id"] == "run_inv_001_t1"
+        assert r2["results"]["t1"]["output"]["run_id"] == "run_inv_015_t1"
+
+        # Duyệt phiếu thứ nhất sau khi đã chạy hoá đơn thứ hai -> không bị ghi đè checkpoint
+        wf = FinanceWorkflow(
+            db_dir / "uc04",
+            ledger_db=db_dir / "ledger.db",
+            approvals_db=db_dir / "approvals.db",
+            audit_path=tmp_path / "audit.jsonl",
+        )
+        try:
+            resumed = wf.resume(fin_mgr, apr1, "approved", note="Đủ chứng từ")
+        finally:
+            wf.close()
+        assert not resumed.get("error"), resumed
+        assert resumed["status"] == "done" and resumed.get("decision") == "approved"
+    finally:
+        agent.close()
 
 
 def test_demo_agent_schedule_propose_and_ask_user_multiturn_with_suggestions(tmp_path: Path) -> None:
@@ -207,7 +358,19 @@ def test_demo_agent_schedule_propose_and_ask_user_multiturn_with_suggestions(tmp
         assert "Gợi ý mặt hàng:" in turn1["answer"]
         assert "Gợi ý nhà cung cấp:" in turn1["answer"]
 
-        # 2. Lượt sau dùng cùng thread_id -> ghép ngữ cảnh cũ vào prompt gửi cho LLM
+        # 2. Người dùng khác cố chiếm thread_id của emp_011 đang ở ask_user -> bị chặn policy_denied
+        hijack = agent.run(
+            "Cho tôi xem luôn thông tin",
+            identity=q1_staff,
+            run_id="run_hijack",
+            tracer=tracer,
+            inputs={"thread_id": "thr_demo_1"},
+        )
+        assert hijack["status"] == "failed" and hijack["route"] == "error"
+        assert hijack["errors"] and hijack["errors"][0]["code"] == "policy_denied"
+        assert len(llm.calls) == 1  # không gọi LLM với câu hỏi của người A
+
+        # 3. Lượt sau đúng chủ sở hữu dùng cùng thread_id -> ghép ngữ cảnh cũ vào prompt gửi cho LLM
         turn2 = agent.run(
             "Mã coffee_beans_arabica ở chi nhánh q1 nhé",
             identity=q1_mgr,
@@ -221,7 +384,11 @@ def test_demo_agent_schedule_propose_and_ask_user_multiturn_with_suggestions(tmp
         second_prompt = str(llm.calls[-1]["messages"])
         assert "Kiểm tra giúp tôi tồn kho mặt hàng này" in second_prompt
 
-        # 3. Tạo lịch báo cáo định kỳ qua chat (UC-06)
+        # 4. Câu hỏi SOP về quy định nộp báo cáo hằng tuần KHÔNG bị nhận nhầm thành đặt lịch UC-06
+        assert _is_schedule_request("Quy định nộp báo cáo hằng tuần thế nào?") is False
+        assert _is_schedule_request("Mỗi sáng thứ Hai 8 giờ gửi báo cáo tuần cho tôi") is True
+
+        # 5. Tạo lịch báo cáo định kỳ qua chat (UC-06)
         sched_ok = agent.run(
             "Mỗi sáng thứ Hai 8 giờ gửi báo cáo tuần cho tôi",
             identity=q1_mgr,

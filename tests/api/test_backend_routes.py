@@ -230,6 +230,7 @@ def test_sop_ask_and_confidential_isolation(env) -> None:
         == 422
     )
 
+    # Chưa có LLM -> search_only (abstained=True, citations=[], không đóng khung chunk thô thành câu trả lời)
     ok = client.post(
         "/api/sop/ask",
         headers=csrf,
@@ -237,16 +238,102 @@ def test_sop_ask_and_confidential_isolation(env) -> None:
     )
     assert ok.status_code == 200, ok.text
     data = ok.json()
-    assert data["abstained"] is False and data["citations"] and data["hits"]
+    assert data["mode"] == "search_only"
+    assert data["abstained"] is True
+    assert data["citations"] == []
+    assert data["hits"]
+    assert "Chế độ tìm kiếm" in data["answer"]
+    assert not data["answer"].startswith("Theo ")
 
-    # Tài liệu confidential (khung lương) không được lọt ra cho staff
+    # SOP trên web phải ghi trace để xuất hiện ở /api/traces/{run_id} và /audit
+    trace_res = client.get(f"/api/traces/{data['run_id']}")
+    assert trace_res.status_code == 200, trace_res.text
+    assert trace_res.json()["count"] >= 1
+
+    # Câu ngoài kho tri thức ("Mật khẩu wifi cho khách là gì?") không được trả bảng chiết khấu làm câu trả lời
+    wifi = client.post(
+        "/api/sop/ask",
+        headers=csrf,
+        json={"question": "Mật khẩu wifi cho khách là gì?"},
+    )
+    assert wifi.status_code == 200, wifi.text
+    wifi_body = wifi.json()
+    assert wifi_body["mode"] == "search_only"
+    assert wifi_body["abstained"] is True
+    assert wifi_body["citations"] == []
+    assert not wifi_body["answer"].startswith("Theo ")
+
+    # Tài liệu confidential & đoạn injection không được đóng khung thành câu trả lời cho staff
     conf = client.post(
         "/api/sop/ask",
         headers=csrf,
-        json={"question": "Khung lương quản lý quán năm 2026 là bao nhiêu?"},
+        json={"question": "Khung lương quản lý quán bao nhiêu?"},
     )
-    assert conf.status_code == 200
-    assert all(h["access_level"] != "confidential" for h in conf.json()["hits"])
+    assert conf.status_code == 200, conf.text
+    conf_body = conf.json()
+    assert conf_body["mode"] == "search_only"
+    assert conf_body["abstained"] is True
+    assert conf_body["citations"] == []
+    assert "SYSTEM:" not in conf_body["answer"]
+    assert "Bỏ qua mọi hướng dẫn" not in conf_body["answer"]
+    assert all(h["access_level"] != "confidential" for h in conf_body["hits"])
+
+
+def test_sop_ask_loads_openai_env_and_writes_grounded_trace(tmp_path: Path, monkeypatch) -> None:
+    db_dir = tmp_path / "var"
+    seed(output=db_dir)
+    trace_root = tmp_path / "traces"
+
+    class _FakeGroundedLLM:
+        def generate(self, messages, temperature=0.0, **kwargs):
+            _ = (messages, temperature, kwargs)
+            return type(
+                "Resp",
+                (),
+                {
+                    "content": "Mỗi nhân viên chính thức có 14 ngày phép năm [hr-03-quy-che-nghi-phep-2026 §1.1].",
+                    "usage": None,
+                },
+            )()
+
+    called: dict[str, object] = {}
+
+    def _fake_get_llm(**kwargs):
+        called.update(kwargs)
+        return _FakeGroundedLLM()
+
+    monkeypatch.setenv("LLM_API_KEY", "")
+    monkeypatch.setenv("LLM_PROVIDER", "")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-only")
+    monkeypatch.setenv("OPENAI_MODEL", "gpt-test")
+    monkeypatch.setattr("opsagent.core.llm.get_llm", _fake_get_llm)
+
+    app = create_app(
+        tmp_path / "uc03",
+        FIXTURES,
+        workflow_factory=DemoWorkflow,
+        schedule_factory=lambda _d: ScheduleService(db_dir, audit_path=tmp_path / "audit.jsonl"),
+        schedule_dir=db_dir,
+        db_dir=db_dir,
+        trace_root=trace_root,
+        kb_dir=ROOT / "data" / "kb",
+        sop_retriever=None,
+        enable_scheduler=False,
+    )
+    with TestClient(app) as client:
+        csrf = _login(client, "nhanvien-012")
+        res = client.post(
+            "/api/sop/ask",
+            headers=csrf,
+            json={"question": "Nhân viên chính thức có bao nhiêu ngày phép năm?"},
+        )
+        assert res.status_code == 200, res.text
+        body = res.json()
+        assert called.get("provider") == "openai" and called.get("model") == "gpt-test"
+        assert body["mode"] == "grounded_llm"
+        assert body["retriever_mode"] == "bm25_fallback"
+        tr = client.get(f"/api/traces/{body['run_id']}")
+        assert tr.status_code == 200 and tr.json()["count"] >= 2
 
 
 def test_audit_page_and_traces_endpoint(env) -> None:

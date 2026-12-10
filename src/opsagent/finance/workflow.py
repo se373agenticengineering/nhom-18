@@ -172,7 +172,7 @@ class FinanceWorkflow:
         roster_db = self.approvals_db.parent / "hr.db"
         if not sec.passed:
             apr_id = f"apr_sec_{uuid4().hex[:10]}"
-            approver = resolve_payment_approver(invoice.total_amount, roster_db=roster_db)
+            approver = resolve_payment_approver(invoice.total_amount, roster_db=roster_db, requested_by=ident.user_id)
             record_finance_audit(
                 run_id=run_id,
                 user_id=ident.user_id,
@@ -219,7 +219,7 @@ class FinanceWorkflow:
             }
 
         # An toàn & khớp -> tạo lệnh chi pending_approval trước để tránh bút toán draft mồ côi nếu lỗi
-        approver = resolve_payment_approver(invoice.total_amount, roster_db=roster_db)
+        approver = resolve_payment_approver(invoice.total_amount, roster_db=roster_db, requested_by=ident.user_id)
         pay_res = self.tools.call(
             "create_payment_request",
             ident,

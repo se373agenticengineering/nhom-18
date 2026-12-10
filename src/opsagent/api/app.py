@@ -107,6 +107,13 @@ def _resolve_live_llm():
 
     if os.getenv("LLM_API_KEY") or os.getenv("LLM_PROVIDER") in {"local", "fake"}:
         return get_llm()
+    if os.getenv("OPENAI_API_KEY"):
+        return get_llm(
+            provider="openai",
+            model=os.getenv("OPENAI_MODEL") or None,
+            api_key=os.getenv("OPENAI_API_KEY"),
+            base_url=os.getenv("OPENAI_BASE_URL") or None,
+        )
     return None
 
 
@@ -286,6 +293,7 @@ def create_app(
             kb_dir=kb_dir,
             retriever=sop_retriever,
             llm=sop_llm if sop_llm is not _SOP_UNSET else (active_llm if active_llm is not None else _SOP_UNSET),
+            trace_root=trace_dir if trace_dir is not None else trace_root,
         )
     )
     application.include_router(

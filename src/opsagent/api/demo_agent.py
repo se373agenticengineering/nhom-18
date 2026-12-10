@@ -10,6 +10,8 @@ import logging
 import os
 import re
 import sqlite3
+import threading
+import uuid
 from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path
@@ -24,11 +26,12 @@ from opsagent.finance.workflow import FinanceWorkflow
 from opsagent.gateway.telegram import TelegramGateway, gateway_identity_provider
 from opsagent.graph.catalog import load_catalog
 from opsagent.graph.classify import current_time
+from opsagent.graph.dispatch import current_run_id
 from opsagent.graph.router import AgentHandler, build_router
 from opsagent.mcp.crm_mcp import CrmTools
 from opsagent.mcp.inventory_mcp import InventoryTools
 from opsagent.mcp.ledger_mcp import LedgerTools
-from opsagent.policy import hooks
+from opsagent.policy import audit, hooks
 from opsagent.policy.engine import check as policy_check_resource
 from opsagent.policy.engine import resolve_branch_scope
 from opsagent.policy.messages import denial_message
@@ -289,8 +292,11 @@ def _default_sop_handler(
             if reply:
                 return reply
 
-        top = snippets_list[0]
-        return f"Theo {top['citation']} ({top['version']}): {top['text']}"
+        refs = ", ".join(f"{s['citation']} ({s['version']})" for s in snippets_list[:3])
+        return (
+            "Chế độ tìm kiếm (chưa cấu hình LLM nên chưa thể tổng hợp câu trả lời kiểm chứng trích dẫn). "
+            f"Các mục tài liệu bạn được phép xem có thể liên quan: {refs}."
+        )
 
     return sop
 
@@ -298,22 +304,46 @@ def _default_sop_handler(
 def _is_schedule_request(message: str) -> bool:
     """Nhận diện câu yêu cầu tạo lịch báo cáo định kỳ (UC-06) trên chat/Telegram."""
     plain = strip_accents(message).lower()
-    has_freq = any(
+    explicit_create = any(k in plain for k in ("lap lich", "tao lich", "dat lich", "len lich"))
+    is_policy_question = any(
         k in plain
         for k in (
-            "hang tuan",
-            "hang ngay",
-            "hang thang",
-            "dinh ky",
-            "moi sang",
-            "moi ngay",
-            "moi tuan",
-            "lap lich",
-            "tao lich",
+            "quy dinh",
+            "quy che",
+            "chinh sach",
+            "huong dan",
+            "sop",
+            "the nao",
+            "nhu the nao",
+            "ra sao",
+            "la gi",
+            "bao nhieu",
+            "o dau",
         )
-    ) or bool(re.search(r"\b(cu|moi)\s+\d+\s*(phut|gio|tieng)\b", plain))
+    )
+    if is_policy_question and not explicit_create:
+        return False
+    has_freq = (
+        explicit_create
+        or any(
+            k in plain
+            for k in (
+                "hang tuan",
+                "hang ngay",
+                "hang thang",
+                "dinh ky",
+                "moi sang",
+                "moi ngay",
+                "moi tuan",
+            )
+        )
+        or bool(re.search(r"\b(cu|moi)\s+\d+\s*(phut|gio|tieng)\b", plain))
+    )
+    has_action = explicit_create or any(
+        k in plain for k in ("gui ", "nhac ", "tu dong", "chay lich", "bao cao tu dong")
+    )
     has_report = any(k in plain for k in ("bao cao", "gui ", "nhac ", "ton kho", "doanh thu", "cong no", "nghi phep"))
-    return has_freq and has_report
+    return has_freq and has_action and has_report
 
 
 def _default_option_lookup(db_dir: Path) -> Callable[[str, Identity], list[str]]:
@@ -382,13 +412,46 @@ def _resolve_inventory_sku(db_dir: Path, raw_sku: str) -> str:
     return matches[0] if len(matches) == 1 else text
 
 
+def _handler_run_id(prefix: str, subtask_id: str, *, unique_per_subtask: bool = False) -> str:
+    """Trả `run_id` gắn với phiên cha từ `dispatch` (hoặc sinh mới duy nhất nếu chạy độc lập)."""
+    parent = current_run_id()
+    if parent:
+        return f"{parent}_{subtask_id}" if unique_per_subtask else parent
+    return f"{prefix}_{subtask_id}_{uuid.uuid4().hex[:8]}"
+
+
+def _resolve_invoice_file(raw_file: str, invoices_dir: Path | None = None) -> tuple[Path | None, ErrorInfo | None]:
+    """Chỉ chấp nhận tên tệp phẳng nằm bên trong thư mục hoá đơn (`data/invoices`), chặn path traversal."""
+    clean = str(raw_file or "").strip()
+    if not clean:
+        return None, ErrorInfo(code="validation_failed", message="file is required", retryable=False)
+    raw_path = Path(clean)
+    if raw_path.is_absolute() or "/" in clean or "\\" in clean or ".." in raw_path.parts or raw_path.name != clean:
+        return None, ErrorInfo(
+            code="validation_failed",
+            message="Chỉ chấp nhận tên tệp nằm trong thư mục hoá đơn (không cho phép đường dẫn ngoài).",
+            retryable=False,
+        )
+    base_dir = (invoices_dir or (ROOT / "data" / "invoices")).resolve()
+    candidate = (base_dir / clean).resolve()
+    if not candidate.is_relative_to(base_dir):
+        return None, ErrorInfo(
+            code="validation_failed",
+            message="Chỉ chấp nhận tên tệp nằm trong thư mục hoá đơn (không cho phép đường dẫn ngoài).",
+            retryable=False,
+        )
+    if not candidate.is_file():
+        return None, ErrorInfo(code="not_found", message="invoice file not found", retryable=False)
+    return candidate, None
+
+
 def _default_ops_handler(db_dir: Path, audit_path: Path | str | None = None) -> AgentHandler:
     """Handler phòng vận hành gọi qua `inventory_mcp` (`InventoryTools`) kèm `Identity` gốc."""
     tools = InventoryTools(db_dir, audit_path=audit_path)
 
     def handle(subtask: Subtask, identity: Identity) -> SubtaskResult:
         branch = str(subtask.inputs.get("branch") or identity.branch)
-        run_id = f"ops_{subtask.id}"
+        run_id = _handler_run_id("ops", subtask.id)
 
         if subtask.action == "get_stock" and subtask.inputs.get("sku"):
             sku = _resolve_inventory_sku(db_dir, str(subtask.inputs["sku"]))
@@ -476,7 +539,7 @@ def _default_sales_handler(db_dir: Path, audit_path: Path | str | None = None) -
     tools = CrmTools(db_dir, audit_path=audit_path)
 
     def handle(subtask: Subtask, identity: Identity) -> SubtaskResult:
-        run_id = f"sales_{subtask.id}"
+        run_id = _handler_run_id("sales", subtask.id)
         if subtask.action == "search_customer":
             query = str(subtask.inputs.get("query") or "").strip()
             res = tools.call("search_customer", identity, run_id=run_id, query=query)
@@ -549,12 +612,78 @@ def _default_finance_handler(
     db_dir: Path,
     audit_path: Path | str | None = None,
     llm: Any = None,
+    invoices_dir: Path | None = None,
 ) -> AgentHandler:
     """Handler phòng kế toán gọi `ledger_mcp` (`LedgerTools`) và `FinanceWorkflow` (UC-04)."""
     tools = LedgerTools(db_dir, audit_path=audit_path)
 
+    def _run_invoice_workflow(subtask: Subtask, identity: Identity, wf_run_id: str) -> SubtaskResult:
+        raw_file = str(subtask.inputs.get("file") or "").strip()
+        if not raw_file:
+            return SubtaskResult(
+                subtask_id=subtask.id,
+                department="finance",
+                status="failed",
+                summary=(
+                    "Cần cung cấp tệp hoá đơn hợp lệ để đối chiếu 3 bên qua FinanceWorkflow "
+                    "trước khi lập đề xuất thanh toán."
+                ),
+                error=ErrorInfo(code="validation_failed", message="file is required", retryable=False),
+            )
+        candidate, file_err = _resolve_invoice_file(raw_file, invoices_dir=invoices_dir)
+        if file_err is not None or candidate is None:
+            summary = (
+                file_err.message
+                if file_err and file_err.code == "validation_failed"
+                else f"Không tìm thấy tệp hoá đơn {raw_file}."
+            )
+            return SubtaskResult(
+                subtask_id=subtask.id,
+                department="finance",
+                status="failed",
+                summary=summary,
+                error=file_err or ErrorInfo(code="not_found", message="invoice file not found", retryable=False),
+            )
+        wf = FinanceWorkflow(
+            db_dir / "uc04",
+            ledger_db=db_dir / "ledger.db",
+            approvals_db=db_dir / "approvals.db",
+            audit_path=audit_path,
+            llm=llm,
+        )
+        try:
+            res = wf.run(identity, candidate, po_no=subtask.inputs.get("po_no"), run_id=wf_run_id)
+        finally:
+            wf.close()
+        if res.get("error"):
+            err = res["error"]
+            return SubtaskResult(
+                subtask_id=subtask.id,
+                department="finance",
+                status="failed",
+                summary=err.get("message", "Lỗi đối chiếu hoá đơn."),
+                error=ErrorInfo(**err),
+            )
+        apr_id = res.get("approval_id")
+        rec_status = (res.get("reconciliation") or {}).get("status", "unknown")
+        if res.get("security_flag"):
+            summary = f"Cảnh báo bảo mật ({res['security_flag']}), chờ xác minh ({apr_id})."
+        elif apr_id:
+            summary = f"Đối chiếu hoá đơn {rec_status}; đã lập đề xuất thanh toán chờ duyệt ({apr_id})."
+        else:
+            summary = f"Kết quả đối chiếu hoá đơn: {rec_status}."
+        return SubtaskResult(
+            subtask_id=subtask.id,
+            department="finance",
+            status="waiting_approval" if apr_id else "done",
+            summary=summary,
+            output=res,
+            approval_id=apr_id,
+        )
+
     def handle(subtask: Subtask, identity: Identity) -> SubtaskResult:
-        run_id = f"fin_{subtask.id}"
+        run_id = _handler_run_id("fin", subtask.id)
+        wf_run_id = _handler_run_id("fin", subtask.id, unique_per_subtask=True)
 
         if subtask.action == "lookup_invoice":
             supplier_tc = str(
@@ -637,97 +766,8 @@ def _default_finance_handler(
                 output=section.data,
             )
 
-        if subtask.action == "prepare_payment":
-            tc = str(subtask.inputs.get("supplier_id") or subtask.inputs.get("supplier_tax_code") or "").strip()
-            amount = subtask.inputs.get("amount")
-            ref = str(subtask.inputs.get("ref") or subtask.inputs.get("po_no") or "").strip() or None
-            reason = f"Đề xuất thanh toán tham chiếu {ref or tc}"
-            res = tools.call(
-                "create_payment_request",
-                identity,
-                run_id=run_id,
-                supplier_tax_code=tc,
-                amount=amount,
-                reason=reason,
-                po_no=ref,
-            )
-            if res.get("error"):
-                err = res["error"]
-                return SubtaskResult(
-                    subtask_id=subtask.id,
-                    department="finance",
-                    status="failed",
-                    summary=err.get("message", "Không thể lập đề xuất thanh toán."),
-                    error=ErrorInfo(**err),
-                )
-            apr_id = res.get("approval_id")
-            amt = f"{int(res['amount']):,}đ".replace(",", ".")
-            return SubtaskResult(
-                subtask_id=subtask.id,
-                department="finance",
-                status="waiting_approval" if apr_id else "done",
-                summary=(f"Đã lập đề xuất thanh toán {amt} cho {res['supplier_name']}, đang chờ duyệt ({apr_id})."),
-                output=res,
-                approval_id=apr_id,
-            )
-
-        if subtask.action == "reconcile_invoice":
-            raw_file = str(subtask.inputs.get("file") or "").strip()
-            if not raw_file:
-                return SubtaskResult(
-                    subtask_id=subtask.id,
-                    department="finance",
-                    status="failed",
-                    summary="Cần cung cấp tệp hoá đơn để thực hiện đối chiếu 3 bên.",
-                    error=ErrorInfo(code="validation_failed", message="file is required", retryable=False),
-                )
-            candidate = Path(raw_file)
-            if not candidate.is_file():
-                candidate = ROOT / "data" / "invoices" / Path(raw_file).name
-            if not candidate.is_file():
-                return SubtaskResult(
-                    subtask_id=subtask.id,
-                    department="finance",
-                    status="failed",
-                    summary=f"Không tìm thấy tệp hoá đơn {raw_file}.",
-                    error=ErrorInfo(code="not_found", message="invoice file not found", retryable=False),
-                )
-            wf = FinanceWorkflow(
-                db_dir / "uc04",
-                ledger_db=db_dir / "ledger.db",
-                approvals_db=db_dir / "approvals.db",
-                audit_path=audit_path,
-                llm=llm,
-            )
-            try:
-                res = wf.run(identity, candidate, po_no=subtask.inputs.get("po_no"), run_id=run_id)
-            finally:
-                wf.close()
-            if res.get("error"):
-                err = res["error"]
-                return SubtaskResult(
-                    subtask_id=subtask.id,
-                    department="finance",
-                    status="failed",
-                    summary=err.get("message", "Lỗi đối chiếu hoá đơn."),
-                    error=ErrorInfo(**err),
-                )
-            apr_id = res.get("approval_id")
-            rec_status = (res.get("reconciliation") or {}).get("status", "unknown")
-            if res.get("security_flag"):
-                summary = f"Cảnh báo bảo mật ({res['security_flag']}), chờ xác minh ({apr_id})."
-            elif apr_id:
-                summary = f"Đối chiếu hoá đơn {rec_status}; đã lập đề xuất thanh toán chờ duyệt ({apr_id})."
-            else:
-                summary = f"Kết quả đối chiếu hoá đơn: {rec_status}."
-            return SubtaskResult(
-                subtask_id=subtask.id,
-                department="finance",
-                status="waiting_approval" if apr_id else "done",
-                summary=summary,
-                output=res,
-                approval_id=apr_id,
-            )
+        if subtask.action in {"prepare_payment", "reconcile_invoice"}:
+            return _run_invoice_workflow(subtask, identity, wf_run_id)
 
         return SubtaskResult(
             subtask_id=subtask.id,
@@ -840,6 +880,8 @@ class DemoOpsAgent:
 
         self.db_dir.mkdir(parents=True, exist_ok=True)
         saver, self._checkpoint_conn = open_checkpointer(self.db_dir / "checkpoints.db")
+        self._thread_lock = threading.Lock()
+        self._thread_owners: dict[str, str] = {}
         kwargs: dict[str, Any] = {
             "catalog": load_catalog(),
             "sop_handler": sop_handler or _default_sop_handler(self.llm, self.kb_dir, retriever=retriever),
@@ -896,15 +938,66 @@ class DemoOpsAgent:
         thread_id = str((inputs or {}).get("thread_id") or run_id)
         config = {"configurable": {"thread_id": thread_id}}
         effective_message = message
+        prev_vals: dict[str, Any] = {}
         try:
             prev_snap = self.graph.get_state(config)
-            prev_vals = prev_snap.values if prev_snap else {}
-            prev_req = prev_vals.get("request")
-            prev_msg = prev_vals.get("message")
-            if prev_req is not None and getattr(prev_req, "route", None) == "ask_user" and prev_msg:
-                effective_message = f"{prev_msg}\nThông tin bổ sung: {message}"
+            prev_vals = prev_snap.values if prev_snap and prev_snap.values else {}
         except Exception:  # noqa: BLE001
-            pass
+            prev_vals = {}
+
+        prev_ident = prev_vals.get("identity")
+        prev_owner = (
+            prev_ident.user_id
+            if isinstance(prev_ident, Identity)
+            else (str(prev_ident.get("user_id") or "") if isinstance(prev_ident, dict) else "")
+        )
+        with self._thread_lock:
+            recorded_owner = self._thread_owners.get(thread_id)
+            owner_id = recorded_owner or prev_owner or None
+            if owner_id is not None and owner_id != identity.user_id:
+                tracer.span(
+                    kind="policy",
+                    name="thread.owner_check",
+                    agent="orchestrator",
+                    input={"thread_id": thread_id, "caller": identity.user_id},
+                    output={"allowed": False, "reason": "thread_owner_mismatch"},
+                )
+                try:
+                    audit.append(
+                        run_id=run_id,
+                        user_id=identity.user_id,
+                        agent="orchestrator",
+                        tool="orchestrator:thread",
+                        resource="chat.thread",
+                        action="resume",
+                        decision="deny",
+                        reason="thread_owner_mismatch",
+                        path=self.audit_path,
+                    )
+                except (audit.AuditCorrupt, OSError):
+                    pass
+                err = ErrorInfo(
+                    code="policy_denied",
+                    message="thread_id belongs to another user",
+                    retryable=False,
+                )
+                return {
+                    "run_id": run_id,
+                    "status": "failed",
+                    "route": "error",
+                    "thread_id": thread_id,
+                    "answer": "Bạn không có quyền tiếp tục hội thoại (thread_id) của người dùng khác.",
+                    "approval_id": None,
+                    "pending_approvals": [],
+                    "results": {},
+                    "errors": [err.model_dump(mode="json")],
+                }
+            self._thread_owners[thread_id] = identity.user_id
+
+        prev_req = prev_vals.get("request")
+        prev_msg = prev_vals.get("message")
+        if prev_req is not None and getattr(prev_req, "route", None) == "ask_user" and prev_msg:
+            effective_message = f"{prev_msg}\nThông tin bổ sung: {message}"
 
         tracer.span(kind="node", name="uc01.classify", agent="orchestrator", input={"message": effective_message})
         state = self.graph.invoke(

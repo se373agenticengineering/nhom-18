@@ -60,6 +60,7 @@ def test_qdrant_kb_store_crud_rbac_and_hybrid_search():
 
     staff = SimpleNamespace(role="staff", department="ops")
     hr_mgr = SimpleNamespace(role="manager", department="hr")
+    ops_mgr = SimpleNamespace(role="manager", department="ops")
     director = SimpleNamespace(role="director", department="ops")
 
     # Staff không được thấy tài liệu confidential
@@ -69,6 +70,12 @@ def test_qdrant_kb_store_crud_rbac_and_hybrid_search():
     # Trưởng phòng HR thấy cả internal và confidential phòng HR
     mgr_chunks = store.all_chunks(where=access_where(hr_mgr))
     assert {c.doc_id for c in mgr_chunks} == {"hr-03", "hr-05"}
+
+    # Trưởng phòng khác (ops) KHÔNG được thấy tài liệu confidential của phòng HR (kiểm nhánh $and department)
+    ops_chunks = store.all_chunks(where=access_where(ops_mgr))
+    assert {c.doc_id for c in ops_chunks} == {"hr-03"}
+    ops_hits = store.query("khung lương quản lý", 5, where=access_where(ops_mgr))
+    assert all(c.doc_id != "hr-05" for c in ops_hits)
 
     # Giám đốc thấy toàn bộ qua HybridRetriever
     retriever = HybridRetriever(store, NoRerank())

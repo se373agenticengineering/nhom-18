@@ -14,6 +14,7 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from opsagent.core.schemas import Identity
+from opsagent.core.trace import Tracer
 from opsagent.policy import hooks
 from opsagent.policy.messages import denial_message
 from opsagent.rag.access import can_read
@@ -83,30 +84,15 @@ def _enrich_citations(
     return enriched
 
 
-def _offline_bm25_answer(kb_dir: Path, identity: Identity, question: str, k: int = 5) -> dict[str, Any]:
-    """Fallback BM25 có lọc `can_read` khi chưa cấu hình LLM hoặc vector store."""
-    docs = load_kb(kb_dir)
-    doc_titles = {d.doc_id: d.title for d in docs}
-    chunks = [c for d in docs for c in chunk_document(d)]
-    allowed = [c for c in chunks if can_read(identity, c.access_level, c.department)]
-    if not allowed:
-        dept = suggest_department(question, [])
-        msg = "Không tìm thấy quy định phù hợp trong tài liệu bạn được phép xem."
-        if dept:
-            msg += f" Bạn có thể hỏi phòng {DEPARTMENT_NAMES[dept]}."
-        return {
-            "answer": msg,
-            "citations": [],
-            "abstained": True,
-            "suggested_department": dept,
-            "used_superseded": False,
-            "hits": [],
-        }
-    bm25 = Bm25([f"{c.doc_id} {c.section} {c.embed_text()}" for c in allowed])
-    ranked = sorted(zip(bm25.scores(question), allowed, strict=True), key=lambda p: p[0], reverse=True)
-    hits = [KbHit(chunk=chunk, score=float(score), sources=["bm25"]) for score, chunk in ranked if score > 0][:k]
+def _search_only_response(
+    hits: list[KbHit],
+    question: str,
+    *,
+    retriever_mode: str,
+) -> dict[str, Any]:
+    """Trả đoạn truy xuất ở chế độ chỉ tìm kiếm khi chưa có LLM; không đóng khung chunk thô thành câu trả lời."""
+    dept = suggest_department(question, hits)
     if not hits:
-        dept = suggest_department(question, [])
         msg = "Không tìm thấy quy định phù hợp trong tài liệu bạn được phép xem."
         if dept:
             msg += f" Bạn có thể hỏi phòng {DEPARTMENT_NAMES[dept]}."
@@ -114,29 +100,47 @@ def _offline_bm25_answer(kb_dir: Path, identity: Identity, question: str, k: int
             "answer": msg,
             "citations": [],
             "abstained": True,
+            "mode": "search_only",
+            "retriever_mode": retriever_mode,
             "suggested_department": dept,
             "used_superseded": False,
             "hits": [],
         }
-    top = hits[0].chunk
-    raw_cites = [{"doc_id": h.chunk.doc_id, "section": h.chunk.section, "quote": h.chunk.text[:220]} for h in hits[:2]]
-    cites = _enrich_citations(raw_cites, hits, doc_titles=doc_titles)
-    note = " (tài liệu này đã hết hiệu lực)" if top.status == "superseded" else ""
+    msg = (
+        "Chế độ tìm kiếm (chưa có câu trả lời tổng hợp vì chưa cấu hình LLM). "
+        "Dưới đây là các đoạn trích tài liệu bạn được phép xem có thể liên quan; "
+        "nội dung thô chưa qua kiểm chứng trích dẫn."
+    )
+    if dept:
+        msg += f" Bạn có thể hỏi thêm phòng {DEPARTMENT_NAMES[dept]}."
     return {
-        "answer": f"Theo {top.citation()}{note}: {top.text[:400]}",
-        "citations": cites,
-        "abstained": False,
-        "suggested_department": top.department,
-        "used_superseded": any(h.chunk.status == "superseded" for h in hits[:2]),
+        "answer": msg,
+        "citations": [],
+        "abstained": True,
+        "mode": "search_only",
+        "retriever_mode": retriever_mode,
+        "suggested_department": dept,
+        "used_superseded": False,
         "hits": [_hit_view(h) for h in hits],
     }
+
+
+def _offline_bm25_answer(kb_dir: Path, identity: Identity, question: str, k: int = 5) -> dict[str, Any]:
+    """Chế độ tìm kiếm dự phòng BM25 (có lọc `can_read`) khi chưa có LLM hoặc vector store."""
+    retriever = _Bm25FallbackRetriever(kb_dir)
+    hits = retriever.search(identity, question, k=k)
+    return _search_only_response(hits, question, retriever_mode="bm25_fallback")
 
 
 _UNSET = object()
 
 
 class _Bm25FallbackRetriever:
-    """Retriever BM25 cục bộ có lọc `can_read`, dùng làm đầu vào cho LLM khi Chroma chưa sẵn sàng."""
+    """Chế độ truy xuất dự phòng chỉ dùng BM25 thuần (có lọc `can_read`) khi Chroma/HybridRetriever chưa sẵn sàng.
+
+    Lưu ý: không xếp bản `active` trước `superseded` và không có `identifier_ranking` (#162), nên chất lượng
+    truy xuất thấp hơn `HybridRetriever` chuẩn của UC-02.
+    """
 
     def __init__(self, kb_dir: Path) -> None:
         docs = load_kb(kb_dir)
@@ -158,10 +162,12 @@ def sop_router(
     retriever: Any = _UNSET,
     llm: Any = _UNSET,
     web_dir: Path | str | None = None,
+    trace_root: Path | str | None = None,
 ) -> APIRouter:
     router = APIRouter()
     resolved_kb = Path(kb_dir or ROOT / "data" / "kb")
     resolved_web = Path(web_dir or ROOT / "web")
+    resolved_trace_root = Path(trace_root) if trace_root is not None else None
     state: dict[str, Any] = {
         "retriever": None if retriever is _UNSET else retriever,
         "llm": None if llm is _UNSET else llm,
@@ -183,7 +189,7 @@ def sop_router(
             if not hasattr(cand, "store") or cand.store.doc_ids():
                 state["retriever"] = cand
         except Exception as exc:  # noqa: BLE001
-            log.info("SOP API chuyển sang BM25 vì HybridRetriever chưa sẵn sàng (%s)", exc)
+            log.info("SOP API chuyển sang chế độ dự phòng BM25 vì HybridRetriever chưa sẵn sàng (%s)", exc)
             state["retriever"] = None
         return state["retriever"]
 
@@ -192,13 +198,26 @@ def sop_router(
             return state["llm"]
         if state["llm"] is not None:
             return state["llm"]
-        if os.getenv("LLM_API_KEY") or os.getenv("LLM_PROVIDER") in {"local", "fake"}:
-            try:
-                from opsagent.core.llm import get_llm
+        try:
+            from dotenv import load_dotenv
 
+            load_dotenv(ROOT / ".env")
+        except ImportError:
+            pass
+        try:
+            from opsagent.core.llm import get_llm
+
+            if os.getenv("LLM_API_KEY") or os.getenv("LLM_PROVIDER") in {"local", "fake"}:
                 state["llm"] = get_llm()
-            except Exception as exc:  # noqa: BLE001
-                log.info("SOP API không nạp được LLM (%s)", exc)
+            elif os.getenv("OPENAI_API_KEY"):
+                state["llm"] = get_llm(
+                    provider="openai",
+                    model=os.getenv("OPENAI_MODEL") or None,
+                    api_key=os.getenv("OPENAI_API_KEY"),
+                    base_url=os.getenv("OPENAI_BASE_URL") or None,
+                )
+        except Exception as exc:  # noqa: BLE001
+            log.info("SOP API không nạp được LLM (%s)", exc)
         return state["llm"]
 
     def _doc_titles() -> dict[str, str]:
@@ -226,14 +245,24 @@ def sop_router(
         if not verdict.allowed:
             raise HTTPException(403, denial_message(verdict.reason, "kb.document"))
 
+        tracer = Tracer(
+            run_id,
+            root=resolved_trace_root,
+            user_id=ident.user_id,
+            role=ident.role,
+            department=ident.department,
+        )
         active_retriever = _get_retriever()
         active_llm = _get_llm()
         if active_llm is not None:
+            retriever_mode = "hybrid" if active_retriever is not None else "bm25_fallback"
             eff_retriever = active_retriever if active_retriever is not None else _Bm25FallbackRetriever(resolved_kb)
-            ans_obj, raw_hits = answer_question(ident, payload.question, eff_retriever, active_llm)
+            ans_obj, raw_hits = answer_question(ident, payload.question, eff_retriever, active_llm, tracer=tracer)
             ans = ans_obj.model_dump()
             return {
                 "run_id": run_id,
+                "mode": "grounded_llm",
+                "retriever_mode": retriever_mode,
                 "answer": ans["answer"],
                 "citations": _enrich_citations(ans.get("citations") or [], raw_hits, doc_titles=_doc_titles()),
                 "abstained": bool(ans.get("abstained")),
@@ -241,36 +270,19 @@ def sop_router(
                 "used_superseded": bool(ans.get("used_superseded")),
                 "hits": [_hit_view(h) for h in raw_hits],
             }
+
         if active_retriever is not None:
             hits = active_retriever.search(ident, payload.question, k=5)
-            if not hits:
-                dept = suggest_department(payload.question, [])
-                msg = "Không tìm thấy quy định phù hợp trong tài liệu bạn được phép xem."
-                if dept:
-                    msg += f" Bạn có thể hỏi phòng {DEPARTMENT_NAMES[dept]}."
-                return {
-                    "run_id": run_id,
-                    "answer": msg,
-                    "citations": [],
-                    "abstained": True,
-                    "suggested_department": dept,
-                    "used_superseded": False,
-                    "hits": [],
-                }
-            top = hits[0].chunk
-            raw_cites = [
-                {"doc_id": h.chunk.doc_id, "section": h.chunk.section, "quote": h.chunk.text[:220]} for h in hits[:2]
-            ]
-            return {
-                "run_id": run_id,
-                "answer": f"Theo {top.citation()}: {top.text[:400]}",
-                "citations": _enrich_citations(raw_cites, hits, doc_titles=_doc_titles()),
-                "abstained": False,
-                "suggested_department": top.department,
-                "used_superseded": any(h.chunk.status == "superseded" for h in hits[:2]),
-                "hits": [_hit_view(h) for h in hits],
-            }
-        fallback = _offline_bm25_answer(resolved_kb, ident, payload.question)
-        return {"run_id": run_id, **fallback}
+            out = _search_only_response(hits, payload.question, retriever_mode="hybrid")
+        else:
+            out = _offline_bm25_answer(resolved_kb, ident, payload.question)
+        tracer.span(
+            kind="node",
+            name="sop_search_only",
+            agent="sop_qa",
+            input={"question": payload.question, "retriever_mode": out["retriever_mode"]},
+            output={"hit_count": len(out["hits"]), "abstained": True, "mode": "search_only"},
+        )
+        return {"run_id": run_id, **out}
 
     return router

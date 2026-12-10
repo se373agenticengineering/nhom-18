@@ -62,6 +62,18 @@ def test_fe_pages_served_without_innerhtml(tmp_path: Path) -> None:
 
 
 def test_sop_citations_include_full_metadata(tmp_path: Path) -> None:
+    class _GroundedLLM:
+        def generate(self, messages, temperature=0.0, **kwargs):
+            _ = (messages, temperature, kwargs)
+            return type(
+                "Resp",
+                (),
+                {
+                    "content": "Mỗi nhân viên chính thức có 14 ngày phép năm [hr-03-quy-che-nghi-phep-2026 §1.1].",
+                    "usage": None,
+                },
+            )()
+
     app = create_app(
         tmp_path / "uc03",
         ROOT / "data/hr",
@@ -70,7 +82,7 @@ def test_sop_citations_include_full_metadata(tmp_path: Path) -> None:
         trace_dir=tmp_path / "traces",
         kb_dir=ROOT / "data/kb",
         sop_retriever=None,
-        sop_llm=None,
+        sop_llm=_GroundedLLM(),
     )
     with TestClient(app) as client:
         csrf = client.post("/api/login", json={"code": "nhanvien-012"}).json()["csrf_token"]

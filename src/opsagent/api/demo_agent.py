@@ -338,12 +338,21 @@ def _resolve_sku(inv_db: Path, query: Any) -> str | None:
 
 
 def _create_stock_request(
-    db_dir: Path, subtask: Subtask, identity: Identity, sku: str | None, branch: str
+    db_dir: Path,
+    subtask: Subtask,
+    identity: Identity,
+    sku: str | None,
+    branch: str,
+    *,
+    run_id: str,
+    audit_path: Path | str | None,
 ) -> SubtaskResult:
     from opsagent.mcp.inventory_mcp import InventoryTools
 
     qty = subtask.inputs.get("qty")
-    res = InventoryTools(db_dir).call("create_stock_request", identity, sku=sku, branch=branch, quantity=qty)
+    res = InventoryTools(db_dir, audit_path=audit_path).call(
+        "create_stock_request", identity, run_id=run_id, sku=sku, branch=branch, quantity=qty
+    )
     if res.get("error"):
         return _fail(subtask, res["error"]["code"], "Không tạo được phiếu nhập kho.")
     return SubtaskResult(
@@ -491,7 +500,9 @@ class _TracedLLM(BaseLLMClient):
 _CONFIRM_RE = re.compile(r"\s*(xác nhận|huỷ|hủy)\s+(cnf_[0-9a-f]{12})\s*", re.IGNORECASE)
 
 
-def _default_ops_handler(db_dir: Path) -> AgentHandler:
+def _default_ops_handler(
+    db_dir: Path, *, run_id: str = "run_inventory", audit_path: Path | str | None = None
+) -> AgentHandler:
     """Handler phòng vận hành đọc tồn kho từ `inventory.db` (chỉ đọc)."""
 
     def handle(subtask: Subtask, identity: Identity) -> SubtaskResult:
@@ -508,7 +519,9 @@ def _default_ops_handler(db_dir: Path) -> AgentHandler:
         if subtask.inputs.get("sku") and sku is None:
             return _fail(subtask, "not_found", f"Không xác định được mặt hàng '{subtask.inputs['sku']}' trong kho.")
         if subtask.action == "create_stock_request":
-            return _create_stock_request(db_dir, subtask, identity, sku, branch)
+            return _create_stock_request(
+                db_dir, subtask, identity, sku, branch, run_id=f"{run_id}_{subtask.id}", audit_path=audit_path
+            )
         with closing(sqlite3.connect(inv_db)) as conn:
             conn.row_factory = sqlite3.Row
             if subtask.action == "get_stock" and sku:
@@ -718,7 +731,11 @@ class DemoOpsAgent:
         finance_workflow: Any = None,
         schedule_service: Any = None,
         upload_dir: Path | str | None = None,
+        audit_path: Path | str | None = None,
     ) -> None:
+        from opsagent.policy import audit
+
+        self.audit_path = audit_path or audit.audit_path()
         self.finance_workflow = finance_workflow
         self.schedule_service = schedule_service
         self.llm = llm or _default_llm()
@@ -729,7 +746,6 @@ class DemoOpsAgent:
         if upload_dir is not None:
             self.invoice_dirs.insert(0, Path(upload_dir))
         dept_agents = dict(agents or {})
-        dept_agents.setdefault("ops", _default_ops_handler(self.db_dir))
         dept_agents.setdefault("sales", _default_sales_handler(self.db_dir))
         dept_agents.setdefault("hr", _default_hr_handler(hr_workflow))
         self.agents = dept_agents
@@ -741,6 +757,8 @@ class DemoOpsAgent:
         llm = _TracedLLM(self.llm, tracer, run_id)
         agents = dict(self.agents)
         agents.setdefault("finance", _finance_handler(self.finance_workflow, self.invoice_dirs, run_id, file_hint))
+        # Phiếu nhập kho mang run_id của run này và ghi audit như các tool ghi khác.
+        agents.setdefault("ops", _default_ops_handler(self.db_dir, run_id=run_id, audit_path=self.audit_path))
         return build_router(
             llm,
             agents,
@@ -918,6 +936,7 @@ def create_demo_backend_app(
         finance_workflow=finance_workflow,
         schedule_service=schedule_service,
         upload_dir=upload_dir,
+        audit_path=audit_path,
     )
     service = RunService(agent=agent)
     approval_service = ApprovalService(

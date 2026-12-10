@@ -145,6 +145,9 @@ def test_staff_cannot_schedule(env):
         ("Thứ Sáu hằng tuần 16 giờ gửi doanh thu cho tôi", True),
         ("Quy định nộp báo cáo hằng tuần thế nào?", False),
         ("Báo cáo doanh thu hôm nay", False),
+        ("Em xin nghỉ phép thứ Hai tuần sau, nhờ báo quản lý giúp em", False),
+        ("Gửi báo cáo doanh thu thứ Hai vừa rồi cho tôi", False),
+        ("Mỗi thứ Hai 8 giờ gửi báo cáo doanh thu cho tôi", True),
     ],
 )
 def test_is_schedule_request(message, expected):
@@ -166,3 +169,44 @@ def test_approval_queue_survives_person_unknown_to_hr(tmp_path):
     seed(output=tmp_path)
     service = ApprovalService(approvals_db=tmp_path / "approvals.db", hr_workflow=HR())
     assert isinstance(service.list_approvals(Identity(**who("emp_004"))), list)
+
+
+def _stock_subtask(qty):
+    from opsagent.core.schemas import Subtask
+
+    return Subtask(id="t1", department="ops", action="create_stock_request", inputs={"sku": "milk_fresh", "qty": qty})
+
+
+def test_stock_request_is_audited_with_run_id(tmp_path):
+    import json
+
+    from opsagent.api.demo_agent import _default_ops_handler
+
+    seed(output=tmp_path)
+    with closing(sqlite3.connect(tmp_path / "inventory.db")) as conn:
+        sku = conn.execute("SELECT sku FROM items LIMIT 1").fetchone()[0]
+    audit = tmp_path / "audit.jsonl"
+    handle = _default_ops_handler(tmp_path, run_id="run_abc", audit_path=audit)
+    sub = _stock_subtask(3).model_copy(update={"inputs": {"sku": sku, "qty": 3}})
+    result = handle(sub, Identity(**who("emp_011")))
+    assert result.status == "waiting_approval", result
+    with closing(sqlite3.connect(tmp_path / "approvals.db")) as conn:
+        assert conn.execute("SELECT run_id FROM approvals WHERE approval_id = ?", (result.approval_id,)).fetchone() == (
+            "run_abc_t1",
+        )
+    records = [json.loads(line) for line in audit.read_text(encoding="utf-8").splitlines()]
+    assert any(r.get("run_id") == "run_abc_t1" and r.get("tool", "").endswith(".create_stock_request") for r in records)
+
+
+def test_fractional_stock_quantity_is_rejected(tmp_path):
+    from opsagent.api.demo_agent import _default_ops_handler
+
+    seed(output=tmp_path)
+    with closing(sqlite3.connect(tmp_path / "inventory.db")) as conn:
+        sku = conn.execute("SELECT sku FROM items LIMIT 1").fetchone()[0]
+    handle = _default_ops_handler(tmp_path, run_id="run_abc", audit_path=tmp_path / "audit.jsonl")
+    sub = _stock_subtask(2.7).model_copy(update={"inputs": {"sku": sku, "qty": 2.7}})
+    result = handle(sub, Identity(**who("emp_011")))
+    assert result.status == "failed"
+    with closing(sqlite3.connect(tmp_path / "approvals.db")) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM approvals WHERE kind = 'stock_request'").fetchone() == (0,)

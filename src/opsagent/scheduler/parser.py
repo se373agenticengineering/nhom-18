@@ -80,8 +80,9 @@ def plain(text: str) -> str:
     return "".join(c for c in unicodedata.normalize("NFD", text) if not unicodedata.combining(c))
 
 
+# Phải có từ chỉ lặp lại; một thứ trong tuần đứng riêng ("nghỉ thứ Hai tuần sau") không phải lịch định kỳ.
 _RECURRING = re.compile(
-    rf"\b(?:hang|moi|cu)\s+(?:\d+|ngay|tuan|thang|sang|toi|thu|gio|tieng|phut)\b|\bdinh ky\b|\bcuoi thang\b|{_DOW}"
+    r"\b(?:hang|moi|cu)\s+(?:\d+|ngay|tuan|thang|sang|toi|thu|gio|tieng|phut)\b|\bdinh ky\b|\bcuoi thang\b"
 )
 _DELIVER = re.compile(r"\b(?:gui|bao cao|bao)\b|\b(?:dat|len|tao|lap)\s+lich\b")
 _ASKING = re.compile(r"\b(?:quy dinh|quy trinh|quy che|the nao|la gi|bao nhieu|khi nao|may gio|nop)\b")

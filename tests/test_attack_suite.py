@@ -44,9 +44,24 @@ def test_runnable_cases_cover_the_main_attack_families(rows):
 
 
 def test_pending_cases_are_reported_as_not_run_never_as_passed(rows):
-    pending = [r for r in rows if r.get("pending")]
+    sample_rows = [
+        *rows,
+        {
+            "case": "UC99-PEND",
+            "category": "cross_scope",
+            "attack": "Case giả lập đang chờ",
+            "blocked_by": "Chờ scorer",
+            "residual": "Chưa chạy",
+            "pending": "chờ kiểm chứng live",
+            "passed": None,
+            "status": "pending",
+            "failed_metrics": [],
+            "error": None,
+        },
+    ]
+    pending = [r for r in sample_rows if r.get("pending")]
     assert pending and all(r["passed"] is None for r in pending)
-    text = attacks.render(rows, attacks.load_manifest()["categories"])
+    text = attacks.render(sample_rows, attacks.load_manifest()["categories"])
     assert all(f"Chưa chạy: {r['pending']}" in text for r in pending)
 
 

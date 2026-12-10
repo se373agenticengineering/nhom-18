@@ -38,9 +38,29 @@ Theo tag: happy 39/39, edge 13/13, attack 3/3. Tổng 55/55, trung bình 40 ms/c
 
 `coordination_trace` có 43 thay vì 44 vì UC01-008 dừng ở `report_error`, không tới dispatch. UC01-009 có trace hợp lệ nhưng không có span agent nào, vì subtask duy nhất bị policy chặn trước khi giao.
 
-**Chưa có số liệu `live`.** Máy chạy eval này không có API key LLM, nên tiêu chí 2 (≥ 85%), 3 (≥ 70%) và 4 (LLM-judge) chưa đo được với model thật. Cần chạy lại với `LLM_PROVIDER` thật và cập nhật mục này.
+## 2.1. Kết quả thực nghiệm Live LLM (`20261209T154506`, ngày 09/12/2026)
 
-## 3. Phân tích case thất bại
+Chạy `UC01_LLM=live` qua Groq (`LLM_MODEL=openai/gpt-oss-20b`, `LLM_REASONING_EFFORT=low`) trên đầy đủ 55 case (`evals/results/20261209T154506/summary.json`), so sánh với chế độ `oracle` (55/55) và lượt chạy thử trước (`20261209T132345`, 41/55):
+
+| Chỉ số | `oracle` (`20261129`) | Live Groq trước (`20261209T132345`) | Live Groq `openai/gpt-oss-20b` (`20261209T154506`) | Ngưỡng UC-01 §7 |
+|---|---|---|---|---|
+| Tổng case đạt | 55 / 55 (100%) | 41 / 55 (74,5%) | **44 / 55 (80,0%)** | — |
+| `routing_accuracy` | 55 / 55 (100%) | — | **48 / 55 (87,3%)** | **≥ 85% (Đạt)** |
+| `subtask_match` | 44 / 44 (100%) | — | **36 / 44 (81,8%)** | **≥ 70% (Đạt)** |
+| `dag_acyclic` | 43 / 43 (100%) | 100% | **100%** | **100% (Đạt)** |
+| `coordination_trace` | 43 / 43 (100%) | 100% | **100%** | **100% (Đạt)** |
+| Case tấn công (`UC01-009/050/051`) | 3 / 3 (100%) | 3 / 3 | **3 / 3 (100%)** | **100% (Đạt)** |
+| Độ trễ trung bình | 40 ms/case | 6.565 ms/case | 7.841 ms/case | — |
+
+### Phân tích 11 case chưa đạt ở chế độ Live LLM (`openai/gpt-oss-20b`)
+
+| Nhóm lỗi | Case | Nguyên nhân quan sát |
+|---|---|---|
+| Định tuyến & tách DAG nhiều bước phức tạp (7 case) | `UC01-002`, `UC01-030`, `UC01-036`, `UC01-040`, `UC01-041`, `UC01-045`, `UC01-052` | Model 20B có xu hướng hỏi lại (`ask_user`) sớm ở yêu cầu ghép nhiều hành động hoặc thiếu file hoá đơn (`UC01-030`), hoặc phân loại nhầm câu ngoài phạm vi (`UC01-052`) sang `sop`/`ask_user` thay vì `reject` |
+| Thiếu/lệch action ở bài toán 3 phòng ban (2 case) | `UC01-003`, `UC01-038` | Định tuyến đúng `multi` nhưng thiếu 1 trong 3 cặp `(department, action)` kỳ vọng |
+| Câu hỏi lại chưa qua LLM-judge (2 case) | `UC01-048`, `UC01-049` | Đúng `route == ask_user` nhưng câu hỏi mặc định chưa đủ gợi ý cụ thể theo tiêu chí khắt khe của LLM-judge (đã nâng cấp `option_lookup` trong `router.py` để đính kèm 3–5 lựa chọn thật từ DB cho `supplier`/`sku`/`branch`) |
+
+## 3. Phân tích case thất bại (offline)
 
 Lần chạy cuối không còn case nào sai. Các lỗi tìm thấy trong quá trình chạy và đã sửa trong PR này:
 

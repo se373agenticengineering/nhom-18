@@ -3,6 +3,16 @@
 > Đề tài 07 (SE373). Rubric v3: 1,5đ/UC, trần Phần II 7,5đ; Phần mềm ≤ 2,5đ; phải phủ đủ K1–K8.
 > Nhánh: `main` = đồ án; `baitap/*` = bài tập tuần (không trộn).
 
+## 0. Thông tin thành viên Nhóm 18
+
+| # | GitHub | Họ và tên *(cần điền trước khi nộp)* | MSSV *(cần điền trước khi nộp)* | UC phụ trách | Reviewer chéo |
+|---|---|---|---|---|---|
+| 1 | `CallMeeTiiu` | `<Điền Họ tên>` | `<Điền MSSV>` | `UC-01`, `UC-09` | `huynhhoangtuvan-ops` (UC-01), `truongto1110` (UC-09) |
+| 2 | `phuocthuan123vt` | `<Điền Họ tên>` | `<Điền MSSV>` | `UC-02` | `ngocxuyen0629` |
+| 3 | `truongto1110` | `<Điền Họ tên>` | `<Điền MSSV>` | `UC-03` | `CallMeeTiiu` |
+| 4 | `huynhhoangtuvan-ops` | `<Điền Họ tên>` | `<Điền MSSV>` | `UC-04` | `CallMeeTiiu` |
+| 5 | `ngocxuyen0629` | `<Điền Họ tên>` | `<Điền MSSV>` | `UC-06` | `phuocthuan123vt` |
+
 ## 1. Bộ use case đã chốt (6 UC — dư 1 UC dự phòng)
 
 | UC | Tên | Mảng K | Chủ UC | Reviewer |

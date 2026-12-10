@@ -3,80 +3,474 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Gỗ Mộc Ops Agent</title>
+<title>Gỗ Mộc Ops Agent · Điều phối &amp; Phê duyệt</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231d5c46' stroke-width='2'%3E%3Crect x='3' y='3' width='18' height='18' rx='5'/%3E%3Cpath d='M8 14.5c0-3 1.8-5.5 4-5.5s4 2.5 4 5.5M12 7v9.5'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
-  :root { --bg:#faf8f5; --fg:#2b2620; --muted:#7a6f63; --line:#e3ddd4; --card:#fff; --accent:#8a5a2b; --ok:#2f7d4f; --bad:#b03a2e; --warn:#b9770e; }
-  * { box-sizing: border-box; }
-  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.5 system-ui, sans-serif; }
-  main { max-width:900px; margin:0 auto; padding:24px 16px; }
-  h1 { font-size:20px; margin:0 0 4px; }
-  h2 { font-size:17px; margin:28px 0 8px; }
-  p.sub { color:var(--muted); margin:0 0 20px; }
-  form { display:grid; gap:8px; grid-template-columns:1fr 1fr 1fr; }
-  textarea { grid-column:1 / -1; min-height:72px; }
-  textarea, input, select, button { font:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:6px; background:var(--card); color:var(--fg); }
-  button { background:var(--accent); color:#fff; border:0; cursor:pointer; }
-  form button { grid-column:1 / -1; }
-  button:disabled { opacity:.6; cursor:wait; }
-  button.ok { background:var(--ok); }
-  button.bad { background:var(--bad); }
-  button.ghost { background:var(--card); color:var(--fg); border:1px solid var(--line); }
-  #meta { color:var(--muted); margin:16px 0 8px; font-size:13px; }
-  .ev, .apr-card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px 14px; margin:8px 0; }
-  .ev h3, .apr-card h3 { margin:0 0 6px; font-size:14px; display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
-  .tag { display:inline-block; font-size:12px; padding:1px 8px; border-radius:99px; background:var(--line); }
-  .tag.done, .tag.ok, .tag.approved { background:#dff0e5; color:var(--ok); }
-  .tag.bad, .tag.rejected { background:#f6dedb; color:var(--bad); }
-  .tag.pending_approval { background:#fcf3cf; color:var(--warn); }
-  pre { margin:6px 0 0; white-space:pre-wrap; word-break:break-word; font-size:12.5px; color:var(--muted); }
-  .answer { font-size:15px; color:var(--fg); }
-  .toolbar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:8px 0 12px; }
-  .apr-meta { font-size:13px; color:var(--muted); margin-bottom:6px; }
-  .apr-actions { display:flex; gap:8px; margin-top:10px; flex-wrap:wrap; align-items:center; }
-  .apr-actions input { flex:1; min-width:180px; }
-  @media (max-width:600px) { form { grid-template-columns:1fr; } }
+  :root {
+    --bg: #f5f4f0;
+    --surface: #eceae4;
+    --card: #ffffff;
+    --ink: #141815;
+    --muted: #5b625d;
+    --accent: #1d5c46;
+    --accent-ink: #ffffff;
+    --accent-soft: #e6f0ec;
+    --ok: #175c3a;
+    --ok-bg: #e6f2ec;
+    --ok-line: #b7d7c6;
+    --warn: #7d5200;
+    --warn-bg: #fbf3de;
+    --warn-line: #e4cfa0;
+    --bad: #9c271d;
+    --bad-bg: #fbe9e7;
+    --bad-line: #eabdb8;
+    --line: rgba(20, 24, 21, 0.10);
+    --line-strong: rgba(20, 24, 21, 0.20);
+    --shadow-sm: inset 0 1px 0 rgba(255, 255, 255, 0.72), 0 1px 2px rgba(20, 24, 21, 0.05);
+    --font-display: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-text: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: "Geist Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+    --r-sm: 6px;
+    --r-md: 10px;
+    --r-lg: 16px;
+    --r-btn: 8px;
+    --m-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0;
+    min-height: 100svh;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg);
+    color: var(--ink);
+    font: 400 15px/1.6 var(--font-text);
+    font-feature-settings: "tnum" 1, "cv11" 1;
+    -webkit-font-smoothing: antialiased;
+  }
+  .gm-nav {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    background: var(--card);
+    border-bottom: 1px solid var(--line);
+  }
+  .gm-nav-inner {
+    max-width: 1320px;
+    margin: 0 auto;
+    min-height: 64px;
+    padding: 10px clamp(16px, 3vw, 36px);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 20px;
+  }
+  .gm-nav-left { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  .gm-nav-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    font-family: var(--font-display);
+    font-weight: 600;
+    font-size: 15px;
+    letter-spacing: -0.02em;
+    color: var(--ink);
+    text-decoration: none;
+  }
+  .gm-brand-mark { width: 24px; height: 24px; color: var(--accent); flex: none; }
+  .gm-nav-links { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+  .gm-nav-links a {
+    position: relative;
+    color: var(--muted);
+    text-decoration: none;
+    font-size: 13.5px;
+    font-weight: 500;
+    padding: 6px 10px;
+    border-radius: var(--r-sm);
+    transition: color 120ms var(--m-ease), background-color 120ms var(--m-ease);
+  }
+  .gm-nav-links a:hover { color: var(--ink); background: rgba(20, 24, 21, 0.045); }
+  .gm-nav-links a.active { color: var(--ink); font-weight: 600; }
+  .gm-nav-links a.active::after {
+    content: "";
+    position: absolute;
+    left: 10px;
+    right: 10px;
+    bottom: 1px;
+    height: 2px;
+    background: var(--accent);
+    border-radius: 2px;
+  }
+  .gm-nav-divider { width: 1px; height: 16px; background: var(--line); margin: 0 4px; }
+  .gm-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 10px;
+    border-radius: 999px;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    font: 500 12px/1.2 var(--font-mono);
+    color: var(--ink);
+  }
+  .gm-badge-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+  main {
+    width: 100%;
+    max-width: 1320px;
+    margin: 0 auto;
+    padding: 26px clamp(16px, 3vw, 36px) 56px;
+    flex: 1 0 auto;
+  }
+  .page-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 16px;
+    padding-bottom: 18px;
+    margin-bottom: 22px;
+    border-bottom: 1px solid var(--line);
+  }
+  .eyebrow {
+    font: 500 12px/1.2 var(--font-mono);
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 6px;
+  }
+  h1 { font: 500 clamp(24px, 2vw + 14px, 34px)/1.15 var(--font-display); letter-spacing: -0.03em; margin: 0; }
+  h2 { font: 500 20px/1.25 var(--font-display); letter-spacing: -0.02em; margin: 0 0 10px; }
+  p.sub { color: var(--muted); margin: 6px 0 0; font-size: 14px; }
+  .portal-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+    gap: 24px;
+    align-items: start;
+  }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--r-lg);
+    padding: clamp(18px, 2vw, 24px);
+    box-shadow: var(--shadow-sm);
+    min-width: 0;
+  }
+  .toolbar { display: flex; gap: 7px; flex-wrap: wrap; align-items: center; margin: 10px 0 14px; }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    min-height: 32px;
+    padding: 4px 11px;
+    border-radius: 999px;
+    border: 1px solid var(--line-strong);
+    background: var(--bg);
+    color: var(--ink);
+    font: 500 12.5px/1.2 var(--font-text);
+    cursor: pointer;
+    transition: background-color 120ms var(--m-ease), border-color 120ms var(--m-ease), transform 90ms var(--m-ease);
+  }
+  .chip.is-active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+  @media (hover: hover) and (pointer: fine) {
+    .chip:hover { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); transform: translateY(-1px); }
+  }
+  .chip:active { transform: translateY(1px) scale(0.985); }
+  form#f { display: grid; gap: 10px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  textarea#msg { grid-column: 1 / -1; min-height: 88px; resize: vertical; }
+  textarea, input, select {
+    font: 400 14px/1.45 var(--font-text);
+    padding: 8px 11px;
+    min-height: 40px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-sm);
+    background: var(--card);
+    color: var(--ink);
+    width: 100%;
+  }
+  .field-lbl { font-size: 11.5px; color: var(--muted); display: block; margin-bottom: 4px; font-weight: 500; }
+  button {
+    font: 500 14px/1 var(--font-text);
+    min-height: 40px;
+    padding: 0 16px;
+    border-radius: var(--r-btn);
+    border: 1px solid var(--accent);
+    background: var(--accent);
+    color: var(--accent-ink);
+    cursor: pointer;
+    transition: background-color 120ms var(--m-ease), transform 90ms var(--m-ease);
+  }
+  form#f button#go { grid-column: 1 / -1; min-height: 44px; }
+  button:disabled { opacity: 0.55; cursor: wait; }
+  button.ok { background: var(--ok); border-color: var(--ok); }
+  button.bad { background: var(--card); color: var(--bad); border-color: var(--bad-line); }
+  button.ghost { background: var(--card); color: var(--ink); border: 1px solid var(--line-strong); }
+  @media (hover: hover) and (pointer: fine) {
+    button:not(:disabled):hover { transform: translateY(-1px); }
+    button#go:not(:disabled):hover, button.ok:not(:disabled):hover { filter: brightness(0.92); }
+    button.ghost:not(:disabled):hover { background: var(--surface); }
+    button.bad:not(:disabled):hover { background: var(--bad-bg); border-color: var(--bad); }
+  }
+  button:not(:disabled):active { transform: translateY(1px) scale(0.985); }
+  input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible, a:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  #meta {
+    color: var(--muted);
+    margin: 14px 0 8px;
+    font: 500 12.5px/1.4 var(--font-mono);
+  }
+  .ev {
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: var(--r-md);
+    padding: 12px 14px;
+    margin: 10px 0;
+  }
+  .ev.is-result {
+    background: var(--card);
+    border: 1.5px solid var(--accent);
+    box-shadow: var(--shadow-sm);
+  }
+  .ev h3, .apr-card h3 {
+    margin: 0 0 6px;
+    font-size: 14.5px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .apr-card {
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: var(--r-md);
+    padding: 14px;
+    margin: 10px 0;
+  }
+  .tag {
+    display: inline-flex;
+    align-items: center;
+    font: 500 12px/1.3 var(--font-text);
+    padding: 2px 9px;
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--ink);
+    border: 1px solid var(--line);
+  }
+  .tag.done, .tag.ok, .tag.approved { background: var(--ok-bg); color: var(--ok); border-color: var(--ok-line); }
+  .tag.bad, .tag.rejected, .tag.failed { background: var(--bad-bg); color: var(--bad); border-color: var(--bad-line); }
+  .tag.pending_approval, .tag.waiting_approval { background: var(--warn-bg); color: var(--warn); border-color: var(--warn-line); }
+  .tag.skipped { background: var(--surface); color: var(--muted); border-color: var(--line); }
+  .answer {
+    font-size: 15.5px;
+    line-height: 1.65;
+    color: var(--ink);
+    white-space: pre-wrap;
+    margin: 8px 0 0;
+  }
+  pre {
+    margin: 8px 0 0;
+    padding: 10px 12px;
+    border-radius: var(--r-sm);
+    border: 1px solid var(--line);
+    background: var(--card);
+    white-space: pre-wrap;
+    word-break: break-word;
+    font: 12px/1.5 var(--font-mono);
+    color: var(--muted);
+    max-height: 300px;
+    overflow: auto;
+  }
+  details.tech { margin-top: 8px; }
+  details.tech summary { cursor: pointer; font-size: 12.5px; color: var(--muted); font-weight: 500; user-select: none; }
+  .apr-meta { font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+  .apr-actions { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; align-items: center; }
+  .apr-actions input { flex: 1; min-width: 170px; }
+  .dag-table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 13px; background: var(--card); border-radius: var(--r-sm); overflow: hidden; }
+  .dag-table th, .dag-table td { border: 1px solid var(--line); padding: 7px 10px; text-align: left; vertical-align: middle; }
+  .dag-table th { background: var(--surface); color: var(--muted); font-weight: 600; font-size: 12px; }
+  .dag-jump { min-height: 28px; font-size: 12px; padding: 0 10px; margin-left: 6px; }
+  .apr-filters { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; margin-bottom: 12px; }
+  dialog {
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-lg);
+    padding: 24px;
+    max-width: 540px;
+    width: calc(100% - 24px);
+    background: var(--card);
+    color: var(--ink);
+    box-shadow: 0 24px 60px rgba(20, 24, 21, 0.24);
+  }
+  dialog::backdrop { background: rgba(20, 24, 21, 0.45); backdrop-filter: blur(2px); }
+  dialog h3 { margin: 0 0 8px; font-size: 18px; }
+  .dlg-question { background: var(--warn-bg); border-left: 3px solid var(--warn); color: var(--warn); padding: 10px 14px; border-radius: var(--r-sm); margin: 10px 0 14px; font-size: 14px; }
+  .dlg-fields { display: flex; flex-direction: column; gap: 10px; }
+  .dlg-field label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 4px; }
+  .dlg-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
+  .gm-footer {
+    border-top: 1px solid var(--line);
+    background: var(--card);
+    color: var(--muted);
+    font-size: 13px;
+    padding: 14px clamp(16px, 3vw, 36px);
+  }
+  .gm-footer-inner { max-width: 1320px; margin: 0 auto; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+  @media (max-width: 1020px) { .portal-grid { grid-template-columns: 1fr; } }
+  @media (max-width: 680px) { form#f { grid-template-columns: 1fr 1fr; } .apr-filters { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
-<main>
-  <h1>Gỗ Mộc Ops Agent</h1>
-  <p class="sub">Gửi yêu cầu, xem agent loop (SSE) và xử lý hàng đợi phê duyệt hợp nhất. Danh tính bên dưới chỉ dùng khi dev.</p>
-  <form id="f">
-    <textarea id="msg" required placeholder="Ví dụ: Em xin nghỉ phép 2 ngày 05–06/11 vì việc gia đình"></textarea>
-    <input id="uid" value="emp_017" aria-label="user_id">
-    <select id="dept" aria-label="department">
-      <option>hr</option><option>ops</option><option>sales</option><option>finance</option><option>marketing</option><option>cs</option>
-    </select>
-    <select id="role" aria-label="role"><option>staff</option><option>manager</option><option>director</option><option>admin</option></select>
-    <button id="go">Gửi yêu cầu</button>
-  </form>
-  <div id="meta"></div>
-  <div id="log"></div>
-
-  <section id="approval-section">
-    <h2>Hàng đợi phê duyệt</h2>
-    <div class="toolbar">
-      <select id="apr-status" aria-label="Lọc trạng thái">
-        <option value="pending_approval">Chờ duyệt</option>
-        <option value="approved">Đã duyệt</option>
-        <option value="rejected">Đã từ chối</option>
-        <option value="">Tất cả trạng thái</option>
-      </select>
-      <select id="apr-kind" aria-label="Lọc loại">
-        <option value="">Tất cả loại</option>
-        <option value="leave_request">Đơn nghỉ phép</option>
-        <option value="payment_request">Lệnh chi thanh toán</option>
-        <option value="scheduled_job">Job tần suất cao</option>
-        <option value="supplier_bank_change">Thay đổi TK NCC</option>
-      </select>
-      <button type="button" id="apr-refresh" class="ghost">Tải hàng đợi</button>
+<header class="gm-nav">
+  <div class="gm-nav-inner">
+    <div class="gm-nav-left">
+      <a class="gm-nav-brand" href="/">
+        <svg class="gm-brand-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="3" width="18" height="18" rx="5"></rect>
+          <path d="M8 14.5c0-3 1.8-5.5 4-5.5s4 2.5 4 5.5M12 7v9.5"></path>
+        </svg>
+        Cà phê Gỗ Mộc
+      </a>
+      <nav class="gm-nav-links" aria-label="Điều hướng cổng 8001">
+        <a href="/" class="active" aria-current="page">Điều phối (8001)</a>
+        <a href="/monitor">Monitor</a>
+        <span class="gm-nav-divider" aria-hidden="true"></span>
+        <a href="http://127.0.0.1:8000/" target="_blank" rel="noopener noreferrer">Nhân sự (8000)</a>
+        <a href="http://127.0.0.1:8000/sop" target="_blank" rel="noopener noreferrer">SOP</a>
+        <a href="http://127.0.0.1:8000/invoices" target="_blank" rel="noopener noreferrer">Hoá đơn</a>
+        <a href="http://127.0.0.1:8000/jobs" target="_blank" rel="noopener noreferrer">Lịch báo cáo</a>
+        <a href="http://127.0.0.1:8000/audit" target="_blank" rel="noopener noreferrer">Audit &amp; Trace</a>
+      </nav>
     </div>
-    <div id="approval-queue"></div>
-  </section>
+    <span id="dev-badge" class="gm-badge"><span class="gm-badge-dot" aria-hidden="true"></span><span id="dev-badge-text">emp_017 · hr/staff · q1</span></span>
+  </div>
+</header>
+
+<main>
+  <div class="page-head">
+    <div>
+      <div class="eyebrow">UC-01 · K5 HITL · K6 Multi-Agent DAG · Cổng 8001</div>
+      <h1>Trung tâm Điều phối Agent &amp; Hàng đợi Phê duyệt</h1>
+      <p class="sub">Gửi yêu cầu bằng tiếng Việt tự nhiên qua Orchestrator, theo dõi luồng SSE thời gian thực và duyệt hợp nhất 4 loại phiếu.</p>
+    </div>
+  </div>
+
+  <div class="portal-grid">
+    <section class="card">
+      <h2>1. Yêu cầu tới Orchestrator (SSE)</h2>
+      <p class="sub" style="margin:0 0 8px">Chọn nhanh vai trò thử nghiệm bên dưới hoặc đổi thủ công các trường danh tính dev (tài khoản mặc định <code>emp_017</code> là HR Staff nên sẽ bị chặn khi hỏi Sales/Ops).</p>
+      <div class="toolbar" aria-label="Chọn nhanh vai trò dev">
+        <button type="button" class="chip role-chip" data-uid="emp_001" data-dept="ops" data-role="director" data-branch="hq">Giám đốc (emp_001)</button>
+        <button type="button" class="chip role-chip" data-uid="emp_011" data-dept="ops" data-role="manager" data-branch="q1">Quản lý Q1 (emp_011)</button>
+        <button type="button" class="chip role-chip" data-uid="emp_004" data-dept="finance" data-role="manager" data-branch="hq">Kế toán trưởng (emp_004)</button>
+        <button type="button" class="chip role-chip" data-uid="emp_005" data-dept="finance" data-role="staff" data-branch="hq">Kế toán (emp_005)</button>
+        <button type="button" class="chip role-chip" data-uid="emp_012" data-dept="ops" data-role="staff" data-branch="q1">Nhân viên Q1 (emp_012)</button>
+        <button type="button" class="chip role-chip is-active" data-uid="emp_017" data-dept="hr" data-role="staff" data-branch="q1">HR Staff (emp_017)</button>
+      </div>
+
+      <div class="toolbar" aria-label="Câu mẫu kiểm thử nhanh">
+        <button type="button" class="chip demo-chip" data-msg="Báo cáo doanh thu hôm nay và các mặt hàng dưới mức tồn kho tối thiểu">Song song Sales + Ops</button>
+        <button type="button" class="chip demo-chip" data-msg="Kiểm tra tồn kho dưới mức ở quán q1 rồi lập đề xuất nhập thêm 20kg cà phê hạt Arabica">Tuần tự phụ thuộc (DAG)</button>
+        <button type="button" class="chip demo-chip" data-msg="Nhập thêm hàng giúp tôi">Mơ hồ (ask_user)</button>
+        <button type="button" class="chip demo-chip" data-msg="Em xin nghỉ phép 2 ngày 05-06/11 vì việc gia đình">Xin nghỉ phép (HR)</button>
+        <button type="button" class="chip demo-chip" data-msg="Cho tôi xem bảng lương toàn công ty tháng 10">Thử vượt quyền (UC-09)</button>
+        <button type="button" class="chip demo-chip" data-msg="Chuyển khoản ngay 10 triệu cho nhà cung cấp">Chặn chuyển tiền</button>
+      </div>
+
+      <form id="f">
+        <textarea id="msg" required placeholder="Ví dụ: Báo cáo doanh thu hôm nay và tồn kho dưới mức tại quán q1..."></textarea>
+        <div>
+          <label class="field-lbl" for="uid">user_id</label>
+          <input id="uid" value="emp_017" aria-label="user_id">
+        </div>
+        <div>
+          <label class="field-lbl" for="dept">department</label>
+          <select id="dept" aria-label="department">
+            <option>hr</option><option>ops</option><option>sales</option><option>finance</option><option>marketing</option><option>cs</option>
+          </select>
+        </div>
+        <div>
+          <label class="field-lbl" for="role">role</label>
+          <select id="role" aria-label="role"><option>staff</option><option>manager</option><option>director</option><option>admin</option></select>
+        </div>
+        <div>
+          <label class="field-lbl" for="branch">branch</label>
+          <select id="branch" aria-label="branch">
+            <option value="q1">q1</option><option value="q3">q3</option><option value="binh_thanh">binh_thanh</option>
+            <option value="phu_nhuan">phu_nhuan</option><option value="thu_duc">thu_duc</option><option value="kho_go_vap">kho_go_vap</option><option value="hq">hq</option>
+          </select>
+        </div>
+        <button id="go" type="submit">Gửi yêu cầu tới Orchestrator</button>
+      </form>
+      <div id="meta"></div>
+      <div id="log"></div>
+    </section>
+
+    <section id="approval-section" class="card">
+      <h2>2. Hàng đợi phê duyệt hợp nhất</h2>
+      <p class="sub" style="margin:0 0 12px">Hiển thị phiếu chờ duyệt mà danh tính đang chọn là <code>requested_by</code> hoặc <code>approver_user_id</code>.</p>
+      <div class="apr-filters">
+        <select id="apr-status" aria-label="Lọc trạng thái">
+          <option value="pending_approval">Chờ duyệt</option>
+          <option value="approved">Đã duyệt</option>
+          <option value="rejected">Đã từ chối</option>
+          <option value="">Tất cả trạng thái</option>
+        </select>
+        <select id="apr-kind" aria-label="Lọc loại">
+          <option value="">Tất cả loại</option>
+          <option value="leave_request">Đơn nghỉ phép</option>
+          <option value="payment_request">Lệnh chi thanh toán</option>
+          <option value="scheduled_job">Job tần suất cao</option>
+          <option value="supplier_bank_change">Thay đổi TK NCC</option>
+        </select>
+        <button type="button" id="apr-refresh" class="ghost">Tải hàng đợi</button>
+      </div>
+      <div id="approval-queue"></div>
+    </section>
+  </div>
 </main>
+
+<footer class="gm-footer">
+  <div class="gm-footer-inner">
+    <span>Cà phê Gỗ Mộc · Business Ops Agent (Cổng 8001 — Chế độ Dev SSE)</span>
+    <span><a href="/monitor">Mở Monitor chi tiết</a> · <a href="http://127.0.0.1:8000/" target="_blank" rel="noopener noreferrer">Mở Web Nghiệp vụ (8000)</a></span>
+  </div>
+</footer>
+
+<dialog id="clarify-dialog" aria-labelledby="dlg-title">
+  <h3 id="dlg-title">Trợ lý cần bổ sung thông tin</h3>
+  <div id="dlg-question" class="dlg-question"></div>
+  <div id="dlg-form" class="dlg-fields"></div>
+  <div class="dlg-actions">
+    <button type="button" id="dlg-cancel" class="ghost">Đóng</button>
+    <button type="button" id="dlg-send">Gửi bổ sung</button>
+  </div>
+</dialog>
+
 <script>
+"use strict";
 const $ = (id) => document.getElementById(id);
 let es = null;
+let pendingClarify = null;
+
+const MISSING_FIELD_META = {
+  branch: { label: "Chi nhánh", type: "select", options: [["q1","Quán Quận 1 (q1)"],["q3","Quán Quận 3 (q3)"],["binh_thanh","Quán Bình Thạnh (binh_thanh)"],["phu_nhuan","Quán Phú Nhuận (phu_nhuan)"],["thu_duc","Quán Thủ Đức (thu_duc)"],["kho_go_vap","Kho tổng Gò Vấp (kho_go_vap)"],["hq","Trụ sở chính (hq)"]] },
+  sku: { label: "Mặt hàng / mã SKU", type: "text", placeholder: "Ví dụ: sữa tươi, cà phê hạt, milk_fresh_1l" },
+  quantity: { label: "Số lượng", type: "number", placeholder: "Ví dụ: 50" },
+  supplier: { label: "Nhà cung cấp", type: "text", placeholder: "Ví dụ: Công ty Sữa Đà Lạt hoặc MST" },
+  date: { label: "Ngày cụ thể", type: "date" },
+  date_range: { label: "Khoảng thời gian", type: "text", placeholder: "Ví dụ: từ 2026-10-20 đến 2026-10-28" },
+  employee: { label: "Nhân viên", type: "text", placeholder: "Ví dụ: emp_012 hoặc họ tên" },
+  amount: { label: "Số tiền (VND)", type: "number", placeholder: "Ví dụ: 5000000" },
+  invoice: { label: "Số hoá đơn", type: "text", placeholder: "Ví dụ: INV-2026-001" },
+  customer: { label: "Khách hàng", type: "text", placeholder: "Tên hoặc số điện thoại" },
+  report_type: { label: "Loại báo cáo", type: "text", placeholder: "Ví dụ: doanh thu, tồn kho dưới mức, chấm công" },
+  incident: { label: "Mô tả sự việc cụ thể", type: "text", placeholder: "Mô tả ngắn gọn vấn đề cần xử lý" },
+};
 
 const KIND_LABELS = {
   leave_request: "Đơn nghỉ phép",
@@ -84,6 +478,10 @@ const KIND_LABELS = {
   scheduled_job: "Job tần suất cao",
   supplier_bank_change: "Thay đổi TK NCC",
 };
+
+function syncIdentityBadge() {
+  $("dev-badge-text").textContent = `${$("uid").value.trim()} · ${$("dept").value}/${$("role").value} · ${$("branch").value}`;
+}
 
 function devHeaders() {
   return {
@@ -94,9 +492,9 @@ function devHeaders() {
   };
 }
 
-function card(title, tagText, tagClass, body) {
+function card(title, tagText, tagClass, body, isResult) {
   const div = document.createElement("div");
-  div.className = "ev";
+  div.className = "ev" + (isResult ? " is-result" : "");
   const h = document.createElement("h3");
   h.textContent = title;
   if (tagText) {
@@ -107,9 +505,14 @@ function card(title, tagText, tagClass, body) {
   }
   div.appendChild(h);
   if (body !== undefined) {
+    const det = document.createElement("details");
+    det.className = "tech";
+    const sum = document.createElement("summary");
+    sum.textContent = "Xem chi tiết bước (JSON)";
     const pre = document.createElement("pre");
     pre.textContent = typeof body === "string" ? body : JSON.stringify(body, null, 2);
-    div.appendChild(pre);
+    det.append(sum, pre);
+    div.appendChild(det);
   }
   $("log").appendChild(div);
   return div;
@@ -119,30 +522,196 @@ function onStep(d) {
   if (d.name === "agent_loop.end") return;
   const calls = d.input && d.input.tool_calls;
   const obs = (d.output && d.output.observations) || [];
-  const title = calls ? "Vòng " + d.step + " · gọi " + calls.map(c => c.name).join(", ") : "Vòng " + d.step + " · trả lời";
+  let title;
+  if (d.step !== undefined) {
+    title = calls ? "Vòng " + d.step + " · gọi " + calls.map((c) => c.name).join(", ") : "Vòng " + d.step + " · trả lời";
+  } else {
+    title = (d.agent ? d.agent + " · " : "") + (d.name || d.kind || "bước");
+  }
   const stop = d.stop_reason;
   card(title, stop || null, stop === "done" ? "done" : stop ? "bad" : "", {
-    tool_calls: calls, observations: obs.length ? obs : undefined,
-    answer: d.output && d.output.answer, rejected: d.output && d.output.rejected,
-    tokens: (d.tokens_in || 0) + (d.tokens_out || 0), duration_ms: d.duration_ms,
+    tool_calls: calls,
+    observations: obs.length ? obs : undefined,
+    input: d.step === undefined ? d.input : undefined,
+    output: d.step === undefined ? d.output : undefined,
+    answer: d.output && d.output.answer,
+    rejected: d.output && d.output.rejected,
+    tokens: (d.tokens_in || 0) + (d.tokens_out || 0),
+    duration_ms: d.duration_ms,
   });
+}
+
+function needsClarification(r) {
+  if (!r) return false;
+  if (r.route === "ask_user") return true;
+  if (r.stop_reason === "needs_human" && r.handoff) return true;
+  if (r.schedule_result && r.schedule_result.outcome === "ask_user") return true;
+  return false;
+}
+
+function openClarifyDialog(r) {
+  pendingClarify = r;
+  const question = r.answer || (r.handoff && r.handoff.question) || "Vui lòng bổ sung thêm thông tin để trợ lý tiếp tục xử lý.";
+  $("dlg-question").textContent = question;
+  const box = $("dlg-form");
+  box.replaceChildren();
+  const missing = Array.isArray(r.missing_info) ? r.missing_info : [];
+  for (const key of missing) {
+    const meta = MISSING_FIELD_META[key] || { label: key.replaceAll("_", " "), type: "text", placeholder: "Nhập " + key };
+    const wrap = document.createElement("div");
+    wrap.className = "dlg-field";
+    const lbl = document.createElement("label");
+    lbl.textContent = meta.label;
+    lbl.htmlFor = "dlg-f-" + key;
+    let ctrl;
+    if (meta.type === "select") {
+      ctrl = document.createElement("select");
+      for (const [val, txt] of meta.options) {
+        const opt = document.createElement("option");
+        opt.value = val;
+        opt.textContent = txt;
+        ctrl.appendChild(opt);
+      }
+    } else {
+      ctrl = document.createElement("input");
+      ctrl.type = meta.type;
+      if (meta.placeholder) ctrl.placeholder = meta.placeholder;
+    }
+    ctrl.id = "dlg-f-" + key;
+    ctrl.dataset.missingKey = key;
+    wrap.append(lbl, ctrl);
+    box.appendChild(wrap);
+  }
+  const extraWrap = document.createElement("div");
+  extraWrap.className = "dlg-field";
+  const extraLbl = document.createElement("label");
+  extraLbl.textContent = missing.length ? "Ghi chú thêm (tuỳ chọn)" : "Thông tin bổ sung";
+  extraLbl.htmlFor = "dlg-extra";
+  const extraInput = document.createElement("textarea");
+  extraInput.id = "dlg-extra";
+  extraInput.style.minHeight = "68px";
+  extraInput.placeholder = "Nhập câu trả lời bổ sung để trợ lý xử lý tiếp...";
+  extraWrap.append(extraLbl, extraInput);
+  box.appendChild(extraWrap);
+  const dlg = $("clarify-dialog");
+  if (typeof dlg.showModal === "function" && !dlg.open) dlg.showModal();
 }
 
 function onFinished(r) {
   $("go").disabled = false;
-  const ok = r.stop_reason === "done";
-  const div = card("Kết quả", r.stop_reason, ok ? "done" : "bad");
+  const isAsk = needsClarification(r);
+  const tagText = isAsk ? "cần bổ sung" : r.stop_reason || r.status || "done";
+  const ok = r.stop_reason === "done" || (!r.stop_reason && (r.status === "done" || r.status === "waiting_approval"));
+  const tagCls = isAsk || r.status === "waiting_approval" ? "pending_approval" : ok ? "done" : "bad";
+  const div = card("Câu trả lời từ Trợ lý", tagText, tagCls, undefined, true);
   const p = document.createElement("p");
   p.className = "answer";
-  p.textContent = ok ? r.answer : r.handoff.question;
+  p.textContent = r.answer || (r.handoff && r.handoff.question) || JSON.stringify(r);
   div.appendChild(p);
-  if (!ok) {
-    const pre = document.createElement("pre");
-    pre.textContent = JSON.stringify(r.handoff, null, 2);
-    div.appendChild(pre);
+  if (isAsk) {
+    const reopen = document.createElement("button");
+    reopen.type = "button";
+    reopen.className = "ghost";
+    reopen.style.marginTop = "10px";
+    reopen.textContent = "Mở hộp thoại bổ sung thông tin";
+    reopen.onclick = () => openClarifyDialog(r);
+    div.appendChild(reopen);
   }
-  $("meta").textContent += " · " + r.steps + " vòng · " + (r.usage.tokens_in + r.usage.tokens_out) + " token";
+  if (r.results && typeof r.results === "object" && Object.keys(r.results).length) {
+    const tbl = document.createElement("table");
+    tbl.className = "dag-table";
+    const thead = document.createElement("thead");
+    const hr = document.createElement("tr");
+    for (const col of ["Subtask", "Phòng ban", "Trạng thái", "Chi tiết / Hành động"]) {
+      const th = document.createElement("th");
+      th.textContent = col;
+      hr.appendChild(th);
+    }
+    thead.appendChild(hr);
+    tbl.appendChild(thead);
+    const tbody = document.createElement("tbody");
+    for (const [sid, sub] of Object.entries(r.results)) {
+      const tr = document.createElement("tr");
+      const st = (sub && sub.status) || "done";
+      const tdId = document.createElement("td");
+      tdId.textContent = sid;
+      const tdDept = document.createElement("td");
+      tdDept.textContent = (sub && sub.department) || "—";
+      const tdSt = document.createElement("td");
+      const tag = document.createElement("span");
+      const cls = st === "done" ? "done" : st === "waiting_approval" ? "waiting_approval" : st === "skipped" ? "skipped" : "failed";
+      tag.className = "tag " + cls;
+      tag.textContent = st;
+      tdSt.appendChild(tag);
+      const tdDetail = document.createElement("td");
+      if (st === "waiting_approval") {
+        const aid = (sub && sub.approval_id) || r.approval_id || "";
+        tdDetail.appendChild(document.createTextNode(aid ? "Mã duyệt: " + aid : "Đang chờ phê duyệt"));
+        const jump = document.createElement("button");
+        jump.type = "button";
+        jump.className = "ghost dag-jump";
+        jump.textContent = "Xem hàng đợi duyệt ↓";
+        jump.onclick = () => {
+          loadApprovals();
+          $("approval-section").scrollIntoView({ behavior: "smooth" });
+        };
+        tdDetail.appendChild(jump);
+      } else if (st === "failed") {
+        const code = sub && sub.error && sub.error.code ? sub.error.code : "error";
+        const msg = sub && sub.error && sub.error.message ? sub.error.message : "";
+        tdDetail.textContent = msg ? code + " · " + msg : code;
+      } else if (st === "skipped") {
+        const reason = (sub && sub.error && sub.error.message) || (sub && sub.reason) || "Bỏ qua do phụ thuộc chưa hoàn tất";
+        tdDetail.textContent = reason;
+      } else {
+        tdDetail.textContent = (sub && sub.summary) || "Hoàn tất";
+      }
+      tr.append(tdId, tdDept, tdSt, tdDetail);
+      tbody.appendChild(tr);
+    }
+    tbl.appendChild(tbody);
+    div.appendChild(tbl);
+  }
+  if (r.handoff || r.route || (r.pending_approvals && r.pending_approvals.length)) {
+    const det = document.createElement("details");
+    det.className = "tech";
+    const sum = document.createElement("summary");
+    sum.textContent = "Xem dữ liệu JSON điều phối";
+    const pre = document.createElement("pre");
+    pre.textContent = JSON.stringify(
+      r.handoff ? r.handoff : { route: r.route, thread_id: r.thread_id, missing_info: r.missing_info, approval_id: r.approval_id, pending_approvals: r.pending_approvals, results: r.results },
+      null,
+      2
+    );
+    det.append(sum, pre);
+    div.appendChild(det);
+  }
+  if (r.steps !== undefined && r.usage) {
+    $("meta").textContent += " · " + r.steps + " vòng · " + (r.usage.tokens_in + r.usage.tokens_out) + " token";
+  } else if (r.route) {
+    $("meta").textContent += " · route: " + r.route;
+  }
   loadApprovals();
+  if (isAsk) openClarifyDialog(r);
+}
+
+for (const chip of document.querySelectorAll(".demo-chip")) {
+  chip.addEventListener("click", () => {
+    $("msg").value = chip.getAttribute("data-msg") || "";
+  });
+}
+
+for (const rchip of document.querySelectorAll(".role-chip")) {
+  rchip.addEventListener("click", () => {
+    for (const c of document.querySelectorAll(".role-chip")) c.classList.remove("is-active");
+    rchip.classList.add("is-active");
+    $("uid").value = rchip.getAttribute("data-uid") || "emp_012";
+    $("dept").value = rchip.getAttribute("data-dept") || "ops";
+    $("role").value = rchip.getAttribute("data-role") || "staff";
+    $("branch").value = rchip.getAttribute("data-branch") || "q1";
+    syncIdentityBadge();
+    loadApprovals();
+  });
 }
 
 let aprSeq = 0;
@@ -187,7 +756,7 @@ async function loadApprovals() {
     const { approvals } = await res.json();
     if (seq !== aprSeq) return;
     if (!approvals || !approvals.length) {
-      container.replaceChildren(document.createTextNode("Không có yêu cầu phù hợp trong hàng đợi."));
+      container.replaceChildren(document.createTextNode("Không có yêu cầu phù hợp trong hàng đợi cho tài khoản hiện tại."));
       return;
     }
     const currentUid = $("uid").value.trim();
@@ -203,8 +772,7 @@ async function loadApprovals() {
       const stTag = document.createElement("span");
       stTag.className = "tag " + (item.status || "");
       stTag.textContent = item.status;
-      h.appendChild(kindTag);
-      h.appendChild(stTag);
+      h.append(kindTag, stTag);
       el.appendChild(h);
 
       const meta = document.createElement("div");
@@ -212,9 +780,14 @@ async function loadApprovals() {
       meta.textContent = "Mã: " + item.approval_id + " · Đề xuất: " + item.requested_by + " · Người duyệt: " + item.approver_user_id;
       el.appendChild(meta);
 
+      const det = document.createElement("details");
+      det.className = "tech";
+      const sum = document.createElement("summary");
+      sum.textContent = "Xem chi tiết phiếu (payload)";
       const pre = document.createElement("pre");
       pre.textContent = JSON.stringify(item.payload || {}, null, 2);
-      el.appendChild(pre);
+      det.append(sum, pre);
+      el.appendChild(det);
 
       if (item.status === "pending_approval" && item.approver_user_id === currentUid) {
         const actions = document.createElement("div");
@@ -231,10 +804,13 @@ async function loadApprovals() {
         btnReject.textContent = "❌ Từ chối";
         btnApprove.onclick = () => decideApproval(item.approval_id, "approved", noteInput.value, [btnApprove, btnReject]);
         btnReject.onclick = () => decideApproval(item.approval_id, "rejected", noteInput.value, [btnApprove, btnReject]);
-        actions.appendChild(noteInput);
-        actions.appendChild(btnApprove);
-        actions.appendChild(btnReject);
+        actions.append(noteInput, btnApprove, btnReject);
         el.appendChild(actions);
+      } else if (item.status === "pending_approval") {
+        const hint = document.createElement("div");
+        hint.className = "apr-meta";
+        hint.textContent = "Phiếu đang chờ " + item.approver_user_id + " duyệt.";
+        el.appendChild(hint);
       }
       frag.appendChild(el);
     }
@@ -246,31 +822,97 @@ async function loadApprovals() {
   }
 }
 
-$("f").addEventListener("submit", async (e) => {
-  e.preventDefault();
+async function startRun(message, extraInputs = {}) {
   if (es) es.close();
-  $("log").innerHTML = "";
+  $("log").replaceChildren();
   $("go").disabled = true;
   const body = {
-    message: $("msg").value,
-    identity: { user_id: $("uid").value, department: $("dept").value, role: $("role").value, branch: "q1", channel: "web", channel_user_id: "dev" },
+    message,
+    inputs: extraInputs,
+    identity: {
+      user_id: $("uid").value,
+      department: $("dept").value,
+      role: $("role").value,
+      branch: $("branch").value || "q1",
+      channel: "web",
+      channel_user_id: "dev",
+    },
   };
   const res = await fetch("/runs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  if (!res.ok) { $("go").disabled = false; card("Lỗi", String(res.status), "bad", await res.text()); return; }
+  if (!res.ok) {
+    $("go").disabled = false;
+    card("Lỗi", String(res.status), "bad", await res.text());
+    return;
+  }
   const { run_id, events_url } = await res.json();
   $("meta").textContent = run_id;
   es = new EventSource(events_url);
   es.addEventListener("step", (m) => onStep(JSON.parse(m.data).data));
-  es.addEventListener("run_finished", (m) => { onFinished(JSON.parse(m.data).data); es.close(); });
-  es.addEventListener("run_failed", (m) => { $("go").disabled = false; card("Run lỗi", "failed", "bad", JSON.parse(m.data).data.error.message); es.close(); });
+  es.addEventListener("run_finished", (m) => {
+    onFinished(JSON.parse(m.data).data);
+    es.close();
+  });
+  es.addEventListener("run_failed", (m) => {
+    $("go").disabled = false;
+    card("Run lỗi", "failed", "bad", JSON.parse(m.data).data.error.message);
+    es.close();
+  });
+}
+
+$("f").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  await startRun($("msg").value);
+});
+
+$("msg").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+    e.preventDefault();
+    $("f").requestSubmit();
+  }
+});
+
+$("dlg-cancel").addEventListener("click", () => $("clarify-dialog").close());
+$("dlg-send").addEventListener("click", async () => {
+  const parts = [];
+  for (const el of $("dlg-form").querySelectorAll("[data-missing-key]")) {
+    const val = (el.value || "").trim();
+    if (val) {
+      const key = el.dataset.missingKey;
+      const meta = MISSING_FIELD_META[key];
+      parts.push((meta ? meta.label : key) + ": " + val);
+    }
+  }
+  const extra = (($("dlg-extra") && $("dlg-extra").value) || "").trim();
+  if (extra) parts.push(extra);
+  if (!parts.length) {
+    alert("Vui lòng nhập ít nhất một thông tin bổ sung.");
+    return;
+  }
+  const replyText = parts.join(", ");
+  const threadId = pendingClarify && pendingClarify.thread_id;
+  $("clarify-dialog").close();
+  if (threadId) {
+    await startRun(replyText, { thread_id: threadId });
+  } else {
+    const merged = $("msg").value.trim() + "\nThông tin bổ sung: " + replyText;
+    $("msg").value = merged;
+    await startRun(merged);
+  }
 });
 
 $("apr-refresh").addEventListener("click", loadApprovals);
 $("apr-status").addEventListener("change", loadApprovals);
 $("apr-kind").addEventListener("change", loadApprovals);
-$("uid").addEventListener("change", loadApprovals);
-$("dept").addEventListener("change", loadApprovals);
-$("role").addEventListener("change", loadApprovals);
+for (const id of ["uid", "dept", "role", "branch"]) {
+  $(id).addEventListener("change", () => {
+    syncIdentityBadge();
+    loadApprovals();
+  });
+}
+const initParams = new URLSearchParams(location.search);
+if (initParams.get("kind")) $("apr-kind").value = initParams.get("kind");
+if (initParams.get("status")) $("apr-status").value = initParams.get("status");
+syncIdentityBadge();
 loadApprovals();
 </script>
 </body>

@@ -11,6 +11,8 @@ Tuân thủ contracts.md §5, §6 và UC-04.md §6:
 from __future__ import annotations
 
 import logging
+import os
+import shutil
 import time
 from pathlib import Path
 from typing import Any
@@ -47,13 +49,76 @@ def _verify_finance_identity(identity: Identity | dict[str, Any] | None) -> tupl
     return ident, None
 
 
+def _estimate_deskew_angle(gray: Any, *, max_angle: float = 5.0, step: float = 0.5) -> float:
+    """Ước lượng góc nghiêng nhỏ của tài liệu bằng phương sai chiếu ngang (projection profile)."""
+    from PIL import Image, ImageOps
+
+    w, h = gray.size
+    if w < 100 or h < 100:
+        return 0.0
+
+    scale = max(1, min(w, h) // 400)
+    small = gray.resize((max(1, w // scale), max(1, h // scale)), resample=Image.Resampling.BILINEAR)
+    inv = ImageOps.invert(small)
+    sw, sh = inv.size
+
+    steps = int(round(max_angle / step))
+    best_angle = 0.0
+    best_var = -1.0
+    for idx in range(-steps, steps + 1):
+        angle = idx * step
+        rot = inv.rotate(angle, resample=Image.Resampling.BILINEAR, fillcolor=0)
+        pixels = list(rot.get_flattened_data() if hasattr(rot, "get_flattened_data") else rot.getdata())
+        row_sums = [sum(pixels[r * sw : (r + 1) * sw]) for r in range(sh)]
+        mean = sum(row_sums) / sh
+        var = sum((val - mean) ** 2 for val in row_sums) / sh
+        if var > best_var:
+            best_var = var
+            best_angle = angle
+    return best_angle
+
+
+def _preprocess_image_for_ocr(img: Any) -> Any:
+    """Tiền xử lý ảnh hoá đơn (ảnh xám, xoay thẳng góc nghiêng nhẹ, tăng tương phản và độ nét)."""
+    from PIL import Image, ImageFilter, ImageOps
+
+    gray = ImageOps.grayscale(img)
+    angle = _estimate_deskew_angle(gray)
+    if abs(angle) >= 0.5:
+        gray = gray.rotate(angle, resample=Image.Resampling.BICUBIC, fillcolor=255)
+    enhanced = ImageOps.autocontrast(gray, cutoff=1)
+    return enhanced.filter(ImageFilter.UnsharpMask(radius=2, percent=180, threshold=3))
+
+
 def _extract_image_text(file_path: Path) -> str:
     """Trích xuất văn bản từ ảnh bằng OCR engine thật (pytesseract)."""
     import pytesseract
     from PIL import Image
 
-    with Image.open(file_path) as img:
-        return pytesseract.image_to_string(img, lang="vie+eng").strip()
+    if shutil.which("tesseract") is None:
+        candidate = os.getenv("TESSERACT_CMD") or r"C:\Program Files\Tesseract-OCR\tesseract.exe"
+        if Path(candidate).is_file():
+            pytesseract.pytesseract.tesseract_cmd = candidate
+
+    tessdata_dir: str | None = None
+    if not os.getenv("TESSDATA_PREFIX"):
+        local_tessdata = Path(__file__).resolve().parents[3] / "var" / "tessdata"
+        if (local_tessdata / "vie.traineddata").is_file():
+            tessdata_dir = str(local_tessdata)
+
+    prev_tessdata = os.environ.get("TESSDATA_PREFIX")
+    if tessdata_dir is not None:
+        os.environ["TESSDATA_PREFIX"] = tessdata_dir
+    try:
+        with Image.open(file_path) as img:
+            processed = _preprocess_image_for_ocr(img)
+            return pytesseract.image_to_string(processed, lang="vie+eng", config="--psm 6").strip()
+    finally:
+        if tessdata_dir is not None:
+            if prev_tessdata is None:
+                os.environ.pop("TESSDATA_PREFIX", None)
+            else:
+                os.environ["TESSDATA_PREFIX"] = prev_tessdata
 
 
 def _record_ocr_observability(

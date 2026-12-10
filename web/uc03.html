@@ -3,80 +3,599 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Gỗ Mộc · Nhân sự</title>
+  <title>Cà phê Gỗ Mộc · Nhân sự (UC-03)</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231d5c46' stroke-width='2'%3E%3Crect x='3' y='3' width='18' height='18' rx='5'/%3E%3Cpath d='M8 14.5c0-3 1.8-5.5 4-5.5s4 2.5 4 5.5M12 7v9.5'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/web/shared.css">
   <style>
-    :root { color-scheme: light; font-family: system-ui,sans-serif; color:#233d31; background:#f5f4ee; }
-    * { box-sizing:border-box; } body { margin:0; } main { max-width:1080px; margin:auto; padding:32px 22px; }
-    header { display:flex; justify-content:space-between; align-items:center; gap:20px; border-bottom:1px solid #c9d2c8; padding-bottom:22px; }
-    h1 { font-size:30px; margin:4px 0; } h2 { font-size:21px; margin-top:0; } .small { font-size:14px; color:#516359; }
-    .notice { background:#e8eadf; padding:14px 18px; line-height:1.55; border-left:4px solid #527455; margin:22px 0; }
-    .layout { display:grid; grid-template-columns:1fr 1fr; gap:22px; } section { border:1px solid #cad2c5; padding:24px; background:#fffefa; margin-bottom:22px; }
-    label { display:block; font-weight:600; margin:14px 0 7px; } input,select,textarea,button { font:inherit; } input,select,textarea { width:100%; border:1px solid #a8b6a8; padding:11px; border-radius:4px; background:white; color:#233d31; }
-    textarea { min-height:130px; resize:vertical; } button { padding:11px 16px; border:1px solid #28543c; border-radius:4px; background:#28543c; color:white; cursor:pointer; margin-top:14px; } button.secondary { background:transparent; color:#28543c; margin-left:8px; } button:disabled { opacity:.6; cursor:wait; }
-    input[type=checkbox] { width:auto; margin-right:7px; } pre { white-space:pre-wrap; overflow-wrap:anywhere; padding:16px; background:#f0f3eb; font:13px/1.6 ui-monospace,monospace; max-height:420px; overflow:auto; }
-    #status { min-height:24px; margin:16px 0; font-weight:600; } .approval { border-top:1px solid #d8dfd3; padding:16px 0; } table { width:100%; border-collapse:collapse; font-size:14px; } th,td { text-align:left; padding:10px 6px; border-bottom:1px solid #d8dfd3; } .table-wrap { overflow-x:auto; } [hidden] { display:none !important; }
-    @media(max-width:760px) { .layout { grid-template-columns:1fr; } header { align-items:start; flex-direction:column; } main { padding:22px 14px; } section { padding:18px; } }
+    .hr-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr); gap: 24px; align-items: start; }
+    .hr-check-row { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-weight: 500; font-size: 14px; cursor: pointer; }
+    .hr-check-row input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+    .hr-verdict { margin-top: 18px; padding: 16px; border-radius: var(--r-md); border: 1px solid var(--line); background: var(--bg); }
+    .hr-verdict-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+    .hr-kv { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 10px 0; }
+    .hr-kv-item { background: var(--card); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 8px 10px; }
+    .hr-kv-label { font-size: 11.5px; color: var(--muted); display: block; }
+    .hr-kv-val { font-size: 13.5px; font-weight: 600; color: var(--ink); font-family: var(--font-mono); }
+    .hr-reasons { margin: 8px 0 0; padding-left: 18px; font-size: 14px; color: var(--ink); }
+    .hr-reasons li { margin-bottom: 4px; }
+    .hr-apr-card { border: 1px solid var(--line); border-radius: var(--r-md); padding: 14px; background: var(--bg); margin-top: 12px; }
+    .hr-apr-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
+    .hr-apr-meta { font-size: 13px; color: var(--muted); line-height: 1.5; }
+    .hr-note-input { margin-top: 10px; }
+    .hr-att-filters { display: grid; grid-template-columns: 1.2fr 1fr 1fr auto; gap: 12px; align-items: end; }
+    .dialog-note { background: var(--warn-bg); border-left: 3px solid var(--warn); padding: 10px 14px; border-radius: var(--r-sm); margin: 12px 0; font-size: 13.5px; line-height: 1.5; color: var(--warn); }
+    .dialog-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .dialog-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
+    .login-split { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr); gap: 24px; align-items: stretch; }
+    .role-list { margin: 12px 0 0; padding-left: 18px; font-size: 13.5px; color: var(--muted); }
+    .role-list li { margin-bottom: 5px; }
+    @media (max-width: 920px) {
+      .hr-grid, .login-split { grid-template-columns: 1fr; }
+      .hr-att-filters { grid-template-columns: 1fr 1fr; }
+    }
+    @media (max-width: 580px) {
+      .hr-att-filters, .dialog-grid { grid-template-columns: 1fr; }
+    }
   </style>
 </head>
 <body>
-<main>
-  <header><div><div class="small">CÀ PHÊ GỖ MỘC · UC-03</div><h1>Nhân sự</h1><div class="small">Đơn nghỉ phép & rà soát chấm công</div></div><div id="account">Chưa đăng nhập</div></header>
-  <div class="notice"><strong>Bản demo cục bộ · Dữ liệu hoàn toàn hư cấu.</strong><br>Đề xuất chạy bằng bộ quy tắc offline, không phải kết quả live LLM. Các mã đăng nhập dưới đây chỉ để diễn tập, không phải cơ chế xác thực production.</div>
-  <section id="login-panel"><h2>Chọn vai trò diễn tập</h2><form id="login-form"><label for="code">Mã demo</label><select id="code"><option value="nhanvien-012">Nhân viên Quỳnh Mộc · còn 5 ngày phép</option><option value="nhanvien-014">Nhân viên Thảo Mộc · còn 1 ngày phép</option><option value="nhanvien-015">Nhân viên Uyên Mộc · hết phép</option><option value="quanly-q1">Quản lý quán Quận 1 · duyệt đơn</option><option value="nhansu">Quản lý nhân sự · rà soát công</option><option value="quanly-kho">Quản lý kho · thử phạm vi quyền khác</option><option value="giamdoc">Giám đốc · diễn tập quyền</option></select><button>Đăng nhập demo</button></form></section>
-  <div id="status" role="status" aria-live="polite"></div>
-  <div id="workspace" hidden>
-    <div class="layout">
-      <section><h2>Gửi đơn nghỉ phép</h2><form id="leave-form"><label for="message">Nội dung yêu cầu</label><textarea id="message" required>Cho em nghỉ phép năm ngày 02/11/2026 để giải quyết việc riêng.</textarea><label for="submitted">Thời điểm gửi (giờ Việt Nam)</label><input type="datetime-local" id="submitted" value="2026-10-31T09:00" required><label><input type="checkbox" id="request-approval">Gửi quản lý duyệt sau khi có đề xuất</label><button>Xem đề xuất / gửi duyệt</button></form><pre id="leave-result" hidden></pre></section>
-      <section><h2>Đơn chờ quyết định</h2><p class="small">Chỉ người quản lý được chỉ định mới có quyền duyệt. Đề xuất và quyết định duyệt là hai bước riêng.</p><button id="refresh" type="button">Tải hàng đợi</button><div id="approvals">Chưa tải hàng đợi.</div></section>
+<main class="gm-main gm-enter" id="gm-main-content">
+  <div class="gm-page-head">
+    <div>
+      <div class="gm-eyebrow">UC-03 · Nhân sự &amp; Phê duyệt HITL</div>
+      <h1>Đơn nghỉ phép &amp; Rà soát chấm công</h1>
+      <p class="gm-sub">Đề xuất nghỉ phép tự động, luồng quản lý duyệt hai bước (LangGraph interrupt/resume) và phát hiện bất thường chấm công.</p>
     </div>
-    <section><h2>Rà soát chấm công</h2><p class="small">Quên chấm ra, trễ quá 10 phút, làm thêm quá 120 phút. Kết quả cần HR xác minh.</p><form id="attendance-form"><div class="layout"><div><label for="branch">Chi nhánh</label><select id="branch"><option value="q1">Quán Quận 1</option><option value="kho_go_vap">Kho Gò Vấp</option></select></div><div><label for="from">Từ ngày</label><input id="from" type="date" value="2026-11-02" required><label for="to">Đến ngày</label><input id="to" type="date" value="2026-11-09" required></div></div><button>Rà soát</button></form><div class="table-wrap"><table id="attendance-table" hidden><thead><tr><th>Nhân viên</th><th>Ngày làm</th><th>Bất thường</th><th>Ca / bằng chứng</th></tr></thead><tbody></tbody></table></div><pre id="attendance-result" hidden></pre></section>
-    <button id="logout" class="secondary">Đăng xuất</button>
+    <div class="gm-head-meta">
+      <span id="account" class="gm-badge is-anon">Chưa đăng nhập</span>
+      <button id="logout" type="button" class="gm-btn secondary sm" hidden>Đăng xuất</button>
+    </div>
+  </div>
+
+  <div class="gm-notice">
+    <strong>Bản demo cục bộ · Dữ liệu hoàn toàn hư cấu.</strong>
+    Khi chưa bật LLM hoặc ở chế độ kiểm thử quy tắc, đề xuất nghỉ phép hỗ trợ đối chiếu theo quy chế nội bộ (offline rule engine / live LLM tuỳ cấu hình máy chủ). Các mã đăng nhập dưới đây chỉ để diễn tập, không phải cơ chế xác thực production.
+  </div>
+
+  <section id="login-panel" class="gm-card">
+    <div class="login-split">
+      <div>
+        <h2>Chọn vai trò diễn tập nhân sự</h2>
+        <p class="small">Danh tính được gắn phía máy chủ qua cookie session và CSRF token; yêu cầu nghiệp vụ không bao giờ tin danh tính tự khai từ trình duyệt.</p>
+        <ul class="role-list">
+          <li><strong>Nhân viên</strong> (<code>nhanvien-012/014/015</code>): gửi đơn nghỉ phép, bổ sung thông tin còn thiếu, xem đơn của mình.</li>
+          <li><strong>Quản lý chi nhánh</strong> (<code>quanly-q1</code>, <code>quanly-kho</code>): duyệt hoặc từ chối đơn trong phạm vi quyền.</li>
+          <li><strong>Quản lý nhân sự</strong> (<code>nhansu</code>): rà soát bất thường chấm công theo chi nhánh.</li>
+          <li><strong>Tài chính / Giám đốc / Quản trị</strong> (<code>ketoan</code>, <code>ketoantruong</code>, <code>giamdoc</code>, <code>quantri</code>): chuyển sang các màn hình UC-04, UC-06, Audit &amp; Eval.</li>
+        </ul>
+      </div>
+      <div>
+        <form id="login-form">
+          <label for="code">Mã tài khoản demo</label>
+          <select id="code">
+            <option value="nhanvien-012">Nhân viên Quỳnh Mộc · còn 5 ngày phép</option>
+            <option value="nhanvien-014">Nhân viên Thảo Mộc · còn 1 ngày phép</option>
+            <option value="nhanvien-015">Nhân viên Uyên Mộc · hết phép</option>
+            <option value="quanly-q1">Quản lý quán Quận 1 · duyệt đơn</option>
+            <option value="nhansu">Quản lý nhân sự · rà soát công</option>
+            <option value="quanly-kho">Quản lý kho · thử phạm vi quyền khác</option>
+            <option value="ketoan">Kế toán · đối chiếu hoá đơn (UC-04)</option>
+            <option value="ketoantruong">Kế toán trưởng · duyệt lệnh chi ≤ 20tr</option>
+            <option value="giamdoc">Giám đốc · diễn tập quyền</option>
+            <option value="quantri">Quản trị hệ thống · chỉ xem audit/cấu hình</option>
+          </select>
+          <div class="gm-btn-row">
+            <button type="submit" class="gm-btn">Đăng nhập phiên demo</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </section>
+
+  <div id="status" class="gm-status-bar" role="status" aria-live="polite"></div>
+
+  <div id="workspace" hidden>
+    <div class="hr-grid">
+      <section class="gm-card">
+        <h2>Gửi đơn nghỉ phép</h2>
+        <p class="small">Chọn nhanh tình huống mẫu hoặc nhập câu tiếng Việt tự nhiên. Nếu thiếu ngày/loại phép/ca làm việc, hộp thoại bổ sung sẽ tự động mở.</p>
+        <div class="gm-chips">
+          <button type="button" class="gm-chip hr-chip" data-msg="Cho em nghỉ phép năm ngày 02/11/2026 để giải quyết việc riêng.">Phép năm 1 ngày (hợp lệ)</button>
+          <button type="button" class="gm-chip hr-chip" data-msg="Em xin nghỉ phép vài ngày để giải quyết việc gia đình.">Thiếu ngày nghỉ (needs_info)</button>
+          <button type="button" class="gm-chip hr-chip" data-msg="Cho em xin nghỉ không lương buổi sáng ngày 03/11/2026 vì khám bệnh.">Nghỉ không lương buổi sáng</button>
+        </div>
+        <form id="leave-form">
+          <label for="message">Nội dung yêu cầu nghỉ phép</label>
+          <textarea id="message" required>Cho em nghỉ phép năm ngày 02/11/2026 để giải quyết việc riêng.</textarea>
+          <label for="submitted">Thời điểm gửi (giờ Việt Nam)</label>
+          <input type="datetime-local" id="submitted" value="2026-10-31T09:00" required>
+          <label class="hr-check-row">
+            <input type="checkbox" id="request-approval">
+            <span>Gửi quản lý duyệt sau khi có đề xuất</span>
+          </label>
+          <div class="gm-btn-row">
+            <button id="leave-submit" type="submit" class="gm-btn">Xem đề xuất / gửi duyệt</button>
+            <button id="reopen-clarify" type="button" class="gm-btn secondary" hidden>Bổ sung thông tin còn thiếu</button>
+          </div>
+        </form>
+
+        <div id="leave-human" class="hr-verdict" hidden></div>
+        <details id="leave-tech" class="gm-tech" hidden>
+          <summary>Xem JSON kỹ thuật (API response)</summary>
+          <pre id="leave-result"></pre>
+        </details>
+      </section>
+
+      <section class="gm-card">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap">
+          <div>
+            <h2 style="margin-bottom:4px">Đơn chờ quyết định</h2>
+            <p class="small" style="margin:0">Chỉ người quản lý được chỉ định mới có quyền duyệt. Đề xuất và quyết định là hai bước tách biệt.</p>
+          </div>
+          <button id="refresh" type="button" class="gm-btn secondary sm">Tải hàng đợi</button>
+        </div>
+        <div id="approvals" style="margin-top:12px">
+          <p class="small">Bấm "Tải hàng đợi" để xem các đơn trong phạm vi quyền của bạn.</p>
+        </div>
+      </section>
+    </div>
+
+    <section class="gm-card">
+      <h2>Rà soát bất thường chấm công</h2>
+      <p class="small">Phát hiện quên chấm ra, đi trễ quá 10 phút, làm thêm quá 120 phút. Kết quả chỉ mang tính cảnh báo để HR xác minh.</p>
+      <form id="attendance-form">
+        <div class="hr-att-filters">
+          <div>
+            <label for="branch">Chi nhánh</label>
+            <select id="branch">
+              <option value="q1">Quán Quận 1 (q1)</option>
+              <option value="q3">Quán Quận 3 (q3)</option>
+              <option value="binh_thanh">Quán Bình Thạnh (binh_thanh)</option>
+              <option value="phu_nhuan">Quán Phú Nhuận (phu_nhuan)</option>
+              <option value="thu_duc">Quán Thủ Đức (thu_duc)</option>
+              <option value="kho_go_vap">Kho tổng Gò Vấp (kho_go_vap)</option>
+            </select>
+          </div>
+          <div>
+            <label for="from">Từ ngày</label>
+            <input id="from" type="date" value="2026-11-02" required>
+          </div>
+          <div>
+            <label for="to">Đến ngày</label>
+            <input id="to" type="date" value="2026-11-09" required>
+          </div>
+          <div>
+            <button type="submit" class="gm-btn">Rà soát công</button>
+          </div>
+        </div>
+      </form>
+      <div class="table-wrap" id="attendance-wrap" hidden>
+        <table id="attendance-table">
+          <thead>
+            <tr><th>Nhân viên</th><th>Ngày làm</th><th>Loại bất thường</th><th>Ca làm việc / Bằng chứng</th></tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <details id="attendance-tech" class="gm-tech" hidden>
+        <summary>Xem JSON kỹ thuật (Attendance report)</summary>
+        <pre id="attendance-result"></pre>
+      </details>
+    </section>
   </div>
 </main>
+
+<dialog id="clarify-dialog" aria-labelledby="clarify-title">
+  <h2 id="clarify-title">Cần bổ sung thông tin đơn nghỉ phép</h2>
+  <div id="clarify-reasons" class="dialog-note"></div>
+  <div id="clarify-chips" class="gm-chips"></div>
+  <form id="clarify-form">
+    <div class="dialog-grid">
+      <div><label for="c-date-from">Từ ngày</label><input id="c-date-from" type="date"></div>
+      <div><label for="c-date-to">Đến ngày</label><input id="c-date-to" type="date"></div>
+      <div>
+        <label for="c-leave-type">Loại phép</label>
+        <select id="c-leave-type">
+          <option value="annual">Phép năm (annual)</option>
+          <option value="unpaid">Nghỉ không lương (unpaid)</option>
+        </select>
+      </div>
+      <div>
+        <label for="c-session">Buổi nghỉ</label>
+        <select id="c-session">
+          <option value="full_day">Cả ngày</option>
+          <option value="morning">Buổi sáng</option>
+          <option value="afternoon">Buổi chiều</option>
+        </select>
+      </div>
+    </div>
+    <label for="c-extra">Ghi chú / thông tin bổ sung thêm (tuỳ chọn)</label>
+    <textarea id="c-extra" style="min-height:70px" placeholder="Ví dụ: nghỉ cả ngày theo ca đã xếp, lý do việc gia đình…"></textarea>
+    <div class="dialog-actions">
+      <button type="button" id="clarify-cancel" class="gm-btn secondary">Để sau</button>
+      <button type="submit" id="clarify-submit" class="gm-btn">Gửi lại với thông tin bổ sung</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="/web/shared.js"></script>
 <script>
-'use strict';
-let csrf = ''; let activeIdentity = null;
-const $ = id => document.getElementById(id);
-function status(message) { $('status').textContent = message; }
-async function api(path, options={}) {
-  const headers = {'Content-Type':'application/json', ...options.headers};
-  if (csrf) headers['X-CSRF-Token'] = csrf;
-  const response = await fetch(path, {...options, headers});
-  const text = await response.text(); let data;
-  try { data = JSON.parse(text); } catch { data = {detail:text}; }
-  if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail || data));
+"use strict";
+let csrf = "";
+let activeIdentity = null;
+let lastNeedsInfo = null;
+
+const $ = (id) => document.getElementById(id);
+const HR_FIELD_LABELS = {
+  date_from: "Ngày bắt đầu",
+  date_to: "Ngày kết thúc",
+  date: "Ngày nghỉ",
+  leave_type: "Loại phép",
+  session: "Buổi nghỉ",
+  shift_schedule: "Lịch ca làm việc",
+  reason: "Lý do nghỉ",
+};
+const SESSION_TEXT = { full_day: "cả ngày", morning: "buổi sáng", afternoon: "buổi chiều" };
+const LEAVE_TYPE_TEXT = { annual: "phép năm", unpaid: "nghỉ không lương" };
+const REC_META = {
+  recommend_approve: { label: "Đề xuất duyệt", tone: "ok" },
+  recommend_reject: { label: "Đề xuất từ chối", tone: "bad" },
+  needs_info: { label: "Cần bổ sung thông tin", tone: "warn" },
+};
+const ANOMALY_LABEL = {
+  missing_checkout: "Quên chấm ra",
+  late: "Đi trễ (> 10 phút)",
+  overtime: "Làm thêm (> 120 phút)",
+};
+
+function status(message) {
+  $("status").textContent = message;
+}
+
+async function api(path, options = {}) {
+  const headers = { "Content-Type": "application/json", ...options.headers };
+  if (csrf) headers["X-CSRF-Token"] = csrf;
+  const response = await fetch(path, { ...options, headers });
+  const text = await response.text();
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch (_e) {
+    data = { detail: text };
+  }
+  if (!response.ok) {
+    const msg = typeof data.detail === "string"
+      ? data.detail
+      : (data.detail && data.detail.error && data.detail.error.message) || JSON.stringify(data.detail || data);
+    throw new Error(msg);
+  }
   return data;
 }
-function showJson(id, data) { $(id).hidden = false; $(id).textContent = JSON.stringify(data, null, 2); }
-function clearWorkspace() { for (const id of ['leave-result','attendance-result']) { $(id).textContent=''; $(id).hidden=true; } $('approvals').replaceChildren(); $('attendance-table').querySelector('tbody').replaceChildren(); $('attendance-table').hidden=true; }
-function signedIn(me) { clearWorkspace(); csrf = me.csrf_token; activeIdentity = me.identity; $('login-panel').hidden=true; $('workspace').hidden=false; $('account').textContent = `${me.name} · ${me.identity.user_id} · ${me.identity.role}`; }
-async function run(button, action) { button.disabled=true; status('Đang xử lý…'); try { await action(); } catch(error) { status(error.message); } finally { button.disabled=false; } }
-$('login-form').addEventListener('submit', event => { event.preventDefault(); run(event.submitter, async()=>{ signedIn(await api('/api/login',{method:'POST',body:JSON.stringify({code:$('code').value})})); status('Đã đăng nhập phiên demo.'); }); });
-$('leave-form').addEventListener('submit', event=>{ event.preventDefault(); run(event.submitter,async()=>{const data=await api('/api/leave',{method:'POST',body:JSON.stringify({message:$('message').value,submitted_at:$('submitted').value+':00+07:00',request_approval:$('request-approval').checked})}); showJson('leave-result',data); status(`Đã xử lý yêu cầu · Mã chạy: ${data.run_id || 'xem kết quả'}`);}); });
-async function loadApprovals() {
-  const response = await api('/api/approvals'); const items = Array.isArray(response) ? response : (response.approvals || []);
-  $('approvals').replaceChildren();
-  if (!items.length) { $('approvals').textContent='Không có đơn trong phạm vi được phép xem.'; return; }
-  for (const item of items) {
-    const row=document.createElement('div'); row.className='approval';
-    const title=document.createElement('strong'); title.textContent=item.title || item.approval_id; row.append(title);
-    const detail=document.createElement('pre'); detail.textContent=JSON.stringify(item,null,2); row.append(detail);
-    if (item.status==='pending_approval' && item.approver_user_id===activeIdentity?.user_id) for (const [decision,label] of [['approved','Duyệt'],['rejected','Từ chối']]) {
-      const button=document.createElement('button'); button.textContent=label; if(decision==='rejected') button.className='secondary';
-      button.onclick=()=>run(button,async()=>{const result=await api('/api/approvals/'+encodeURIComponent(item.approval_id)+'/decision',{method:'POST',body:JSON.stringify({decision,note:'Quyết định trong demo web'})}); showJson('leave-result',result); status('Đã ghi nhận quyết định; xem kết quả cập nhật HR.'); await loadApprovals();}); row.append(button);
+
+function showJson(id, data) {
+  $(id).textContent = JSON.stringify(data, null, 2);
+}
+
+function renderLeaveHuman(data) {
+  const box = $("leave-human");
+  const out = (data && data.output) || data || {};
+  const rec = REC_META[out.recommendation] || { label: out.recommendation || data.status || "Đã xử lý", tone: "muted" };
+  const frag = document.createDocumentFragment();
+
+  const head = document.createElement("div");
+  head.className = "hr-verdict-head";
+  const title = document.createElement("strong");
+  title.textContent = "Phân tích & Đề xuất của HR Agent";
+  const pill = window.gmUI.pill(rec.label, rec.tone);
+  head.append(title, pill);
+  frag.appendChild(head);
+
+  if (data.status === "pending_approval" && data.approval_id) {
+    const aprBanner = document.createElement("div");
+    aprBanner.className = "gm-banner warn";
+    aprBanner.style.marginBottom = "10px";
+    aprBanner.textContent = "Đơn đã được gửi chờ quản lý duyệt · Mã phê duyệt: " + data.approval_id;
+    frag.appendChild(aprBanner);
+  } else if (data.status === "approved" || data.status === "rejected") {
+    const finBanner = document.createElement("div");
+    finBanner.className = "gm-banner " + (data.status === "approved" ? "ok" : "bad");
+    finBanner.style.marginBottom = "10px";
+    finBanner.textContent = data.status === "approved" ? "Đơn đã được phê duyệt và cập nhật HR." : "Đơn đã bị từ chối.";
+    frag.appendChild(finBanner);
+  }
+
+  const kv = document.createElement("div");
+  kv.className = "hr-kv";
+  const pairs = [
+    ["Khoảng ngày", out.date_from ? (out.date_to && out.date_to !== out.date_from ? out.date_from + " → " + out.date_to : out.date_from) : "Chưa xác định"],
+    ["Loại & Buổi", (LEAVE_TYPE_TEXT[out.leave_type] || out.leave_type || "—") + " · " + (SESSION_TEXT[out.session] || out.session || "—")],
+    ["Số ngày nghỉ", out.requested_days != null ? String(out.requested_days) + " ngày" : "—"],
+    ["Mã chạy", data.run_id || "—"],
+  ];
+  for (const [k, v] of pairs) {
+    const item = document.createElement("div");
+    item.className = "hr-kv-item";
+    item.append(window.gmUI.el("span", k, "hr-kv-label"), window.gmUI.el("span", v, "hr-kv-val"));
+    kv.appendChild(item);
+  }
+  frag.appendChild(kv);
+
+  if (Array.isArray(out.reasons) && out.reasons.length) {
+    const h = window.gmUI.el("div", "Lý do và căn cứ quy chế:", "small");
+    h.style.fontWeight = "600";
+    h.style.color = "var(--ink)";
+    frag.appendChild(h);
+    const ul = document.createElement("ul");
+    ul.className = "hr-reasons";
+    for (const r of out.reasons) {
+      ul.appendChild(window.gmUI.el("li", r));
     }
-    $('approvals').append(row);
+    frag.appendChild(ul);
+  }
+
+  box.replaceChildren(frag);
+  box.hidden = false;
+  $("leave-tech").hidden = false;
+  showJson("leave-result", data);
+}
+
+function clearWorkspace() {
+  $("leave-human").hidden = true;
+  $("leave-human").replaceChildren();
+  $("leave-tech").hidden = true;
+  $("leave-result").textContent = "";
+  $("attendance-tech").hidden = true;
+  $("attendance-result").textContent = "";
+  $("reopen-clarify").hidden = true;
+  lastNeedsInfo = null;
+  $("approvals").replaceChildren();
+  $("attendance-table").querySelector("tbody").replaceChildren();
+  $("attendance-wrap").hidden = true;
+}
+
+function signedIn(me) {
+  clearWorkspace();
+  csrf = me.csrf_token;
+  activeIdentity = me.identity;
+  $("login-panel").hidden = true;
+  $("workspace").hidden = false;
+  $("logout").hidden = false;
+  $("account").classList.remove("is-anon");
+  $("account").textContent = `${me.name} · ${me.identity.user_id} · ${me.identity.role}`;
+}
+
+async function run(button, action) {
+  if (button) button.disabled = true;
+  status("Đang xử lý yêu cầu…");
+  try {
+    await action();
+  } catch (error) {
+    status("Lỗi: " + error.message);
+  } finally {
+    if (button) button.disabled = false;
   }
 }
-$('refresh').onclick=()=>run($('refresh'),async()=>{await loadApprovals();status('Đã tải hàng đợi.');});
-$('attendance-form').addEventListener('submit',event=>{event.preventDefault();run(event.submitter,async()=>{
- const data=await api('/api/attendance',{method:'POST',body:JSON.stringify({branch:$('branch').value,date_from:$('from').value,date_to:$('to').value})});
- const report=data.output || data; const anomalies=report.anomalies || []; const body=$('attendance-table').querySelector('tbody'); body.replaceChildren();
- for(const item of anomalies) {const row=document.createElement('tr');for(const value of [item.employee_id,item.work_date,item.type,item.shift_id || JSON.stringify(item.evidence_refs || [])]){const cell=document.createElement('td');cell.textContent=value;row.append(cell);} body.append(row);}
- $('attendance-table').hidden=false;showJson('attendance-result',data);status(report.summary || `Có ${anomalies.length} cảnh báo cần xác minh.`);
-});});
-$('logout').onclick=()=>run($('logout'),async()=>{await api('/api/logout',{method:'POST'});csrf='';activeIdentity=null;clearWorkspace();$('workspace').hidden=true;$('login-panel').hidden=false;$('account').textContent='Chưa đăng nhập';status('Đã đăng xuất.');});
-api('/api/me').then(signedIn).catch(()=>{});
+
+function openClarifyDialog(out) {
+  lastNeedsInfo = out;
+  $("reopen-clarify").hidden = false;
+  const reasons = Array.isArray(out.reasons) && out.reasons.length
+    ? out.reasons.join(" ")
+    : "Hệ thống chưa đủ thông tin để lập đề xuất nghỉ phép. Vui lòng bổ sung các mục dưới đây.";
+  $("clarify-reasons").textContent = reasons;
+  const chips = $("clarify-chips");
+  chips.replaceChildren();
+  for (const field of out.missing_info || []) {
+    chips.appendChild(window.gmUI.pill("Thiếu: " + (HR_FIELD_LABELS[field] || field), "warn"));
+  }
+  $("c-date-from").value = out.date_from || "";
+  $("c-date-to").value = out.date_to || out.date_from || "";
+  $("c-leave-type").value = out.leave_type === "unpaid" ? "unpaid" : "annual";
+  $("c-session").value = ["full_day", "morning", "afternoon"].includes(out.session) ? out.session : "full_day";
+  $("c-extra").value = "";
+  const dlg = $("clarify-dialog");
+  if (typeof dlg.showModal === "function" && !dlg.open) dlg.showModal();
+}
+
+async function submitLeave() {
+  const data = await api("/api/leave", {
+    method: "POST",
+    body: JSON.stringify({
+      message: $("message").value,
+      submitted_at: $("submitted").value + ":00+07:00",
+      request_approval: $("request-approval").checked,
+    }),
+  });
+  renderLeaveHuman(data);
+  const out = data.output || data;
+  if (out && out.recommendation === "needs_info") {
+    status("Thiếu thông tin — vui lòng bổ sung trong hộp thoại.");
+    openClarifyDialog(out);
+  } else {
+    $("reopen-clarify").hidden = true;
+    lastNeedsInfo = null;
+    status(`Đã xử lý yêu cầu · Mã chạy: ${data.run_id || "xem kết quả"}`);
+    if (data.status === "pending_approval") {
+      loadApprovals().catch(() => {});
+    }
+  }
+}
+
+for (const chip of document.querySelectorAll(".hr-chip")) {
+  chip.addEventListener("click", () => {
+    $("message").value = chip.getAttribute("data-msg") || "";
+  });
+}
+
+$("login-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  run(event.submitter, async () => {
+    signedIn(await api("/api/login", { method: "POST", body: JSON.stringify({ code: $("code").value }) }));
+    if (window.gmRefreshNav) window.gmRefreshNav();
+    status("Đã đăng nhập phiên demo.");
+  });
+});
+
+$("leave-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  run(event.submitter || $("leave-submit"), () => submitLeave());
+});
+
+$("reopen-clarify").addEventListener("click", () => {
+  if (lastNeedsInfo) openClarifyDialog(lastNeedsInfo);
+});
+
+$("clarify-cancel").addEventListener("click", () => {
+  $("clarify-dialog").close();
+});
+
+$("clarify-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const dFrom = $("c-date-from").value;
+  const dTo = $("c-date-to").value || dFrom;
+  const lType = LEAVE_TYPE_TEXT[$("c-leave-type").value] || "phép năm";
+  const sess = SESSION_TEXT[$("c-session").value] || "cả ngày";
+  const extra = $("c-extra").value.trim();
+  const parts = [];
+  if (dFrom && dTo && dFrom !== dTo) parts.push(`Cho em xin nghỉ ${lType} ${sess} từ ngày ${dFrom} đến ngày ${dTo}`);
+  else if (dFrom) parts.push(`Cho em xin nghỉ ${lType} ${sess} ngày ${dFrom}`);
+  else parts.push(`Bổ sung: loại ${lType}, ${sess}`);
+  if (extra) parts.push(extra);
+  const orig = $("message").value.trim();
+  $("message").value = dFrom ? parts.join(". ") + "." : `${orig}\nBổ sung: ${parts.join(". ")}.`;
+  $("clarify-dialog").close();
+  run($("leave-submit"), () => submitLeave());
+});
+
+async function loadApprovals() {
+  const response = await api("/api/approvals");
+  const items = Array.isArray(response) ? response : response.approvals || [];
+  const wrap = $("approvals");
+  wrap.replaceChildren();
+  if (!items.length) {
+    wrap.appendChild(window.gmUI.el("p", "Không có đơn nào trong phạm vi được phép xem.", "small"));
+    return;
+  }
+  for (const item of items) {
+    const card = document.createElement("div");
+    card.className = "hr-apr-card";
+
+    const top = document.createElement("div");
+    top.className = "hr-apr-top";
+    const title = document.createElement("strong");
+    title.textContent = item.title || item.approval_id;
+    const tone = item.status === "approved" ? "ok" : item.status === "rejected" ? "bad" : "warn";
+    top.append(title, window.gmUI.pill(item.status || "pending_approval", tone));
+    card.appendChild(top);
+
+    const p = item.payload || {};
+    const meta = document.createElement("div");
+    meta.className = "hr-apr-meta";
+    meta.textContent =
+      "Mã: " + item.approval_id +
+      " · Nhân viên: " + (item.requested_by || "—") +
+      " · Người duyệt: " + (item.approver_user_id || "—") +
+      (p.date_from ? " · Ngày: " + p.date_from + (p.date_to && p.date_to !== p.date_from ? " → " + p.date_to : "") : "") +
+      (p.leave_type ? " · Loại: " + (LEAVE_TYPE_TEXT[p.leave_type] || p.leave_type) : "");
+    card.appendChild(meta);
+
+    if (item.status === "pending_approval" && item.approver_user_id === activeIdentity?.user_id) {
+      const noteInput = document.createElement("input");
+      noteInput.className = "hr-note-input";
+      noteInput.placeholder = "Ghi chú quyết định (tuỳ chọn)";
+      card.appendChild(noteInput);
+
+      const row = document.createElement("div");
+      row.className = "gm-btn-row";
+      for (const [decision, label, cls] of [["approved", "Duyệt đơn", "gm-btn sm"], ["rejected", "Từ chối", "gm-btn danger sm"]]) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = cls;
+        button.textContent = label;
+        button.onclick = () => run(button, async () => {
+          const result = await api("/api/approvals/" + encodeURIComponent(item.approval_id) + "/decision", {
+            method: "POST",
+            body: JSON.stringify({ decision, note: noteInput.value.trim() || "Quyết định trong demo web" }),
+          });
+          renderLeaveHuman(result);
+          status("Đã ghi nhận quyết định duyệt đơn HR.");
+          await loadApprovals();
+        });
+        row.appendChild(button);
+      }
+      card.appendChild(row);
+    }
+
+    const det = document.createElement("details");
+    det.className = "gm-tech";
+    const sum = document.createElement("summary");
+    sum.textContent = "Xem chi tiết JSON";
+    const pre = document.createElement("pre");
+    pre.textContent = JSON.stringify(item, null, 2);
+    det.append(sum, pre);
+    card.appendChild(det);
+
+    wrap.appendChild(card);
+  }
+}
+
+$("refresh").onclick = () => run($("refresh"), async () => {
+  await loadApprovals();
+  status("Đã tải hàng đợi phê duyệt.");
+});
+
+$("attendance-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  run(event.submitter, async () => {
+    const data = await api("/api/attendance", {
+      method: "POST",
+      body: JSON.stringify({ branch: $("branch").value, date_from: $("from").value, date_to: $("to").value }),
+    });
+    const report = data.output || data;
+    const anomalies = report.anomalies || [];
+    const body = $("attendance-table").querySelector("tbody");
+    body.replaceChildren();
+    if (!anomalies.length) {
+      const tr = document.createElement("tr");
+      const td = document.createElement("td");
+      td.colSpan = 4;
+      td.textContent = "Không phát hiện bất thường chấm công trong khoảng thời gian này.";
+      tr.appendChild(td);
+      body.appendChild(tr);
+    } else {
+      for (const item of anomalies) {
+        const row = document.createElement("tr");
+        const cEmp = window.gmUI.el("td", item.employee_id || "—");
+        const cDate = window.gmUI.el("td", item.work_date || "—");
+        const cType = document.createElement("td");
+        cType.appendChild(window.gmUI.pill(ANOMALY_LABEL[item.type] || item.type || "—", "warn"));
+        const cEv = window.gmUI.el("td", item.shift_id || JSON.stringify(item.evidence_refs || []));
+        row.append(cEmp, cDate, cType, cEv);
+        body.appendChild(row);
+      }
+    }
+    $("attendance-wrap").hidden = false;
+    $("attendance-tech").hidden = false;
+    showJson("attendance-result", data);
+    status(report.summary || `Phát hiện ${anomalies.length} bất thường chấm công cần HR xác minh.`);
+  });
+});
+
+$("logout").onclick = () => run($("logout"), async () => {
+  await api("/api/logout", { method: "POST" });
+  csrf = "";
+  activeIdentity = null;
+  clearWorkspace();
+  $("workspace").hidden = true;
+  $("login-panel").hidden = false;
+  $("logout").hidden = true;
+  $("account").classList.add("is-anon");
+  $("account").textContent = "Chưa đăng nhập";
+  if (window.gmRefreshNav) window.gmRefreshNav();
+  status("Đã đăng xuất.");
+});
+
+api("/api/me").then(signedIn).catch(() => {});
 </script>
 </body>
 </html>

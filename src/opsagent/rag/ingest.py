@@ -14,7 +14,7 @@ from opsagent.rag.chunker import chunk_document
 from opsagent.rag.embeddings import get_embedder
 from opsagent.rag.kb_validate import validate
 from opsagent.rag.loader import load_kb
-from opsagent.rag.store import KbStore
+from opsagent.rag.store import KbStore, QdrantKbStore, get_kb_store
 
 log = logging.getLogger("opsagent.rag.ingest")
 
@@ -27,7 +27,7 @@ class KbInvalid(ValueError):
     pass
 
 
-def ingest(kb_dir: Path, store: KbStore) -> dict[str, int]:
+def ingest(kb_dir: Path, store: KbStore | QdrantKbStore) -> dict[str, int]:
     """Nạp lại toàn bộ kho. Kiểm hết rồi mới ghi, để kho lỗi hay sai đường dẫn không làm hỏng index đang có."""
     if not kb_dir.is_dir():
         raise KbInvalid(f"không có thư mục {kb_dir}")
@@ -67,10 +67,12 @@ def main() -> None:
     parser.add_argument("--kb-dir", type=Path, default=DEFAULT_KB_DIR)
     parser.add_argument("--store", type=Path, default=DEFAULT_STORE_DIR)
     parser.add_argument("--embedder", default=None, help="tên model, hoặc `hash` để chạy không cần tải model")
+    parser.add_argument("--backend", choices=["auto", "chroma", "qdrant"], default="auto")
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    ingest(args.kb_dir, KbStore(args.store, get_embedder(args.embedder)))
+    store = get_kb_store(args.store, get_embedder(args.embedder), backend=args.backend)
+    ingest(args.kb_dir, store)
 
 
 if __name__ == "__main__":

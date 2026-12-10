@@ -40,11 +40,16 @@ CREATE TABLE IF NOT EXISTS confirmations (
 _APPROVALS_SCHEMA = """
 CREATE TABLE IF NOT EXISTS approvals (
     approval_id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL,
     kind TEXT NOT NULL,
+    title TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
     requested_by TEXT NOT NULL,
     approver_user_id TEXT NOT NULL,
-    status TEXT NOT NULL,
-    body TEXT NOT NULL
+    status TEXT NOT NULL DEFAULT 'pending_approval',
+    created_at TEXT NOT NULL,
+    decided_at TEXT,
+    decision_note TEXT
 );
 """
 
@@ -151,7 +156,7 @@ class JobStore:
 
 
 class ApprovalStore:
-    """Hàng đợi `ApprovalRequest` tối thiểu cho job tần suất cao; UC-09 sở hữu luật duyệt và giao diện."""
+    """Hàng đợi `ApprovalRequest` dùng chung với `scripts/seed.py` (11 cột) và tương thích ngược bảng `body` cũ."""
 
     def __init__(self, path: Path | str):
         self.path = Path(path)
@@ -161,46 +166,108 @@ class ApprovalStore:
     def _db(self):
         return _connect(self.path, _APPROVALS_SCHEMA)
 
+    @staticmethod
+    def _columns(conn: sqlite3.Connection) -> set[str]:
+        return {str(r[1]) for r in conn.execute("PRAGMA table_info(approvals)").fetchall()}
+
+    @staticmethod
+    def _row_to_approval(row: sqlite3.Row, cols: set[str]) -> ApprovalRequest:
+        if "body" in cols and "payload_json" not in cols:
+            return ApprovalRequest.model_validate_json(row["body"])
+        raw_payload = row["payload_json"] if "payload_json" in cols else "{}"
+        try:
+            payload = json.loads(raw_payload) if isinstance(raw_payload, str) else dict(raw_payload or {})
+        except json.JSONDecodeError:
+            payload = {}
+        return ApprovalRequest(
+            approval_id=row["approval_id"],
+            run_id=row["run_id"],
+            kind=row["kind"],
+            title=row["title"],
+            payload=payload,
+            requested_by=row["requested_by"],
+            approver_user_id=row["approver_user_id"],
+            status=row["status"],
+            created_at=row["created_at"],
+            decided_at=row["decided_at"],
+            decision_note=row["decision_note"],
+        )
+
     def add(self, approval: ApprovalRequest) -> None:
         with self._db() as db:
-            db.execute(
-                "INSERT INTO approvals VALUES (?,?,?,?,?,?)",
-                (
-                    approval.approval_id,
-                    approval.kind,
-                    approval.requested_by,
-                    approval.approver_user_id,
-                    approval.status,
-                    approval.model_dump_json(),
-                ),
-            )
+            cols = self._columns(db)
+            if "payload_json" in cols:
+                db.execute(
+                    "INSERT INTO approvals "
+                    "(approval_id, run_id, kind, title, payload_json, requested_by, approver_user_id, "
+                    "status, created_at, decided_at, decision_note) "
+                    "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                    (
+                        approval.approval_id,
+                        approval.run_id,
+                        approval.kind,
+                        approval.title,
+                        json.dumps(approval.payload, ensure_ascii=False, default=str),
+                        approval.requested_by,
+                        approval.approver_user_id,
+                        approval.status,
+                        approval.created_at.isoformat(),
+                        approval.decided_at.isoformat() if approval.decided_at else None,
+                        approval.decision_note,
+                    ),
+                )
+            else:
+                db.execute(
+                    "INSERT INTO approvals (approval_id, kind, requested_by, approver_user_id, status, body) "
+                    "VALUES (?,?,?,?,?,?)",
+                    (
+                        approval.approval_id,
+                        approval.kind,
+                        approval.requested_by,
+                        approval.approver_user_id,
+                        approval.status,
+                        approval.model_dump_json(),
+                    ),
+                )
 
     def get(self, approval_id: str) -> ApprovalRequest | None:
         with self._db() as db:
-            row = db.execute("SELECT body FROM approvals WHERE approval_id=?", (approval_id,)).fetchone()
-        return ApprovalRequest.model_validate_json(row[0]) if row else None
+            db.row_factory = sqlite3.Row
+            cols = self._columns(db)
+            row = db.execute("SELECT * FROM approvals WHERE approval_id=?", (approval_id,)).fetchone()
+        return self._row_to_approval(row, cols) if row else None
 
     def list(self, kind: str | None = None) -> list[ApprovalRequest]:
         with self._db() as db:
+            db.row_factory = sqlite3.Row
+            cols = self._columns(db)
             rows = db.execute(
-                "SELECT body FROM approvals" + (" WHERE kind=?" if kind else "") + " ORDER BY rowid",
+                "SELECT * FROM approvals" + (" WHERE kind=?" if kind else "") + " ORDER BY rowid",
                 (kind,) if kind else (),
             ).fetchall()
-        return [ApprovalRequest.model_validate_json(r[0]) for r in rows]
+        return [self._row_to_approval(r, cols) for r in rows]
 
     def decide(self, approval_id: str, status: str, decided_at: datetime, note: str | None) -> ApprovalRequest | None:
         """Đổi trạng thái nếu phiếu còn `pending_approval`; đã quyết rồi thì None (không quyết lần hai)."""
         with self._db() as db, _write_txn(db):
+            db.row_factory = sqlite3.Row
+            cols = self._columns(db)
             row = db.execute(
-                "SELECT body FROM approvals WHERE approval_id=? AND status='pending_approval'", (approval_id,)
+                "SELECT * FROM approvals WHERE approval_id=? AND status='pending_approval'", (approval_id,)
             ).fetchone()
             if row is None:
                 return None
-            approval = ApprovalRequest.model_validate_json(row[0]).model_copy(
+            approval = self._row_to_approval(row, cols).model_copy(
                 update={"status": status, "decided_at": decided_at, "decision_note": note}
             )
-            db.execute(
-                "UPDATE approvals SET status=?, body=? WHERE approval_id=?",
-                (status, approval.model_dump_json(), approval_id),
-            )
+            if "payload_json" in cols:
+                db.execute(
+                    "UPDATE approvals SET status=?, decided_at=?, decision_note=? WHERE approval_id=?",
+                    (status, decided_at.isoformat(), note, approval_id),
+                )
+            else:
+                db.execute(
+                    "UPDATE approvals SET status=?, body=? WHERE approval_id=?",
+                    (status, approval.model_dump_json(), approval_id),
+                )
         return approval

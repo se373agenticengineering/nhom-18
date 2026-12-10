@@ -67,6 +67,7 @@ class ApprovalService:
         db_path: Path | str | None = None,
         hr_workflow: HRWorkflowLike | None = None,
         on_resume: ResumeCallback | None = None,
+        schedule_service: Any = None,
         audit_path: Path | str | None = None,
     ) -> None:
         resolved_db = approvals_db if approvals_db is not None else db_path
@@ -74,6 +75,7 @@ class ApprovalService:
         self.approvals_db = Path(resolved_db) if resolved_db is not None else _default_approvals_db()
         self.hr_workflow = hr_workflow
         self.on_resume = on_resume
+        self.schedule_service = schedule_service
         self.audit_path = Path(audit_path) if audit_path is not None else None
 
     def _db_path(self) -> Path:
@@ -176,7 +178,11 @@ class ApprovalService:
             try:
                 hr_items = self.hr_workflow.approvals(identity.model_dump())
             except Exception as exc:  # noqa: BLE001
-                raise ApprovalServiceError("internal", str(exc), 500) from exc
+                err_code = getattr(getattr(exc, "info", None), "code", None)
+                if err_code == "policy_denied":
+                    hr_items = []
+                else:
+                    raise ApprovalServiceError("internal", str(exc), 500) from exc
             for raw in hr_items:
                 item = dict(raw)
                 if (status is None or item.get("status") == status) and (kind is None or item.get("kind") == kind):
@@ -294,6 +300,21 @@ class ApprovalService:
             kind = approval.get("kind", "unknown")
             run_id = approval.get("run_id", "")
 
+            if kind in {"payment_request", "scheduled_job"} and approval.get("requested_by") == identity.user_id:
+                conn.rollback()
+                self._audit(
+                    run_id=run_id,
+                    user_id=identity.user_id,
+                    kind=kind,
+                    decision="deny",
+                    reason="self_approval_denied",
+                )
+                raise ApprovalServiceError(
+                    "policy_denied",
+                    "Người tạo yêu cầu không được tự duyệt yêu cầu của chính mình (self_approval_denied).",
+                    403,
+                )
+
             if approval.get("approver_user_id") != identity.user_id:
                 conn.rollback()
                 self._audit(
@@ -355,6 +376,11 @@ class ApprovalService:
             reason=decision,
         )
         resume_result = None
+        if kind == "scheduled_job" and self.schedule_service is not None:
+            job = self.schedule_service.approve_job(final_approval["approval_id"], decision)
+            resume_result = {"job": job.model_dump(mode="json") if job is not None else None}
         if self.on_resume is not None:
-            resume_result = self.on_resume(final_approval, identity, decision, note)
+            cb_result = self.on_resume(final_approval, identity, decision, note)
+            if cb_result is not None:
+                resume_result = cb_result
         return {"approval": final_approval, "workflow_result": resume_result, "transitioned": True}

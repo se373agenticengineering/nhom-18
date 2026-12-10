@@ -5,7 +5,10 @@ Business requests cannot supply an Identity; it comes from a server session.
 """
 
 import json
+import logging
+import os
 import secrets
+import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
@@ -14,13 +17,20 @@ from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from opsagent.api.audit_routes import audit_router
+from opsagent.api.invoices_routes import invoices_router
+from opsagent.api.sop_routes import _UNSET as _SOP_UNSET
+from opsagent.api.sop_routes import sop_router
+from opsagent.api.trace_routes import trace_router
 from opsagent.core.schemas import Identity
 from opsagent.hr.schemas import HRFailure
+from opsagent.policy import hooks
+from opsagent.policy.messages import denial_message
 
+log = logging.getLogger(__name__)
 ROOT = Path(__file__).resolve().parents[3]
 COOKIE = "gomoc_demo_session"
 DEMO_CODES = {
@@ -30,14 +40,81 @@ DEMO_CODES = {
     "quanly-q1": "emp_011",
     "quanly-kho": "emp_009",
     "nhansu": "emp_002",
+    "ketoan": "emp_005",
+    "ketoantruong": "emp_004",
     "giamdoc": "emp_001",
+    "quantri": "admin",
+}
+
+_FICTIONAL_ADMIN = {
+    "employee_id": "admin",
+    "name": "Quản trị hệ thống (hư cấu)",
+    "department": "ops",
+    "role": "admin",
+    "branch": "hq",
+    "status": "active",
 }
 
 
-def _default_schedule(data_dir):
-    from opsagent.scheduler.service import ScheduleService
+def _load_demo_employees(fixture_dir: Path) -> dict[str, dict]:
+    """Nạp danh bạ demo từ `fixture_dir/employees.json`, bổ sung nhân viên công ty và tài khoản admin hư cấu."""
+    employees: dict[str, dict] = {}
+    company_emp = ROOT / "data" / "company" / "employees.json"
+    if company_emp.is_file():
+        for e in json.loads(company_emp.read_text(encoding="utf-8-sig")):
+            employees[e["employee_id"]] = e
+    hr_emp = fixture_dir / "employees.json"
+    if hr_emp.is_file():
+        for e in json.loads(hr_emp.read_text(encoding="utf-8-sig")):
+            employees[e["employee_id"]] = e
+    employees.setdefault("admin", dict(_FICTIONAL_ADMIN))
+    return employees
 
-    return ScheduleService(data_dir)
+
+def _default_schedule(data_dir, llm=None):
+    try:
+        from opsagent.scheduler.service import ScheduleService
+
+        return ScheduleService(data_dir, llm=llm)
+    except ImportError:
+
+        class _FallbackSchedule:
+            def list_jobs(self, _ident):
+                return []
+
+            def list_runs(self, _ident, _job_id):
+                return []
+
+            def propose(self, _ident, _msg):
+                raise HTTPException(503, "Scheduler chưa sẵn sàng (thiếu sqlalchemy).")
+
+            def confirm(self, _ident, _cid):
+                raise HTTPException(503, "Scheduler chưa sẵn sàng (thiếu sqlalchemy).")
+
+        return _FallbackSchedule()
+
+
+def _resolve_live_llm():
+    try:
+        from dotenv import load_dotenv
+
+        load_dotenv(ROOT / ".env")
+    except ImportError:
+        pass
+    if os.environ.get("OPSAGENT_LIVE_LLM") != "1":
+        return None
+    from opsagent.core.llm import get_llm
+
+    if os.getenv("LLM_API_KEY") or os.getenv("LLM_PROVIDER") in {"local", "fake"}:
+        return get_llm()
+    if os.getenv("OPENAI_API_KEY"):
+        return get_llm(
+            provider="openai",
+            model=os.getenv("OPENAI_MODEL") or None,
+            api_key=os.getenv("OPENAI_API_KEY"),
+            base_url=os.getenv("OPENAI_BASE_URL") or None,
+        )
+    return None
 
 
 class Payload(BaseModel):
@@ -65,6 +142,15 @@ class Attendance(Payload):
     date_to: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
 
 
+class JobPropose(Payload):
+    message: str = Field(min_length=1, max_length=2000)
+
+
+class JobConfirm(Payload):
+    confirmation_id: str = Field(min_length=1, max_length=128)
+    accept: bool = True
+
+
 def create_app(
     data_dir=None,
     fixture_dir=None,
@@ -75,25 +161,83 @@ def create_app(
     eval_results_dir=None,
     trace_dir=None,
     agents_dir=None,
+    llm=None,
+    db_dir=None,
+    trace_root=None,
+    kb_dir=None,
+    sop_retriever=_SOP_UNSET,
+    sop_llm=_SOP_UNSET,
+    enable_scheduler=None,
 ):
     """Construct local demo, with injectable workflow and schedule service for isolated HTTP tests."""
     if not demo:
         raise ValueError("Production authentication adapter is not configured.")
     fixture_dir = Path(fixture_dir or ROOT / "data/hr")
     data_dir = Path(data_dir or ROOT / "var/uc03")
-    employees = {e["employee_id"]: e for e in json.loads((fixture_dir / "employees.json").read_text(encoding="utf-8"))}
+    resolved_schedule_dir = Path(schedule_dir or ROOT / "var")
+    resolved_db_dir = Path(db_dir or os.getenv("DB_DIR", ROOT / "var"))
+    employees = _load_demo_employees(fixture_dir)
+    active_llm = llm if llm is not None else (_resolve_live_llm() if workflow_factory is None else None)
+    app_mode = "live_llm" if active_llm is not None else "offline_rule_engine_demo"
+    run_scheduler = (
+        bool(enable_scheduler) if enable_scheduler is not None else os.getenv("OPSAGENT_ENABLE_SCHEDULER") == "1"
+    )
 
     @asynccontextmanager
     async def lifespan(application):
-        factory = workflow_factory
-        if factory is None:
+        if workflow_factory is not None:
+            application.state.workflow = workflow_factory(data_dir, fixture_dir)
+        else:
             from opsagent.hr.workflow import HRWorkflow
 
-            factory = HRWorkflow
-        application.state.workflow = factory(data_dir, fixture_dir)
-        application.state.schedule = (schedule_factory or _default_schedule)(schedule_dir or ROOT / "var")
-        yield
-        application.state.workflow.close()
+            application.state.workflow = HRWorkflow(data_dir, fixture_dir, llm=active_llm)
+        if schedule_factory is not None:
+            application.state.schedule = schedule_factory(resolved_schedule_dir)
+        else:
+            application.state.schedule = _default_schedule(resolved_schedule_dir, llm=active_llm)
+
+        application.state.job_scheduler = None
+        report_wf = None
+        if run_scheduler and application.state.schedule is not None:
+            from opsagent.graph.report import ReportWorkflow
+            from opsagent.scheduler.narrator import LLMNarrator
+            from opsagent.scheduler.runner import JobScheduler
+
+            report_wf = ReportWorkflow(
+                data_dir=resolved_schedule_dir,
+                db_dir=resolved_db_dir,
+                narrator=LLMNarrator(active_llm) if active_llm is not None else None,
+                sender=lambda _owner, _user_id, _text: None,
+            )
+
+            def _trigger(job_id: str, period: str, scheduled_for: datetime) -> None:
+                try:
+                    report_wf.trigger(job_id, period, scheduled_for)
+                except Exception:  # noqa: BLE001
+                    log.exception("Lỗi khi chạy job định kỳ %s kỳ %s", job_id, period)
+
+            def _missed(job_id: str, period: str, scheduled_for: datetime) -> None:
+                try:
+                    report_wf.on_missed(job_id, period, scheduled_for)
+                except Exception:  # noqa: BLE001
+                    log.exception("Lỗi ghi nhận misfire cho job %s kỳ %s", job_id, period)
+
+            job_scheduler = JobScheduler(resolved_schedule_dir / "scheduler.db", handler=_trigger, on_missed=_missed)
+            job_scheduler.start()
+            application.state.schedule.scheduler = job_scheduler
+            if hasattr(application.state.schedule, "list_all_active"):
+                job_scheduler.sync(application.state.schedule.list_all_active())
+            application.state.job_scheduler = job_scheduler
+
+        try:
+            yield
+        finally:
+            if application.state.job_scheduler is not None:
+                application.state.job_scheduler.shutdown(wait=False)
+                application.state.job_scheduler = None
+            if report_wf is not None:
+                report_wf.close()
+            application.state.workflow.close()
 
     application = FastAPI(title="Cà phê Gỗ Mộc · UC-03 demo", lifespan=lifespan)
     application.state.sessions = {}
@@ -135,6 +279,26 @@ def create_app(
         return current
 
     application.include_router(audit_router(lambda request: session(request)["identity"]))
+    application.include_router(
+        invoices_router(
+            session,
+            db_dir=resolved_db_dir,
+            workflow_dir=resolved_db_dir / "uc04",
+            llm=active_llm,
+        )
+    )
+    application.include_router(
+        sop_router(
+            session,
+            kb_dir=kb_dir,
+            retriever=sop_retriever,
+            llm=sop_llm if sop_llm is not _SOP_UNSET else (active_llm if active_llm is not None else _SOP_UNSET),
+            trace_root=trace_dir if trace_dir is not None else trace_root,
+        )
+    )
+    application.include_router(
+        trace_router(lambda request: session(request)["identity"], trace_dir if trace_dir is not None else trace_root)
+    )
 
     def result(value):
         if isinstance(value, dict) and value.get("error"):
@@ -154,6 +318,16 @@ def create_app(
     def index():
         return (ROOT / "web/uc03.html").read_text(encoding="utf-8")
 
+    @application.get("/web/shared.css")
+    def shared_css():
+        return PlainTextResponse((ROOT / "web/shared.css").read_text(encoding="utf-8"), media_type="text/css")
+
+    @application.get("/web/shared.js")
+    def shared_js():
+        return PlainTextResponse(
+            (ROOT / "web/shared.js").read_text(encoding="utf-8"), media_type="application/javascript"
+        )
+
     @application.get("/jobs", response_class=HTMLResponse)
     def jobs_page():
         return (ROOT / "web/jobs.html").read_text(encoding="utf-8")
@@ -172,10 +346,6 @@ def create_app(
     @application.get("/audit", response_class=HTMLResponse)
     def audit_page():
         return (ROOT / "web/audit.html").read_text(encoding="utf-8")
-
-    from opsagent.api.trace_routes import trace_router
-
-    application.include_router(trace_router(lambda request: session(request)["identity"], trace_dir))
 
     @application.get("/agents", response_class=HTMLResponse)
     def agents_page():
@@ -236,6 +406,35 @@ def create_app(
     def list_jobs(current: Annotated[dict, Depends(session)]):
         return {"jobs": application.state.schedule.list_jobs(Identity(**current["identity"]))}
 
+    @application.post("/api/jobs/propose")
+    def propose_job(payload: JobPropose, current: Annotated[dict, Depends(session)]):
+        ident = Identity(**current["identity"])
+        verdict = hooks.check_resource(
+            ident, "scheduler.job", "create", run_id=f"sch_prop_{uuid.uuid4().hex[:8]}", tool="api:jobs_propose"
+        )
+        if not verdict.allowed:
+            raise HTTPException(403, denial_message(verdict.reason, "scheduler.job"))
+        res = application.state.schedule.propose(ident, payload.message)
+        return res.model_dump(mode="json")
+
+    @application.post("/api/jobs/confirm")
+    def confirm_job(payload: JobConfirm, current: Annotated[dict, Depends(session)]):
+        ident = Identity(**current["identity"])
+        verdict = hooks.check_resource(
+            ident, "scheduler.job", "create", run_id=f"sch_conf_{uuid.uuid4().hex[:8]}", tool="api:jobs_confirm"
+        )
+        if not verdict.allowed:
+            raise HTTPException(403, denial_message(verdict.reason, "scheduler.job"))
+        res = application.state.schedule.confirm(ident, payload.confirmation_id, accept=payload.accept)
+        if (
+            res.outcome == "saved"
+            and res.job is not None
+            and res.job.status == "active"
+            and application.state.job_scheduler is not None
+        ):
+            application.state.job_scheduler.register(res.job)
+        return res.model_dump(mode="json")
+
     @application.get("/api/jobs/{job_id}/runs")
     def job_runs(job_id: str, current: Annotated[dict, Depends(session)]):
         runs = application.state.schedule.list_runs(Identity(**current["identity"]), job_id)
@@ -278,11 +477,11 @@ def create_app(
         }
         application.state.sessions[token] = current
         response.set_cookie(COOKIE, token, httponly=True, samesite="strict", path="/")
-        return {**current, "mode": "offline_rule_engine_demo"}
+        return {**current, "mode": app_mode}
 
     @application.get("/api/me")
     def me(current: Annotated[dict, Depends(session)]):
-        return {**current, "mode": "offline_rule_engine_demo"}
+        return {**current, "mode": app_mode}
 
     @application.post("/api/logout")
     def logout(request: Request, response: Response, current: Annotated[dict, Depends(session)]):

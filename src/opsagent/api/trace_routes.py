@@ -12,7 +12,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
-from opsagent.core.trace import check_run_id, read_trace, trace_root
+from opsagent.core.trace import check_run_id, read_trace, redact, trace_root
 
 TRACE_VIEWER_ROLES = frozenset({"director", "admin"})
 MAX_RUNS = 200
@@ -87,6 +87,18 @@ def trace_router(identity_of: Callable[[Request], dict[str, Any]], root: Path | 
         spans = read_trace(run_id, base())
         if not spans or not _can_view(viewer, spans):
             raise HTTPException(404, "Không có trace này hoặc bạn không có quyền xem.")
-        return {"summary": summarize_run(run_id, spans), "spans": spans}
+        safe_spans = []
+        for span in spans:
+            item = dict(span)
+            for key in ("input", "output"):
+                if key in item:
+                    item[key] = redact(item[key])
+            safe_spans.append(item)
+        return {
+            "run_id": run_id,
+            "count": len(safe_spans),
+            "summary": summarize_run(run_id, safe_spans),
+            "spans": safe_spans,
+        }
 
     return router

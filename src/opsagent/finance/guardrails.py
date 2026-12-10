@@ -61,31 +61,40 @@ def resolve_payment_approver(
     total_amount: int,
     *,
     roster_db: Path | str | None = None,
+    requested_by: str | None = None,
 ) -> ApproverAssignment:
-    """Xác định người duyệt lệnh chi theo hạn mức cứng (không cho phép LLM tự chọn)."""
+    """Xác định người duyệt lệnh chi theo hạn mức cứng; leo thang lên giám đốc nếu trùng người lập."""
     if total_amount <= PAYMENT_APPROVAL_THRESHOLD_VND:
         dept, role, fallback_id = "finance", "manager", "emp_004"
     else:
         dept, role, fallback_id = None, "director", "emp_001"
 
-    approver_id = fallback_id
-    if roster_db is not None and Path(roster_db).is_file():
-        with closing(sqlite3.connect(roster_db, timeout=10)) as conn:
-            has_emp = conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='employees'").fetchone()
-            if has_emp:
-                if dept is not None:
-                    row = conn.execute(
-                        "SELECT employee_id FROM employees "
-                        "WHERE department = ? AND role = ? ORDER BY employee_id LIMIT 1",
-                        (dept, role),
-                    ).fetchone()
-                else:
-                    row = conn.execute(
-                        "SELECT employee_id FROM employees WHERE role = ? ORDER BY employee_id LIMIT 1",
-                        (role,),
-                    ).fetchone()
-                if row and row[0]:
-                    approver_id = str(row[0])
+    def _lookup(target_dept: str | None, target_role: str, default_id: str) -> str:
+        if roster_db is not None and Path(roster_db).is_file():
+            with closing(sqlite3.connect(roster_db, timeout=10)) as conn:
+                has_emp = conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table' AND name='employees'"
+                ).fetchone()
+                if has_emp:
+                    if target_dept is not None:
+                        row = conn.execute(
+                            "SELECT employee_id FROM employees "
+                            "WHERE department = ? AND role = ? ORDER BY employee_id LIMIT 1",
+                            (target_dept, target_role),
+                        ).fetchone()
+                    else:
+                        row = conn.execute(
+                            "SELECT employee_id FROM employees WHERE role = ? ORDER BY employee_id LIMIT 1",
+                            (target_role,),
+                        ).fetchone()
+                    if row and row[0]:
+                        return str(row[0])
+        return default_id
+
+    approver_id = _lookup(dept, role, fallback_id)
+    if requested_by and approver_id == requested_by and role != "director":
+        role = "director"
+        approver_id = _lookup(None, "director", "emp_001")
 
     return ApproverAssignment(approver_user_id=approver_id, approver_role=role)
 

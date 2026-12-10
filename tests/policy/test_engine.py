@@ -153,3 +153,26 @@ def test_action_tang_1_khop_agent_yaml():
         raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
         declared |= {f"{raw['department']}.{a['name']}" for a in raw.get("actions") or [] if raw.get("department")}
     assert set(PolicyEngine().actions) == declared
+
+
+def test_scope_rules_branch_and_central_branches():
+    from types import SimpleNamespace
+
+    q1_mgr = SimpleNamespace(user_id="emp_011", department="ops", role="manager", branch="q1")
+    hq_staff = SimpleNamespace(user_id="emp_005", department="finance", role="staff", branch="hq")
+    kho_staff = SimpleNamespace(user_id="emp_009", department="ops", role="staff", branch="kho_go_vap")
+    director = SimpleNamespace(user_id="emp_001", department="ops", role="director", branch="hq")
+
+    # Quản lý quán Q1 bị giới hạn chi nhánh: được đọc q1, bị chặn q3
+    assert ENGINE.is_branch_scoped(q1_mgr) is True
+    assert ENGINE.resolve_branch_scope(q1_mgr, "q1") == (True, "q1", "own_branch")
+    assert ENGINE.resolve_branch_scope(q1_mgr, "q3") == (False, None, "branch_scope_denied")
+    assert ENGINE.resolve_branch_scope(q1_mgr, None) == (True, "q1", "own_branch")
+
+    # Trụ sở chính (hq), Kho tổng (kho_go_vap) trong central_branches và director được xem liên chi nhánh
+    assert ENGINE.is_branch_scoped(hq_staff) is False
+    assert ENGINE.resolve_branch_scope(hq_staff, "q3") == (True, "q3", "central_scope")
+    assert ENGINE.is_branch_scoped(kho_staff) is False
+    assert ENGINE.resolve_branch_scope(kho_staff, None) == (True, None, "central_scope")
+    assert ENGINE.is_branch_scoped(director) is False
+    assert ENGINE.resolve_branch_scope(director, "q3") == (True, "q3", "central_scope")

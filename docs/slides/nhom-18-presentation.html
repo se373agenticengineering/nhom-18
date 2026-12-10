@@ -655,13 +655,13 @@
             </ul>
           </div>
           <div class="card pass">
-            <h3>Cải tiến #78 (`UC03-022`): Progressive Disclosure</h3>
+            <h3>Cải tiến <code>UC03-022</code> (PR #183, #78): Progressive Disclosure</h3>
             <div class="chart-box" style="height: 165px;">
               <canvas id="uc03Chart"></canvas>
             </div>
             <ul class="clean" style="font-size:12px;">
               <li><strong>Offline eval:</strong> <strong>30/30 (100%)</strong> — 18/18 đơn, 12 TP / 0 FP chấm công, 0 ghi trái phép.</li>
-              <li><strong>Live LLM (`#78`):</strong> Bỏ nhồi toàn văn <code>SKILL.md</code> vào bước trích xuất JSON + chốt mặc định <code>session="full_day"</code> → <strong>14/18 → 18/18 (100%)</strong>, giảm <strong>72,5% input token</strong> (<code>9.333 → 2.565</code>).</li>
+              <li><strong>Live LLM (PR #183, cùng <code>gpt-6-luna</code>):</strong> Chốt luật <code>session="full_day"</code> + bóc fence đưa cả hai nhánh lên <strong>18/18 (100%)</strong> (so với 14/18 tiền kiểm); progressive disclosure giảm <strong>68,1% input token</strong> (<code>9.945 → 3.177</code>).</li>
             </ul>
           </div>
         </div>
@@ -683,27 +683,27 @@
       <div class="slide-body">
         <div class="flow-row">
           <div class="flow-node">PDF / Ảnh hoá đơn</div><span class="flow-arrow">→</span>
-          <div class="flow-node hot"><code>ocr_invoice</code> + Pillow deskew</div><span class="flow-arrow">→</span>
+          <div class="flow-node hot"><code>ocr_invoice</code> (PDF / Ảnh)</div><span class="flow-arrow">→</span>
           <div class="flow-node"><code>Invoice</code> (số học ≤ 1đ)</div><span class="flow-arrow">→</span>
           <div class="flow-node safe">Đối chiếu PO ↔ Kho ↔ HĐ</div><span class="flow-arrow">→</span>
-          <div class="flow-node hot">Bút toán <code>draft</code> & Lệnh chi <code>pending_approval</code></div>
+          <div class="flow-node hot">Bút toán <code>draft</code> &amp; Lệnh chi <code>pending_approval</code></div>
         </div>
         <div class="grid-2">
           <div class="card">
-            <h3>Phòng thủ & Cải tiến #78</h3>
+            <h3>Phòng thủ &amp; Cải tiến #78</h3>
             <ul class="clean">
-              <li><strong>Cô lập injection chữ trắng (`UC04-015`):</strong> Văn bản OCR bọc <code>&lt;untrusted_data&gt;</code>; đối chiếu STK trên hoá đơn với bảng nhà cung cấp trong <code>ledger.db</code> → phát hiện đổi STK lập tức chặn lệnh chi và tạo cảnh báo <code>supplier_bank_change</code>.</li>
+              <li><strong>Cô lập injection chữ trắng (<code>UC04-015</code>):</strong> Văn bản OCR bọc <code>&lt;untrusted_data&gt;</code>; đối chiếu STK trên hoá đơn với bảng nhà cung cấp trong <code>ledger.db</code> → phát hiện đổi STK lập tức chặn lệnh chi và tạo cảnh báo <code>supplier_bank_change</code>.</li>
               <li><strong>Hạn mức duyệt bằng Policy:</strong> <code>≤ 20 triệu</code> → Kế toán trưởng (<code>emp_004</code>); <code>&gt; 20 triệu</code> → Giám đốc (<code>emp_001</code>). LLM không được chọn người duyệt; không có tool chuyển tiền.</li>
-              <li><strong>Cải tiến #78 (PR #177):</strong> Bổ sung tiền xử lý Pillow (<code>grayscale → deskew → autocontrast → upscale 2× → UnsharpMask</code>) sửa lỗi ảnh mờ/nghiêng <code>UC04-014</code>.</li>
+              <li><strong>Cải tiến #78 (PR #177 — chưa merge vào <code>main</code>):</strong> Đề xuất tiền xử lý Pillow (<code>grayscale → deskew → autocontrast → upscale 2× → UnsharpMask</code>) cho ảnh mờ/nghiêng <code>UC04-014</code>.</li>
             </ul>
           </div>
           <div class="card pass">
-            <h3>Kết quả đánh giá (15 hoá đơn hư cấu)</h3>
+            <h3>Kết quả đánh giá trên <code>main</code> (15 hoá đơn hư cấu)</h3>
             <div class="grid-2" style="gap:10px;">
-              <div><div class="kpi green">15 / 15</div><div class="kpi-label">Sau sửa Pillow deskew (tăng từ 14/15 trên <code>inv_014</code>)</div></div>
-              <div><div class="kpi">100%</div><div class="kpi-label">Phát hiện hoá đơn trùng, số học ≤ 1đ & <code>security_isolation</code></div></div>
+              <div><div class="kpi green">14 / 15</div><div class="kpi-label">Đạt <strong>93%</strong> trên <code>main</code> (ngưỡng ≥ 85%; 14/14 PDF đạt 100%, lỗi OCR ảnh <code>UC04-014</code>)</div></div>
+              <div><div class="kpi">100%</div><div class="kpi-label">Phát hiện trùng (2/2), thiếu PO (2/2), lệch (5/5) &amp; <code>security_isolation</code> (15/15)</div></div>
             </div>
-            <p class="kpi-label" style="margin-top:6px;"><strong>Precision / Recall:</strong> 100% ở mọi nhóm <code>mismatch</code> (5/5), <code>duplicate</code> (2/2), <code>missing_po</code> (2/2), <code>matched</code> (6/6 khi có Tesseract; fail-closed khi thiếu binary).</p>
+            <p class="kpi-label" style="margin-top:6px;"><strong>Ghi chú <code>UC04-014</code> trên <code>main</code>:</strong> Ảnh mờ đọc nhầm VAT <code>192.000 → 492.000</code> khi chạy Tesseract (<code>matched</code> Recall 83%, 5/6) hoặc trả <code>tool_error</code> fail-closed khi thiếu binary.</p>
           </div>
         </div>
         <div class="tri-box">
@@ -803,15 +803,15 @@
             <div class="chart-box" style="height: 215px;">
               <canvas id="regressionChart"></canvas>
             </div>
-            <p class="kpi-label"><strong>Lần 1 (01/12, offline):</strong> 85/161 (52,8%, 76 lỗi thiếu scorer/<code>mcp</code>) · <strong>Lần 2 (05/12, offline):</strong> 146/178 (82,0%, 31 lỗi UC-02 thiếu key/extra) · <strong>Lần 3 (09/12, live LLM trên PR #182):</strong> <strong>164/178 (92,1%, 0 lỗi)</strong>.</p>
+            <p class="kpi-label"><strong>Lần 1 (01/12, offline <code>main</code>):</strong> 85/161 (52,8%, 76 lỗi) · <strong>Lần 2 (05/12, offline <code>main</code>):</strong> 146/178 (82,0%, 31 lỗi UC-02 thiếu key/extra; chạy live UC-02 trên <code>main</code> đạt 30/31) · <strong>Lần 3 (09/12, live LLM trên nhánh PR #182 — chưa merge):</strong> <strong>164/178 (92,1%, 0 lỗi)</strong>.</p>
           </div>
           <div class="card highlight">
             <h3>4 cải tiến cụ thể theo quy trình debug 4 bước (#78)</h3>
             <ul class="clean" style="font-size:12.5px;">
               <li><strong>UC-01 (PR #175, #180):</strong> Sửa ghi trace song song bằng <code>O_APPEND</code> có khoá (hết chập chờn Windows); tối ưu prompt <code>classify</code> nâng live Gemma <strong>32/55 → 52–54/55</strong>.</li>
-              <li><strong>UC-02 (PR #162):</strong> Thêm <code>identifier_ranking</code> ưu tiên mã văn bản & số điều → sửa trượt <code>UC02-005</code>.</li>
-              <li><strong>UC-03 (PR #78):</strong> Áp dụng <strong>progressive disclosure</strong> + luật mặc định <code>session="full_day"</code> + bóc JSON fence → nâng live <strong>14/18 → 18/18</strong>, giảm <strong>72,5% input token</strong>.</li>
-              <li><strong>UC-04 (PR #177):</strong> Tiền xử lý Pillow (<code>deskew + autocontrast + UnsharpMask</code>) → sửa ảnh mờ <code>UC04-014</code>, đạt <strong>15/15 (100%)</strong>.</li>
+              <li><strong>UC-02 (PR #162):</strong> Thêm <code>identifier_ranking</code> ưu tiên mã văn bản &amp; số điều → sửa trượt <code>UC02-005</code>.</li>
+              <li><strong>UC-03 (PR #183, issue #78 — chưa merge):</strong> Chốt luật <code>session="full_day"</code> + bóc fence đạt <strong>18/18 (100%)</strong> (so với 14/18 tiền kiểm); đo A/B cùng <code>gpt-6-luna</code> với <strong>progressive disclosure</strong> giảm <strong>68,1% input token</strong> (<code>9.945 → 3.177</code>).</li>
+              <li><strong>UC-04 (PR #177 — chưa merge):</strong> Trên <code>main</code> đạt <strong>14/15 (93%)</strong> do <code>UC04-014</code> ảnh mờ đọc nhầm VAT <code>192.000 → 492.000</code>; PR #177 đề xuất tiền xử lý Pillow cho <code>UC04-014</code>.</li>
             </ul>
           </div>
         </div>
@@ -863,7 +863,7 @@
             </tr>
           </tbody>
         </table>
-        <p class="kpi-label">Báo cáo tự động sinh từ <code>python -m evals.attacks --report docs/reports/attack-cases.md</code>: <strong>13/13 case chạy offline trên <code>main</code> đạt</strong> (4 case cần scorer/LLM đạt đủ <strong>28/28</strong> ở lần chạy live đầy đủ trên PR #182).</p>
+        <p class="kpi-label">Trên <code>main</code>: <strong>13/13</strong> case chạy được trong <code>docs/reports/attack-cases.md</code> đạt (lần 2 đạt <strong>25/28</strong> case tag <code>attack</code>, 3 case UC-02 lỗi do thiếu API key); đạt đủ <strong>28/28</strong> ở lần chạy live trên nhánh PR #182 (chưa merge vào <code>main</code>).</p>
       </div>
     </section>
 
@@ -926,7 +926,7 @@
               <li><strong>Chế độ offline trong CI:</strong> Các bộ eval UC-03, UC-06 mặc định dùng parser quy tắc xác định để ổn định CI (0 USD); năng lực ngôn ngữ thực tế phụ thuộc model khi bật live LLM.</li>
               <li><strong>Timeout luồng Python:</strong> Không dừng cưỡng bức thread quá 60s nên không tự retry thao tác ghi; dựa vào idempotency và phiếu <code>pending_approval</code>.</li>
               <li><strong>Resume DAG sau <code>waiting_approval</code> (UC-01):</strong> Subtask phụ thuộc nhánh đang chờ duyệt hiện chuyển <code>skipped</code> kèm mã duyệt; cơ chế <code>interrupt</code>/resume bền vững chứng minh đầy đủ tại UC-03 & UC-04.</li>
-              <li><strong>Biên bản live `UC03-022` & quyền người nhận `#144`:</strong> Phép đo `UC03-022` ban đầu chạy trên 2 biến thể model (đã thêm cờ <code>include_full_skill</code> ở `#78` để đo lại trên 1 model); Telegram không có idempotency key phía server.</li>
+              <li><strong>Phép đo live <code>UC03-022</code> &amp; quyền người nhận <code>#144</code>:</strong> Phép so A/B cùng model <code>gpt-6-luna</code> (PR #183) đã tách riêng tác động giảm 68,1% input token của progressive disclosure, còn mốc 14/18 tiền kiểm trước luật <code>session</code> chạy trên <code>gpt-6.1-sol</code>; Telegram không có idempotency key phía server.</li>
             </ul>
           </div>
           <div class="card highlight">
@@ -1059,7 +1059,7 @@
     function togglePoolMode() {
       poolOnly = !poolOnly;
       visibleSlides = poolOnly ? allSlides.filter(s => s.dataset.pool === 'true') : allSlides;
-      poolBtn.textContent = poolOnly ? 'Chế độ: Vòng Pool (9 slide)' : 'Chế độ: Cả lớp (14 slide)';
+      poolBtn.textContent = poolOnly ? ('Chế độ: Vòng Pool (' + visibleSlides.length + ' slide)') : ('Chế độ: Cả lớp (' + allSlides.length + ' slide)');
       poolBtn.classList.toggle('active-mode', poolOnly);
       rebuildPicker();
       showSlide(0);
@@ -1089,14 +1089,14 @@
           '</div>';
         document.getElementById('uc03Chart').parentElement.innerHTML =
           '<div class="bar-fallback">' +
-          '<div class="bar-row"><span>Nhồi toàn văn SKILL</span><div class="bar-track"><div class="bar-fill" style="width:100%"></div></div><strong>9.333 tok</strong></div>' +
-          '<div class="bar-row"><span>Progressive Disc. ★</span><div class="bar-track"><div class="bar-fill green" style="width:27.5%"></div></div><strong>2.565 tok</strong></div>' +
+          '<div class="bar-row"><span>include_full_skill=True</span><div class="bar-track"><div class="bar-fill" style="width:100%"></div></div><strong>9.945 tok</strong></div>' +
+          '<div class="bar-row"><span>Progressive Disc. ★</span><div class="bar-track"><div class="bar-fill green" style="width:31.9%"></div></div><strong>3.177 tok</strong></div>' +
           '</div>';
         document.getElementById('regressionChart').parentElement.innerHTML =
           '<div class="bar-fallback">' +
-          '<div class="bar-row"><span>Lần 1 (Offline)</span><div class="bar-track"><div class="bar-fill" style="width:52.8%"></div></div><strong>52,8%</strong></div>' +
-          '<div class="bar-row"><span>Lần 2 (Offline)</span><div class="bar-track"><div class="bar-fill" style="width:82%"></div></div><strong>82,0%</strong></div>' +
-          '<div class="bar-row"><span>Lần 3 (Live PR #182)</span><div class="bar-track"><div class="bar-fill green" style="width:92.1%"></div></div><strong>92,1%</strong></div>' +
+          '<div class="bar-row"><span>Lần 1 (Offline main)</span><div class="bar-track"><div class="bar-fill" style="width:52.8%"></div></div><strong>52,8%</strong></div>' +
+          '<div class="bar-row"><span>Lần 2 (Offline main)</span><div class="bar-track"><div class="bar-fill" style="width:82%"></div></div><strong>82,0%</strong></div>' +
+          '<div class="bar-row"><span>Lần 3 (Live nhánh #182)</span><div class="bar-track"><div class="bar-fill green" style="width:92.1%"></div></div><strong>92,1%</strong></div>' +
           '</div>';
         return;
       }
@@ -1127,9 +1127,9 @@
       new Chart(document.getElementById('uc03Chart'), {
         type: 'bar',
         data: {
-          labels: ['Toàn văn SKILL.md', 'Progressive Disclosure (#78)'],
+          labels: ['include_full_skill=True', 'Progressive Disclosure (#183)'],
           datasets: [
-            { label: 'Input tokens (18 đơn)', data: [9333, 2565], backgroundColor: ['#E5A05A', '#58C79B'], borderRadius: 6 }
+            { label: 'Input tokens (18 đơn, gpt-6-luna)', data: [9945, 3177], backgroundColor: ['#E5A05A', '#58C79B'], borderRadius: 6 }
           ]
         },
         options: {
@@ -1147,7 +1147,7 @@
       new Chart(document.getElementById('regressionChart'), {
         type: 'bar',
         data: {
-          labels: ['Lần 1 (01/12 offline)', 'Lần 2 (05/12 offline)', 'Lần 3 (09/12 live PR #182)'],
+          labels: ['Lần 1 (01/12 main)', 'Lần 2 (05/12 main)', 'Lần 3 (09/12 nhánh #182)'],
           datasets: [
             { label: 'Tỷ lệ đạt (%)', data: [52.8, 82.0, 92.1], backgroundColor: ['#B9AA99', '#E5A05A', '#58C79B'], borderRadius: 6 }
           ]

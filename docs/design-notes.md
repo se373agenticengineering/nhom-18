@@ -146,12 +146,12 @@ Chủ: CallMeeTiiu · UC-01
 ### Skill nghỉ phép và progressive disclosure
 Chủ: truongto1110 · UC-03
 
-- **Vấn đề:** nhồi toàn văn `skills/leave-request-review/SKILL.md` vào bước trích xuất JSON hẹp làm tốn ~376 input token/đơn và khiến live LLM trả `session=null` ở 5/18 ca biên (`UC03-D004`, `D005`, `D009`, `D014`, `D016`); một số model còn bọc JSON trong markdown fence.
-- **Cách làm:** `HRAgent.__init__(..., include_full_skill=False)` (`src/opsagent/hr/agent.py`) giữ prompt trích xuất gọn theo progressive disclosure kèm quy ước mặc định `session="full_day"`, `_strip_json_fence` bóc code fence trước khi validate Pydantic (`extra="forbid"`), và ghi `progressive_disclosure` vào span `skill` của trace. Bật `include_full_skill=True` để tái lập phép so A/B `UC03-022`.
-- **Lý do chọn:** tách rõ vai trò — skill là hợp đồng quy trình/ranh giới cho tầng điều phối, còn bước trích xuất JSON chỉ cần schema ngắn gọn; tránh tốn token và giảm nhiễu prompt.
+- **Vấn đề:** nhồi toàn văn `skills/leave-request-review/SKILL.md` vào bước trích xuất JSON hẹp làm tốn thêm 376 input token/đơn; ngoài ra prompt ban đầu chưa chốt quy ước mặc định `session="full_day"` (khiến lượt tiền kiểm trên `gpt-6.1-sol` trả `session=null` ở 5/18 ca biên `UC03-D004`, `D005`, `D009`, `D014`, `D016`) và một số phản hồi LLM bọc JSON trong markdown fence.
+- **Cách làm:** `HRAgent.__init__(..., include_full_skill=False)` (`src/opsagent/hr/agent.py`) giữ prompt trích xuất gọn theo progressive disclosure kèm quy ước mặc định `session="full_day"`, `_strip_json_fence` bóc khối mã markdown đầu tiên (kể cả sau câu dẫn) trước khi validate Pydantic (`extra="forbid"`), và ghi `progressive_disclosure` vào span `skill` của trace. Bật `include_full_skill=True` để tái lập phép so A/B `UC03-022`.
+- **Lý do chọn:** tách rõ vai trò — skill là hợp đồng quy trình/ranh giới cho tầng điều phối, còn bước trích xuất JSON chỉ cần schema ngắn gọn; tránh tốn token và giữ rõ ranh giới quy ước trích xuất.
 - **Nguồn:** slide buổi 4 "From Prompt Engineering to Reusable Skills" (tr. 55–59: progressive disclosure, tách suy luận khỏi tính toán tất định); issue `#78`.
-- **Kiểm chứng:** `tests/test_hr_workflow.py` (`test_llm_extraction_uses_progressive_disclosure_and_strips_json_fence`, `test_llm_extraction_include_full_skill_flag_supports_ab_comparison`), `evals.run --uc UC-03` (30/30), bảng `UC03-022` trong `docs/reports/UC-03-evaluation.md`.
-- **Giới hạn:** phép đo live `UC03-022` ngày 09/12/2026 dùng hai biến thể model khác nhau từ endpoint `.env`; cần chạy lại cùng 1 model cố định nếu muốn so sánh chặt hơn.
+- **Kiểm chứng:** `tests/test_hr_workflow.py` (`test_llm_extraction_uses_progressive_disclosure_and_strips_json_fence`, `test_llm_extraction_strips_json_fence_after_intro_text`, `test_llm_extraction_include_full_skill_flag_supports_ab_comparison`), `evals.run --uc UC-03` (30/30), và phép so A/B cùng model `gpt-6-luna` trong `docs/reports/UC-03-evaluation.md` (`include_full_skill=True/False` đều đạt 18/18, giảm 68,1% input token từ `9.945` xuống `3.177`).
+- **Giới hạn:** phép đo A/B cùng model `gpt-6-luna` ngày 10/12/2026 áp dụng trên 18 đơn giả lập (`UC03-D001..D018`), còn mốc tiền kiểm 14/18 trước khi thêm quy ước `session` chạy trên `gpt-6.1-sol`.
 - **AI:** Antigravity hỗ trợ cài đặt cờ `include_full_skill`, `_strip_json_fence` và viết unit test; kiểm chứng bằng `pytest`, `ruff`, `check_skills.py` và `evals.run --uc UC-03`.
 
 ---

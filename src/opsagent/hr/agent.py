@@ -56,10 +56,17 @@ def _parse_vn_dt(value: str | None) -> datetime | None:
 
 
 def _strip_json_fence(raw: str | None) -> str:
-    """Bóc markdown code fence (```json ... ```) nếu LLM bọc JSON trong khối mã."""
+    """Bóc khối mã markdown (ưu tiên ```json ... ```) đầu tiên nếu LLM kèm câu dẫn hoặc bọc fence."""
     if not isinstance(raw, str):
         raise TypeError("LLM extraction output must be a string")
     text = raw.strip()
+    for pattern in (
+        r"```json\s*([\s\S]*?)\s*```",
+        r"```\w*\s*([\s\S]*?)\s*```",
+    ):
+        match = re.search(pattern, text, flags=re.IGNORECASE)
+        if match:
+            return match.group(1).strip()
     if text.startswith("```"):
         text = re.sub(r"^```(?:json)?\s*", "", text, flags=re.IGNORECASE)
         text = re.sub(r"\s*```$", "", text)

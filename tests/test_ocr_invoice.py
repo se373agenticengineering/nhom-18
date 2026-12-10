@@ -381,3 +381,30 @@ def test_real_ocr_inv014_blurry_tilted_image_extracts_exact_fields():
     assert inv.vat_amount == 192000
     assert inv.total_amount == 2592000
     assert inv.is_arithmetic_valid()
+
+
+def test_extractor_preserves_vn_decimal_and_ignores_summary_or_so_luong():
+    from opsagent.finance.extractor import parse_invoice_text_deterministic
+
+    text = (
+        "Số lượng mặt hàng: 1\n"
+        "Ngày lập: 2026-10-27\n"
+        "Đơn vị bán hàng: Công ty Cà phê\n"
+        "Mã số thuế: 0000000002\n"
+        "Đơn vị mua hàng: Gỗ Mộc\n"
+        "Mã số thuế: 0318999888\n"
+        "1 Cà phê hạt Kg 2,500 100.000 250.000\n"
+        "Tổng cộng VND 2.400.000 192.000 2.592.000\n"
+        "Cộng tién hang: 250.000 VNĐ\n"
+        "Tiền thuế GTGT (8%): 20.000 VNĐ\n"
+        "Tổng cộng thanh toán: 270.000 VNĐ\n"
+    )
+    inv = parse_invoice_text_deterministic(text)
+    assert inv.invoice_no is None
+    assert "invoice_no" in inv.missing_fields
+    assert len(inv.items) == 1
+    assert inv.items[0].item_name == "Cà phê hạt"
+    assert inv.items[0].quantity == Decimal("2.500")
+    assert inv.subtotal == 250000
+    assert inv.vat_amount == 20000
+    assert inv.total_amount == 270000

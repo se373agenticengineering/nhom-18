@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import unicodedata
 from decimal import Decimal
 from typing import Any
 
@@ -67,9 +68,7 @@ def parse_quantity_decimal(value_str: str | None) -> Decimal:
     if not value_str:
         return Decimal("1")
     s = value_str.strip()
-    if re.fullmatch(r"\d{1,3}(?:,\d{3})+", s):
-        s = s.replace(",", "")
-    elif "," in s and "." not in s:
+    if "," in s and "." not in s:
         s = s.replace(",", ".")
     else:
         s = s.replace(".", "")
@@ -95,7 +94,7 @@ def parse_invoice_text_deterministic(text: str) -> Invoice:
     )
     if not inv_no_match:
         inv_no_match = re.search(
-            r"(?:Invoice No|No\.|^\s*Số)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([A-Za-z0-9_-]+)",
+            r"(?:Invoice No|No\.|^\s*Số\s*:)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([A-Za-z0-9_-]+)",
             clean_text,
             re.IGNORECASE | re.MULTILINE,
         )
@@ -173,23 +172,45 @@ def parse_invoice_text_deterministic(text: str) -> Invoice:
         r"^\s*(?:(\d+)\s+)?(.+?)\s+([A-Za-zÀ-ỹ]+)\s+([0-9.,]+)\s+([0-9.,]+)\s+([0-9.,]+)\s*$",
         re.MULTILINE,
     )
+
+    def _plain_no_accents(s: str) -> str:
+        s = s.lower().replace("đ", "d")
+        return "".join(c for c in unicodedata.normalize("NFD", s) if not unicodedata.combining(c))
+
+    _SUMMARY_PREFIXES = ("cong", "tong", "thue", "vat", "subtotal", "total", "tien thue", "ten hang")
     raw_items = item_pattern.findall(clean_text)
     items: list[InvoiceItem] = []
-    for _stt, item_name, unit, qty_str, price_str, amount_str in raw_items:
+    for stt, item_name, unit, qty_str, price_str, amount_str in raw_items:
+        clean_name = item_name.strip()
+        if not stt and _plain_no_accents(clean_name).startswith(_SUMMARY_PREFIXES):
+            continue
+        unit_price = parse_money_amount(price_str)
+        amount = parse_money_amount(amount_str)
+        qty_dec = parse_quantity_decimal(qty_str)
+        if (
+            re.fullmatch(r"\d{1,3}(?:,\d{3})+", qty_str.strip())
+            and round(qty_dec * unit_price) != amount
+            and round(Decimal(qty_str.strip().replace(",", "")) * unit_price) == amount
+        ):
+            qty_dec = Decimal(qty_str.strip().replace(",", ""))
         items.append(
             InvoiceItem(
-                item_name=item_name.strip(),
+                item_name=clean_name,
                 unit=unit.strip(),
-                quantity=parse_quantity_decimal(qty_str),
-                unit_price=parse_money_amount(price_str),
-                amount=parse_money_amount(amount_str),
+                quantity=qty_dec,
+                unit_price=unit_price,
+                amount=amount,
             )
         )
 
+    plain_text = _plain_no_accents(clean_text)
     subtotal_match = re.search(
         r"(?:Cộng tiền hàng|Tiền hàng|Subtotal)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([0-9.,]+)",
         clean_text,
         re.IGNORECASE,
+    ) or re.search(
+        r"(?:cong tien hang|tien hang|subtotal)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([0-9.,]+)",
+        plain_text,
     )
     if subtotal_match:
         subtotal = parse_money_amount(subtotal_match.group(1))
@@ -206,6 +227,9 @@ def parse_invoice_text_deterministic(text: str) -> Invoice:
         r"(?:Tiền thuế GTGT|VAT Amount)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([0-9.,]+)",
         clean_text,
         re.IGNORECASE,
+    ) or re.search(
+        r"(?:tien thue gtgt|vat amount)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([0-9.,]+)",
+        plain_text,
     )
     combined_vat_match = re.search(
         r"(?:Thuế suất GTGT|Tiền thuế GTGT|VAT Rate)\s*"
@@ -232,6 +256,9 @@ def parse_invoice_text_deterministic(text: str) -> Invoice:
         r"(?:Tổng cộng thanh toán|Tổng thanh toán|Tổng cộng|Total)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([0-9.,]+)",
         clean_text,
         re.IGNORECASE,
+    ) or re.search(
+        r"(?:tong cong thanh toan|tong thanh toan|tong cong|total)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([0-9.,]+)",
+        plain_text,
     )
     if total_match:
         total_amount = parse_money_amount(total_match.group(1))

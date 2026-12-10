@@ -351,6 +351,37 @@ def _default_option_lookup(db_dir: Path) -> Callable[[str, Identity], list[str]]
     return lookup
 
 
+def _resolve_inventory_sku(db_dir: Path, raw_sku: str) -> str:
+    """Ánh xạ tên mặt hàng tiếng Việt sang mã SKU chuẩn trong `inventory.db` khi khớp duy nhất."""
+    text = raw_sku.strip()
+    inv_db = db_dir / "inventory.db"
+    if not text or not inv_db.is_file():
+        return text
+
+    def _tokens(value: str) -> list[str]:
+        return re.findall(r"[a-z0-9]+", strip_accents(value))
+
+    raw_tokens = set(_tokens(text))
+    if not raw_tokens:
+        return text
+    raw_norm = " ".join(_tokens(text))
+
+    try:
+        with closing(sqlite3.connect(f"{inv_db.resolve().as_uri()}?mode=ro", uri=True, timeout=5)) as conn:
+            rows = conn.execute("SELECT sku, name FROM items ORDER BY sku").fetchall()
+    except sqlite3.Error:
+        return text
+
+    for sku, name in rows:
+        if text.lower() == str(sku).lower() or raw_norm == " ".join(_tokens(str(name))):
+            return str(sku)
+
+    if len(raw_norm) < 2:
+        return text
+    matches = [str(sku) for sku, name in rows if raw_tokens <= set(_tokens(f"{sku} {name}"))]
+    return matches[0] if len(matches) == 1 else text
+
+
 def _default_ops_handler(db_dir: Path, audit_path: Path | str | None = None) -> AgentHandler:
     """Handler phòng vận hành gọi qua `inventory_mcp` (`InventoryTools`) kèm `Identity` gốc."""
     tools = InventoryTools(db_dir, audit_path=audit_path)
@@ -360,7 +391,7 @@ def _default_ops_handler(db_dir: Path, audit_path: Path | str | None = None) -> 
         run_id = f"ops_{subtask.id}"
 
         if subtask.action == "get_stock" and subtask.inputs.get("sku"):
-            sku = str(subtask.inputs["sku"]).strip()
+            sku = _resolve_inventory_sku(db_dir, str(subtask.inputs["sku"]))
             res = tools.call("get_stock", identity, run_id=run_id, sku=sku, branch=branch)
             if res.get("error"):
                 err = res["error"]
@@ -385,7 +416,7 @@ def _default_ops_handler(db_dir: Path, audit_path: Path | str | None = None) -> 
             )
 
         if subtask.action == "create_stock_request":
-            sku = str(subtask.inputs.get("sku") or "").strip()
+            sku = _resolve_inventory_sku(db_dir, str(subtask.inputs.get("sku") or ""))
             qty = subtask.inputs.get("qty", subtask.inputs.get("quantity"))
             res = tools.call("create_stock_request", identity, run_id=run_id, sku=sku, branch=branch, quantity=qty)
             if res.get("error"):

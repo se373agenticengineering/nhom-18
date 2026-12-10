@@ -51,6 +51,42 @@ def test_ops_and_sales_handlers_enforce_mcp_branch_scope_and_stock_request(tmp_p
     )
     assert req.status == "waiting_approval" and req.approval_id
 
+    # Tra cứu & tạo đề xuất bằng tên tiếng Việt tự nhiên (do router copy từ câu chat) -> tự map sang SKU
+    stock_vn = ops_handler(
+        Subtask(
+            id="t3b",
+            department="ops",
+            action="get_stock",
+            inputs={"sku": "ly giấy size M", "branch": "q1"},
+        ),
+        q1_mgr,
+    )
+    assert stock_vn.status == "done" and stock_vn.output.get("sku") == "paper_cup_medium"
+
+    req_vn = ops_handler(
+        Subtask(
+            id="t3c",
+            department="ops",
+            action="create_stock_request",
+            inputs={"sku": "cà phê hạt Arabica", "branch": "q1", "qty": 20},
+        ),
+        q1_mgr,
+    )
+    assert req_vn.status == "waiting_approval"
+    assert req_vn.output.get("sku") == "coffee_beans_arabica" and req_vn.approval_id
+
+    # Tên mơ hồ khớp nhiều mặt hàng ("sữa tươi") không đoán bừa -> trả not_found an toàn
+    ambiguous = ops_handler(
+        Subtask(
+            id="t3d",
+            department="ops",
+            action="create_stock_request",
+            inputs={"sku": "sữa tươi", "branch": "q1", "qty": 5},
+        ),
+        q1_mgr,
+    )
+    assert ambiguous.status == "failed" and ambiguous.error is not None and ambiguous.error.code == "not_found"
+
     # Sales handler gọi crm_mcp kiểm branch_scope
     sales_handler = _default_sales_handler(db_dir, audit_path=audit_path)
     sales_q1 = _ident("emp_013", "sales", "staff", "q1")

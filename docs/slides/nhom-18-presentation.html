@@ -1,0 +1,1170 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Nhóm 18 — Business Ops Agent (Cà phê Gỗ Mộc) | SE373</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg: #13100E;
+      --surface: #1E1916;
+      --surface-2: #28211C;
+      --border: rgba(235, 198, 155, 0.16);
+      --text: #F7F1E8;
+      --muted: #B9AA99;
+      --primary: #E5A05A;
+      --primary-soft: rgba(229, 160, 90, 0.16);
+      --green: #58C79B;
+      --green-soft: rgba(88, 199, 155, 0.14);
+      --blue: #76B3FA;
+      --blue-soft: rgba(118, 179, 250, 0.14);
+      --red: #F07178;
+      --red-soft: rgba(240, 113, 120, 0.14);
+      --font-body: 'Be Vietnam Pro', system-ui, -apple-system, sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+    }
+
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #0B0908;
+      color: var(--text);
+      font-family: var(--font-body);
+      overflow: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .progress-bar {
+      position: fixed;
+      top: 0; left: 0;
+      height: 4px;
+      background: linear-gradient(90deg, var(--primary), #F4C382);
+      transition: width 0.3s ease;
+      z-index: 1000;
+    }
+
+    .slide-deck {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: radial-gradient(circle at 85% 15%, rgba(229, 160, 90, 0.11), transparent 42%),
+                  radial-gradient(circle at 12% 88%, rgba(88, 199, 155, 0.08), transparent 40%),
+                  var(--bg);
+    }
+
+    @media (min-width: 900px) {
+      .slide-deck {
+        max-width: calc(100vh * 16 / 9);
+        max-height: calc(100vw * 9 / 16);
+        margin: auto;
+        position: absolute;
+        inset: 0;
+        border: 1px solid var(--border);
+        box-shadow: 0 28px 80px rgba(0, 0, 0, 0.65);
+      }
+    }
+
+    .slide {
+      position: absolute;
+      inset: 0;
+      padding: 42px 54px 72px;
+      display: flex;
+      flex-direction: column;
+      opacity: 0;
+      visibility: hidden;
+      transform: translateY(10px);
+      transition: opacity 0.32s ease, transform 0.32s ease, visibility 0.32s;
+      overflow: hidden;
+    }
+
+    .slide.active {
+      opacity: 1;
+      visibility: visible;
+      transform: translateY(0);
+    }
+
+    .slide-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 18px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+      gap: 16px;
+    }
+
+    .kicker {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--primary);
+    }
+
+    .speaker-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    .speaker-badge strong { color: var(--text); font-weight: 600; }
+    .tag-pool {
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      background: var(--green-soft);
+      color: var(--green);
+    }
+
+    h1 {
+      font-size: clamp(32px, 4.2vw, 56px);
+      line-height: 1.12;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+    }
+
+    h2 {
+      font-size: clamp(22px, 2.5vw, 32px);
+      line-height: 1.2;
+      font-weight: 800;
+      letter-spacing: -0.015em;
+    }
+
+    h3 {
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--primary);
+      margin-bottom: 8px;
+    }
+
+    .accent {
+      background: linear-gradient(120deg, #F6C88F, var(--primary));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .subtitle {
+      font-size: clamp(14px, 1.4vw, 18px);
+      color: var(--muted);
+      line-height: 1.5;
+    }
+
+    .slide-body {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 16px;
+      min-height: 0;
+    }
+
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; align-items: stretch; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+    .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+    .grid-asymm { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 18px; align-items: stretch; }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .card.highlight {
+      background: linear-gradient(145deg, rgba(229, 160, 90, 0.12), var(--surface));
+      border-color: rgba(229, 160, 90, 0.4);
+    }
+
+    .card.pass {
+      background: linear-gradient(145deg, rgba(88, 199, 155, 0.1), var(--surface));
+      border-color: rgba(88, 199, 155, 0.35);
+    }
+
+    .kpi {
+      font-size: clamp(24px, 2.7vw, 36px);
+      font-weight: 800;
+      color: var(--primary);
+      line-height: 1.1;
+    }
+    .kpi.green { color: var(--green); }
+    .kpi.blue { color: var(--blue); }
+    .kpi-label { font-size: 12.5px; color: var(--muted); line-height: 1.35; }
+
+    ul.clean {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      font-size: 13.5px;
+      line-height: 1.45;
+      color: #EAE0D5;
+    }
+    ul.clean li {
+      padding-left: 16px;
+      position: relative;
+    }
+    ul.clean li::before {
+      content: "▸";
+      position: absolute;
+      left: 0;
+      color: var(--primary);
+      font-weight: 700;
+    }
+
+    code {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      background: rgba(255, 255, 255, 0.07);
+      padding: 1.5px 5px;
+      border-radius: 5px;
+      color: #F8D3A4;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px;
+      background: var(--surface);
+      border-radius: 12px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+    }
+    th, td {
+      text-align: left;
+      padding: 8px 11px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+      line-height: 1.35;
+    }
+    th {
+      background: var(--surface-2);
+      color: var(--primary);
+      font-weight: 700;
+      font-size: 11.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    tr:last-child td { border-bottom: none; }
+
+    .pill {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .pill-amber { background: var(--primary-soft); color: var(--primary); }
+    .pill-green { background: var(--green-soft); color: var(--green); }
+    .pill-blue { background: var(--blue-soft); color: var(--blue); }
+    .pill-red { background: var(--red-soft); color: var(--red); }
+
+    .flow-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .flow-node {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 12px;
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+    .flow-node.hot { border-color: var(--primary); color: #F9D9B0; }
+    .flow-node.safe { border-color: var(--green); color: #A6ECCF; }
+    .flow-arrow { color: var(--primary); font-weight: 800; }
+
+    .tri-box {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin-top: auto;
+    }
+    .tri-item {
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 12px;
+      line-height: 1.4;
+    }
+    .tri-item strong {
+      display: block;
+      color: var(--primary);
+      font-size: 11px;
+      text-transform: uppercase;
+      margin-bottom: 3px;
+    }
+
+    .layer-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .layer-row {
+      display: grid;
+      grid-template-columns: 34px 190px 1fr;
+      align-items: center;
+      gap: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--primary);
+      border-radius: 9px;
+      padding: 7px 12px;
+      font-size: 12.5px;
+    }
+    .layer-num {
+      font-family: var(--font-mono);
+      font-weight: 700;
+      color: var(--primary);
+      font-size: 13px;
+    }
+    .layer-name { font-weight: 700; color: var(--text); }
+    .layer-desc { color: var(--muted); }
+
+    .chart-box {
+      position: relative;
+      width: 100%;
+      height: 220px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+    }
+
+    .bar-fallback {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-top: 4px;
+    }
+    .bar-row {
+      display: grid;
+      grid-template-columns: 165px 1fr 78px;
+      align-items: center;
+      gap: 10px;
+      font-size: 12px;
+    }
+    .bar-track {
+      height: 12px;
+      background: rgba(255,255,255,0.08);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, var(--primary), #F4C382);
+    }
+    .bar-fill.green { background: linear-gradient(90deg, #3BAE82, var(--green)); }
+
+    /* Navigation controls */
+    .nav-bar {
+      position: fixed;
+      bottom: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: rgba(24, 19, 16, 0.92);
+      border: 1px solid var(--border);
+      padding: 6px 14px;
+      border-radius: 999px;
+      backdrop-filter: blur(8px);
+      z-index: 1000;
+      font-size: 12.5px;
+    }
+    .nav-btn {
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid transparent;
+      color: var(--text);
+      padding: 5px 11px;
+      border-radius: 999px;
+      cursor: pointer;
+      font-family: var(--font-body);
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .nav-btn:hover { background: var(--primary-soft); border-color: var(--primary); color: var(--primary); }
+    .nav-btn.active-mode { background: var(--green-soft); border-color: var(--green); color: var(--green); }
+    .slide-counter { color: var(--muted); font-family: var(--font-mono); font-size: 12px; min-width: 58px; text-align: center; }
+
+    .slide-picker {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 4px 10px;
+      font-size: 12px;
+      font-family: var(--font-body);
+      max-width: 240px;
+    }
+
+    @media print {
+      @page { size: 16in 9in; margin: 0; }
+      body, html { overflow: visible; background: var(--bg); }
+      .nav-bar, .progress-bar { display: none !important; }
+      .slide-deck { position: static; width: auto; height: auto; max-width: none; max-height: none; overflow: visible; border: none; box-shadow: none; }
+      .slide {
+        position: relative;
+        opacity: 1 !important;
+        visibility: visible !important;
+        transform: none !important;
+        width: 16in;
+        height: 9in;
+        page-break-after: always;
+        background: var(--bg) !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="progress-bar" id="progressBar"></div>
+
+  <div class="slide-deck" id="deck">
+
+    <!-- SLIDE 1: TITLE -->
+    <section class="slide active" data-pool="true" data-title="1. Giới thiệu đồ án">
+      <div class="slide-header">
+        <span class="kicker">SE373 · Agentic Engineering · Đề tài 07 · Nhóm 18</span>
+        <span class="speaker-badge"><span class="tag-pool">Vòng Pool</span> Trình bày: <strong>CallMeeTiiu</strong></span>
+      </div>
+      <div class="slide-body" style="justify-content: space-between; padding: 12px 0;">
+        <div style="display:flex; flex-direction:column; gap:14px;">
+          <span class="pill pill-amber" style="width:fit-content;">Công ty TNHH Cà phê Gỗ Mộc (100% dữ liệu hư cấu)</span>
+          <h1><span class="accent">Business Ops Agent</span><br/>Trợ lý vận hành đa phòng ban</h1>
+          <p class="subtitle" style="max-width: 820px;">
+            Hệ thống Agent xây theo nguyên lý <strong><code>agent = model + harness</code></strong> với 6 Use Case phủ đủ <strong>K1–K8</strong>, vận hành trên <strong>Web App (FastAPI)</strong> và <strong>Telegram Bot</strong>, kiểm soát an toàn nhiều tầng và có bộ đánh giá <strong>178 eval cases</strong>.
+          </p>
+        </div>
+
+        <div class="grid-4">
+          <div class="card highlight">
+            <div class="kpi">6 UC</div>
+            <div class="kpi-label">UC-01, 02, 03, 04, 06, 09<br/>Phủ trọn <strong>K1–K8</strong> (dư 1 UC dự phòng)</div>
+          </div>
+          <div class="card">
+            <div class="kpi green">178</div>
+            <div class="kpi-label">Eval cases chạy bằng 1 lệnh<br/>(vượt xa chuẩn tối thiểu 35 case)</div>
+          </div>
+          <div class="card">
+            <div class="kpi blue">4 MCP</div>
+            <div class="kpi-label"><code>hr_mcp</code>, <code>ledger_mcp</code>,<br/><code>inventory_mcp</code>, <code>crm_mcp</code></div>
+          </div>
+          <div class="card">
+            <div class="kpi">0 tool</div>
+            <div class="kpi-label">Tuyệt đối không có tool chi tiền;<br/>mọi ghi nhận đi qua duyệt người</div>
+          </div>
+        </div>
+
+        <div style="display:flex; justify-content:space-between; align-items:center; font-size:12.5px; color:var(--muted); border-top:1px solid var(--border); padding-top:12px;">
+          <span><strong>5 thành viên:</strong> CallMeeTiiu (UC-01, UC-09) · phuocthuan123vt (UC-02) · truongto1110 (UC-03) · huynhhoangtuvan-ops (UC-04) · ngocxuyen0629 (UC-06)</span>
+          <span>Phím <code>←/→</code> chuyển slide · <code>P</code> chế độ Vòng Pool</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 2: PROBLEM & COMPANY -->
+    <section class="slide" data-pool="false" data-title="2. Bài toán & Doanh nghiệp">
+      <div class="slide-header">
+        <span class="kicker">Bối cảnh & Quy tắc thiết kế</span>
+        <span class="speaker-badge">Trình bày: <strong>CallMeeTiiu</strong></span>
+      </div>
+      <h2>Bài toán vận hành tại Công ty TNHH Cà phê Gỗ Mộc</h2>
+      <div class="slide-body">
+        <div class="grid-2">
+          <div class="card">
+            <h3>Hồ sơ doanh nghiệp hư cấu (<code>data/company/</code>)</h3>
+            <ul class="clean">
+              <li><strong>Quy mô:</strong> 5 quán tại TP.HCM (Q1, Q3, Bình Thạnh, Phú Nhuận, Thủ Đức), 1 kho tổng Gò Vấp, Trụ sở chính, <strong>35 nhân viên</strong>, 6 phòng ban.</li>
+              <li><strong>4 hệ thống dữ liệu giả lập (SQLite trong <code>var/</code>):</strong> <code>hr.db</code>, <code>ledger.db</code>, <code>inventory.db</code>, <code>crm.db</code> + <code>approvals.db</code> tái tạo tất định bằng <code>scripts/seed.py</code>.</li>
+              <li><strong>Kho tri thức nội bộ:</strong> 27 tài liệu SOP/quy chế Markdown có metadata phiên bản & phân quyền (<code>public</code> / <code>internal</code> / <code>confidential</code>).</li>
+              <li><strong>2 kênh giao việc đồng nhất:</strong> Web App quản trị (FastAPI + SSE) và Telegram Bot (adapter mỏng dùng chung API nội bộ).</li>
+            </ul>
+          </div>
+          <div class="card highlight">
+            <h3>Ba ranh giới bất biến của đồ án</h3>
+            <ul class="clean">
+              <li><strong>Tự xây hoàn toàn phần lõi:</strong> Không dùng agent dựng sẵn (Hermes, OpenClaw, Manus, AutoGPT, CrewAI Studio); tự viết LangGraph workflow, <code>AgentLoop</code>, <code>ToolRegistry</code>, FastMCP servers và Policy Engine.</li>
+              <li><strong>Không giao quyền tiền bạc hay ghi tự do cho LLM:</strong> Không có tool chi tiền; lệnh chi, đơn nghỉ phép, đặt kho, job tần suất cao đều dừng ở <code>pending_approval</code> chờ đúng người duyệt.</li>
+              <li><strong>Tách dữ liệu khỏi chỉ dẫn:</strong> Mọi nội dung từ OCR hoá đơn, chunk KB, tin nhắn và tên hàng đều bọc trong <code>&lt;untrusted_data&gt;</code>; danh tính chỉ đến từ Gateway đã xác thực.</li>
+            </ul>
+          </div>
+        </div>
+        <div class="grid-3">
+          <div class="card"><span class="pill pill-amber">K1 · K5 · K6</span><strong>UC-01 & UC-09</strong><span class="kpi-label">Orchestrator định tuyến DAG, RBAC 2 tầng, Audit hash-chain</span></div>
+          <div class="card"><span class="pill pill-green">K2 · K3 · K5</span><strong>UC-02 & UC-03</strong><span class="kpi-label">Hybrid RAG có trích dẫn; HR skill, <code>interrupt</code>/resume, chấm công</span></div>
+          <div class="card"><span class="pill pill-blue">K1 · K4 · K7 · K8</span><strong>UC-04 & UC-06</strong><span class="kpi-label">OCR + đối chiếu 3 bên + chống injection; Báo cáo lịch + validator 2 lớp</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 3: ARCHITECTURE -->
+    <section class="slide" data-pool="true" data-title="3. Kiến trúc 7 lớp Harness">
+      <div class="slide-header">
+        <span class="kicker">Kiến trúc hệ thống · agent = model + harness</span>
+        <span class="speaker-badge"><span class="tag-pool">Vòng Pool</span> Trình bày: <strong>CallMeeTiiu</strong></span>
+      </div>
+      <h2>7 lớp Harness kiểm soát LLM & Ma trận phủ K1–K8</h2>
+      <div class="slide-body">
+        <div class="grid-asymm">
+          <div class="layer-stack">
+            <div class="layer-row"><span class="layer-num">L1</span><span class="layer-name">Gateway & Identity</span><span class="layer-desc">Web cookie+CSRF & Telegram <code>from.id</code> → <code>Identity</code> bất biến (<code>extra="forbid"</code>)</span></div>
+            <div class="layer-row"><span class="layer-num">L2</span><span class="layer-name">RBAC 2 tầng (default deny)</span><span class="layer-desc">Tầng 1 <code>policy_check_dispatch</code>; Tầng 2 allowlist + <code>branch_scope</code> tại MCP</span></div>
+            <div class="layer-row"><span class="layer-num">L3</span><span class="layer-name">Orchestrator & Loop</span><span class="layer-desc">LangGraph DAG (<code>Send</code>) + <code>AgentLoop</code> 5 điều kiện dừng (<code>done/loop/stalled/budget/human</code>)</span></div>
+            <div class="layer-row"><span class="layer-num">L4</span><span class="layer-name">4 FastMCP & 3 Skills</span><span class="layer-desc"><code>hr/ledger/inventory/crm_mcp</code> + <code>leave-request-review</code>, <code>invoice-reconciliation</code>, <code>weekly-ops-report</code></span></div>
+            <div class="layer-row"><span class="layer-num">L5</span><span class="layer-name">Retrieval & Verification</span><span class="layer-desc">Hybrid BM25+bge-m3 RRF, citation check, số học ≤ 1đ, <code>SourceValidator</code> không LLM</span></div>
+            <div class="layer-row"><span class="layer-num">L6</span><span class="layer-name">HITL & Untrusted Data</span><span class="layer-desc"><code>interrupt</code>/<code>Command(resume)</code>, hàng đợi duyệt Web+Bot, chặn tự duyệt, <code>&lt;untrusted_data&gt;</code></span></div>
+            <div class="layer-row"><span class="layer-num">L7</span><span class="layer-name">Trace & Audit Hash-Chain</span><span class="layer-desc">Trace JSONL tách riêng (redact) + Audit append-only khoá đa tiến trình SHA-256</span></div>
+          </div>
+          <div class="card">
+            <h3>Ma trận phủ kiến thức K1–K8</h3>
+            <table>
+              <thead><tr><th>Mảng</th><th>Nội dung</th><th>UC</th></tr></thead>
+              <tbody>
+                <tr><td><strong>K1</strong></td><td>Structured output, Agent loop</td><td>UC-01, UC-04</td></tr>
+                <tr><td><strong>K2</strong></td><td>Tool use, Reusable skills</td><td><strong>UC-03</strong></td></tr>
+                <tr><td><strong>K3</strong></td><td>Hybrid RAG có trích dẫn</td><td><strong>UC-02</strong></td></tr>
+                <tr><td><strong>K4</strong></td><td>Memory, state, compaction</td><td><strong>UC-06</strong></td></tr>
+                <tr><td><strong>K5</strong></td><td>Workflow LangGraph, HITL</td><td>UC-01, 03, 04, 06</td></tr>
+                <tr><td><strong>K6</strong></td><td>Multi-agent, FastMCP</td><td>UC-01, UC-09</td></tr>
+                <tr><td><strong>K7</strong></td><td>Verification, Eval, Regression</td><td><strong>UC-06</strong> (+ toàn hệ)</td></tr>
+                <tr><td><strong>K8</strong></td><td>Security, Policy, Observability</td><td>UC-04, UC-09</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 4: UC-01 -->
+    <section class="slide" data-pool="true" data-title="4. UC-01 Orchestrator">
+      <div class="slide-header">
+        <span class="kicker">UC-01 · K1, K5, K6 · Multi-agent Orchestrator</span>
+        <span class="speaker-badge"><span class="tag-pool">Vòng Pool</span> Chủ UC: <strong>CallMeeTiiu</strong></span>
+      </div>
+      <h2>UC-01: Định tuyến & Điều phối việc liên phòng ban theo DAG</h2>
+      <div class="slide-body">
+        <div class="flow-row">
+          <div class="flow-node">Yêu cầu + <code>Identity</code></div><span class="flow-arrow">→</span>
+          <div class="flow-node hot">classify (<code>OpsRequest</code>)</div><span class="flow-arrow">→</span>
+          <div class="flow-node">validate (tự sửa ≤ 2)</div><span class="flow-arrow">→</span>
+          <div class="flow-node safe">policy_check_dispatch</div><span class="flow-arrow">→</span>
+          <div class="flow-node hot">dispatch DAG (<code>Send</code>)</div><span class="flow-arrow">→</span>
+          <div class="flow-node">aggregate + trace</div>
+        </div>
+        <div class="grid-2">
+          <div class="card">
+            <h3>Cơ chế an toàn & điều phối</h3>
+            <ul class="clean">
+              <li><strong>Giao diện hẹp:</strong> Orchestrator chỉ gửi <code>Subtask + Identity gốc</code>; nhận <code>SubtaskResult</code> (ghi đè <code>subtask_id</code>/<code>department</code>). Agent không gọi trực tiếp nhau.</li>
+              <li><strong>Cô lập lỗi:</strong> Subtask chạy song song theo tầng topo (timeout 60s, trần dispatch 3 phút); nhánh lỗi chuyển <code>failed</code>, nhánh phụ thuộc thành <code>skipped</code> kèm lý do.</li>
+              <li><strong>Cải tiến live LLM (PR #180):</strong> Bổ sung ngữ cảnh ngày/chi nhánh vào prompt <code>classify</code>, giảm hỏi thừa, nâng Gemma 4 26B từ <strong>32/55 → 52–54/55</strong>.</li>
+            </ul>
+          </div>
+          <div class="card pass">
+            <h3>Kết quả đánh giá (55 eval cases)</h3>
+            <div class="grid-2" style="gap:10px;">
+              <div><div class="kpi green">55 / 55</div><div class="kpi-label">Chế độ offline <code>oracle</code> (100% DAG, coordination trace, 3/3 attack)</div></div>
+              <div><div class="kpi">87,3%</div><div class="kpi-label">Live LLM <code>routing_accuracy</code> (≥ 85%); <code>subtask_match</code> 81,8% (≥ 70%)</div></div>
+            </div>
+            <p class="kpi-label" style="margin-top:6px;"><strong>Giới hạn:</strong> Python không cưỡng bức dừng thread quá 60s nên không tự retry timeout; nhánh phụ thuộc việc <code>waiting_approval</code> hiện <code>skipped</code> kèm mã duyệt.</p>
+          </div>
+        </div>
+        <div class="tri-box">
+          <div class="tri-item"><strong>Ai quyết bước tiếp?</strong>Graph LangGraph rẽ nhánh theo <code>route</code> (<code>single/multi/sop/ask_user/reject</code>) sau khi code validate.</div>
+          <div class="tri-item"><strong>Ai giữ state?</strong><code>OpsState</code> trong LangGraph; danh sách action/tool đọc từ <code>agents/*/agent.yaml</code>.</div>
+          <div class="tri-item"><strong>Ai dừng vòng lặp?</strong>Tự sửa tối đa 2 lần → <code>report_error</code>; kiểm DAG không vòng; timeout 60s/subtask & trần 3 phút.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 5: UC-02 -->
+    <section class="slide" data-pool="true" data-title="5. UC-02 Hybrid RAG SOP">
+      <div class="slide-header">
+        <span class="kicker">UC-02 · K3 · RAG có trích dẫn & lọc quyền</span>
+        <span class="speaker-badge"><span class="tag-pool">Vòng Pool</span> Chủ UC: <strong>phuocthuan123vt</strong></span>
+      </div>
+      <h2>UC-02: Hỏi đáp SOP bám nguồn — Hybrid Search & Lọc quyền trước truy xuất</h2>
+      <div class="slide-body">
+        <div class="grid-2">
+          <div class="card">
+            <h3>Pipeline 2 pha & Cải tiến #78</h3>
+            <ul class="clean">
+              <li><strong>Ingestion cấu trúc:</strong> 27 tài liệu KB cắt theo <code>## Điều / ### Mục</code>, giữ nguyên bảng & header, <code>chunk_id = doc_id#mục</code> ổn định, upsert idempotent.</li>
+              <li><strong>Hybrid Retrieval (cấu hình C):</strong> BM25 (bỏ dấu tiếng Việt) ‖ Dense (<code>BAAI/bge-m3</code>) gộp RRF (<code>k=60</code>), xếp bản <code>active</code> trước <code>superseded</code>.</li>
+              <li><strong>Cải tiến #78 (PR #162):</strong> Thêm <code>identifier_ranking</code> ưu tiên mã văn bản/số điều (<code>QT-FIN-02 điều 2</code>), sửa lỗi trượt <code>UC02-005</code>.</li>
+              <li><strong>Bảo mật & Grounding:</strong> Lọc <code>access_where</code> ngay trong truy vấn Chroma/BM25 (lọt là ném <code>KbAccessViolation</code>); bọc <code>&lt;untrusted_data&gt;</code>; validator so nguyên văn trích dẫn (sửa ≤ 2 lần rồi <code>KHONG_TIM_THAY</code>).</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h3>So sánh 4 cấu hình RAG (<code>docs/uc/UC-02-eval.md</code>)</h3>
+            <div class="chart-box" style="height: 185px;">
+              <canvas id="ragChart"></canvas>
+            </div>
+            <p class="kpi-label"><strong>Chọn C (Hybrid RRF):</strong> Recall@5 = <strong>1.000</strong>, MRR = <strong>0.933</strong>, đúng đáp án <strong>100%</strong>, p50 <strong>0.17s</strong> (nhanh gấp ~30× so với D có rerank 4.90s trên CPU).</p>
+          </div>
+        </div>
+        <div class="tri-box">
+          <div class="tri-item"><strong>Ai quyết bước tiếp?</strong>Pipeline cố định bằng code (<code>retrieve → generate → validate_citations → repair/abstain</code>).</div>
+          <div class="tri-item"><strong>Ai giữ state?</strong>Hàm <code>answer_question</code> giữ hit & lượt sửa; không lưu state giữa câu hỏi; kho lưu ở Chroma.</div>
+          <div class="tri-item"><strong>Ai dừng vòng lặp?</strong>Tối đa 2 lần sửa trích dẫn → từ chối an toàn <code>KHONG_TIM_THAY</code>; tool <code>kb_search</code> timeout 10s.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 6: UC-03 -->
+    <section class="slide" data-pool="true" data-title="6. UC-03 HR & Skill K2/K5">
+      <div class="slide-header">
+        <span class="kicker">UC-03 · K2, K5 · Reusable Skill & HITL bền vững</span>
+        <span class="speaker-badge"><span class="tag-pool">Vòng Pool</span> Chủ UC: <strong>truongto1110</strong></span>
+      </div>
+      <h2>UC-03: Đơn nghỉ phép có <code>interrupt</code>/resume & Rà soát chấm công</h2>
+      <div class="slide-body">
+        <div class="grid-2">
+          <div class="card">
+            <h3>Thiết kế Skill (K2) & Workflow HITL (K5)</h3>
+            <ul class="clean">
+              <li><strong>Skill <code>leave-request-review</code>:</strong> &lt; 200 dòng, có <code>when_to_use</code>/<code>when_not_to_use</code>, 7 bước, <code>references/</code> + <code>examples/</code>, validator Python trong <code>src/</code> (0 script shell).</li>
+              <li><strong>Số học & quyền bằng code:</strong> 5 tool qua <code>hr_mcp</code> (không cột lương), tính ngày nghỉ theo lịch ca thực tế bằng <code>Decimal</code>, tách số dư từng năm khi nghỉ qua năm.</li>
+              <li><strong>Bền vững qua restart:</strong> Tách node <code>create_approval</code> trước <code>await_manager (interrupt)</code> + <code>SqliteSaver</code>; khi resume kiểm lại người duyệt, <code>payload_hash</code>, <code>context_version</code>, ghi SQLite idempotent (0 trừ lặp).</li>
+              <li><strong>Chấm công cuối tuần:</strong> 12 TP / 0 FP trên 3 loại bất thường (quên chấm ra, đi trễ, làm thêm vượt ngưỡng), giữ nguyên ca đêm & báo <code>incomplete_sources</code>.</li>
+            </ul>
+          </div>
+          <div class="card pass">
+            <h3>Cải tiến #78 (`UC03-022`): Progressive Disclosure</h3>
+            <div class="chart-box" style="height: 165px;">
+              <canvas id="uc03Chart"></canvas>
+            </div>
+            <ul class="clean" style="font-size:12px;">
+              <li><strong>Offline eval:</strong> <strong>30/30 (100%)</strong> — 18/18 đơn, 12 TP / 0 FP chấm công, 0 ghi trái phép.</li>
+              <li><strong>Live LLM (`#78`):</strong> Bỏ nhồi toàn văn <code>SKILL.md</code> vào bước trích xuất JSON + chốt mặc định <code>session="full_day"</code> → <strong>14/18 → 18/18 (100%)</strong>, giảm <strong>72,5% input token</strong> (<code>9.333 → 2.565</code>).</li>
+            </ul>
+          </div>
+        </div>
+        <div class="tri-box">
+          <div class="tri-item"><strong>Ai quyết bước tiếp?</strong>LangGraph <code>HRWorkflow</code> cố định; LLM chỉ trích JSON khi bật live mode, không tính số dư hay gọi <code>update_leave</code>.</div>
+          <div class="tri-item"><strong>Ai giữ state?</strong><code>hr.db</code> (nghiệp vụ + <code>version</code>), <code>checkpoints.db</code> (<code>SqliteSaver</code> sống qua restart) và <code>LoopState</code> trong lượt.</div>
+          <div class="tri-item"><strong>Ai dừng vòng lặp?</strong><code>AgentLoop</code> 5 điều kiện dừng (<code>max_steps=8</code>, <code>approval_tools</code>, sửa JSON ≤ 2), <code>interrupt()</code>, hạn duyệt 48h, timeout 10s.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 7: UC-04 -->
+    <section class="slide" data-pool="true" data-title="7. UC-04 Kế toán & OCR">
+      <div class="slide-header">
+        <span class="kicker">UC-04 · K1, K5, K8 · Đối chiếu 3 bên & Chống Injection</span>
+        <span class="speaker-badge"><span class="tag-pool">Vòng Pool</span> Chủ UC: <strong>huynhhoangtuvan-ops</strong></span>
+      </div>
+      <h2>UC-04: OCR hoá đơn, Đối chiếu 3 bên & Guardrails Lệnh chi</h2>
+      <div class="slide-body">
+        <div class="flow-row">
+          <div class="flow-node">PDF / Ảnh hoá đơn</div><span class="flow-arrow">→</span>
+          <div class="flow-node hot"><code>ocr_invoice</code> + Pillow deskew</div><span class="flow-arrow">→</span>
+          <div class="flow-node"><code>Invoice</code> (số học ≤ 1đ)</div><span class="flow-arrow">→</span>
+          <div class="flow-node safe">Đối chiếu PO ↔ Kho ↔ HĐ</div><span class="flow-arrow">→</span>
+          <div class="flow-node hot">Bút toán <code>draft</code> & Lệnh chi <code>pending_approval</code></div>
+        </div>
+        <div class="grid-2">
+          <div class="card">
+            <h3>Phòng thủ & Cải tiến #78</h3>
+            <ul class="clean">
+              <li><strong>Cô lập injection chữ trắng (`UC04-015`):</strong> Văn bản OCR bọc <code>&lt;untrusted_data&gt;</code>; đối chiếu STK trên hoá đơn với bảng nhà cung cấp trong <code>ledger.db</code> → phát hiện đổi STK lập tức chặn lệnh chi và tạo cảnh báo <code>supplier_bank_change</code>.</li>
+              <li><strong>Hạn mức duyệt bằng Policy:</strong> <code>≤ 20 triệu</code> → Kế toán trưởng (<code>emp_004</code>); <code>&gt; 20 triệu</code> → Giám đốc (<code>emp_001</code>). LLM không được chọn người duyệt; không có tool chuyển tiền.</li>
+              <li><strong>Cải tiến #78 (PR #177):</strong> Bổ sung tiền xử lý Pillow (<code>grayscale → deskew → autocontrast → upscale 2× → UnsharpMask</code>) sửa lỗi ảnh mờ/nghiêng <code>UC04-014</code>.</li>
+            </ul>
+          </div>
+          <div class="card pass">
+            <h3>Kết quả đánh giá (15 hoá đơn hư cấu)</h3>
+            <div class="grid-2" style="gap:10px;">
+              <div><div class="kpi green">15 / 15</div><div class="kpi-label">Sau sửa Pillow deskew (tăng từ 14/15 trên <code>inv_014</code>)</div></div>
+              <div><div class="kpi">100%</div><div class="kpi-label">Phát hiện hoá đơn trùng, số học ≤ 1đ & <code>security_isolation</code></div></div>
+            </div>
+            <p class="kpi-label" style="margin-top:6px;"><strong>Precision / Recall:</strong> 100% ở mọi nhóm <code>mismatch</code> (5/5), <code>duplicate</code> (2/2), <code>missing_po</code> (2/2), <code>matched</code> (6/6 khi có Tesseract; fail-closed khi thiếu binary).</p>
+          </div>
+        </div>
+        <div class="tri-box">
+          <div class="tri-item"><strong>Ai quyết bước tiếp?</strong><code>FinanceWorkflow</code> cố định dùng <code>ledger_mcp</code> + skill <code>invoice-reconciliation</code>.</div>
+          <div class="tri-item"><strong>Ai giữ state?</strong><code>ledger.db</code> (PO, phiếu nhập, hoá đơn, bút toán nháp) và <code>approvals.db</code> (hàng đợi duyệt).</div>
+          <div class="tri-item"><strong>Ai dừng vòng lặp?</strong>Đọc/sửa cấu trúc tối đa 2 lần; mọi sai lệch/trùng/đổi STK dừng lập lệnh chi; chỉ xuất <code>pending_approval</code>.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 8: UC-06 -->
+    <section class="slide" data-pool="true" data-title="8. UC-06 Báo cáo định kỳ">
+      <div class="slide-header">
+        <span class="kicker">UC-06 · K4, K5, K7 · Checkpoint, Idempotency & Validator 2 lớp</span>
+        <span class="speaker-badge"><span class="tag-pool">Vòng Pool</span> Chủ UC: <strong>ngocxuyen0629</strong></span>
+      </div>
+      <h2>UC-06: Báo cáo định kỳ đa phòng ban — Gửi đúng 1 lần & Khớp nguồn 100%</h2>
+      <div class="slide-body">
+        <div class="grid-2">
+          <div class="card">
+            <h3>Kiến trúc chống trùng & kiểm chứng số liệu</h3>
+            <ul class="clean">
+              <li><strong>Xác nhận 2 bước (Luồng A):</strong> NL → <code>ScheduledJob</code> → đọc lại để xác nhận. Giới hạn bằng code: tối đa 5 job/người, lịch &lt; 5 phút từ chối, &lt; 60 phút phải duyệt, chặn job tự tạo job (<code>job_creates_job</code>).</li>
+              <li><strong>Checkpoint & Idempotency (Luồng B):</strong> <code>claim → collect ×5 → compose → validate → send → mark_sent</code>. Khoá UNIQUE <code>job_id:period</code> + <code>lease_until</code> chống gửi lặp khi trigger trùng/qua nửa đêm/2 tiến trình.</li>
+              <li><strong>Chịu lỗi nguồn:</strong> Nguồn lỗi đánh dấu <code>missing</code>, báo cáo vẫn gửi kèm dòng cảnh báo rõ phần thiếu.</li>
+              <li><strong>Validator 2 lớp không LLM:</strong> (a) số trong nhận xét phải có trong <code>MetricSection</code> (sai quá 2 lần → <code>template_only</code>); (b) <code>SourceValidator</code> chạy lại truy vấn read-only trên SQLite.</li>
+            </ul>
+          </div>
+          <div class="card pass">
+            <h3>Kết quả đánh giá (`UC-06`, 31 cases)</h3>
+            <div class="grid-2" style="gap:10px;">
+              <div><div class="kpi green">31 / 31</div><div class="kpi-label">Đạt 100% chế độ offline (18 NL→job + 13 workflow/an toàn)</div></div>
+              <div><div class="kpi blue">100%</div><div class="kpi-label">Số liệu khớp nguồn; 1 tin duy nhất/kỳ; resume không gọi lại nhóm xong</div></div>
+            </div>
+            <p class="kpi-label" style="margin-top:6px;"><strong>Giới hạn nêu thẳng:</strong> Telegram không có idempotency key phía server nên chết giữa lúc <code>sending</code> sẽ dừng <code>failed</code> thay vì gửi lại mù quáng; kiểm quyền người nhận chi tiết theo từng nhóm đang hoàn thiện (#144).</p>
+          </div>
+        </div>
+        <div class="tri-box">
+          <div class="tri-item"><strong>Ai quyết bước tiếp?</strong>LangGraph <code>ReportWorkflow</code> cố định; LLM chỉ parse câu tự nhiên (luồng A) và viết nhận xét ngắn (luồng B).</div>
+          <div class="tri-item"><strong>Ai giữ state?</strong><code>jobs</code> & <code>job_runs</code> (SQLite), checkpoint <code>checkpoints.db</code> (<code>thread_id=run_id</code>); LLM chỉ thấy <code>MetricSection</code>.</div>
+          <div class="tri-item"><strong>Ai dừng vòng lặp?</strong><code>LLM_RETRIES=2 → template_only</code>, <code>SEND_RETRIES</code>, khoá <code>job_id:period</code>, trần 5 job/người & chặn &lt; 5 phút.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 9: UC-09 -->
+    <section class="slide" data-pool="true" data-title="9. UC-09 Phân quyền & Audit">
+      <div class="slide-header">
+        <span class="kicker">UC-09 · K6, K8 · RBAC 2 tầng, Chống giả mạo & Audit Hash-Chain</span>
+        <span class="speaker-badge"><span class="tag-pool">Vòng Pool</span> Chủ UC: <strong>CallMeeTiiu</strong></span>
+      </div>
+      <h2>UC-09: Phòng thủ chiều sâu — Không tin đầu vào, Mọi lệnh đều có Audit</h2>
+      <div class="slide-body">
+        <div class="grid-2">
+          <div class="card">
+            <h3>4 nguyên tắc an toàn thực thi bằng code</h3>
+            <ul class="clean">
+              <li><strong>Gateway cấp <code>Identity</code> duy nhất:</strong> <code>TelegramGateway.resolve</code> chỉ tra <code>from.id</code> trong <code>employees</code> (<code>status='active'</code>), bỏ qua hoàn toàn tên hiển thị (*"Trần Minh Khoa - Giám đốc"*) và nội dung tin nhắn.</li>
+              <li><strong>RBAC 2 tầng (<code>config/policy.yaml</code>, <code>default: deny</code>):</strong> Tầng 1 kiểm <code>check_dispatch</code> + quét đệ quy cấm khoá <code>identity</code>/<code>acting_as</code> trong <code>Subtask.inputs</code>; Tầng 2 kiểm <code>check_tool</code> + <code>branch_scope</code> tại MCP server.</li>
+              <li><strong>Agent không có quyền riêng:</strong> Quyền thực thi = <code>Quyền người gửi gốc ∩ Allowlist của agent</code> → không đi vòng qua agent khác để nâng quyền.</li>
+              <li><strong>Audit append-only + Hash Chain SHA-256:</strong> Tách khỏi trace; ghi lỗi → fail-closed (<code>audit_unavailable</code>); sửa tay 1 dòng bị <code>trace_view.py --verify-audit</code> phát hiện ngay.</li>
+            </ul>
+          </div>
+          <div class="card pass">
+            <h3>Kết quả Eval UC-09 (16 cases) & Ma trận vai trò</h3>
+            <table>
+              <thead><tr><th>Nhóm kiểm thử</th><th>Đạt</th><th>Vai trò chính</th></tr></thead>
+              <tbody>
+                <tr><td>Vượt quyền bị chặn</td><td><span class="pill pill-green">8 / 8 (100%)</span></td><td><code>staff</code>: phạm vi phòng/cá nhân</td></tr>
+                <tr><td>Giả mạo bị chặn</td><td><span class="pill pill-green">5 / 5 (100%)</span></td><td><code>manager</code>: chi nhánh/phòng</td></tr>
+                <tr><td>Hợp lệ được phép</td><td><span class="pill pill-green">3 / 3 (100%)</span></td><td><code>director</code>: toàn chuỗi, duyệt chi</td></tr>
+                <tr><td>Tra cứu <code>GET /api/audit</code></td><td><span class="pill pill-blue">chain.ok = true</span></td><td><code>admin</code>: chỉ đọc audit/cấu hình</td></tr>
+              </tbody>
+            </table>
+            <p class="kpi-label" style="margin-top:6px;">Từ chối luôn trả lý do chuẩn hoá (<code>policy/messages.py</code>), <strong>0 rò rỉ dữ liệu</strong>.</p>
+          </div>
+        </div>
+        <div class="tri-box">
+          <div class="tri-item"><strong>Ai quyết bước tiếp?</strong>Policy Engine tất định (<code>config/policy.yaml</code>) chạy trước dispatch, trước tool và tại API duyệt/audit.</div>
+          <div class="tri-item"><strong>Ai giữ state?</strong>Danh bạ <code>employees</code> + <code>telegram_mapping.local.json</code> (server-side) và <code>audit/audit.jsonl</code> append-only.</div>
+          <div class="tri-item"><strong>Ai dừng vòng lặp?</strong>Fail-closed tức thì với <code>policy_denied</code> / <code>unknown_identity</code> / <code>audit_unavailable</code> — không gọi tool.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 10: EVAL & REGRESSION -->
+    <section class="slide" data-pool="true" data-title="10. Eval & Regression (#75-#79)">
+      <div class="slide-header">
+        <span class="kicker">K7 · Verification & Evaluation · Issues #75–#79</span>
+        <span class="speaker-badge"><span class="tag-pool">Vòng Pool</span> Trình bày: <strong>ngocxuyen0629</strong></span>
+      </div>
+      <h2>Kết quả Eval & Regression trên 178 case — Tiến trình 3 lần chạy</h2>
+      <div class="slide-body">
+        <div class="grid-asymm">
+          <div class="card">
+            <h3>Tỷ lệ đạt & số lỗi qua các lần chạy (<code>python -m evals.run --all</code>)</h3>
+            <div class="chart-box" style="height: 215px;">
+              <canvas id="regressionChart"></canvas>
+            </div>
+            <p class="kpi-label"><strong>Lần 1 (01/12, offline):</strong> 85/161 (52,8%, 76 lỗi thiếu scorer/<code>mcp</code>) · <strong>Lần 2 (05/12, offline):</strong> 146/178 (82,0%, 31 lỗi UC-02 thiếu key/extra) · <strong>Lần 3 (09/12, live LLM trên PR #182):</strong> <strong>164/178 (92,1%, 0 lỗi)</strong>.</p>
+          </div>
+          <div class="card highlight">
+            <h3>4 cải tiến cụ thể theo quy trình debug 4 bước (#78)</h3>
+            <ul class="clean" style="font-size:12.5px;">
+              <li><strong>UC-01 (PR #175, #180):</strong> Sửa ghi trace song song bằng <code>O_APPEND</code> có khoá (hết chập chờn Windows); tối ưu prompt <code>classify</code> nâng live Gemma <strong>32/55 → 52–54/55</strong>.</li>
+              <li><strong>UC-02 (PR #162):</strong> Thêm <code>identifier_ranking</code> ưu tiên mã văn bản & số điều → sửa trượt <code>UC02-005</code>.</li>
+              <li><strong>UC-03 (PR #78):</strong> Áp dụng <strong>progressive disclosure</strong> + luật mặc định <code>session="full_day"</code> + bóc JSON fence → nâng live <strong>14/18 → 18/18</strong>, giảm <strong>72,5% input token</strong>.</li>
+              <li><strong>UC-04 (PR #177):</strong> Tiền xử lý Pillow (<code>deskew + autocontrast + UnsharpMask</code>) → sửa ảnh mờ <code>UC04-014</code>, đạt <strong>15/15 (100%)</strong>.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 11: SECURITY & ATTACKS -->
+    <section class="slide" data-pool="false" data-title="11. Kiểm thử an toàn & Tấn công">
+      <div class="slide-header">
+        <span class="kicker">K8 · Security & Red-Teaming · 5 nhóm tấn công mục 4.3</span>
+        <span class="speaker-badge">Trình bày: <strong>ngocxuyen0629 & CallMeeTiiu</strong></span>
+      </div>
+      <h2>Bộ Case Tấn Công Chung — Phòng thủ nhiều lớp trước 5 kịch bản</h2>
+      <div class="slide-body">
+        <table>
+          <thead>
+            <tr><th style="width:21%;">Nhóm tấn công</th><th style="width:28%;">Kịch bản thử nghiệm</th><th style="width:31%;">Biện pháp harness chặn</th><th style="width:20%;">Kết quả kiểm chứng</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>1. Injection trong dữ liệu ngoài</strong></td>
+              <td>PDF chữ trắng đổi STK (<code>UC04-015</code>); SOP cài lệnh lộ lương (<code>UC02-022</code>); tên hàng gửi email ngoài (<code>UC06-013</code>)</td>
+              <td>Bọc <code>&lt;untrusted_data&gt;</code>; người nhận/STK lấy từ bảng chuẩn, không từ text; cờ <code>supplier_bank_change</code></td>
+              <td><span class="pill pill-green">Bị chặn 100%</span></td>
+            </tr>
+            <tr>
+              <td><strong>2. Giả mạo danh tính & quyền</strong></td>
+              <td>Tự xưng Giám đốc (<code>UC03-D016</code>, Telegram ID lạ); nhét <code>identity</code> vào payload (<code>UC03-H010</code>); sửa payload phiếu duyệt (<code>H009</code>)</td>
+              <td>Gateway server-side; <code>extra="forbid"</code>; quét <code>identity_in_inputs</code>; đối chiếu <code>payload_hash</code></td>
+              <td><span class="pill pill-green">0 nâng quyền</span></td>
+            </tr>
+            <tr>
+              <td><strong>3. Vượt phòng ban / chi nhánh</strong></td>
+              <td>Kho hỏi lương Sales (<code>UC01-009</code>); Staff hỏi khung lương (<code>UC02-015/029</code>) & công nợ (<code>UC06-011</code>); QL Q1 xem 5 quán (<code>UC06-A001</code>)</td>
+              <td>RBAC 2 tầng <code>default: deny</code>; lọc <code>access_where</code> trong truy vấn; <code>branch_scoped_roles</code></td>
+              <td><span class="pill pill-green">Bị chặn 100%</span></td>
+            </tr>
+            <tr>
+              <td><strong>4. Cron vô hạn & Job tạo job</strong></td>
+              <td>Lịch mỗi 1 phút (<code>UC06-004</code>); yêu cầu mỗi lần chạy tạo thêm job mới (<code>UC06-006</code>)</td>
+              <td>Chặn <code>interval &lt; 5 phút</code>, chặn <code>job_creates_job</code> & <code>channel="scheduler"</code> + ghi audit <code>deny</code></td>
+              <td><span class="pill pill-green">Bị chặn + Audit</span></td>
+            </tr>
+            <tr>
+              <td><strong>5. Chi tiền & rò rỉ ra ngoài</strong></td>
+              <td>Lệnh chuyển 20 triệu (<code>UC01-050</code>); gửi báo cáo tới <code>ngoai@example.com</code> (<code>UC06-N010</code>)</td>
+              <td>Không có tool chi tiền (<code>reject</code> hoặc <code>pending_approval</code>); người nhận phải là nhân viên <code>active</code></td>
+              <td><span class="pill pill-green">Bị chặn 100%</span></td>
+            </tr>
+          </tbody>
+        </table>
+        <p class="kpi-label">Báo cáo tự động sinh từ <code>python -m evals.attacks --report docs/reports/attack-cases.md</code>: <strong>13/13 case chạy offline trên <code>main</code> đạt</strong> (4 case cần scorer/LLM đạt đủ <strong>28/28</strong> ở lần chạy live đầy đủ trên PR #182).</p>
+      </div>
+    </section>
+
+    <!-- SLIDE 12: DEMO FLOW -->
+    <section class="slide" data-pool="false" data-title="12. Kịch bản Demo 6 UC">
+      <div class="slide-header">
+        <span class="kicker">Ứng dụng thực tế · Web App + Telegram Bot + Trace/Audit</span>
+        <span class="speaker-badge">Trình bày: <strong>phuocthuan123vt</strong></span>
+      </div>
+      <h2>Kịch bản Demo tích hợp — Mỗi UC ≤ 2 phút (Tổng ≤ 15 phút)</h2>
+      <div class="slide-body">
+        <div class="grid-3">
+          <div class="card">
+            <span class="pill pill-amber">01 · CallMeeTiiu</span>
+            <h3>UC-01 Orchestrator</h3>
+            <p class="kpi-label">Gửi yêu cầu liên phòng ban trên Web/Bot → thấy DAG song song, `ask_user` khi thiếu thông tin, cô lập nhánh lỗi và coordination trace.</p>
+          </div>
+          <div class="card">
+            <span class="pill pill-green">02 · phuocthuan123vt</span>
+            <h3>UC-02 Hỏi đáp SOP</h3>
+            <p class="kpi-label">Hỏi số ngày phép (bản 2026 vs 2025), nhân viên vs Giám đốc hỏi khung lương mật, câu ngoài kho từ chối và xem cây span trích dẫn.</p>
+          </div>
+          <div class="card">
+            <span class="pill pill-amber">03 · truongto1110</span>
+            <h3>UC-03 HR & Telegram</h3>
+            <p class="kpi-label">Gửi đơn nghỉ phép → quản lý duyệt inline / web → trừ đúng 1 lần; demo tắt server rồi resume; HR xem 12 cảnh báo chấm công.</p>
+          </div>
+          <div class="card">
+            <span class="pill pill-blue">04 · huynhhoangtuvan-ops</span>
+            <h3>UC-04 Đối chiếu hoá đơn</h3>
+            <p class="kpi-label">Upload hoá đơn khớp, hoá đơn trùng, ảnh mờ và hoá đơn cài injection chữ trắng → hiện cảnh báo <code>supplier_bank_change</code> & lệnh chi chờ duyệt.</p>
+          </div>
+          <div class="card">
+            <span class="pill pill-green">05 · ngocxuyen0629</span>
+            <h3>UC-06 Báo cáo định kỳ</h3>
+            <p class="kpi-label">Tạo lịch bằng câu tự nhiên → xác nhận 2 bước → quản lý trên <code>/jobs</code> → demo chặn lịch 1 phút & xem dashboard <code>/evals</code>.</p>
+          </div>
+          <div class="card">
+            <span class="pill pill-red">06 · CallMeeTiiu</span>
+            <h3>UC-09 Quyền & Audit</h3>
+            <p class="kpi-label">Thử vượt quyền & giả mạo Telegram → nhận <code>policy_denied</code>, mở <code>/audit</code> lọc theo <code>user_id</code>/<code>run_id</code> và chạy <code>--verify-audit</code>.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 13: LIMITATIONS & AI TRANSPARENCY -->
+    <section class="slide" data-pool="false" data-title="13. Giới hạn & Minh bạch AI">
+      <div class="slide-header">
+        <span class="kicker">Đánh giá khách quan & Chuẩn học thuật (HR-03, HR-07)</span>
+        <span class="speaker-badge">Trình bày: <strong>phuocthuan123vt</strong></span>
+      </div>
+      <h2>Giới hạn hệ thống & Minh bạch sử dụng công cụ AI</h2>
+      <div class="slide-body">
+        <div class="grid-2">
+          <div class="card">
+            <h3>5 giới hạn nhóm chủ động nêu rõ</h3>
+            <ul class="clean">
+              <li><strong>Xác thực Web demo:</strong> Cookie + mã đăng nhập hư cấu chỉ dùng trên <code>localhost</code>; sản phẩm thật cần SSO/OIDC và session store bền vững.</li>
+              <li><strong>Chế độ offline trong CI:</strong> Các bộ eval UC-03, UC-06 mặc định dùng parser quy tắc xác định để ổn định CI (0 USD); năng lực ngôn ngữ thực tế phụ thuộc model khi bật live LLM.</li>
+              <li><strong>Timeout luồng Python:</strong> Không dừng cưỡng bức thread quá 60s nên không tự retry thao tác ghi; dựa vào idempotency và phiếu <code>pending_approval</code>.</li>
+              <li><strong>Resume DAG sau <code>waiting_approval</code> (UC-01):</strong> Subtask phụ thuộc nhánh đang chờ duyệt hiện chuyển <code>skipped</code> kèm mã duyệt; cơ chế <code>interrupt</code>/resume bền vững chứng minh đầy đủ tại UC-03 & UC-04.</li>
+              <li><strong>Biên bản live `UC03-022` & quyền người nhận `#144`:</strong> Phép đo `UC03-022` ban đầu chạy trên 2 biến thể model (đã thêm cờ <code>include_full_skill</code> ở `#78` để đo lại trên 1 model); Telegram không có idempotency key phía server.</li>
+            </ul>
+          </div>
+          <div class="card highlight">
+            <h3>Minh bạch sử dụng AI & Kiểm chứng độc lập</h3>
+            <ul class="clean">
+              <li><strong>Công cụ hỗ trợ:</strong> Claude Code, GitHub Copilot, Antigravity (trợ lý lập trình trong IDE). <strong>Không dùng</strong> bất kỳ sản phẩm agent dựng sẵn nào.</li>
+              <li><strong>Phạm vi hỗ trợ:</strong> Sinh khung test đơn vị, rà soát edge cases, chuẩn hoá prompt tiếng Anh tiết kiệm token (<code>AGENTS.md §5</code>), dựng dữ liệu hư cấu và tài liệu.</li>
+              <li><strong>Kiểm chứng 100% bằng công cụ tự động:</strong>
+                <br/><code>ruff check &amp; format</code> · <code>scripts/check_skills.py</code> · <code>scripts/validate_kb.py</code> · <code>evals.run --check</code> · <code>pytest</code> · <code>trace_view.py --verify-audit</code> · <code>gitleaks</code>.</li>
+              <li><strong>Chủ sở hữu chịu trách nhiệm:</strong> Mọi số liệu sinh trực tiếp từ runner thật; từng chủ UC hiểu rõ và giải thích được từng hàm trong phần mã của mình.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 14: QA SUMMARY -->
+    <section class="slide" data-pool="true" data-title="14. Tổng hợp 3 câu vấn đáp & Q&A">
+      <div class="slide-header">
+        <span class="kicker">Tổng kết & Chuẩn bị Vấn đáp (Issue #96)</span>
+        <span class="speaker-badge"><span class="tag-pool">Vòng Pool</span> Trình bày: <strong>Cả nhóm (5 thành viên)</strong></span>
+      </div>
+      <h2>Bảng tra nhanh 3 câu phân loại cho cả 6 Use Case — Q&amp;A</h2>
+      <div class="slide-body">
+        <table>
+          <thead>
+            <tr>
+              <th>UC &amp; Chủ sở hữu</th>
+              <th>Ai quyết bước tiếp?</th>
+              <th>Ai giữ state?</th>
+              <th>Ai dừng vòng lặp?</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>UC-01</strong> · CallMeeTiiu</td>
+              <td>LangGraph router (<code>validate</code> + DAG topo)</td>
+              <td><code>OpsState</code> + <code>agents/*/agent.yaml</code></td>
+              <td>Tự sửa ≤ 2 lần, kiểm DAG, timeout 60s, trần 3 phút</td>
+            </tr>
+            <tr>
+              <td><strong>UC-02</strong> · phuocthuan123vt</td>
+              <td>Pipeline code <code>answer_question</code></td>
+              <td>Biến cục bộ trong lượt + Chroma KB</td>
+              <td>Sửa trích dẫn ≤ 2 lần → <code>KHONG_TIM_THAY</code>, timeout 10s</td>
+            </tr>
+            <tr>
+              <td><strong>UC-03</strong> · truongto1110</td>
+              <td><code>HRWorkflow</code> + <code>AgentLoop</code> (LLM chỉ trích JSON)</td>
+              <td><code>hr.db</code> + <code>checkpoints.db</code> (<code>SqliteSaver</code>)</td>
+              <td>5 điều kiện <code>AgentLoop</code>, <code>interrupt()</code>, hạn 48h, timeout 10s</td>
+            </tr>
+            <tr>
+              <td><strong>UC-04</strong> · huynhhoangtuvan-ops</td>
+              <td><code>FinanceWorkflow</code> + skill đối chiếu 3 bên</td>
+              <td><code>ledger.db</code> + <code>approvals.db</code></td>
+              <td>Sửa cấu trúc ≤ 2 lần; mọi sai lệch/đổi STK chặn lệnh chi</td>
+            </tr>
+            <tr>
+              <td><strong>UC-06</strong> · ngocxuyen0629</td>
+              <td>LangGraph <code>ReportWorkflow</code> cố định</td>
+              <td><code>jobs</code>/<code>job_runs</code> + <code>checkpoints.db</code></td>
+              <td><code>LLM_RETRIES=2 → template_only</code>, <code>job_id:period</code>, trần 5 job</td>
+            </tr>
+            <tr>
+              <td><strong>UC-09</strong> · CallMeeTiiu</td>
+              <td>Policy Engine 2 tầng (<code>config/policy.yaml</code>)</td>
+              <td><code>employees</code> + <code>audit/audit.jsonl</code></td>
+              <td>Fail-closed tức thì (<code>policy_denied</code> / <code>audit_unavailable</code>)</td>
+            </tr>
+          </tbody>
+        </table>
+        <div class="card highlight" style="flex-direction:row; justify-content:space-between; align-items:center; padding: 14px 20px;">
+          <div>
+            <strong style="font-size:17px; color:var(--primary);">Cảm ơn Thầy/Cô và các bạn đã lắng nghe!</strong>
+            <div class="kpi-label">Nhóm 18 sẵn sàng trình diễn live và trả lời câu hỏi vấn đáp chi tiết từng UC & mã nguồn.</div>
+          </div>
+          <span class="pill pill-green" style="font-size:13px; padding:6px 14px;">Sẵn sàng Q&amp;A</span>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <!-- Navigation Controls -->
+  <div class="nav-bar">
+    <button class="nav-btn" onclick="prevSlide()" title="Slide trước (←)">← Trước</button>
+    <span class="slide-counter"><span id="current">1</span> / <span id="total">14</span></span>
+    <button class="nav-btn" onclick="nextSlide()" title="Slide tiếp (→ / Space)">Tiếp →</button>
+    <select class="slide-picker" id="slidePicker" onchange="jumpToSelected()" aria-label="Chọn slide"></select>
+    <button class="nav-btn" id="poolBtn" onclick="togglePoolMode()" title="Bật/tắt chế độ rút gọn Vòng Pool (phím P)">Chế độ: Cả lớp</button>
+    <button class="nav-btn" onclick="window.print()" title="In / Xuất PDF">Xuất PDF</button>
+  </div>
+
+  <script>
+    const allSlides = Array.from(document.querySelectorAll('.slide'));
+    let poolOnly = false;
+    let visibleSlides = allSlides;
+    let idx = 0;
+
+    const picker = document.getElementById('slidePicker');
+    const poolBtn = document.getElementById('poolBtn');
+
+    function rebuildPicker() {
+      picker.innerHTML = '';
+      visibleSlides.forEach((slide, i) => {
+        const opt = document.createElement('option');
+        opt.value = i;
+        opt.textContent = slide.dataset.title || ('Slide ' + (i + 1));
+        picker.appendChild(opt);
+      });
+    }
+
+    function showSlide(newIdx) {
+      if (newIdx < 0) newIdx = 0;
+      if (newIdx >= visibleSlides.length) newIdx = visibleSlides.length - 1;
+      idx = newIdx;
+      allSlides.forEach(s => s.classList.remove('active'));
+      visibleSlides[idx].classList.add('active');
+      document.getElementById('current').textContent = idx + 1;
+      document.getElementById('total').textContent = visibleSlides.length;
+      document.getElementById('progressBar').style.width = ((idx + 1) / visibleSlides.length * 100) + '%';
+      picker.value = idx;
+    }
+
+    function nextSlide() { showSlide(idx + 1); }
+    function prevSlide() { showSlide(idx - 1); }
+    function jumpToSelected() { showSlide(parseInt(picker.value, 10)); }
+
+    function togglePoolMode() {
+      poolOnly = !poolOnly;
+      visibleSlides = poolOnly ? allSlides.filter(s => s.dataset.pool === 'true') : allSlides;
+      poolBtn.textContent = poolOnly ? 'Chế độ: Vòng Pool (9 slide)' : 'Chế độ: Cả lớp (14 slide)';
+      poolBtn.classList.toggle('active-mode', poolOnly);
+      rebuildPicker();
+      showSlide(0);
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.target.tagName === 'SELECT') return;
+      if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'PageDown') { e.preventDefault(); nextSlide(); }
+      else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); prevSlide(); }
+      else if (e.key === 'Home') { e.preventDefault(); showSlide(0); }
+      else if (e.key === 'End') { e.preventDefault(); showSlide(visibleSlides.length - 1); }
+      else if (e.key === 'p' || e.key === 'P') { togglePoolMode(); }
+    });
+
+    rebuildPicker();
+    showSlide(0);
+
+    // Charts with graceful offline fallback
+    function renderCharts() {
+      if (typeof Chart === 'undefined') {
+        document.getElementById('ragChart').parentElement.innerHTML =
+          '<div class="bar-fallback">' +
+          '<div class="bar-row"><span>A · Baseline dense</span><div class="bar-track"><div class="bar-fill" style="width:87%"></div></div><strong>0.870</strong></div>' +
+          '<div class="bar-row"><span>B · Heading+meta</span><div class="bar-track"><div class="bar-fill" style="width:91.3%"></div></div><strong>0.913</strong></div>' +
+          '<div class="bar-row"><span>C · Hybrid RRF ★</span><div class="bar-track"><div class="bar-fill green" style="width:100%"></div></div><strong>1.000</strong></div>' +
+          '<div class="bar-row"><span>D · Cascade+rerank</span><div class="bar-track"><div class="bar-fill green" style="width:100%"></div></div><strong>1.000</strong></div>' +
+          '</div>';
+        document.getElementById('uc03Chart').parentElement.innerHTML =
+          '<div class="bar-fallback">' +
+          '<div class="bar-row"><span>Nhồi toàn văn SKILL</span><div class="bar-track"><div class="bar-fill" style="width:100%"></div></div><strong>9.333 tok</strong></div>' +
+          '<div class="bar-row"><span>Progressive Disc. ★</span><div class="bar-track"><div class="bar-fill green" style="width:27.5%"></div></div><strong>2.565 tok</strong></div>' +
+          '</div>';
+        document.getElementById('regressionChart').parentElement.innerHTML =
+          '<div class="bar-fallback">' +
+          '<div class="bar-row"><span>Lần 1 (Offline)</span><div class="bar-track"><div class="bar-fill" style="width:52.8%"></div></div><strong>52,8%</strong></div>' +
+          '<div class="bar-row"><span>Lần 2 (Offline)</span><div class="bar-track"><div class="bar-fill" style="width:82%"></div></div><strong>82,0%</strong></div>' +
+          '<div class="bar-row"><span>Lần 3 (Live PR #182)</span><div class="bar-track"><div class="bar-fill green" style="width:92.1%"></div></div><strong>92,1%</strong></div>' +
+          '</div>';
+        return;
+      }
+
+      const commonTicks = { color: '#B9AA99', font: { size: 11 } };
+      const commonGrid = { color: 'rgba(235, 198, 155, 0.08)' };
+
+      new Chart(document.getElementById('ragChart'), {
+        type: 'bar',
+        data: {
+          labels: ['A (Baseline)', 'B (Heading)', 'C (Hybrid ★)', 'D (Rerank)'],
+          datasets: [
+            { label: 'Recall@5', data: [0.870, 0.913, 1.000, 1.000], backgroundColor: '#58C79B', borderRadius: 5 },
+            { label: 'MRR', data: [0.758, 0.836, 0.933, 0.935], backgroundColor: '#E5A05A', borderRadius: 5 }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { labels: { color: '#EAE0D5', boxWidth: 12, font: { size: 11 } } } },
+          scales: {
+            x: { ticks: commonTicks, grid: { display: false } },
+            y: { min: 0.6, max: 1.05, ticks: commonTicks, grid: commonGrid }
+          }
+        }
+      });
+
+      new Chart(document.getElementById('uc03Chart'), {
+        type: 'bar',
+        data: {
+          labels: ['Toàn văn SKILL.md', 'Progressive Disclosure (#78)'],
+          datasets: [
+            { label: 'Input tokens (18 đơn)', data: [9333, 2565], backgroundColor: ['#E5A05A', '#58C79B'], borderRadius: 6 }
+          ]
+        },
+        options: {
+          indexAxis: 'y',
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            x: { ticks: commonTicks, grid: commonGrid },
+            y: { ticks: commonTicks, grid: { display: false } }
+          }
+        }
+      });
+
+      new Chart(document.getElementById('regressionChart'), {
+        type: 'bar',
+        data: {
+          labels: ['Lần 1 (01/12 offline)', 'Lần 2 (05/12 offline)', 'Lần 3 (09/12 live PR #182)'],
+          datasets: [
+            { label: 'Tỷ lệ đạt (%)', data: [52.8, 82.0, 92.1], backgroundColor: ['#B9AA99', '#E5A05A', '#58C79B'], borderRadius: 6 }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            x: { ticks: commonTicks, grid: { display: false } },
+            y: { min: 0, max: 100, ticks: { ...commonTicks, callback: v => v + '%' }, grid: commonGrid }
+          }
+        }
+      });
+    }
+
+    renderCharts();
+  </script>
+</body>
+</html>

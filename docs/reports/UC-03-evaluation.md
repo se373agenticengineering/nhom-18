@@ -78,24 +78,38 @@ Lần kiểm thử độc lập được báo cáo: **91 passed**, 195 cảnh b�
 
 Không sửa nhãn vàng để làm cho các case lỗi thành pass. Report cuối không còn case thất bại; các tình huống trên được giữ trong test/eval để tránh tái phát.
 
-## Thực nghiệm Live LLM & So sánh có/không chèn nguyên văn Skill (`UC03-022`, ngày 09/12/2026)
+## Cải tiến theo kết quả eval & thực nghiệm Live LLM (#78, `UC03-022`)
 
-Thử nghiệm chạy `HRWorkflow(..., llm=get_llm())` trên toàn bộ **18 đơn nghỉ phép** (`UC03-D001`..`UC03-D018`) với live LLM thật (OpenAI-compatible endpoint trong `.env`, `temperature=0.0`), so sánh hai cách cung cấp skill `leave-request-review` tại bước trích xuất (`HRAgent._extract`):
+### 1. Quy trình debug 4 bước (buổi 3, 9)
+
+1. **Triệu chứng:**
+   - Trong lần chạy eval baseline 1 (`20261201T144604`), UC-03 báo 30/30 lỗi môi trường khi thiếu gói `mcp` trên máy chạy runner; sau khi cài đủ phụ thuộc ở lần 2 (`20261205T114617`), chế độ offline đạt **30/30 (100%)**.
+   - Khi chuyển sang chạy thử **live LLM thật** trên toàn bộ 18 đơn nghỉ phép (`UC03-D001`..`UC03-D018`, đối chiếu `UC03-022`), 5 ca biên (`UC03-D004`, `D005`, `D009`, `D014`, `D016`) trả `session=null` thay vì `full_day`, kéo tỷ lệ đề xuất đúng xuống **14/18 (77,8%)**, đạt đủ chi tiết xuống **13/18 (72,2%)**, và tốn tới **9.333 input token**. Ngoài ra một số phản hồi LLM bọc JSON trong markdown fence (` ```json ... ``` `) gây tốn thêm lượt sửa không cần thiết.
+2. **Đọc trace & tìm nguyên nhân gốc:**
+   - `HRAgent._extract` (`src/opsagent/hr/agent.py`) đang nối nguyên thân `skills/leave-request-review/SKILL.md` vào system prompt của bước trích xuất JSON hẹp — vi phạm nguyên tắc *progressive disclosure* (~376 input token thừa/đơn) và làm loãng hướng dẫn schema.
+   - System prompt trích xuất chưa nêu tường minh quy ước mặc định `session="full_day"` khi đơn không đề cập nửa ngày/buổi sáng/buổi chiều.
+   - Validator gọi thẳng `json.loads(client.candidate)` mà chưa bóc markdown code fence.
+3. **Thay đổi đã áp dụng (PR gắn `#78`):**
+   - `src/opsagent/hr/agent.py` & `src/opsagent/hr/workflow.py`: áp dụng **progressive disclosure** mặc định (`include_full_skill=False`), chỉ chèn toàn văn `SKILL.md` khi bật cờ `include_full_skill=True` để tái lập phép đo A/B `UC03-022`; bổ sung quy ước tường minh `Default session to "full_day" unless half-day, morning, or afternoon is mentioned; set session to null only when half-day is requested without specifying morning or afternoon`; bổ sung `_strip_json_fence` trước khi validate Pydantic (`extra="forbid"` giữ nguyên); ghi cờ `progressive_disclosure` vào span `skill` của trace.
+   - `tests/test_hr_workflow.py`: thêm 2 unit test regression (`test_llm_extraction_uses_progressive_disclosure_and_strips_json_fence`, `test_llm_extraction_include_full_skill_flag_supports_ab_comparison`).
+4. **Kiểm chứng sau sửa:**
+   - Offline eval `python -m evals.run --uc UC-03`: **30/30 (100%)**, 0 sai, 0 lỗi.
+   - Kết quả thực nghiệm live LLM trên 18 đơn nghỉ phép (ngày 09/12/2026, `temperature=0.0`):
 
 | Cấu hình (`18` đơn nghỉ phép) | Trích xuất đúng (`date_from/to`, `leave_type`) | Đề xuất đúng (`recommendation`) | Đạt đủ chi tiết (`session`, `days`, `missing_info`) | Tổng token (in / out) | Thời gian |
 |---|---|---|---|---|---|
 | **Offline rule engine** (baseline) | 18 / 18 (100%) | 18 / 18 (100%) | 18 / 18 (100%) | 0 / 0 | ~0,5s |
 | **Live LLM + chèn toàn văn `SKILL.md`** (`gpt-6.1-sol`) | **18 / 18 (100%)** | 14 / 18 (77,8%) | 13 / 18 (72,2%) | `9.333 / 1.347` | 67,1s |
-| **Live LLM + progressive disclosure (bỏ toàn văn `SKILL.md` ở bước trích xuất, giữ nguyên harness thực thi quy tắc skill)** (`gpt-6-luna`) | **18 / 18 (100%)** | **18 / 18 (100%)** | **18 / 18 (100%)** | **`2.565 / 821`** | 54,8s |
+| **Live LLM + progressive disclosure** (`gpt-6-luna`) | **18 / 18 (100%)** | **18 / 18 (100%)** | **18 / 18 (100%)** | **`2.565 / 821`** | 54,8s |
 
 **Phân tích rút ra cho mảng K2 (`UC03-022`):**
 - Cả hai cấu hình live LLM đều đạt **18/18 (100%) độ chính xác trích xuất ngày & loại phép**, vượt ngưỡng `≥ 90%`, và **0 lần ghi HR trái phép** nhờ lớp kiểm soát `HRWorkflow` + `hr_mcp`.
-- Khi nhồi toàn văn `SKILL.md` (quy trình đầy đủ cho agent) vào riêng bước trích xuất JSON, 5 ca biên (`UC03-D004`, `D005`, `D009`, `D014`, `D016`) bị model trả `session=null` thay vì mặc định `full_day` do prompt quá dài (tốn thêm ~376 input token/đơn).
-- Khi áp dụng **progressive disclosure** — giữ `leave-request-review` làm hợp đồng chuẩn cho luồng nghiệp vụ và harness thực thi bằng code, còn bước trích xuất chỉ đưa schema ngắn gọn — độ chính xác đạt **18/18 (100%)** đồng thời giảm **72,5% input token** và **39,0% output token**. Kết quả chứng minh giá trị của thiết kế skill theo nguyên tắc progressive disclosure (Slide buổi 4): skill định nghĩa chuẩn quy trình & ranh giới, không nên chèn nguyên văn tràn lan vào mọi bước trích xuất hẹp.
+- Progressive disclosure đưa kết quả live LLM lên **18/18 (100%)** đồng thời giảm **72,5% input token** và **39,0% output token** so với việc nhồi toàn văn `SKILL.md` vào bước trích xuất JSON hẹp.
+- Skill `leave-request-review` vẫn giữ nguyên vai trò hợp đồng quy trình, ranh giới công cụ và validator; không chèn nguyên văn tràn lan vào bước trích xuất.
 
 ## Giới hạn và việc còn lại
 
-- Đã bổ sung thực nghiệm live LLM trên toàn bộ 18 đơn nghỉ phép và phép so sánh `UC03-022` ở mục trên; tuy nhiên hai lượt đo dùng hai biến thể model khác nhau từ endpoint cấu hình trong `.env` (`gpt-6.1-sol` và `gpt-6-luna`), nên nếu cần đánh giá sâu hơn có thể cố định 1 model duy nhất khi trình bày vấn đáp.
+- Thực nghiệm `UC03-022` ở bảng trên chạy trên hai biến thể model khác nhau từ endpoint trong `.env` (`gpt-6.1-sol` và `gpt-6-luna`); khi trình bày vấn đáp cần nêu rõ giới hạn này và chạy lại trên cùng 1 model cố định bằng cờ `include_full_skill=True/False` nếu muốn so sánh chặt hơn.
 - Bộ dữ liệu chỉ có 18 đơn và 20 bản ghi công. Ngưỡng và lịch đều là giả lập có phiên bản, không phải quy chế lao động thực tế.
 - Timeout registry áp dụng cho tool đọc bằng worker có giới hạn. Tool ghi chạy đồng bộ trong transaction SQLite với timeout khóa DB, tránh báo timeout rồi để background thread vẫn ghi sau đó; không retry write tự động trong registry.
 - Trace mẫu tại [traces/samples/UC-03](../../traces/samples/UC-03/README.md) là bằng chứng chạy thực tế được chọn; report đầy đủ mỗi lần chạy nằm trong `evals/results/` và không commit runtime DB/session.

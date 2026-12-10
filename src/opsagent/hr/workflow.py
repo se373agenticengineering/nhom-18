@@ -34,7 +34,9 @@ class HRState(TypedDict, total=False):
 
 
 class HRWorkflow:
-    def __init__(self, data_dir="var/uc03", fixture_dir="data/hr", llm=None, mcp_transport=None):
+    def __init__(
+        self, data_dir="var/uc03", fixture_dir="data/hr", llm=None, mcp_transport=None, include_full_skill=False
+    ):
         self.data_dir = Path(data_dir)
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self.repository = HRRepository(self.data_dir / "hr.db", fixture_dir)
@@ -49,7 +51,7 @@ class HRWorkflow:
             server_tools=HRTools(self.repository, self.trace),
             repository=self.repository,
         )
-        self.agent = HRAgent(self.tools, llm=llm)
+        self.agent = HRAgent(self.tools, llm=llm, include_full_skill=include_full_skill)
         saver, self._connection = open_checkpointer(self.data_dir / "checkpoints.db")
         self._lock = RLock()
         builder = StateGraph(HRState)

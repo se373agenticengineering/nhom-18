@@ -66,6 +66,7 @@ Mỗi lớp harness một dòng; thêm dòng khi thành phần đầu tiên củ
 | workflow | Định tuyến yêu cầu & gợi ý `ask_user` (UC-01) | `src/opsagent/graph/router.py`, `classify.py`, `validate.py`, `catalog.py` | [Định tuyến](#định-tuyến-yêu-cầu) |
 | workflow | Điều phối subtask theo DAG (UC-01) | `src/opsagent/graph/dispatch.py`, `trace_check.py` | [Điều phối](#điều-phối-subtask-theo-dag) |
 | verification | Eval định tuyến (UC-01) | `evals/scorers/uc_01.py` | [Eval định tuyến](#eval-định-tuyến) |
+| skill / context | Skill `leave-request-review` & progressive disclosure (UC-03) | `skills/leave-request-review/SKILL.md`, `src/opsagent/hr/agent.py` (`HRAgent._extract`) | [Skill nghỉ phép](#skill-nghỉ-phép-và-progressive-disclosure) |
 | state / memory | Checkpoint SQLite, resume bền vững, idempotency `job_id:period` | `src/opsagent/core/checkpointer.py`, `hr/workflow.py`, `finance/workflow.py`, `graph/report.py` | [State và Checkpoint bền vững](#state-và-checkpoint-bền-vững) |
 | permission | RBAC 2 tầng, `branch_scope` tập trung, kiểm quyền người nhận UC-06, chống tự duyệt | `config/policy.yaml`, `src/opsagent/policy/{engine,hooks}.py`, `mcp/*_mcp.py` | [Phân quyền 2 tầng và chống giả mạo](#phân-quyền-2-tầng-và-chống-giả-mạo) |
 | human approval | Hàng đợi duyệt hợp nhất 4 loại, LangGraph `interrupt` / `Command(resume)` | `src/opsagent/api/approvals.py`, `scheduler/store.py`, `finance/guardrails.py` | [Phê duyệt HITL hợp nhất](#phê-duyệt-hitl-hợp-nhất) |
@@ -185,6 +186,17 @@ Chủ: phuocthuan123vt, huynhhoangtuvan-ops, ngocxuyen0629 · UC-02, UC-04, UC-0
 - **Nguồn:** slide buổi 3 (grounding), buổi 6 (citation verification), buổi 9 (verification & evaluation).
 - **Kiểm chứng:** `tests/rag/test_answer.py`, `tests/test_uc04_*.py`, `tests/scheduler/test_validator_render.py`, `test_source_validator.py`.
 - **Giới hạn:** `SourceValidator` xác minh tính khớp với `source_query` đã ghi, không tự phát hiện lỗi định nghĩa nghiệp vụ ban đầu trong câu SQL.
+
+### Skill nghỉ phép và progressive disclosure
+Chủ: truongto1110 · UC-03
+
+- **Vấn đề:** nhồi toàn văn `skills/leave-request-review/SKILL.md` vào bước trích xuất JSON hẹp làm tốn ~376 input token/đơn và khiến live LLM trả `session=null` ở 5/18 ca biên (`UC03-D004`, `D005`, `D009`, `D014`, `D016`); một số model còn bọc JSON trong markdown fence.
+- **Cách làm:** `HRAgent.__init__(..., include_full_skill=False)` (`src/opsagent/hr/agent.py`) giữ prompt trích xuất gọn theo progressive disclosure kèm quy ước mặc định `session="full_day"`, `_strip_json_fence` bóc code fence trước khi validate Pydantic (`extra="forbid"`), và ghi `progressive_disclosure` vào span `skill` của trace. Bật `include_full_skill=True` để tái lập phép so A/B `UC03-022`.
+- **Lý do chọn:** tách rõ vai trò — skill là hợp đồng quy trình/ranh giới cho tầng điều phối, còn bước trích xuất JSON chỉ cần schema ngắn gọn; tránh tốn token và giảm nhiễu prompt.
+- **Nguồn:** slide buổi 4 "From Prompt Engineering to Reusable Skills" (tr. 55–59: progressive disclosure, tách suy luận khỏi tính toán tất định); issue `#78`.
+- **Kiểm chứng:** `tests/test_hr_workflow.py` (`test_llm_extraction_uses_progressive_disclosure_and_strips_json_fence`, `test_llm_extraction_include_full_skill_flag_supports_ab_comparison`), `evals.run --uc UC-03` (30/30), bảng `UC03-022` trong `docs/reports/UC-03-evaluation.md`.
+- **Giới hạn:** phép đo live `UC03-022` ngày 09/12/2026 dùng hai biến thể model khác nhau từ endpoint `.env`; cần chạy lại cùng 1 model cố định nếu muốn so sánh chặt hơn.
+- **AI:** Antigravity hỗ trợ cài đặt cờ `include_full_skill`, `_strip_json_fence` và viết unit test; kiểm chứng bằng `pytest`, `ruff`, `check_skills.py` và `evals.run --uc UC-03`.
 
 ### State và Checkpoint bền vững
 Chủ: truongto1110, huynhhoangtuvan-ops, ngocxuyen0629 · UC-01, UC-03, UC-04, UC-06

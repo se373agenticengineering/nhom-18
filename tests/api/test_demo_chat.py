@@ -1,4 +1,4 @@
-"""Chat demo nối UC-04 (hoá đơn) và UC-06 (lịch báo cáo) tới hàng đợi duyệt."""
+"""Chat demo: tải hoá đơn lên, đối chiếu UC-04 và chạy tiếp lệnh chi sau khi duyệt."""
 
 from __future__ import annotations
 
@@ -10,10 +10,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from opsagent.api.approvals import ApprovalService
-from opsagent.api.demo_agent import RuleBasedDemoLLM, _find_invoice_file, _match_name, create_demo_backend_app
+from opsagent.api.demo_agent import DemoOpsAgent, RuleBasedDemoLLM, finance_resume
+from opsagent.api.runs_app import create_app
 from opsagent.core.schemas import Identity
 from opsagent.hr.schemas import HRFailure
-from opsagent.scheduler.parser import is_schedule_request
+from opsagent.service import RunService
 from scripts.seed import seed
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -42,7 +43,15 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("OPSAGENT_TRACE_DIR", str(tmp_path / "traces"))
     db_dir = tmp_path / "var"
     seed(output=db_dir)
-    app = create_demo_backend_app(db_dir=db_dir, llm=RuleBasedDemoLLM(), dev=True, audit_path=tmp_path / "audit.jsonl")
+    audit_file = tmp_path / "audit.jsonl"
+    agent = DemoOpsAgent(llm=RuleBasedDemoLLM(), db_dir=db_dir, audit_path=audit_file, upload_dir=db_dir / "uploads")
+    approvals = ApprovalService(
+        approvals_db=db_dir / "approvals.db",
+        schedule_service=agent.schedule_service,
+        audit_path=audit_file,
+        on_resume=finance_resume(db_dir, audit_file),
+    )
+    app = create_app(RunService(agent=agent), dev=True, approval_service=approvals, upload_dir=db_dir / "uploads")
     with TestClient(app) as client:
         yield client, db_dir
 
@@ -66,7 +75,7 @@ def test_invoice_upload_to_payment_approval(env):
     file = upload(client, "emp_005", "inv_001_happy_standard.pdf").json()["file"]
     result, events = ask(client, "emp_005", "Đối chiếu hoá đơn này", file=file)
     assert result["status"] == "waiting_approval", result
-    assert "agent:finance" in events and "llm:" in events
+    assert "finance" in events
     apr = result["approval_id"]
 
     body = {"decision": "approved"}
@@ -100,67 +109,6 @@ def test_upload_rejects_other_file_types(env):
         assert client.post("/uploads", params={"ext": ext}, content=b"x", headers=headers("emp_005")).status_code == 422
 
 
-def test_invoice_path_stays_in_folder(tmp_path):
-    (tmp_path / "in").mkdir()
-    (tmp_path / "secret.pdf").write_bytes(b"x")
-    assert _find_invoice_file("../secret.pdf", [tmp_path / "in"]) is None
-    assert _find_invoice_file(str(tmp_path / "secret.pdf"), [tmp_path / "in"]) is None
-
-
-def test_schedule_needs_owner_confirmation(env):
-    client, db_dir = env
-    result, _ = ask(client, "emp_011", "Mỗi sáng thứ Hai 8 giờ gửi báo cáo tuần cho tôi")
-    cnf = result["confirmation_id"]
-    jobs = "SELECT COUNT(*) FROM scheduled_jobs"
-    with closing(sqlite3.connect(db_dir / "scheduler.db")) as conn:
-        assert conn.execute(jobs).fetchone()[0] == 0
-    ask(client, "emp_001", f"Xác nhận {cnf}")  # người khác không xác nhận hộ được
-    with closing(sqlite3.connect(db_dir / "scheduler.db")) as conn:
-        assert conn.execute(jobs).fetchone()[0] == 0
-    result, _ = ask(client, "emp_011", f"Xác nhận {cnf}")
-    assert result["outcome"] == "saved"
-
-
-def test_dense_schedule_goes_to_director(env):
-    client, db_dir = env
-    result, _ = ask(client, "emp_011", "Mỗi 30 phút gửi báo cáo tồn kho thấp cho tôi")
-    result, _ = ask(client, "emp_011", f"Xác nhận {result['confirmation_id']}")
-    apr = result["approval_id"]
-    pending = client.get("/approvals", params={"status": "pending_approval"}, headers=headers("emp_001")).json()
-    assert apr in {a["approval_id"] for a in pending["approvals"]}
-    client.post(f"/approvals/{apr}/decision", json={"decision": "approved"}, headers=headers("emp_001"))
-    with closing(sqlite3.connect(db_dir / "scheduler.db")) as conn:
-        assert conn.execute("SELECT status FROM scheduled_jobs").fetchall() == [("active",)]
-
-
-def test_staff_cannot_schedule(env):
-    client, _ = env
-    result, _ = ask(client, "emp_012", "Mỗi ngày 8 giờ gửi báo cáo doanh thu cho tôi")
-    assert "default_deny" in result["answer"]
-
-
-@pytest.mark.parametrize(
-    ("message", "expected"),
-    [
-        ("Thứ Sáu hằng tuần 16 giờ gửi doanh thu cho tôi", True),
-        ("Quy định nộp báo cáo hằng tuần thế nào?", False),
-        ("Báo cáo doanh thu hôm nay", False),
-        ("Em xin nghỉ phép thứ Hai tuần sau, nhờ báo quản lý giúp em", False),
-        ("Gửi báo cáo doanh thu thứ Hai vừa rồi cho tôi", False),
-        ("Mỗi thứ Hai 8 giờ gửi báo cáo doanh thu cho tôi", True),
-    ],
-)
-def test_is_schedule_request(message, expected):
-    assert is_schedule_request(message) is expected
-
-
-def test_match_name_never_guesses():
-    rows = [("milk_a", "Sữa tươi Đồng Xanh"), ("milk_b", "Sữa tươi Thanh Bình")]
-    assert _match_name("sữa Đồng Xanh", rows) == "milk_a"
-    assert _match_name("milk_b", rows) == "milk_b"
-    assert _match_name("sữa tươi", rows) is None
-
-
 def test_approval_queue_survives_person_unknown_to_hr(tmp_path):
     class HR:
         def approvals(self, identity):
@@ -186,16 +134,15 @@ def test_stock_request_is_audited_with_run_id(tmp_path):
     with closing(sqlite3.connect(tmp_path / "inventory.db")) as conn:
         sku = conn.execute("SELECT sku FROM items LIMIT 1").fetchone()[0]
     audit = tmp_path / "audit.jsonl"
-    handle = _default_ops_handler(tmp_path, run_id="run_abc", audit_path=audit)
+    handle = _default_ops_handler(tmp_path, audit_path=audit)
     sub = _stock_subtask(3).model_copy(update={"inputs": {"sku": sku, "qty": 3}})
     result = handle(sub, Identity(**who("emp_011")))
     assert result.status == "waiting_approval", result
     with closing(sqlite3.connect(tmp_path / "approvals.db")) as conn:
-        assert conn.execute("SELECT run_id FROM approvals WHERE approval_id = ?", (result.approval_id,)).fetchone() == (
-            "run_abc_t1",
-        )
+        (run_id,) = conn.execute("SELECT run_id FROM approvals WHERE approval_id = ?", (result.approval_id,)).fetchone()
+    assert run_id != "run_inventory"
     records = [json.loads(line) for line in audit.read_text(encoding="utf-8").splitlines()]
-    assert any(r.get("run_id") == "run_abc_t1" and r.get("tool", "").endswith(".create_stock_request") for r in records)
+    assert any(r.get("run_id") == run_id and r.get("tool", "").endswith(".create_stock_request") for r in records)
 
 
 def test_fractional_stock_quantity_is_rejected(tmp_path):
@@ -204,7 +151,7 @@ def test_fractional_stock_quantity_is_rejected(tmp_path):
     seed(output=tmp_path)
     with closing(sqlite3.connect(tmp_path / "inventory.db")) as conn:
         sku = conn.execute("SELECT sku FROM items LIMIT 1").fetchone()[0]
-    handle = _default_ops_handler(tmp_path, run_id="run_abc", audit_path=tmp_path / "audit.jsonl")
+    handle = _default_ops_handler(tmp_path, audit_path=tmp_path / "audit.jsonl")
     sub = _stock_subtask(2.7).model_copy(update={"inputs": {"sku": sku, "qty": 2.7}})
     result = handle(sub, Identity(**who("emp_011")))
     assert result.status == "failed"

@@ -309,14 +309,22 @@ class LedgerRepository:
             conn.commit()
         return {"created": created, "count": len(created), "status": "draft"}
 
-    def _resolve_approver(self, conn: sqlite3.Connection, amount: int) -> tuple[str, str]:
-        """Xác định người duyệt theo hạn mức cứng (UC-04 §6): <= 20M Kế toán trưởng, > 20M Giám đốc."""
+    def _resolve_approver(
+        self, conn: sqlite3.Connection, amount: int, *, requested_by: str | None = None
+    ) -> tuple[str, str]:
+        """Xác định người duyệt theo hạn mức cứng (UC-04 §6): <= 20M Kế toán trưởng, > 20M Giám đốc.
+
+        Nếu người lập lệnh chi trùng với người duyệt mặc định (ví dụ Kế toán trưởng lập lệnh <= 20M),
+        tự động chuyển người duyệt lên Giám đốc để không xung đột luật cấm tự duyệt.
+        """
         if amount <= PAYMENT_APPROVAL_THRESHOLD_VND:
             row = conn.execute(
                 "SELECT employee_id FROM employees WHERE department = 'finance' AND role = 'manager' "
                 "AND status = 'active' LIMIT 1"
             ).fetchone()
-            return (row["employee_id"] if row else "emp_004"), "manager"
+            approver_id = row["employee_id"] if row else "emp_004"
+            if not requested_by or approver_id != requested_by:
+                return approver_id, "manager"
         row = conn.execute(
             "SELECT employee_id FROM employees WHERE role = 'director' AND status = 'active' LIMIT 1"
         ).fetchone()
@@ -349,7 +357,7 @@ class LedgerRepository:
             if sup is None:
                 raise LedgerFailure("not_found", f"Supplier {tc} not found")
             supplier_name = sup["name"]
-            approver_user_id, approver_role = self._resolve_approver(conn, clean_amount)
+            approver_user_id, approver_role = self._resolve_approver(conn, clean_amount, requested_by=identity.user_id)
 
             # Idempotency: tránh tạo trùng lệnh chi cho cùng PO + NCC + số tiền
             if clean_po is not None:

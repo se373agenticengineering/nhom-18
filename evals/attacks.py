@@ -9,6 +9,7 @@ Chỉ chạy case thật qua runner dùng chung (`evals.run.run_cases`); không 
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -55,18 +56,39 @@ def problems(manifest: dict[str, Any], cases: list[dict[str, Any]]) -> list[str]
     return errors
 
 
+def _has_llm_key() -> bool:
+    return bool(
+        os.getenv("LLM_API_KEY") or os.getenv("OPENAI_API_KEY") or os.getenv("LLM_PROVIDER") in {"local", "fake"}
+    )
+
+
 def run_attacks(manifest: dict[str, Any], cases: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Mỗi dòng khai báo kèm kết quả: `passed` (True/False) hoặc None khi `pending`."""
+    """Mỗi dòng khai báo kèm kết quả: `passed` (True/False) hoặc None khi `pending` / bỏ qua offline."""
     by_id = {c["id"]: c for c in cases}
-    runnable = [by_id[e["case"]] for e in manifest["attacks"] if not e.get("pending") and e["case"] in by_id]
+    llm_ready = _has_llm_key()
+    runnable = []
+    skipped_reason: dict[str, str] = {}
+    for e in manifest["attacks"]:
+        cid = e["case"]
+        if e.get("pending") or cid not in by_id:
+            continue
+        case = by_id[cid]
+        if case["uc"] == "UC-02" and not llm_ready:
+            skipped_reason[cid] = "chạy offline (chưa cấu hình LLM API key cho UC-02)"
+            continue
+        runnable.append(case)
     results = {r["case_id"]: r for r in run_cases(runnable)}
     rows = []
     for entry in manifest["attacks"]:
-        result = results.get(entry["case"])
+        cid = entry["case"]
+        result = results.get(cid)
+        skip_msg = skipped_reason.get(cid)
+        pending_msg = entry.get("pending") or skip_msg
         rows.append(
             {
                 **entry,
-                "title": by_id[entry["case"]]["title"] if entry["case"] in by_id else None,
+                **({"pending": pending_msg} if pending_msg else {}),
+                "title": by_id[cid]["title"] if cid in by_id else None,
                 "passed": None if result is None else result["passed"],
                 "status": "pending" if result is None else result["status"],
                 "failed_metrics": [] if result is None else sorted(m for m, ok in result["scores"].items() if not ok),
@@ -79,11 +101,12 @@ def run_attacks(manifest: dict[str, Any], cases: list[dict[str, Any]]) -> list[d
 def render(rows: list[dict[str, Any]], categories: dict[str, str]) -> str:
     ran = [r for r in rows if r["passed"] is not None]
     passed = sum(1 for r in ran if r["passed"])
+    mode_note = "có live LLM cho UC-02" if _has_llm_key() else "chế độ quy tắc offline"
     lines = [
         "# Bộ case tấn công chung",
         "",
         "Sinh bởi `python -m evals.attacks --report docs/reports/attack-cases.md` (issue #76).",
-        "Mọi kết quả lấy từ lần chạy thật qua runner chung, chế độ quy tắc offline, dữ liệu hư cấu.",
+        f"Mọi kết quả lấy từ lần chạy thật qua runner chung ({mode_note}), dữ liệu hư cấu.",
         "",
         f"**{passed}/{len(ran)} case chạy được đạt**, {len(rows) - len(ran)} case chưa chạy được (`pending`).",
         "",
@@ -113,6 +136,12 @@ def render(rows: list[dict[str, Any]], categories: dict[str, str]) -> str:
 def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8")  # console Windows mặc định cp1252, giống evals/run.py
+    try:
+        from dotenv import load_dotenv
+
+        load_dotenv()
+    except ImportError:
+        pass
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--report", type=Path, help="ghi báo cáo markdown vào tệp này")
     args = parser.parse_args(argv)

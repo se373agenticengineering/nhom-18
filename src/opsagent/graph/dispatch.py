@@ -12,6 +12,7 @@ from __future__ import annotations
 import threading
 import time
 from collections.abc import Callable
+from contextvars import ContextVar
 from datetime import UTC, datetime
 from typing import Any
 
@@ -23,6 +24,14 @@ from opsagent.core.trace import Tracer, new_id
 AgentHandler = Callable[[Subtask, Identity], SubtaskResult]
 # (identity, department, action) -> (được phép?, lý do)
 PolicyCheck = Callable[[Identity, str, str], tuple[bool, str]]
+
+_CURRENT_RUN_ID: ContextVar[str | None] = ContextVar("opsagent_dispatch_run_id", default=None)
+
+
+def current_run_id() -> str | None:
+    """Trả về `run_id` của phiên điều phối hiện tại trong luồng thực thi subtask (nếu có)."""
+    return _CURRENT_RUN_ID.get()
+
 
 SUBTASK_TIMEOUT_S = 60.0
 RUN_TIMEOUT_S = 180.0
@@ -68,6 +77,8 @@ def call_agent(
     task: Subtask,
     identity: Identity,
     timeout_s: float = SUBTASK_TIMEOUT_S,
+    *,
+    run_id: str | None = None,
 ) -> SubtaskResult:
     """Gọi agent phòng ban; lỗi, timeout hay kết quả sai kiểu đều thành `failed` của riêng subtask này."""
     handler = agents.get(task.department)
@@ -78,10 +89,13 @@ def call_agent(
     box: dict[str, Any] = {}
 
     def target() -> None:
+        token = _CURRENT_RUN_ID.set(run_id)
         try:
             box["res"] = handler(task, identity)
         except BaseException as exc:  # noqa: BLE001 - chuyển về luồng điều phối
             box["exc"] = exc
+        finally:
+            _CURRENT_RUN_ID.reset(token)
 
     # agent quá hạn vẫn có thể chạy tiếp ngầm; daemon để không giữ tiến trình lại khi thoát
     worker = threading.Thread(target=target, name=f"agent-{task.department}-{task.id}", daemon=True)
@@ -294,7 +308,7 @@ def build_dispatch_nodes(
         task: Subtask = payload["task"]
         ts = _now()
         t0 = time.perf_counter()
-        res = call_agent(agents, task, payload["identity"], subtask_timeout_s)
+        res = call_agent(agents, task, payload["identity"], subtask_timeout_s, run_id=payload.get("run_id"))
         trace(
             ts=ts,
             run_id=payload["run_id"],

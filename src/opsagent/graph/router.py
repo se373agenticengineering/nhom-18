@@ -31,6 +31,7 @@ from opsagent.policy.hooks import DispatchPolicy
 MAX_CORRECTIONS = 2
 
 SopHandler = Callable[[str, Identity], str]
+OptionLookup = Callable[[str, Identity], list[str]]
 
 # Nhãn tiếng Việt cho khoá missing_info; khoá lạ thì giữ nguyên
 MISSING_LABELS = {
@@ -65,9 +66,20 @@ def allow_all(identity: Identity, department: str, action: str) -> tuple[bool, s
     return True, "no policy configured"
 
 
-def _ask_question(missing: list[str]) -> str:
+def _ask_question(missing: list[str], suggestions: dict[str, list[str]] | None = None) -> str:
     items = ", ".join(MISSING_LABELS.get(m, m.replace("_", " ")) for m in missing)
-    return f"Mình cần thêm thông tin để xử lý yêu cầu: {items}. Bạn bổ sung giúp mình nhé?"
+    question = f"Mình cần thêm thông tin để xử lý yêu cầu: {items}. Bạn bổ sung giúp mình nhé?"
+    if not suggestions:
+        return question
+    hints: list[str] = []
+    for key, opts in suggestions.items():
+        clean = [str(o).strip() for o in opts if str(o).strip()][:5]
+        if clean:
+            label = MISSING_LABELS.get(key, key.replace("_", " "))
+            hints.append(f"Gợi ý {label}: {', '.join(clean)}")
+    if not hints:
+        return question
+    return question + "\n" + "\n".join(hints)
 
 
 def build_router(
@@ -77,6 +89,7 @@ def build_router(
     catalog: Catalog | None = None,
     policy_check: PolicyCheck | None = None,
     sop_handler: SopHandler | None = None,
+    option_lookup: OptionLookup | None = None,
     tracer: Tracer | None = None,
     checkpointer=None,
     **dispatch_opts: Any,
@@ -132,7 +145,18 @@ def build_router(
         return {"final_answer": "Yêu cầu này nằm ngoài phạm vi trợ lý vận hành nên mình không xử lý được."}
 
     def ask_user_node(state: RouterState) -> dict:
-        return {"final_answer": _ask_question(state["request"].missing_info)}
+        missing = list(state["request"].missing_info)
+        suggestions: dict[str, list[str]] = {}
+        if option_lookup is not None:
+            for key in missing:
+                if key in {"supplier", "sku", "branch"}:
+                    try:
+                        opts = option_lookup(key, state["identity"])
+                    except Exception:  # noqa: BLE001
+                        opts = []
+                    if opts:
+                        suggestions[key] = list(opts)[:5]
+        return {"final_answer": _ask_question(missing, suggestions)}
 
     def sop_node(state: RouterState) -> dict:
         if sop_handler is None:

@@ -1,5 +1,5 @@
 name: ops
-description: TODO
+description: Theo dõi tồn kho chi nhánh/kho tổng, cảnh báo mặt hàng dưới mức tối thiểu và lập đề xuất nhập kho chờ duyệt.
 department: ops
 model: ${LLM_MODEL}
 prompt_file: prompt.md
@@ -10,8 +10,9 @@ actions:                # danh sách action orchestrator được giao (contract
     inputs: {branch: str}
   - name: create_stock_request   # bỏ trống: lấy NCC của PO gần nhất cho SKU
     inputs: {sku: str, branch: str, qty: float, supplier_id: str | None}
-tools: []          # allowlist, kiểm bởi config/policy.yaml
-skills: []
+tools: [inventory_mcp.get_stock, inventory_mcp.list_below_min, inventory_mcp.create_stock_request, kb_search]
+approval_tools: [inventory_mcp.create_stock_request]
+skills: [weekly-ops-report]
 scope:
-  read: []
-  write: []
+  read: [ops.inventory]
+  write: [ops.stock_request_pending_approval]

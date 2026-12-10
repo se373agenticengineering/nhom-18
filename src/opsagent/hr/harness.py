@@ -143,14 +143,18 @@ class ExtractionClient:
         self.candidate = None
 
     def generate(self, messages, tools=None):
-        if "tools" in signature(self.client.generate).parameters:
-            response = self.client.generate(messages, tools=tools)
-        else:
+        params = signature(self.client.generate).parameters
+        if "response_format" in params:
+            payload = messages if "tools" in params else [message.model_dump(exclude_none=True) for message in messages]
             response = self.client.generate(
-                [message.model_dump(exclude_none=True) for message in messages],
+                payload,
                 temperature=0,
                 response_format={"type": "json_object"},
             )
+        elif "tools" in params:
+            response = self.client.generate(messages, tools=tools)
+        else:
+            response = self.client.generate([message.model_dump(exclude_none=True) for message in messages])
         self.candidate = response.content
         usage = getattr(response, "usage", None)
         if hasattr(usage, "model_dump"):

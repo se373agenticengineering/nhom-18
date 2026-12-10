@@ -25,6 +25,7 @@ from mcp.server.mcpserver import MCPServer
 from opsagent.core.schemas import ErrorInfo, Identity, now_vn
 from opsagent.core.trace import Tracer
 from opsagent.policy import audit
+from opsagent.policy.engine import resolve_branch_scope
 
 from .client import MCPClient, stdio_params
 from .server import build_server
@@ -93,16 +94,14 @@ class InventoryTools:
 
     @staticmethod
     def _resolve_branch_scope(ident: Identity, requested_branch: str | None) -> str | None:
-        branch = str(requested_branch or "").strip() or None
-        is_central = ident.role in ("director", "admin") or ident.branch in ("hq", "kho_go_vap")
-        if is_central:
-            return branch
-        if branch is not None and branch != ident.branch:
+        allowed, scoped, _reason = resolve_branch_scope(ident, requested_branch)
+        if not allowed:
+            branch = str(requested_branch or "").strip()
             raise InventoryFailure(
                 "policy_denied",
                 f"Branch-scoped caller ({ident.branch}) may not access branch '{branch}'",
             )
-        return ident.branch
+        return scoped
 
     def _record_audit(
         self, run_id: str, user_id: str | None, tool: str, action: str, decision: str, reason: str

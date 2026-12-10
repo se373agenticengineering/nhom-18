@@ -9,6 +9,8 @@ from decimal import Decimal
 from pathlib import Path
 from uuid import uuid4
 
+from opsagent.policy.engine import get_engine
+
 from .schemas import HRFailure, Identity
 
 
@@ -158,9 +160,11 @@ class HRRepository:
 
     def authorize_branch(self, identity, branch):
         who = self.verify_identity(identity)
-        if not self.hr_admin(who) and who["branch"] != branch:
-            raise HRFailure("policy_denied", "Branch scope denied")
-        return who
+        if self.hr_admin(who):
+            return who
+        if who["role"] in get_engine().branch_scoped_roles and who["branch"] == branch:
+            return who
+        raise HRFailure("policy_denied", "Branch scope denied")
 
     def balances(self, employee_id, year):
         with self.connect() as db:

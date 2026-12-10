@@ -223,9 +223,47 @@ def create_app(
     return app
 
 
+def create_dev_demo_app() -> FastAPI:
+    """Dựng app dev cục bộ nối `DemoOpsAgent` + LLM thật (Groq/OpenAI/Gemini) + `HRWorkflow` + `ApprovalService`."""
+    from dotenv import load_dotenv
+
+    from opsagent.api.demo_agent import DemoOpsAgent, finance_resume
+    from opsagent.core.llm import get_llm
+    from opsagent.hr.workflow import HRWorkflow
+
+    root = Path(__file__).resolve().parents[3]
+    load_dotenv(root / ".env")
+    llm = get_llm()
+    db_dir = Path(os.getenv("DB_DIR", root / "var"))
+    hr_workflow = HRWorkflow(data_dir=db_dir / "uc03", fixture_dir=root / "data" / "hr", llm=llm)
+    upload_dir = db_dir / "uploads"
+    agent = DemoOpsAgent(
+        llm=llm, hr_workflow=hr_workflow, db_dir=db_dir, kb_dir=root / "data" / "kb", upload_dir=upload_dir
+    )
+    service = RunService(agent=agent)
+    approvals = ApprovalService(
+        approvals_db=db_dir / "approvals.db",
+        hr_workflow=hr_workflow,
+        schedule_service=agent.schedule_service,
+        on_resume=finance_resume(db_dir),
+    )
+    return create_app(service, dev=True, approval_service=approvals, upload_dir=upload_dir)
+
+
 def _module_app() -> FastAPI | None:
     """App cho `uvicorn opsagent.api.runs_app:app`; chưa có gateway thật nên chỉ dựng ở chế độ dev."""
-    return create_app(dev=True) if os.environ.get("OPSAGENT_DEV") == "1" else None
+    if os.environ.get("OPSAGENT_DEV") != "1":
+        return None
+    if os.environ.get("OPSAGENT_LIVE_LLM") is None:
+        try:
+            from dotenv import load_dotenv
+
+            load_dotenv(Path(__file__).resolve().parents[3] / ".env")
+        except ImportError:
+            pass
+    if os.environ.get("OPSAGENT_LIVE_LLM") == "1":
+        return create_dev_demo_app()
+    return create_app(dev=True)
 
 
 app = _module_app()

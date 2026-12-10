@@ -232,9 +232,11 @@ class FakeLLM:
     def __init__(self, outputs):
         self.outputs = iter(outputs)
         self.calls = 0
+        self.last_messages = []
 
     def generate(self, messages, temperature=0, response_format=None):
         assert "<untrusted_data>" in messages[1]["content"]
+        self.last_messages = messages
         self.calls += 1
         return SimpleNamespace(content=next(self.outputs), usage={"input_tokens": 10, "output_tokens": 5})
 
@@ -255,6 +257,76 @@ def test_optional_llm_extraction_repairs_at_most_twice(workflow):
     assert result["recommendation"] == "recommend_approve"
     assert result["mode"] == "injected_llm"
     assert model.calls == 3
+
+
+def test_llm_extraction_uses_progressive_disclosure_and_strips_json_fence(workflow):
+    fenced = (
+        "```json\n"
+        + json.dumps(
+            {
+                "date_from": "2026-11-02",
+                "date_to": "2026-11-02",
+                "leave_type": "annual",
+                "session": "full_day",
+                "missing_info": [],
+            }
+        )
+        + "\n```"
+    )
+    model = FakeLLM([fenced])
+    agent = HRAgent(workflow.tools, llm=model)
+    result = agent.review(STAFF, MESSAGE, SUBMITTED, "run_llm_pd")
+    assert result["recommendation"] == "recommend_approve"
+    assert model.calls == 1
+    system_prompt = model.last_messages[0]["content"]
+    assert "Leave review skill:" not in system_prompt
+    assert 'Default session to "full_day"' in system_prompt
+    traces = list((workflow.data_dir / "traces").glob("*/run_llm_pd.jsonl"))
+    events = [json.loads(line) for line in traces[0].read_text(encoding="utf-8").splitlines()]
+    assert any(e["kind"] == "skill" and e["output"]["progressive_disclosure"] is True for e in events)
+
+
+def test_llm_extraction_strips_json_fence_after_intro_text(workflow):
+    with_intro = (
+        "Dưới đây là kết quả trích xuất đơn nghỉ phép:\n"
+        "```json\n"
+        + json.dumps(
+            {
+                "date_from": "2026-11-02",
+                "date_to": "2026-11-02",
+                "leave_type": "annual",
+                "session": "full_day",
+                "missing_info": [],
+            }
+        )
+        + "\n```\nKiểm tra giúp tôi."
+    )
+    model = FakeLLM([with_intro])
+    agent = HRAgent(workflow.tools, llm=model)
+    result = agent.review(STAFF, MESSAGE, SUBMITTED, "run_llm_intro_fence")
+    assert result["recommendation"] == "recommend_approve"
+    assert model.calls == 1
+
+
+def test_llm_extraction_include_full_skill_flag_supports_ab_comparison(workflow):
+    valid = json.dumps(
+        {
+            "date_from": "2026-11-02",
+            "date_to": "2026-11-02",
+            "leave_type": "annual",
+            "session": "full_day",
+            "missing_info": [],
+        }
+    )
+    model = FakeLLM([valid])
+    agent = HRAgent(workflow.tools, llm=model, include_full_skill=True)
+    result = agent.review(STAFF, MESSAGE, SUBMITTED, "run_llm_full")
+    assert result["recommendation"] == "recommend_approve"
+    system_prompt = model.last_messages[0]["content"]
+    assert "Leave review skill:" in system_prompt
+    traces = list((workflow.data_dir / "traces").glob("*/run_llm_full.jsonl"))
+    events = [json.loads(line) for line in traces[0].read_text(encoding="utf-8").splitlines()]
+    assert any(e["kind"] == "skill" and e["output"]["progressive_disclosure"] is False for e in events)
 
 
 def test_process_exit_while_waiting_restores_checkpoint(tmp_path):

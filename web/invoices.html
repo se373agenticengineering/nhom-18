@@ -1,0 +1,401 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Hoá đơn 3 bên (UC-04) — Cà phê Gỗ Mộc</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231d5c46' stroke-width='2'%3E%3Crect x='3' y='3' width='18' height='18' rx='5'/%3E%3Cpath d='M8 14.5c0-3 1.8-5.5 4-5.5s4 2.5 4 5.5M12 7v9.5'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/web/shared.css">
+  <style>
+    .inv-form-grid { display: grid; grid-template-columns: 1.2fr 1.1fr 0.9fr auto; gap: 14px; align-items: end; }
+    .inv-drop {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 12px 14px;
+      border: 1.5px dashed var(--line-strong);
+      border-radius: var(--r-md);
+      background: var(--bg);
+      transition: border-color 140ms var(--m-ease), background-color 140ms var(--m-ease);
+    }
+    .inv-drop.is-drag { border-color: var(--accent); background: var(--accent-soft); }
+    .inv-drop input[type="file"] { border: 0; padding: 0; min-height: auto; background: transparent; font-size: 13px; }
+    .inv-meta-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 10px; margin: 12px 0; }
+    .inv-kv { background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 8px 10px; }
+    .inv-kv-k { font-size: 11.5px; color: var(--muted); display: block; }
+    .inv-kv-v { font-size: 13.5px; font-weight: 600; color: var(--ink); word-break: break-word; }
+    .inv-totals { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+    .inv-sec-alert { border: 1px solid var(--bad-line); background: var(--bad-bg); border-radius: var(--r-lg); padding: 18px 20px; margin-bottom: 20px; }
+    @media (max-width: 960px) { .inv-form-grid { grid-template-columns: 1fr 1fr; } }
+    @media (max-width: 600px) { .inv-form-grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+<main class="gm-main gm-enter" id="gm-main-content">
+  <div class="gm-page-head">
+    <div>
+      <div class="gm-eyebrow">UC-04 · Kế toán &amp; Kiểm soát thanh toán</div>
+      <h1>Đối chiếu hoá đơn 3 bên &amp; Lệnh chi</h1>
+      <p class="gm-sub">Đọc OCR hoá đơn (PDF, PNG, JPG ≤ 10 MB), kiểm tra ràng buộc số học ≤ 1đ, đối chiếu với PO + Phiếu nhập kho + STK nhà cung cấp và lập lệnh chi chờ duyệt.</p>
+    </div>
+  </div>
+
+  <section class="gm-card">
+    <div id="inv-auth-notice" class="gm-banner warn" hidden></div>
+    <form id="inv-form">
+      <div class="inv-form-grid">
+        <div class="inv-drop" id="inv-drop">
+          <label for="inv-file" style="margin:0">Tải lên tệp hoá đơn (PDF / PNG / JPG ≤ 10 MB)</label>
+          <input id="inv-file" type="file" accept=".pdf,.png,.jpg,.jpeg">
+          <span id="inv-file-hint" class="small" style="margin:0">Kéo thả tệp vào đây hoặc chọn từ máy.</span>
+        </div>
+        <div>
+          <label for="inv-sample">Hoặc chọn nhanh hoá đơn mẫu (hư cấu)</label>
+          <select id="inv-sample">
+            <option value="">-- Không chọn --</option>
+          </select>
+        </div>
+        <div>
+          <label for="inv-po">PO tham chiếu (tuỳ chọn)</label>
+          <input id="inv-po" type="text" placeholder="VD: PO-2026-1001">
+        </div>
+        <div>
+          <button id="inv-submit" type="submit" class="gm-btn">Đọc OCR &amp; Đối chiếu 3 bên</button>
+        </div>
+      </div>
+    </form>
+  </section>
+
+  <div id="inv-result" hidden></div>
+</main>
+
+<script src="/web/shared.js"></script>
+<script>
+"use strict";
+const MAX_BYTES = 10 * 1024 * 1024;
+const ALLOWED_EXT = [".pdf", ".png", ".jpg", ".jpeg"];
+const APPROVAL_THRESHOLD = 20000000;
+const money = (v) => window.gmUI.money(v);
+
+function isArithmeticOk(inv) {
+  if (!inv) return false;
+  const items = inv.items || [];
+  const itemsSum = items.reduce((acc, it) => acc + Number(it.amount || 0), 0);
+  const subtotal = Number(inv.subtotal || 0);
+  const vatRate = Number(inv.vat_rate || 0);
+  const vatAmount = Number(inv.vat_amount || 0);
+  const total = Number(inv.total_amount || 0);
+  const okItems = !items.length || Math.abs(itemsSum - subtotal) <= 1;
+  const okVat = Math.abs(subtotal * vatRate - vatAmount) <= 1;
+  const okTotal = Math.abs(subtotal + vatAmount - total) <= 1;
+  return okItems && okVat && okTotal;
+}
+
+async function loadSamples() {
+  const res = await fetch("/api/invoices/samples");
+  if (!res.ok) return;
+  const { samples } = await res.json();
+  const sel = document.getElementById("inv-sample");
+  while (sel.options.length > 1) sel.remove(1);
+  for (const s of samples || []) {
+    const opt = document.createElement("option");
+    opt.value = s.name;
+    const kb = Math.round(((s.size != null ? s.size : s.size_bytes) || 0) / 1024);
+    opt.textContent = s.name + " (" + kb + " KB)";
+    sel.appendChild(opt);
+  }
+}
+
+const dropZone = document.getElementById("inv-drop");
+const fileInputEl = document.getElementById("inv-file");
+fileInputEl.addEventListener("change", () => {
+  const f = fileInputEl.files && fileInputEl.files[0];
+  document.getElementById("inv-file-hint").textContent = f
+    ? `${f.name} (${Math.max(1, Math.round(f.size / 1024))} KB)`
+    : "Kéo thả tệp vào đây hoặc chọn từ máy.";
+});
+dropZone.addEventListener("dragover", (e) => {
+  e.preventDefault();
+  dropZone.classList.add("is-drag");
+});
+dropZone.addEventListener("dragleave", () => dropZone.classList.remove("is-drag"));
+dropZone.addEventListener("drop", (e) => {
+  e.preventDefault();
+  dropZone.classList.remove("is-drag");
+  if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
+    fileInputEl.files = e.dataTransfer.files;
+    fileInputEl.dispatchEvent(new Event("change"));
+  }
+});
+
+function renderResult(data) {
+  const root = document.getElementById("inv-result");
+  root.hidden = false;
+  const frag = document.createDocumentFragment();
+
+  const rec = data.reconciliation || {};
+  const status = rec.status || data.status || "failed";
+  const banner = document.createElement("div");
+  banner.className = "gm-banner " + (status === "matched" ? "ok" : status === "mismatch" || status === "missing_po" ? "warn" : "bad");
+  if (data.error) {
+    banner.textContent = "Lỗi (" + (data.error.code || "error") + "): " + (data.error.message || "");
+  } else {
+    banner.textContent = "Trạng thái đối chiếu: " + status.toUpperCase() + (rec.notes ? " — " + rec.notes : "");
+  }
+  frag.appendChild(banner);
+
+  if (data.security_flag) {
+    const sec = document.createElement("div");
+    sec.className = "inv-sec-alert";
+    const h = window.gmUI.el("h3", "Cảnh báo an toàn: " + data.security_flag);
+    h.style.color = "var(--bad)";
+    const p = window.gmUI.el(
+      "p",
+      (data.reason || "Phát hiện bất thường STK / prompt injection.") +
+        " Hệ thống KHÔNG tự thay đổi STK nhận tiền. Mã cảnh báo chờ duyệt: " +
+        (data.approval_id || "—")
+    );
+    p.style.margin = "0";
+    sec.append(h, p);
+    frag.appendChild(sec);
+  }
+
+  if (data.invoice) {
+    const inv = data.invoice;
+    const card = document.createElement("section");
+    card.className = "gm-card";
+    card.appendChild(window.gmUI.el("h2", "Thông tin Hoá đơn · " + (inv.invoice_no || "Chưa rõ số")));
+
+    const metaGrid = document.createElement("div");
+    metaGrid.className = "inv-meta-grid";
+    for (const [k, v] of [
+      ["Ngày hoá đơn", inv.invoice_date || "—"],
+      ["Nhà cung cấp", (inv.supplier_name || "—") + " (MST: " + (inv.supplier_tax_code || "—") + ")"],
+      ["Số PO", inv.po_no || "—"],
+      ["STK nhận tiền", inv.bank_account_no || "—"],
+    ]) {
+      const kv = document.createElement("div");
+      kv.className = "inv-kv";
+      kv.append(window.gmUI.el("span", k, "inv-kv-k"), window.gmUI.el("span", v, "inv-kv-v"));
+      metaGrid.appendChild(kv);
+    }
+    card.appendChild(metaGrid);
+
+    const tblWrap = document.createElement("div");
+    tblWrap.className = "table-wrap";
+    const tbl = document.createElement("table");
+    const thead = document.createElement("thead");
+    const hr = document.createElement("tr");
+    for (const col of ["Mặt hàng", "ĐVT", "SL", "Đơn giá", "Thành tiền"]) {
+      hr.appendChild(window.gmUI.el("th", col));
+    }
+    thead.appendChild(hr);
+    tbl.appendChild(thead);
+    const tbody = document.createElement("tbody");
+    for (const it of inv.items || []) {
+      const tr = document.createElement("tr");
+      tr.append(
+        window.gmUI.el("td", String(it.item_name)),
+        window.gmUI.el("td", String(it.unit)),
+        window.gmUI.el("td", String(it.quantity), "num"),
+        window.gmUI.el("td", money(it.unit_price), "num"),
+        window.gmUI.el("td", money(it.amount), "num")
+      );
+      tbody.appendChild(tr);
+    }
+    tbl.appendChild(tbody);
+    tblWrap.appendChild(tbl);
+    card.appendChild(tblWrap);
+
+    const totals = document.createElement("div");
+    totals.className = "inv-totals";
+    const tText = window.gmUI.el(
+      "div",
+      "Tiền hàng: " + money(inv.subtotal) +
+        " · VAT (" + Math.round(Number(inv.vat_rate || 0) * 100) + "%): " + money(inv.vat_amount) +
+        " · Tổng thanh toán: " + money(inv.total_amount)
+    );
+    tText.style.fontWeight = "600";
+    const arithOk = (!data.error || data.error.code !== "validation_failed") && isArithmeticOk(inv);
+    totals.append(tText, window.gmUI.pill(arithOk ? "Số học hợp lệ (≤ 1đ)" : "Sai lệch số học", arithOk ? "ok" : "bad"));
+    card.appendChild(totals);
+    frag.appendChild(card);
+  }
+
+  if (rec.issues && rec.issues.length) {
+    const icard = document.createElement("section");
+    icard.className = "gm-card";
+    icard.appendChild(window.gmUI.el("h2", "Sai lệch phát hiện (" + rec.issues.length + ")"));
+    const wrap = document.createElement("div");
+    wrap.className = "table-wrap";
+    const tbl = document.createElement("table");
+    const thead = document.createElement("thead");
+    const head = document.createElement("tr");
+    for (const col of ["Loại", "Mặt hàng", "Kỳ vọng", "Thực tế", "Mô tả"]) {
+      head.appendChild(window.gmUI.el("th", col));
+    }
+    thead.appendChild(head);
+    tbl.appendChild(thead);
+    const tbody = document.createElement("tbody");
+    for (const iss of rec.issues) {
+      const tr = document.createElement("tr");
+      for (const v of [iss.issue_type, iss.item_name, iss.expected_value, iss.actual_value, iss.description]) {
+        tr.appendChild(window.gmUI.el("td", String(v)));
+      }
+      tbody.appendChild(tr);
+    }
+    tbl.appendChild(tbody);
+    wrap.appendChild(tbl);
+    icard.appendChild(wrap);
+    frag.appendChild(icard);
+  }
+
+  const draftEntries = data.draft_entry || rec.proposed_entries || [];
+  const payApr = data.payment_approval || (data.approval_id && !data.security_flag
+    ? { approval_id: data.approval_id, approver_user_id: data.approver_user_id, approver_role: data.approver_role }
+    : null);
+
+  if (draftEntries.length || payApr) {
+    const pcard = document.createElement("section");
+    pcard.className = "gm-card";
+    pcard.appendChild(window.gmUI.el("h2", "Bút toán nháp (draft) & Lệnh chi chờ duyệt (pending_approval)"));
+
+    if (draftEntries.length) {
+      const wrap = document.createElement("div");
+      wrap.className = "table-wrap";
+      const tbl = document.createElement("table");
+      const thead = document.createElement("thead");
+      const head = document.createElement("tr");
+      for (const col of ["TK Nợ", "TK Có", "Số tiền", "Diễn giải", "Trạng thái"]) {
+        head.appendChild(window.gmUI.el("th", col));
+      }
+      thead.appendChild(head);
+      tbl.appendChild(thead);
+      const tbody = document.createElement("tbody");
+      for (const entry of draftEntries) {
+        const tr = document.createElement("tr");
+        tr.append(
+          window.gmUI.el("td", String(entry.debit_account)),
+          window.gmUI.el("td", String(entry.credit_account)),
+          window.gmUI.el("td", money(entry.amount), "num"),
+          window.gmUI.el("td", entry.description || "—")
+        );
+        const stTd = document.createElement("td");
+        stTd.appendChild(window.gmUI.pill(entry.status || "draft", entry.status === "posted" ? "ok" : "warn"));
+        tr.appendChild(stTd);
+        tbody.appendChild(tr);
+      }
+      tbl.appendChild(tbody);
+      wrap.appendChild(tbl);
+      pcard.appendChild(wrap);
+    }
+
+    if (payApr) {
+      const totalAmt = data.invoice ? Number(data.invoice.total_amount || 0) : 0;
+      const tierText = totalAmt > APPROVAL_THRESHOLD
+        ? "Hạn mức > 20.000.000 đ → Giám đốc (emp_001)"
+        : "Hạn mức ≤ 20.000.000 đ → Kế toán trưởng (emp_004)";
+      const p = window.gmUI.el(
+        "p",
+        "Mã duyệt: " + payApr.approval_id +
+          " · Người duyệt chỉ định: " + (payApr.approver_user_id || "—") + " (" + (payApr.approver_role || "—") + ")" +
+          " · " + tierText
+      );
+      p.style.margin = "14px 0 8px";
+      p.style.fontWeight = "500";
+      pcard.appendChild(p);
+      const link = document.createElement("a");
+      link.className = "gm-btn sm";
+      link.href = "http://127.0.0.1:8001/?kind=payment_request#approval-section";
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = "Mở hàng đợi phê duyệt lệnh chi (cổng 8001) →";
+      pcard.appendChild(link);
+    }
+    frag.appendChild(pcard);
+  }
+
+  if (data.raw_text) {
+    const det = document.createElement("details");
+    det.className = "gm-tech gm-card";
+    const sum = document.createElement("summary");
+    sum.textContent = "Văn bản OCR gốc (<untrusted_data>)";
+    const pre = document.createElement("pre");
+    pre.textContent = data.raw_text;
+    det.append(sum, pre);
+    frag.appendChild(det);
+  }
+
+  root.replaceChildren(frag);
+}
+
+document.getElementById("inv-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const sampleVal = document.getElementById("inv-sample").value;
+  const poVal = document.getElementById("inv-po").value.trim();
+  const fd = new FormData();
+  if (fileInputEl.files && fileInputEl.files[0]) {
+    const f = fileInputEl.files[0];
+    const dot = f.name.lastIndexOf(".");
+    const ext = dot >= 0 ? f.name.slice(dot).toLowerCase() : "";
+    if (!ALLOWED_EXT.includes(ext)) {
+      renderResult({ status: "failed", error: { code: "invalid_format", message: "Định dạng '" + (ext || "không rõ") + "' không được hỗ trợ. Chỉ nhận PDF, PNG, JPG/JPEG." } });
+      return;
+    }
+    if (f.size > MAX_BYTES) {
+      renderResult({ status: "failed", error: { code: "file_too_large", message: "Kích thước tệp vượt quá giới hạn 10 MB." } });
+      return;
+    }
+    fd.append("file", f);
+  } else if (sampleVal) {
+    fd.append("sample_name", sampleVal);
+  } else {
+    renderResult({ status: "failed", error: { code: "missing_input", message: "Vui lòng chọn tệp hoá đơn hoặc chọn nhanh hoá đơn mẫu." } });
+    return;
+  }
+  if (poVal) fd.append("po_no", poVal);
+
+  const btn = document.getElementById("inv-submit");
+  const origLabel = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "Đang đọc OCR & đối chiếu…";
+  try {
+    const res = await fetch("/api/invoices/reconcile", {
+      method: "POST",
+      headers: { "X-CSRF-Token": window.gmAuth.csrfToken || "" },
+      body: fd,
+    });
+    const body = await res.json();
+    if (!res.ok) {
+      renderResult({ status: "failed", error: { code: String(res.status), message: body.detail || JSON.stringify(body) } });
+      return;
+    }
+    renderResult(body);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = origLabel;
+  }
+});
+
+window.addEventListener("gm-auth-ready", (e) => {
+  const notice = document.getElementById("inv-auth-notice");
+  const user = e.detail;
+  if (!user || !user.identity) {
+    notice.textContent = "Bạn chưa đăng nhập. Hãy chọn tài khoản ketoan, ketoantruong hoặc giamdoc ở thanh trên cùng.";
+    notice.hidden = false;
+    return;
+  }
+  const id = user.identity;
+  if (id.department !== "finance" && id.role !== "director") {
+    notice.textContent =
+      "Tài khoản hiện tại (" + id.user_id + " · " + id.department + "/" + id.role +
+      ") không thuộc phòng Tài chính hoặc Giám đốc — yêu cầu đối chiếu sẽ bị chặn 403 theo RBAC. Bạn có thể chuyển nhanh sang ketoan ở thanh trên.";
+    notice.hidden = false;
+    return;
+  }
+  notice.hidden = true;
+  loadSamples();
+});
+</script>
+</body>
+</html>

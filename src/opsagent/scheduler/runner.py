@@ -13,6 +13,7 @@ Mỗi tiến trình có một handler (biến module), vì jobstore chỉ lưu �
 from __future__ import annotations
 
 import logging
+import os
 from collections.abc import Callable, Iterable
 from datetime import datetime
 from pathlib import Path
@@ -50,10 +51,22 @@ def fire(job_id: str, cron: str) -> None:
 
 
 class JobScheduler:
-    def __init__(self, db_path: Path | str, handler: TriggerHandler, on_missed: MissedHandler | None = None):
+    def __init__(
+        self,
+        db_path: Path | str,
+        handler: TriggerHandler,
+        on_missed: MissedHandler | None = None,
+        *,
+        db_url: str | None = None,
+    ):
         self._handler = handler
         self._on_missed = on_missed
-        url = f"sqlite:///{Path(db_path).resolve().as_posix()}"
+        resolved_url = (db_url or "").strip()
+        if not resolved_url and os.getenv("OPSAGENT_USE_CLOUD_DB") == "1":
+            resolved_url = os.getenv("NEON_DATABASE_URL", "").strip()
+        if resolved_url.startswith("postgresql://") and "+psycopg" not in resolved_url:
+            resolved_url = "postgresql+psycopg://" + resolved_url[len("postgresql://") :]
+        url = resolved_url or f"sqlite:///{Path(db_path).resolve().as_posix()}"
         self.scheduler = BackgroundScheduler(
             jobstores={"default": SQLAlchemyJobStore(url=url, tablename="apscheduler_jobs")},
             timezone=cronlib.TZ,

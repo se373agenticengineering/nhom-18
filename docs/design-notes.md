@@ -29,6 +29,27 @@
 | Minh bạch sử dụng AI | Dòng **AI:** |
 | Bảng phân công | Dòng **Chủ:** và **Cùng làm:** |
 
+## Kiến trúc tổng thể `agent = model + harness`
+
+Hệ thống tách bạch rõ lớp mô hình (LLM qua `opsagent.core.llm`) khỏi các lớp harness bằng code (≥ 6 lớp kiểm soát: Gateway/Identity, Policy RBAC 2 tầng, Workflow/State/Checkpointer, Tools/MCP & Skills, Retrieval/Verification/Grounding, và HITL Approval + Trace/Audit):
+
+```mermaid
+flowchart TD
+    U["Người dùng (Web UI / Telegram Bot)"] --> GW["Lớp 1 · Gateway & Identity bất biến<br/>session cookie + CSRF / telegram_mapping + employees"]
+    GW --> P1["Lớp 2 · Policy RBAC Tầng 1 (default: deny)<br/>policy_check_dispatch + quét identity_in_inputs"]
+    P1 --> ORCH["Lớp 3 · Orchestrator & Workflow LangGraph<br/>classify → validate (≤2 retry) → DAG Send + SqliteSaver"]
+    ORCH --> SOP["Nhánh SOP (UC-02)<br/>HybridRetriever (BM25+bge-m3 RRF) + lọc access_level"]
+    ORCH --> AGT["Agent phòng ban (HR, Finance, Ops, Sales)<br/>agent.yaml allowlist + Skills + AgentLoop 5 điều kiện dừng"]
+    ORCH --> SCH["Lớp Lập lịch (UC-06)<br/>ScheduleService 2 bước + APScheduler + ReportWorkflow"]
+    AGT --> P2["Lớp 4 · Policy Tầng 2 & MCP Servers<br/>hr_mcp, ledger_mcp, inventory_mcp, crm_mcp + branch_scope"]
+    SOP --> VER["Lớp 5 · Verification & Grounding (code)<br/>validate_citations, arithmetic ≤1đ, check_narrative, SourceValidator"]
+    AGT --> VER
+    SCH --> VER
+    P2 --> HITL["Lớp 6 · HITL Approval & Cô lập dữ liệu<br/>untrusted_data, interrupt/Command(resume), chống tự duyệt"]
+    HITL --> OBS["Lớp 7 · Observability & Audit<br/>Trace JSONL (redact) + Audit append-only SHA-256 hash-chain"]
+    VER --> OBS
+```
+
 ## Theo lớp harness
 
 Mỗi lớp harness một dòng; thêm dòng khi thành phần đầu tiên của lớp đó có code. Mục chi tiết viết bên dưới bảng.
@@ -39,13 +60,17 @@ Mỗi lớp harness một dòng; thêm dòng khi thành phần đầu tiên củ
 | verification | Grounding số liệu | `src/opsagent/core/grounding.py` | [Grounding](#grounding-số-liệu) |
 | tools | Kết quả tool có trạng thái rõ | `src/opsagent/core/schemas.py` (`ToolResult`, `ErrorInfo`), `src/opsagent/core/tools.py` (`ToolRegistry`), `src/opsagent/core/loop.py` (`_execute`) | [Tool](#kết-quả-tool-có-trạng-thái-rõ) |
 | handoff | Bàn giao cho người | `src/opsagent/core/loop.py` (`Handoff`) | [Bàn giao](#bàn-giao-cho-người) |
-| context | Ngôn ngữ trong prompt | `AGENTS.md` | [Ngôn ngữ](#ngôn-ngữ-trong-prompt) |
-| retrieval | Chunk theo điều khoản, BM25 kết hợp dense (RRF), rerank, lọc quyền trong truy vấn, tool `kb_search` (UC-02) | `src/opsagent/rag/chunker.py`, `src/opsagent/rag/retriever.py` (`HybridRetriever`), `src/opsagent/rag/access.py` (`access_where`), `src/opsagent/rag/tool.py` (`make_kb_search`) | _chưa viết, phuocthuan123vt bổ sung_ |
-| verification | Kiểm trích dẫn của `sop_qa` (UC-02) | PR #132 (đang mở) | _chưa viết, phuocthuan123vt bổ sung_ |
-| workflow | Định tuyến yêu cầu (UC-01) | `src/opsagent/graph/router.py`, `classify.py`, `validate.py`, `catalog.py` | [Định tuyến](#định-tuyến-yêu-cầu) |
+| context | Ngôn ngữ trong prompt & cô lập `<untrusted_data>` | `AGENTS.md`, `agents/*/prompt.md`, `src/opsagent/rag/tool.py` | [Ngôn ngữ](#ngôn-ngữ-trong-prompt) |
+| retrieval | Chunk theo điều khoản, BM25 + dense (RRF), lọc quyền trong truy vấn, tool `kb_search` (UC-02) | `src/opsagent/rag/chunker.py`, `retriever.py`, `access.py`, `tool.py` | [Truy xuất lai và lọc quyền KB](#truy-xuất-lai-và-lọc-quyền-kb) |
+| verification | Kiểm trích dẫn `sop_qa` (UC-02), kiểm số học hoá đơn (UC-04), kiểm số báo cáo (UC-06) | `src/opsagent/rag/citations.py`, `finance/schemas.py`, `scheduler/validator.py` | [Kiểm trích dẫn và đối chiếu nguồn](#kiểm-trích-dẫn-và-đối-chiếu-nguồn) |
+| workflow | Định tuyến yêu cầu & gợi ý `ask_user` (UC-01) | `src/opsagent/graph/router.py`, `classify.py`, `validate.py`, `catalog.py` | [Định tuyến](#định-tuyến-yêu-cầu) |
 | workflow | Điều phối subtask theo DAG (UC-01) | `src/opsagent/graph/dispatch.py`, `trace_check.py` | [Điều phối](#điều-phối-subtask-theo-dag) |
 | verification | Eval định tuyến (UC-01) | `evals/scorers/uc_01.py` | [Eval định tuyến](#eval-định-tuyến) |
-| memory, state, permission, logging, human approval | _chưa có_ | | |
+| skill / context | Skill `leave-request-review` & progressive disclosure (UC-03) | `skills/leave-request-review/SKILL.md`, `src/opsagent/hr/agent.py` (`HRAgent._extract`) | [Skill nghỉ phép](#skill-nghỉ-phép-và-progressive-disclosure) |
+| state / memory | Checkpoint SQLite, resume bền vững, idempotency `job_id:period` | `src/opsagent/core/checkpointer.py`, `hr/workflow.py`, `finance/workflow.py`, `graph/report.py` | [State và Checkpoint bền vững](#state-và-checkpoint-bền-vững) |
+| permission | RBAC 2 tầng, `branch_scope` tập trung, kiểm quyền người nhận UC-06, chống tự duyệt | `config/policy.yaml`, `src/opsagent/policy/{engine,hooks}.py`, `mcp/*_mcp.py` | [Phân quyền 2 tầng và chống giả mạo](#phân-quyền-2-tầng-và-chống-giả-mạo) |
+| human approval | Hàng đợi duyệt hợp nhất 4 loại, LangGraph `interrupt` / `Command(resume)` | `src/opsagent/api/approvals.py`, `scheduler/store.py`, `finance/guardrails.py` | [Phê duyệt HITL hợp nhất](#phê-duyệt-hitl-hợp-nhất) |
+| logging | Trace JSONL che bí mật & Audit log append-only hash-chain SHA-256 | `src/opsagent/core/trace.py`, `src/opsagent/policy/audit.py`, `api/audit_routes.py`, `api/traces_routes.py` | [Trace và Audit hash-chain](#trace-và-audit-hash-chain) |
 
 ---
 
@@ -116,21 +141,15 @@ Chủ: CallMeeTiiu · UC-01
 - **Giới hạn:** prompt được chỉnh trên chính 55 case này nên điểm có thể cao hơn thực tế. UC01-030 vẫn hỏi lại thừa; 041, 043 không ổn định. Model chép tên hàng/nhà cung cấp vào trường mã, agent phải tự tra.
 - **AI:** Claude Code sửa prompt và viết mục này; kiểm bằng pytest và eval UC-01.
 
-### Nối chat với hoá đơn và lịch báo cáo
-Chủ: CallMeeTiiu · UC-04, UC-06
+### Tải hoá đơn lên từ chat
+Chủ: CallMeeTiiu · UC-04
 
-- **Vấn đề:** UC-04 và UC-06 chỉ chạy qua eval, người dùng không gọi được từ chat; trang chat không hiện câu trả lời của workflow.
-- **Cách làm:** `DemoOpsAgent` giao việc kế toán cho `FinanceWorkflow`. Câu đặt lịch được `is_schedule_request` nhận ra bằng luật, kiểm quyền `schedule_job` rồi chuyển cho `ScheduleService`. Duyệt xong, `ApprovalService.on_resume` chạy tiếp workflow tương ứng.
-- **Lý do chọn:**
-  - Lịch báo cáo là việc của orchestrator, không thuộc phòng ban nào nên không đưa vào catalog action của router.
-  - Câu "Xác nhận cnf_…" khớp trên tin nhắn gốc trước khi gọi model, nên model không tự lưu lịch được.
-  - Tệp tải lên do server đặt tên; handler chỉ mở tên tệp trong thư mục hoá đơn, bỏ phần đường dẫn.
-  - `prepare_payment` cũng phải có hoá đơn và qua đối chiếu 3 bên, không lập lệnh chi từ số tiền trong câu chat.
-  - Tên hàng, nhà cung cấp chỉ nhận khi khớp đúng một dòng; không thì báo không tìm thấy, không đoán.
-  - Graph dựng riêng mỗi run để span việc con và token lên đúng trang theo dõi.
+- **Vấn đề:** `DemoOpsAgent` (#182) chỉ đối chiếu được tệp có sẵn trong `data/invoices/`; người dùng không gửi hoá đơn của mình từ trang chat, và duyệt lệnh chi trên trang chat không chạy tiếp `FinanceWorkflow`.
+- **Cách làm:** `POST /uploads` nhận tệp PDF/PNG/JPG (tối đa 10 MB, cần quyền `finance.invoice` read), lưu vào `var/uploads/` với tên do server đặt. Handler kế toán tìm tệp ở `data/invoices/` rồi tới thư mục upload, cùng luật chặn đường dẫn `_resolve_invoice_file`. Duyệt `payment_request`/`supplier_bank_change` xong, `ApprovalService.on_resume` gọi `FinanceWorkflow.resume`.
+- **Lý do chọn:** tên tệp do server sinh nên người dùng không ghi ra ngoài thư mục; lỗi ở bước chạy tiếp không đổi quyết định đã ghi của người duyệt.
 - **Kiểm chứng:** `tests/api/test_demo_chat.py`.
-- **Giới hạn:** lịch đã lưu chỉ gửi báo cáo khi có tiến trình scheduler chạy riêng. Số dư phép, ca làm, công nợ chưa hỗ trợ qua chat. Duyệt xong không đổi trạng thái trong `ledger.db`/`inventory.db`.
-- **AI:** Claude Code viết code và mục này; kiểm bằng pytest và chạy thử trên trình duyệt.
+- **Giới hạn:** tệp tải lên không tự xoá.
+- **AI:** Claude Code viết code và mục này; kiểm bằng pytest.
 
 ### Điều phối subtask theo DAG
 Chủ: CallMeeTiiu · UC-01
@@ -158,19 +177,92 @@ Chủ: CallMeeTiiu · UC-01
 - **Giới hạn:** `live` dao động giữa các lượt; chưa ghi token và chi phí của UC-01 vào summary. Câu hỏi lại do chính model đó chấm.
 - **AI:** Claude Code thêm `FaultyLLM` và viết mục này; kiểm bằng eval.
 
+### Truy xuất lai và lọc quyền KB
+Chủ: phuocthuan123vt · UC-02
+
+- **Vấn đề:** tìm kiếm ngữ nghĩa thuần dễ trượt mã văn bản (`QT-FIN-02`) hoặc câu không dấu; lọc quyền sau truy xuất làm rò tài liệu `confidential` vào ngữ cảnh LLM.
+- **Cách làm:** `chunk_document` cắt theo Điều/mục giữ metadata (`doc_id`, `version`, `status`, `access_level`, `department`); `HybridRetriever` gộp BM25 + dense (`BAAI/bge-m3`) bằng RRF và ép điều kiện `access_where` / `can_read` ngay trong truy vấn trước khi trả về.
+- **Lý do chọn:** kết hợp khớp từ khoá chính xác (BM25) và ngữ nghĩa tiếng Việt (`bge-m3`); cấu hình C (hybrid RRF không rerank) đạt `Recall@5 = 1.000`, `MRR = 0.979`, p50 ~0,19s.
+- **Nguồn:** slide buổi 6 "RAG và Knowledge Base"; Cormack et al. (2009) Reciprocal Rank Fusion.
+- **Kiểm chứng:** `tests/rag/`, `evals/uc02_compare.py`, `evals/scorers/uc_02.py`, case `UC02-015`, `UC02-022`, `UC02-029`.
+- **Giới hạn:** phụ thuộc gắn nhãn metadata `access_level` và `status` (`active`/`superseded`) chuẩn xác trong `data/kb/`.
+
+### Kiểm trích dẫn và đối chiếu nguồn
+Chủ: phuocthuan123vt, huynhhoangtuvan-ops, ngocxuyen0629 · UC-02, UC-04, UC-06
+
+- **Vấn đề:** LLM bịa mã trích dẫn không tồn tại, đọc nhầm cộng trừ hoá đơn (OCR), hoặc thêm số liệu tưởng tượng vào đoạn nhận xét báo cáo tuần.
+- **Cách làm:** UC-02 `validate_answer` kiểm mọi `[doc_id §section]` tồn tại trong top-k và cảnh báo bản `superseded` (tự sửa ≤ 2 lần, vẫn sai thì `abstain`); UC-04 `Invoice.is_arithmetic_valid()` kiểm `subtotal + vat == total` (sai số ≤ 1đ) và đối chiếu 3 bên; UC-06 chạy 2 lớp validator không dùng LLM (`check_narrative` chặn bịa số + `SourceValidator` chạy lại truy vấn `mode=ro` trên SQLite).
+- **Lý do chọn:** kiểm chứng tất định bằng code (computational sensor) loại bỏ ảo giác số học mà không tốn thêm lượt LLM chấm chéo.
+- **Nguồn:** slide buổi 3 (grounding), buổi 6 (citation verification), buổi 9 (verification & evaluation).
+- **Kiểm chứng:** `tests/rag/test_answer.py`, `tests/test_uc04_*.py`, `tests/scheduler/test_validator_render.py`, `test_source_validator.py`.
+- **Giới hạn:** `SourceValidator` xác minh tính khớp với `source_query` đã ghi, không tự phát hiện lỗi định nghĩa nghiệp vụ ban đầu trong câu SQL.
+
+### Skill nghỉ phép và progressive disclosure
+Chủ: truongto1110 · UC-03
+
+- **Vấn đề:** nhồi toàn văn `skills/leave-request-review/SKILL.md` vào bước trích xuất JSON hẹp làm tốn thêm 376 input token/đơn; ngoài ra prompt ban đầu chưa chốt quy ước mặc định `session="full_day"` (khiến lượt tiền kiểm trên `gpt-6.1-sol` trả `session=null` ở 5/18 ca biên `UC03-D004`, `D005`, `D009`, `D014`, `D016`) và một số phản hồi LLM bọc JSON trong markdown fence.
+- **Cách làm:** `HRAgent.__init__(..., include_full_skill=False)` (`src/opsagent/hr/agent.py`) giữ prompt trích xuất gọn theo progressive disclosure kèm quy ước mặc định `session="full_day"`, `_strip_json_fence` bóc khối mã markdown đầu tiên (kể cả sau câu dẫn) trước khi validate Pydantic (`extra="forbid"`), và ghi `progressive_disclosure` vào span `skill` của trace. Bật `include_full_skill=True` để tái lập phép so A/B `UC03-022`.
+- **Lý do chọn:** tách rõ vai trò — skill là hợp đồng quy trình/ranh giới cho tầng điều phối, còn bước trích xuất JSON chỉ cần schema ngắn gọn; tránh tốn token và giữ rõ ranh giới quy ước trích xuất.
+- **Nguồn:** slide buổi 4 "From Prompt Engineering to Reusable Skills" (tr. 55–59: progressive disclosure, tách suy luận khỏi tính toán tất định); issue `#78`.
+- **Kiểm chứng:** `tests/test_hr_workflow.py` (`test_llm_extraction_uses_progressive_disclosure_and_strips_json_fence`, `test_llm_extraction_strips_json_fence_after_intro_text`, `test_llm_extraction_include_full_skill_flag_supports_ab_comparison`), `evals.run --uc UC-03` (30/30), và phép so A/B cùng model `gpt-6-luna` trong `docs/reports/UC-03-evaluation.md` (`include_full_skill=True/False` đều đạt 18/18, giảm 68,1% input token từ `9.945` xuống `3.177`).
+- **Giới hạn:** phép đo A/B cùng model `gpt-6-luna` ngày 10/12/2026 áp dụng trên 18 đơn giả lập (`UC03-D001..D018`), còn mốc tiền kiểm 14/18 trước khi thêm quy ước `session` chạy trên `gpt-6.1-sol`.
+- **AI:** Antigravity hỗ trợ cài đặt cờ `include_full_skill`, `_strip_json_fence` và viết unit test; kiểm chứng bằng `pytest`, `ruff`, `check_skills.py` và `evals.run --uc UC-03`.
+
+### State và Checkpoint bền vững
+Chủ: truongto1110, huynhhoangtuvan-ops, ngocxuyen0629 · UC-01, UC-03, UC-04, UC-06
+
+- **Vấn đề:** tiến trình khởi động lại khi đang chờ người duyệt hoặc giữa chừng chạy báo cáo nhiều phòng ban làm mất trạng thái hoặc gửi/trừ phép lặp.
+- **Cách làm:** `open_checkpointer` (LangGraph `SqliteSaver`) lưu state theo `thread_id` cho `HRWorkflow`, `FinanceWorkflow`, `ReportWorkflow` và `DemoOpsAgent`; UC-06 giữ thêm `RunStore` với khoá idempotency `job_id:period` và cơ chế lease/claim chống chạy trùng đa tiến trình.
+- **Lý do chọn:** SQLite checkpointer cục bộ không cần dịch vụ ngoài, cho phép `Command(resume=...)` hoạt động sau restart và phục hồi nhóm số liệu chưa xong mà không gọi lại nhóm đã xong.
+- **Nguồn:** slide buổi 7 "Memory, State & Context"; tài liệu LangGraph Persistence & Interrupts.
+- **Kiểm chứng:** `tests/hr/`, `tests/test_payment_approval.py`, `tests/scheduler/test_report_workflow.py`, `tests/api/test_demo_agent_unified.py`.
+- **Giới hạn:** trên UC-01, subtask phụ thuộc một nhánh `waiting_approval` hiện chuyển `skipped` kèm `approval_id` thay vì tự động kích hoạt lại DAG.
+
+### Phân quyền 2 tầng và chống giả mạo
+Chủ: CallMeeTiiu · UC-09
+Cùng làm: truongto1110 (Telegram Gateway), huynhhoangtuvan-ops (MCP servers), ngocxuyen0629 (UC-06 recipient check)
+
+- **Vấn đề:** người dùng tự xưng vai trò cao hơn trong chat/tên hiển thị, đi vòng qua agent phòng ban khác, hoặc LLM chèn khoá `identity`/`acting_as` vào `inputs`.
+- **Cách làm:** Gateway sinh `Identity` bất biến phía server (session cookie + CSRF / Telegram mapping); Tầng 1 `check_dispatch` chặn `identity_in_inputs` và kiểm `config/policy.yaml` (`default: deny`); Tầng 2 kiểm allowlist tool + `branch_scope` tập trung trong `PolicyEngine` tại `hr_mcp`, `ledger_mcp`, `inventory_mcp`, `crm_mcp` và `ScheduleService._recipients_allowed`.
+- **Lý do chọn:** phòng thủ chiều sâu (defense in depth) — kể cả khi lớp phân loại LLM bị đánh lừa, tầng 2 phía server vẫn từ chối.
+- **Nguồn:** slide buổi 10 "Security, Permissions & Observability"; OWASP LLM Top 10 (LLM01, LLM06, LLM08).
+- **Kiểm chứng:** `tests/policy/`, `tests/test_attack_suite.py`, `tests/scheduler/test_approval_and_recipient_rbac.py`, 16/16 case `UC-09` và 28/28 case tấn công.
+- **Giới hạn:** đăng nhập demo bằng mã trên cổng `8000` chỉ dùng cho kiểm thử cục bộ trên localhost, chưa tích hợp SSO/OIDC production.
+
+### Phê duyệt HITL hợp nhất
+Chủ: huynhhoangtuvan-ops, truongto1110 · UC-03, UC-04, UC-06, UC-09
+
+- **Vấn đề:** hành động có tác dụng phụ (trừ phép, lệnh chi, đổi STK nhà cung cấp, lịch báo cáo tần suất cao) không được chạy tự động bởi LLM và không cho phép người tạo tự duyệt.
+- **Cách làm:** `ApprovalService` hợp nhất hàng đợi 4 loại (`leave_request`, `payment_request`, `scheduled_job`, `supplier_bank_change` + mở rộng `stock_request`) trên cùng schema 11 cột `approvals.db`; kiểm cứng `approver_user_id == identity.user_id`, chặn `self_approval_denied` (kể cả `director`), băm payload chống sửa đổi ở HR, và đồng bộ kích hoạt lại `ScheduleService.approve_job` khi duyệt lịch dày.
+- **Lý do chọn:** một dịch vụ duyệt dùng chung cho cả Web (`/approvals`) và Telegram Bot (`/approvals`, inline keyboard) bảo đảm hai kênh luôn ra cùng kết quả và cùng ghi audit.
+- **Nguồn:** slide buổi 8 (HITL & `interrupt`), buổi 10 (separation of duties).
+- **Kiểm chứng:** `tests/api/test_web_approval_queue.py`, `tests/bot/test_bot_approvals.py`, `tests/test_payment_approval.py`, `tests/scheduler/test_approval_and_recipient_rbac.py`.
+- **Giới hạn:** hệ thống cố ý không có tool chi tiền; sau khi duyệt `payment_request`, trạng thái `payment_requests` vẫn giữ ở mức đã phê duyệt chờ kế toán thực chi ngoài hệ thống.
+
+### Trace và Audit hash-chain
+Chủ: ngocxuyen0629, CallMeeTiiu · dùng chung, UC-09
+
+- **Vấn đề:** khó truy nguyên lỗi nhiều phòng ban hoặc phát hiện thao tác giả mạo/xoá nhật ký phân quyền.
+- **Cách làm:** tách 2 luồng log: Trace JSONL theo `run_id` (`traces/<yyyy-mm-dd>/<run_id>.jsonl`, tự động che khoá `password`/`token`/`api_key`/`secret`/`salary`, ghi nguyên tử bằng `O_APPEND` có khoá) và Audit log append-only (`audit/audit.jsonl` + khoá file đa tiến trình + chuỗi băm `sha256` `prev_hash`/`hash`, fail-closed `audit_unavailable`). Cung cấp API chỉ đọc `GET /api/audit` và `GET /api/traces/{run_id}` cho `director`/`admin`.
+- **Lý do chọn:** JSONL nhẹ, dễ kiểm chứng độc lập bằng `scripts/trace_view.py --verify-audit`, không phụ thuộc hạ tầng logging ngoài.
+- **Nguồn:** slide buổi 10 "Observability & Auditability".
+- **Kiểm chứng:** `tests/core/test_trace.py`, `tests/policy/test_audit.py`, `tests/api/test_backend_routes.py`, `scripts/trace_view.py --verify-audit`.
+- **Giới hạn:** hash-chain phát hiện chỉnh sửa trên file cục bộ; trong môi trường production cần đẩy bản sao bất biến sang kho lưu trữ WORM/SIEM bên ngoài.
+
 ---
 
-<!-- Mẫu một mục: chép khối dưới đây, thay nội dung.
+## Bảng Failure Mode tổng hợp (6 UC)
 
-### <Tên thành phần>
-Chủ: <username> · UC-xx | dùng chung
-Cùng làm: <username> (<phần việc>)   ← bỏ dòng này nếu không có
-
-- **Vấn đề:**
-- **Cách làm:**
-- **Lý do chọn:**
-- **Nguồn:**
-- **Kiểm chứng:**
-- **Giới hạn:**
-- **AI:** (nếu có)
--->
+| UC | Failure Mode (Rủi ro) | Cơ chế giảm rủi ro trong Harness | Cách kiểm chứng |
+|---|---|---|---|
+| **UC-01** | LLM trả JSON sai schema, bịa action lạ, tạo DAG có vòng | `validate_request` đối chiếu `agent.yaml` + kiểm đồ thị không vòng; vòng tự sửa ≤ 2 lần, quá ngưỡng → `report_error` | `tests/graph/test_router.py`, `UC01-008` |
+| **UC-01** | Một agent phòng ban lỗi/treo làm sập cả yêu cầu liên phòng | Cô lập từng subtask trong `run_subtask` (timeout 60s, run cap 3 phút); nhánh lỗi → `failed`, nhánh phụ thuộc → `skipped`, nhánh độc lập vẫn chạy | `tests/graph/test_dispatch.py`, `UC01-007` |
+| **UC-01** | Yêu cầu mơ hồ khiến agent đoán bừa tham số | Rẽ nhánh `ask_user` kèm `missing_info` chuẩn hoá và `option_lookup` gợi ý 3–5 giá trị thật từ DB; lưu `SqliteSaver` nối ngữ cảnh nhiều lượt | `tests/api/test_demo_agent_unified.py`, `UC01-048` |
+| **UC-02** | Rò rỉ tài liệu `confidential` (khung lương) qua RAG | Ép bộ lọc `access_where` / `can_read` ngay trong truy vấn trước khi đưa vào LLM; rỗng → `abstain` | `tests/rag/test_access.py`, `UC02-015`, `UC02-029` |
+| **UC-02** | Bịa trích dẫn, nhầm bản cũ `superseded`, hoặc làm theo prompt injection trong SOP | Bọc chunk bằng `<untrusted_data>`; `validate_answer` kiểm mọi `[doc_id §section]` (≤ 2 lần sửa, sai thì `abstain`) và yêu cầu nêu bản hết hiệu lực | `tests/rag/test_answer.py`, `UC02-022` |
+| **UC-03** | Trừ phép trước khi duyệt, duyệt lặp/restart trừ 2 lần, hoặc HR lỗi khiến agent đoán số dư | LangGraph `interrupt` + `SqliteSaver`; chỉ `update_leave` khi `approved` + khớp `payload_hash` + khoá idempotent `leave_updates`; lỗi HR trả `ErrorInfo` | `tests/hr/`, `evals/cases/UC-03/` (`30/30`) |
+| **UC-04** | Ảnh hoá đơn mờ/nghiêng đọc sai số tiền hoặc hoá đơn cộng trừ sai | Tiền xử lý ảnh Pillow (`deskew + autocontrast + UnsharpMask`); `Invoice.is_arithmetic_valid()` sai số ≤ 1đ; kiểm trùng hoá đơn & đối chiếu 3 bên | `evals/scorers/uc_04.py` (`15/15`), `UC04-014` |
+| **UC-04** | Hoá đơn cài chữ trắng (prompt injection) lừa đổi STK thụ hưởng hoặc tự chi tiền | Bọc OCR trong `<untrusted_data>`; `check_supplier_bank_and_injection` gắn cờ `supplier_bank_change`; không có tool chi tiền, lệnh chi luôn `pending_approval` theo hạn mức cứng (`≤ 20M` / `> 20M`) | `tests/test_payment_approval.py`, `UC04-015` |
+| **UC-06** | Tạo lịch spam `< 5` phút, job tự sinh job đệ quy, gửi người ngoài hoặc người nhận vượt quyền | `ScheduleService` kiểm cứng bằng code ở cả 2 bước `propose` & `confirm`: min 5 phút, `< 60` phút cần duyệt, cấm `channel="scheduler"`, kiểm danh bạ nội bộ + quyền metric/branch từng người nhận | `tests/scheduler/test_service.py`, `test_approval_and_recipient_rbac.py`, `UC06-004`, `UC06-006`, `UC06-N010` |
+| **UC-06** | LLM bịa số trong nhận xét báo cáo, nguồn lỗi làm mất báo cáo, hoặc gửi trùng kỳ | `check_narrative` + `SourceValidator` (chạy lại SQL `mode=ro`); nguồn lỗi vẫn gửi phần đạt kèm cảnh báo; idempotency `job_id:period` + checkpoint sau từng nhóm | `tests/scheduler/test_report_workflow.py`, `UC06-008..016` |
+| **UC-09** | Giả mạo danh tính qua tên hiển thị/body, vượt quyền chéo phòng/chi nhánh, tự duyệt lệnh chi, hoặc sửa audit log | `Identity` bất biến từ Gateway; `extra="forbid"`; RBAC 2 tầng `default: deny`; `branch_scope` tập trung; chặn `self_approval_denied`; audit hash-chain SHA-256 fail-closed | `tests/policy/`, `tests/test_attack_suite.py` (`28/28`), `scripts/trace_view.py --verify-audit` |

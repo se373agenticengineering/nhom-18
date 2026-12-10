@@ -335,6 +335,11 @@ class LedgerTools:
                     "AND status='active' LIMIT 1"
                 ).fetchone()
                 approver_user_id, approver_role = (row["employee_id"] if row else "emp_004"), "manager"
+                if approver_user_id == identity.user_id:
+                    dir_row = conn.execute(
+                        "SELECT employee_id FROM employees WHERE role='director' AND status='active' LIMIT 1"
+                    ).fetchone()
+                    approver_user_id, approver_role = (dir_row["employee_id"] if dir_row else "emp_001"), "director"
             else:
                 row = conn.execute(
                     "SELECT employee_id FROM employees WHERE role='director' AND status='active' LIMIT 1"

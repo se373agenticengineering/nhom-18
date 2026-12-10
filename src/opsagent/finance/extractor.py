@@ -67,7 +67,9 @@ def parse_quantity_decimal(value_str: str | None) -> Decimal:
     if not value_str:
         return Decimal("1")
     s = value_str.strip()
-    if "," in s and "." not in s:
+    if re.fullmatch(r"\d{1,3}(?:,\d{3})+", s):
+        s = s.replace(",", "")
+    elif "," in s and "." not in s:
         s = s.replace(",", ".")
     else:
         s = s.replace(".", "")
@@ -93,9 +95,9 @@ def parse_invoice_text_deterministic(text: str) -> Invoice:
     )
     if not inv_no_match:
         inv_no_match = re.search(
-            r"(?:Invoice No|No\.)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([A-Za-z0-9_-]+)",
+            r"(?:Invoice No|No\.|^\s*Số)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([A-Za-z0-9_-]+)",
             clean_text,
-            re.IGNORECASE,
+            re.IGNORECASE | re.MULTILINE,
         )
     invoice_no = inv_no_match.group(1).strip() if inv_no_match else None
     if not invoice_no:
@@ -147,7 +149,7 @@ def parse_invoice_text_deterministic(text: str) -> Invoice:
         missing_fields.append("buyer_tax_code")
 
     bank_no_match = re.search(
-        r"(?:Số tài khoản|Bank Account)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([0-9A-Za-z-]+)",
+        r"(?:Số tài khoản|STK|Bank Account)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([0-9A-Za-z-]+)",
         clean_text,
         re.IGNORECASE,
     )
@@ -168,7 +170,7 @@ def parse_invoice_text_deterministic(text: str) -> Invoice:
     po_no = po_match.group(1).strip() if po_match else None
 
     item_pattern = re.compile(
-        r"^\s*(\d+)\s+(.+?)\s+([A-Za-zÀ-ỹ]+)\s+([0-9.,]+)\s+([0-9.,]+)\s+([0-9.,]+)\s*$",
+        r"^\s*(?:(\d+)\s+)?(.+?)\s+([A-Za-zÀ-ỹ]+)\s+([0-9.,]+)\s+([0-9.,]+)\s+([0-9.,]+)\s*$",
         re.MULTILINE,
     )
     raw_items = item_pattern.findall(clean_text)

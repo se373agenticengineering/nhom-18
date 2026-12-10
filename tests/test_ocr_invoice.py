@@ -354,3 +354,30 @@ def test_accuracy_benchmark_real_pdf_invoices():
     assert correct_total / len(pdf_items) >= 0.90
     assert correct_no / len(pdf_items) >= 0.90
     assert valid_arith == len(pdf_items)
+
+
+def test_real_ocr_inv014_blurry_tilted_image_extracts_exact_fields():
+    import shutil
+
+    if shutil.which("tesseract") is None:
+        pytest.skip("Tesseract OCR binary not installed")
+    try:
+        import pytesseract
+
+        langs = pytesseract.get_languages(config="")
+    except Exception:
+        pytest.skip("pytesseract unavailable")
+    if "vie" not in langs:
+        pytest.skip("Tesseract 'vie' language data not installed")
+
+    ocr_result = ocr_invoice(FINANCE_STAFF, INVOICES_DIR / "inv_014_blurry_tilted_image.png")
+    assert ocr_result["status"] == "ok"
+    inv = extract_invoice(ocr_result["untrusted_text"])
+    assert inv.invoice_no == "INV-2026-014"
+    assert inv.supplier_tax_code == "0000000004"
+    assert inv.po_no == "PO-2026-1012"
+    assert inv.bank_account_no == "9999000444"
+    assert inv.subtotal == 2400000
+    assert inv.vat_amount == 192000
+    assert inv.total_amount == 2592000
+    assert inv.is_arithmetic_valid()

@@ -52,6 +52,7 @@ def _estimate_skew_angle(gray_img: Any) -> float:
     try:
         import numpy as np
     except ImportError:
+        logger.warning("Thiếu numpy; bỏ qua bước ước lượng góc nghiêng ảnh OCR.")
         return 0.0
 
     thumb = gray_img.copy()
@@ -91,7 +92,9 @@ def _preprocess_invoice_image(img: Any) -> Any:
             (contrasted.width * scale, contrasted.height * scale),
             resample=Image.Resampling.BICUBIC,
         )
-    return contrasted.filter(ImageFilter.UnsharpMask(radius=2, percent=150, threshold=3))
+    result = contrasted.filter(ImageFilter.UnsharpMask(radius=2, percent=150, threshold=3))
+    result.info["ocr_preprocessed"] = abs(angle) >= 0.5 or img.width < 2000
+    return result
 
 
 def _extract_image_text(file_path: Path) -> str:
@@ -101,7 +104,8 @@ def _extract_image_text(file_path: Path) -> str:
 
     with Image.open(file_path) as img:
         processed = _preprocess_invoice_image(img)
-        return pytesseract.image_to_string(processed, lang="vie+eng", config="--psm 6").strip()
+        config = "--psm 6" if processed.info.get("ocr_preprocessed") else ""
+        return pytesseract.image_to_string(processed, lang="vie+eng", config=config).strip()
 
 
 def _record_ocr_observability(

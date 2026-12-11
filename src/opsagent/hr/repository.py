@@ -30,6 +30,13 @@ def identity_dict(identity):
     )
 
 
+def _employee_title(fields):
+    return (
+        f"Hồ sơ nhân viên mới: {fields.get('name', '')} · {fields.get('department', '')} · "
+        f"{fields.get('role', '')} · {fields.get('branch', '')}"
+    )
+
+
 class HRRepository:
     def __init__(self, db_path, fixture_dir):
         self.db_path = Path(db_path)
@@ -279,6 +286,7 @@ class HRRepository:
                     "approver_user_id": row["approver_user_id"],
                     "created_at": row["created_at"],
                     "payload": json.loads(row["payload"]),
+                    "title": _employee_title(json.loads(row["payload"])),
                 }
             )
         return items
@@ -320,6 +328,12 @@ class HRRepository:
         return {"request_id": request_id, "status": "approved", "employee_status": record["status"], **public}
 
     def _insert_employee(self, db, fields, who, created_by):
+        # Kiểm lại trùng trong cùng transaction duyệt: hai phiếu cùng tên/chi nhánh có thể cùng đang chờ.
+        if any(
+            json.loads(r[0]).get("name") == fields["name"] and json.loads(r[0]).get("branch") == fields["branch"]
+            for r in db.execute("SELECT payload FROM employees")
+        ):
+            raise HRFailure("validation_failed", "An employee with this name already exists in that branch")
         joined = date.fromisoformat(fields["joined_date"])
         numbers = [
             int(r[0][4:])

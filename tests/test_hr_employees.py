@@ -132,3 +132,29 @@ def test_queue_shows_request_to_director_and_decides_through_approvals(tools):
     out = svc.decide(Identity(**who(tools, "emp_001")), req["request_id"], "approved", "ok")
     assert out["approval"]["status"] == "approved" and out["transitioned"] is True
     assert tools.repository.balances(out["approval"]["employee_id"], 2026)["annual_days"] == "1"
+
+
+def test_two_pending_requests_same_name_second_approval_is_refused(tools):
+    first = tools.call("create_employee", who(tools, "emp_002"), **NEW)
+    second = tools.call("create_employee", who(tools, "emp_002"), **NEW)
+    assert first["status"] == second["status"] == "pending_approval"
+    assert decide(tools, "emp_001", first["request_id"], "approved")["status"] == "approved"
+    out = decide(tools, "emp_001", second["request_id"], "approved")
+    assert out["error"]["code"] == "validation_failed"
+    names = [
+        e for e in tools.call("list_employees", who(tools, "emp_001"))["employees"] if e["name"] == NEW["full_name"]
+    ]
+    assert len(names) == 1
+
+
+def test_queue_item_shows_who_is_hired(tools):
+    req = tools.call("create_employee", who(tools, "emp_002"), **NEW)
+    item = next(
+        i for i in tools.repository.employee_requests(who(tools, "emp_001")) if i["approval_id"] == req["request_id"]
+    )
+    assert (
+        NEW["full_name"] in item["title"]
+        and "ops" in item["title"]
+        and "staff" in item["title"]
+        and "q1" in item["title"]
+    )

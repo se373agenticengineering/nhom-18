@@ -114,7 +114,7 @@
   todayCard.append(todo);
 
   // ---------- hàng đợi duyệt
-  const KIND = { leave_request: "Nghỉ phép", payment_request: "Đề nghị thanh toán", stock_request: "Phiếu nhập kho", scheduled_job: "Báo cáo định kỳ", supplier_bank_change: "Đổi tài khoản NCC" };
+  const KIND = { leave_request: "Nghỉ phép", payment_request: "Đề nghị thanh toán", stock_request: "Phiếu nhập kho", scheduled_job: "Báo cáo định kỳ", supplier_bank_change: "Đổi tài khoản NCC", employee_request: "Hồ sơ nhân viên mới" };
   function renderApprovals(items) {
     approvals.replaceChildren(el("div", { class: "ws-card-head" },
       el("div", {}, el("h2", { id: "c-apr", text: "Phê duyệt" }), el("p", { class: "ws-sub", text: "Phiếu bạn được giao duyệt" }))));

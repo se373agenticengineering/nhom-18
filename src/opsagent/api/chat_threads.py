@@ -10,18 +10,37 @@ Mỗi phiên (`thread_id`) gắn chặt với đúng một `user_id` phía serve
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import threading
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
 from opsagent.core.checkpointer import resolve_postgres_url
 from opsagent.core.schemas import now_vn
+from opsagent.core.trace import REDACTED, redact
 
 DEFAULT_WINDOW_TURNS = 6
 DEFAULT_MAX_TURN_CHARS = 420
 DEFAULT_MAX_CONTEXT_CHARS = 3200
 DEFAULT_MAX_SUMMARY_CHARS = 900
+DEFAULT_RETENTION_DAYS = 30
+
+_SECRET_KV_RE = re.compile(
+    r"(?i)\b(password|passwd|api[_-]?key|access[_-]?token|refresh[_-]?token|token|secret)\b(\s*[:=]\s*)([^\s,;\"']+)"
+)
+_BEARER_RE = re.compile(r"(?i)\b(Bearer\s+)[A-Za-z0-9._\-]{8,}")
+_DSN_PASS_RE = re.compile(r"(?i)\b((?:postgres(?:ql)?|mysql(?:\+\w+)?|redis|https?)://[^:@\s/]+:)([^@\s/]+)(@)")
+
+
+def redact_text(text: str) -> str:
+    """Che thông tin xác thực/bí mật dạng văn bản (password, token, api_key, Bearer, mật khẩu DSN) trước khi lưu."""
+    out = str(text or "")
+    out = _DSN_PASS_RE.sub(rf"\1{REDACTED}\3", out)
+    out = _BEARER_RE.sub(rf"\1{REDACTED}", out)
+    out = _SECRET_KV_RE.sub(rf"\1\2{REDACTED}", out)
+    return out
 
 
 def _clip(text: str, limit: int) -> str:
@@ -63,10 +82,12 @@ class ChatThreadStore:
         postgres_url: str | None = None,
         window_turns: int = DEFAULT_WINDOW_TURNS,
         max_context_chars: int = DEFAULT_MAX_CONTEXT_CHARS,
+        retention_days: int = DEFAULT_RETENTION_DAYS,
     ) -> None:
         self.db_dir = Path(db_dir)
         self.window_turns = max(1, window_turns)
         self.max_context_chars = max(400, max_context_chars)
+        self.retention_days = max(1, retention_days)
         self._lock = threading.Lock()
         self._pool: Any = None
         self._sqlite: sqlite3.Connection | None = None
@@ -80,11 +101,13 @@ class ChatThreadStore:
                 pg_url,
                 min_size=1,
                 max_size=4,
+                timeout=5.0,
                 max_idle=120.0,
                 max_lifetime=240.0,
                 check=ConnectionPool.check_connection,
                 kwargs={
                     "autocommit": True,
+                    "connect_timeout": 5,
                     "prepare_threshold": 0,
                     "row_factory": dict_row,
                     "keepalives": 1,
@@ -192,7 +215,7 @@ class ChatThreadStore:
                 raise PermissionError("thread_owner_mismatch")
             return row
         now = now_vn().isoformat()
-        clean_title = _make_title(title)
+        clean_title = _make_title(redact_text(title))
         self._execute(
             "INSERT INTO chat_threads (thread_id, user_id, title, summary, compacted_until_id, created_at, updated_at) "
             "VALUES (?, ?, ?, '', 0, ?, ?)",
@@ -214,7 +237,10 @@ class ChatThreadStore:
         intent: str = "",
         meta: dict[str, Any] | None = None,
     ) -> None:
-        thread = self.ensure_thread(thread_id, user_id, title=user_message)
+        safe_user_msg = redact_text(user_message)
+        safe_answer = redact_text(assistant_answer)
+        safe_meta = redact(meta or {})
+        thread = self.ensure_thread(thread_id, user_id, title=safe_user_msg)
         now = now_vn().isoformat()
         self._execute(
             "INSERT INTO chat_turns "
@@ -223,19 +249,19 @@ class ChatThreadStore:
             (
                 thread_id,
                 run_id,
-                user_message,
-                assistant_answer,
+                safe_user_msg,
+                safe_answer,
                 route,
                 intent,
-                json.dumps(meta or {}, ensure_ascii=False),
+                json.dumps(safe_meta, ensure_ascii=False, default=str),
                 now,
             ),
         )
-        new_title = str(thread["title"] or "") or _make_title(user_message)
-        if clean_title := _make_title(user_message):
+        new_title = str(thread["title"] or "") or _make_title(safe_user_msg)
+        if clean_title := _make_title(safe_user_msg):
             if new_title == "Cuộc trò chuyện mới":
                 new_title = clean_title
-        summary = str(thread.get("summary") or "")
+        summary = redact_text(str(thread.get("summary") or ""))
         compacted_until_id = int(thread.get("compacted_until_id") or 0)
 
         # Nén cuốn chiếu các lượt cũ vượt quá cửa sổ giữ nguyên vẹn (bỏ qua lượt lỗi mạng tạm thời).
@@ -248,7 +274,7 @@ class ChatThreadStore:
             older = valid_turns[: -self.window_turns]
             to_compact = [t for t in older if int(t["id"]) > compacted_until_id]
             if to_compact:
-                summary = _compact_turns_into_summary(summary, to_compact)
+                summary = redact_text(_compact_turns_into_summary(summary, to_compact))
                 compacted_until_id = int(to_compact[-1]["id"])
 
         self._execute(
@@ -371,6 +397,18 @@ class ChatThreadStore:
         self._execute("DELETE FROM chat_turns WHERE thread_id = ?", (thread_id,))
         deleted = self._execute("DELETE FROM chat_threads WHERE thread_id = ? AND user_id = ?", (thread_id, user_id))
         return deleted > 0
+
+    def purge_expired(self, retention_days: int | None = None) -> int:
+        """Xoá các phiên chat quá thời hạn lưu giữ (`retention_days`, mặc định 30 ngày)."""
+        days = self.retention_days if retention_days is None else max(0, retention_days)
+        cutoff = (now_vn() - timedelta(days=days)).isoformat()
+        rows = self._fetchall("SELECT thread_id FROM chat_threads WHERE updated_at < ?", (cutoff,))
+        count = 0
+        for row in rows:
+            tid = str(row["thread_id"])
+            self._execute("DELETE FROM chat_turns WHERE thread_id = ?", (tid,))
+            count += self._execute("DELETE FROM chat_threads WHERE thread_id = ?", (tid,))
+        return count
 
     def close(self) -> None:
         if self._pool is not None:

@@ -176,8 +176,8 @@ def test_checkpointer_defaults_to_sqlite_unless_cloud_enabled(tmp_path: Path, mo
 
 
 def test_open_checkpointer_uses_checked_connection_pool_for_postgres(tmp_path: Path, monkeypatch):
-    import langgraph.checkpoint.postgres as pg_mod
-    import psycopg_pool
+    pg_mod = pytest.importorskip("langgraph.checkpoint.postgres")
+    psycopg_pool = pytest.importorskip("psycopg_pool")
 
     captured: dict[str, object] = {}
 
@@ -292,8 +292,8 @@ def test_tidb_ddl_conversion_url_normalization_seed_and_audit():
         engine.dispose()
 
 
-def test_pgvector_sql_filter_and_s3_config_resolution(tmp_path: Path, monkeypatch):
-    from opsagent.core.storage import get_object_storage
+def test_pgvector_sql_filter_and_s3_config_resolution(monkeypatch):
+    from opsagent.core.storage import _resolve_s3_config
     from opsagent.rag.store import chroma_where_to_sql
 
     staff = SimpleNamespace(role="staff", department="ops")
@@ -311,7 +311,29 @@ def test_pgvector_sql_filter_and_s3_config_resolution(tmp_path: Path, monkeypatc
     with pytest.raises(ValueError):
         chroma_where_to_sql({"id; DROP TABLE kb_chunks--": "x"})
 
-    # Kiểm tra cấu hình S3_* (Neon Object Storage / Tigris / B2) qua get_object_storage
+    # Kiểm tra phân giải cấu hình S3_* thuần Python (không đòi hỏi cài boto3)
+    monkeypatch.setenv("OPSAGENT_USE_CLOUD_DB", "1")
+    monkeypatch.setenv("S3_ENDPOINT_URL", "https://br-demo.storage.c-5.ap-southeast-1.aws.neon.tech")
+    monkeypatch.setenv("S3_BUCKET", "gomoc-ops")
+    monkeypatch.setenv("S3_REGION", "ap-southeast-1")
+    monkeypatch.setenv("S3_ACCESS_KEY_ID", "nak_test")
+    monkeypatch.setenv("S3_SECRET_ACCESS_KEY", "nsk_test")
+    endpoint, bucket, ak, sk, region, addr_style, scheme = _resolve_s3_config("auto")
+    assert endpoint == "https://br-demo.storage.c-5.ap-southeast-1.aws.neon.tech"
+    assert (bucket, ak, sk, region, addr_style, scheme) == (
+        "gomoc-ops",
+        "nak_test",
+        "nsk_test",
+        "ap-southeast-1",
+        "path",
+        "s3",
+    )
+
+
+def test_get_object_storage_s3_backend_with_boto3(tmp_path: Path, monkeypatch):
+    pytest.importorskip("boto3")
+    from opsagent.core.storage import get_object_storage
+
     monkeypatch.setenv("OPSAGENT_USE_CLOUD_DB", "1")
     monkeypatch.setenv("S3_ENDPOINT_URL", "https://br-demo.storage.c-5.ap-southeast-1.aws.neon.tech")
     monkeypatch.setenv("S3_BUCKET", "gomoc-ops")

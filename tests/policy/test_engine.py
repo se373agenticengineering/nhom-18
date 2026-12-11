@@ -36,6 +36,7 @@ RULES = [
     ("chat-message-send", "chat.message", "send", Ident("ops", "staff"), None),
     ("scheduler-job-create", "scheduler.job", "create", Ident("ops", "manager"), Ident("sales", "staff")),
     ("audit-log-read", "audit.log", "read", Ident("ops", "admin"), Ident("hr", "manager")),
+    ("llm-usage-read", "llm.usage", "read", Ident("ops", "admin"), Ident("hr", "manager")),
 ]
 
 
@@ -78,7 +79,7 @@ def test_admin_khong_co_quyen_du_lieu_nghiep_vu():
 
 # Spec §4.1: admin chỉ được audit và các dòng "mọi người dùng hợp lệ".
 ADMIN_ALLOWED = {("hr.leave", "read"), ("hr.leave", "request"), ("hr.leave", "write")}
-ADMIN_ALLOWED |= {("kb.document", "read"), ("chat.message", "send"), ("audit.log", "read")}
+ADMIN_ALLOWED |= {("kb.document", "read"), ("chat.message", "send"), ("audit.log", "read"), ("llm.usage", "read")}
 
 
 @pytest.mark.parametrize("department", sorted(DEPARTMENTS))

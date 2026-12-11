@@ -43,9 +43,9 @@ DEFAULT_PRICING: dict[str, tuple[float, float, float]] = {
     "openai/gpt-oss-120b": (0.15, 0.60, 0.075),
     "openai/gpt-oss-20b": (0.075, 0.30, 0.0375),
     "qwen/qwen3.8-27b": (0.29, 0.59, 0.145),
-    # DashScope Singapore (trang giá Model Studio, cập nhật 11/12/2026). Giá cache chưa có trong trang:
-    # dùng bằng giá input (cận trên). decision-model chỉ tính theo input token.
-    "qwen3.8-flash": (0.15, 0.47, 0.15),
+    # DashScope Singapore (trang model qwen3.8-flash, đọc ngày 11/12/2026). Cache đọc (implicit/explicit hit) 0,016.
+    # Chưa tính giá tạo explicit cache (0,20/1M, lưu 5 phút) vì log không phân biệt được.
+    "qwen3.8-flash": (0.15, 0.47, 0.016),
     "decision-model": (0.042, 0.0, 0.042),
 }
 

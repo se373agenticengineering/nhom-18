@@ -353,6 +353,8 @@ class AgentLoop:
                 turn = self.llm.generate(self._context(state), tools=self._tool_schemas())
                 state.usage = state.usage.add(turn.usage)
                 span.update(turn.usage.model_dump())
+                span["model"] = getattr(self.llm, "model", None)
+                span["provider"] = getattr(self.llm, "provider", None)
                 state.messages.append(Message(role="assistant", content=turn.content or "", tool_calls=turn.tool_calls))
 
                 if turn.tool_calls:

@@ -119,6 +119,11 @@ rules:
     actions: [read]
     allow:
       - {roles: [admin, director]}
+  - id: llm-usage-read
+    resource: llm.usage
+    actions: [read]
+    allow:
+      - {roles: [admin]}
 
 # Tầng 1: action trong Subtask (<department>.<action>) → tài nguyên + hành động.
 # Tên action lấy đúng mục `actions` của agents/<dept>/agent.yaml; tests/policy/test_engine.py kiểm hai bên khớp.

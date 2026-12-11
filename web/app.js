@@ -104,6 +104,7 @@
     { group: "Tra cứu", items: [{ href: "/sop", label: "Quy định nội bộ", icon: "book", roles: ALL }] },
     { group: "Quản trị", items: [
       { href: "/audit", label: "Nhật ký & trace", icon: "shield", roles: ["director", "admin"] },
+      { href: "/usage", label: "Sử dụng LLM", icon: "shield", roles: ["admin"] },
       { href: "/agents", label: "Đội agent", icon: "bot", roles: ["director", "admin"] },
       { href: "/evals", label: "Chất lượng", icon: "gauge", roles: ["director", "admin"] },
     ] },

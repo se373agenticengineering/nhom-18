@@ -25,6 +25,7 @@ from opsagent.api.invoices_routes import invoices_router
 from opsagent.api.sop_routes import _UNSET as _SOP_UNSET
 from opsagent.api.sop_routes import sop_router
 from opsagent.api.trace_routes import trace_router
+from opsagent.api.usage_routes import usage_router
 from opsagent.api.workspace_routes import build_executor, mount_assistant, workspace_router
 from opsagent.core.schemas import Identity
 from opsagent.hr.schemas import HRFailure
@@ -297,6 +298,7 @@ def create_app(
         return current
 
     application.include_router(audit_router(lambda request: session(request)["identity"]))
+    application.include_router(usage_router(lambda request: session(request)["identity"]))
     application.include_router(
         invoices_router(
             session,
@@ -378,6 +380,10 @@ def create_app(
             "message": value.message,
             "job": value.job.model_dump(mode="json") if value.job else None,
         }
+
+    @application.get("/usage", response_class=HTMLResponse)
+    def usage_page():
+        return (ROOT / "web/usage.html").read_text(encoding="utf-8")
 
     @application.get("/audit", response_class=HTMLResponse)
     def audit_page():

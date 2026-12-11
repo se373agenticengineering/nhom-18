@@ -170,7 +170,7 @@ class HRRepository:
     DEPARTMENTS = ("sales", "marketing", "hr", "finance", "cs", "ops")
     ROLES = ("staff", "manager")  # tạo giám đốc / admin không đi qua công cụ này
     BRANCHES = ("hq", "q1", "q3", "binh_thanh", "phu_nhuan", "thu_duc", "kho_go_vap")
-    ANNUAL_DAYS = 12
+    ANNUAL_DAYS = 14  # hr-03-quy-che-nghi-phep-2026 §1.1 (quy chế 2025 là 12)
 
     def list_employees(self, identity, branch=None):
         """HR quản lý / giám đốc thấy mọi người; quản lý thấy chi nhánh mình; nhân viên chỉ thấy bản thân."""
@@ -236,8 +236,12 @@ class HRRepository:
                 "joined_date": joined.isoformat(),
                 "created_by": who["user_id"],
             }
-            db.execute("INSERT INTO employees VALUES (?,?)", (employee_id, canonical(record)))
-            # Phép năm tính theo tháng còn lại của năm vào làm (12 ngày/năm).
+            try:
+                db.execute("INSERT INTO employees VALUES (?,?)", (employee_id, canonical(record)))
+            except sqlite3.IntegrityError as exc:
+                # Hai yêu cầu tạo cùng lúc có thể lấy cùng mã; báo lỗi rõ để người dùng thử lại.
+                raise HRFailure("conflict", "Mã nhân viên vừa bị trùng, vui lòng thử lại") from exc
+            # Phép năm tính theo tháng còn lại của năm vào làm (14 ngày/năm).
             days = max(1, round(self.ANNUAL_DAYS * (13 - joined.month) / 12))
             db.execute(
                 "INSERT INTO balances(employee_id,year,annual_days) VALUES (?,?,?)",

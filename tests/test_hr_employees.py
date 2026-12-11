@@ -79,3 +79,9 @@ def test_hr_agent_handler_creates_employee_and_asks_for_missing_fields(tools):
     staff = Identity(**who(tools, "emp_012"))
     denied = handle(Subtask(id="t3", department="hr", action="create_employee", inputs=inputs), staff)
     assert denied.status == "failed" and "Chỉ quản lý nhân sự" in denied.summary
+
+
+def test_full_year_hire_gets_14_annual_days(tools):
+    out = tools.call("create_employee", who(tools, "emp_002"), **{**NEW, "joined_date": "2026-01-05"})
+    assert out["annual_days"] == 14
+    assert tools.repository.balances(out["employee_id"], 2026)["annual_days"] == "14"

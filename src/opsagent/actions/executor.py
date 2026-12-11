@@ -18,6 +18,18 @@ from opsagent.policy.hooks import check_dispatch
 
 DENIED_MESSAGE = "Bạn không có quyền thực hiện việc này."
 
+INVOICE_DIR = Path(__file__).resolve().parents[3] / "data" / "invoices"
+
+
+def _invoice_path(raw: Any) -> str:
+    """Chỉ nhận tên tệp phẳng nằm trong `data/invoices`; không nhận đường dẫn, không lộ đường dẫn tuyệt đối."""
+    name = str(raw or "").strip()
+    flat = bool(name) and Path(name).name == name and name not in {".", ".."} and "/" not in name and "\\" not in name
+    candidate = (INVOICE_DIR / name).resolve() if flat else None
+    if candidate is None or not candidate.is_relative_to(INVOICE_DIR.resolve()):
+        raise ValueError("Chỉ chấp nhận tên tệp hoá đơn trong thư mục hệ thống.")
+    return str(candidate)
+
 
 class ActionExecutor:
     """Gom các dịch vụ nghiệp vụ; dịch vụ nào chưa có thì action của nó trả lỗi `tool_error`."""
@@ -118,7 +130,7 @@ class ActionExecutor:
                 kwargs.setdefault("branch", identity.branch)
             return service.tools.call(spec.tool, identity.model_dump(), run_id=rid, **kwargs)
         if spec.service == "finance":
-            return service.run(identity, kwargs.pop("file_path"), run_id=rid, **kwargs)
+            return service.run(identity, _invoice_path(kwargs.pop("file_path")), run_id=rid, **kwargs)
         if spec.service == "inventory" and "branch" not in kwargs and spec.tool != "list_below_min":
             kwargs["branch"] = identity.branch
         return service.call(spec.tool, identity, run_id=rid, **kwargs)

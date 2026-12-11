@@ -325,11 +325,6 @@
 
     const page = el("div", { class: "ws-page" + (o.rail ? " has-rail" : "") });
     const content = o.content || el("div", { class: "ws-content" });
-    const legacy = o.legacy ? [...document.body.childNodes].filter((n) => !(n.tagName === "SCRIPT")) : [];
-    if (o.legacy) {
-      content.classList.add("ws-legacy");
-      content.append(...legacy);
-    }
     page.append(content);
     if (o.rail) page.append(o.rail);
 
@@ -393,8 +388,6 @@
         else a.removeAttribute("aria-current");
       }
     });
-    // Trang cũ ẩn thân trang tới lúc này để không nháy bố cục cũ trước khi khung mới gắn.
-    document.documentElement.classList.add("ws-ready");
     return { content, main, page };
   }
 

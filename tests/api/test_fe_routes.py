@@ -34,34 +34,40 @@ def test_fe_pages_served_without_innerhtml(tmp_path: Path) -> None:
         trace_dir=tmp_path / "traces",
     )
     with TestClient(app) as client:
-        for route in ("/hr", "/invoices", "/sop", "/jobs", "/agents", "/evals", "/audit"):
+        # Gỗ Mộc Workspace: mọi trang dùng chung khung web/app.js; "/" chuyển sang Tổng quan.
+        pages = (
+            "/",
+            "/home",
+            "/login",
+            "/inventory",
+            "/assistant",
+            "/hr",
+            "/invoices",
+            "/sop",
+            "/jobs",
+            "/agents",
+            "/evals",
+            "/audit",
+        )
+        for route in pages:
             resp = client.get(route)
             assert resp.status_code == 200, route
             assert "innerHTML" not in resp.text, route
-            assert "/web/shared.js" in resp.text, route
-        # Gỗ Mộc Workspace: "/" chuyển sang Tổng quan; trang mới dùng khung web/app.js
-        for route in ("/", "/home", "/login", "/inventory", "/assistant"):
-            resp = client.get(route)
-            assert resp.status_code == 200, route
-            assert "innerHTML" not in resp.text, route
-            assert "/web/app.js" in resp.text, route
+            assert "/web/app.js" in resp.text and "/web/shared.js" not in resp.text, route
         assert client.get("/web/app.css").status_code == 200
         assert client.get("/web/app.js").status_code == 200
-        assert client.get("/web/shared.css").status_code == 200
-        shared_js = client.get("/web/shared.js")
-        assert shared_js.status_code == 200
+        login_html = client.get("/login").text
         for code in DEMO_CODES:
-            assert f'"{code}"' in shared_js.text, f"shared.js thiếu mã demo {code}"
+            assert f'"{code}"' in login_html, f"trang đăng nhập thiếu mã demo {code}"
 
-        # Kiểm tra các thành phần chi tiết của FE-02..FE-06
-        inv_html = client.get("/invoices").text
-        assert "Số học hợp lệ" in inv_html and "TK Nợ" in inv_html and "kind=payment_request" in inv_html
-        jobs_html = client.get("/jobs").text
-        assert "job-create-denied" in jobs_html and "kind=scheduled_job" in jobs_html
+        # Thành phần chính của từng trang
+        assert "Bút toán nháp" in client.get("/invoices").text
+        assert "/api/jobs/propose" in client.get("/jobs").text
         audit_html = client.get("/audit").text
-        assert "a-only-deny" in audit_html and "a-limit" in audit_html and "<th>Hash</th>" in audit_html
+        assert "/api/audit?" in audit_html and "/api/traces/" in audit_html
         sop_html = client.get("/sop").text
         assert "cite-ref" in sop_html and "superseded" in sop_html
+        assert "/api/attendance" in client.get("/hr").text
 
         # Cổng 8001 index.html cũng không dùng innerHTML và có bảng DAG subtask
         portal_html = (ROOT / "src/opsagent/api/static/index.html").read_text(encoding="utf-8")

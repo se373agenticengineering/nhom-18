@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
-from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from opsagent.api.audit_routes import audit_router
@@ -362,17 +362,7 @@ def create_app(
 
     @application.get("/hr", response_class=HTMLResponse)
     def hr_page():
-        return (ROOT / "web/uc03.html").read_text(encoding="utf-8")
-
-    @application.get("/web/shared.css")
-    def shared_css():
-        return PlainTextResponse((ROOT / "web/shared.css").read_text(encoding="utf-8"), media_type="text/css")
-
-    @application.get("/web/shared.js")
-    def shared_js():
-        return PlainTextResponse(
-            (ROOT / "web/shared.js").read_text(encoding="utf-8"), media_type="application/javascript"
-        )
+        return (ROOT / "web/hr.html").read_text(encoding="utf-8")
 
     @application.get("/jobs", response_class=HTMLResponse)
     def jobs_page():

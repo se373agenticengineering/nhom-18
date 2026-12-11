@@ -50,7 +50,7 @@ Không agent nào có tool chi tiền: `create_payment_request` chỉ tạo lệ
 | `finance.ledger` write (draft) | phòng (finance) | phòng (finance) | | | `finance-ledger-write` |
 | `finance.invoice` read | phòng (finance) | phòng (finance) | ✓ | | `finance-invoice-read` |
 | `finance.supplier` read | phòng (finance) | phòng (finance, ops) | ✓ | | `finance-supplier-read` |
-| `finance.payment` request | phòng (finance) | phòng (finance) | | | `finance-payment-request` |
+| `finance.payment` request | phòng (finance); quản lý/giám đốc ops (nhờ đề nghị thanh toán phiếu nhập, UC-01) | phòng (finance) | | | `finance-payment-request` |
 | `finance.payment` approve | | | ✓ | | `finance-payment-approve` |
 | `ops.inventory` read | ✓ | ✓ | ✓ | | `ops-inventory-read` |
 | `ops.inventory` request | phòng (ops) | phòng (ops) | ✓ | | `ops-inventory-request` |

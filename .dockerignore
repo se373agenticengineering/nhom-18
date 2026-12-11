@@ -1,0 +1,16 @@
+.git
+.claude
+.env
+.env.*
+!.env.example
+**/*.local.json
+var
+audit
+traces
+tests
+docs
+evals
+scripts
+__pycache__
+.pytest_cache
+.ruff_cache

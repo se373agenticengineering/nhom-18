@@ -54,7 +54,7 @@
     <div class="or">hoặc chọn nhanh tài khoản demo</div>
     <div id="list" aria-label="Tài khoản demo"></div>
     <div class="foot">
-      <span class="ws-badge">Bản demo · dữ liệu hư cấu · mật khẩu chung: gomoc</span>
+      <span class="ws-badge">Bản demo · dữ liệu hư cấu</span>
     </div>
   </section>
 </main>
@@ -92,6 +92,9 @@
     return n && n.startsWith("/") && !n.startsWith("//") ? n : "/home";
   };
   const fail = (msg) => { err.textContent = msg; err.hidden = false; };
+  // Ngoài localhost: chọn tài khoản chỉ điền tên đăng nhập, người dùng phải nhập mật khẩu.
+  const LOCAL_HOST = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+  const pick = (code) => { user.value = code; pass.value = ""; pass.focus(); };
   async function login(body, busyEl) {
     busyEl.setAttribute("aria-busy", "true");
     err.hidden = true;
@@ -129,7 +132,7 @@
       const b = el("button", { class: "acc", type: "button", title: "Đăng nhập ngay bằng " + code },
         el("span", { class: "ws-avatar", "aria-hidden": "true", text: title[0] }),
         el("strong", { text: title }), el("span", { class: "ws-sub", text: note + " · " + code }));
-      b.onclick = () => login({ code }, b);
+      b.onclick = () => (LOCAL_HOST ? login({ code }, b) : pick(code));
       grid.append(b);
     }
     list.append(grid);

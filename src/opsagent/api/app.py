@@ -33,6 +33,16 @@ from opsagent.policy import hooks
 from opsagent.policy.messages import denial_message
 
 log = logging.getLogger(__name__)
+
+LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "testserver"})
+
+
+def _allowed_hosts() -> frozenset[str]:
+    """Host được phục vụ: mặc định chỉ localhost; OPSAGENT_PUBLIC_HOSTS (cách nhau bằng dấu phẩy) thêm host khác."""
+    extra = {h.strip().lower() for h in os.environ.get("OPSAGENT_PUBLIC_HOSTS", "").split(",") if h.strip()}
+    return LOCAL_HOSTS | extra
+
+
 ROOT = Path(__file__).resolve().parents[3]
 COOKIE = "gomoc_demo_session"
 DEMO_CODES = {
@@ -275,7 +285,7 @@ def create_app(
 
     @application.middleware("http")
     async def local_demo_guard(request, call_next):
-        if request.url.hostname not in {"localhost", "127.0.0.1", "::1", "testserver"}:
+        if request.url.hostname not in _allowed_hosts():
             return Response("Demo chỉ dùng trên localhost.", status_code=403)
         origin = request.headers.get("origin")
         if origin:
@@ -503,6 +513,9 @@ def create_app(
         employee_id = DEMO_CODES.get(payload.code.strip().lower())
         employee = employees.get(employee_id)
         if employee is None or employee.get("status") != "active":
+            raise HTTPException(401, "Tên đăng nhập hoặc mật khẩu không đúng.")
+        # Host công khai luôn bắt buộc mật khẩu; chỉ localhost mới được đăng nhập chọn nhanh không mật khẩu.
+        if payload.password is None and request.url.hostname not in LOCAL_HOSTS:
             raise HTTPException(401, "Tên đăng nhập hoặc mật khẩu không đúng.")
         if payload.password is not None:
             expected = os.environ.get("OPSAGENT_DEMO_PASSWORD") or DEMO_PASSWORD_DEFAULT

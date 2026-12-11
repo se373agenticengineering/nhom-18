@@ -1,6 +1,16 @@
-"""Fixture chung: ghi audit tập trung vào thư mục tạm, không làm bẩn audit/ của repo khi chạy test."""
+"""Fixture chung: cô lập test khỏi cấu hình cloud trong `.env` và ghi audit tập trung vào thư mục tạm."""
+
+from __future__ import annotations
 
 import pytest
+
+
+@pytest.fixture(autouse=True)
+def _isolate_cloud_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Giữ unit test chạy SQLite/Chroma cục bộ ngay cả khi `.env` bật `OPSAGENT_USE_CLOUD_DB=1`."""
+    monkeypatch.setenv("OPSAGENT_USE_CLOUD_DB", "0")
+    monkeypatch.setenv("OPSAGENT_VECTOR_BACKEND", "auto")
+    monkeypatch.setenv("OPSAGENT_OBJECT_BACKEND", "auto")
 
 
 @pytest.fixture(autouse=True)

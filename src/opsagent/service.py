@@ -17,12 +17,14 @@ import uuid
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any, Literal, Protocol
 
 from pydantic import BaseModel, Field
 
 from opsagent.core.loop import AgentLoop, LoopConfig, LoopResult, Tracer
 from opsagent.core.schemas import VN_TZ, ErrorInfo, Identity, LLMResponse, Message, ToolCall, ToolResult, Usage
+from opsagent.core.trace import Tracer as JsonlTracer
 from opsagent.core.trace import redact
 
 RunStatus = Literal["running", "finished", "failed"]
@@ -154,6 +156,8 @@ class RunService:
         allow_echo: bool = False,
         max_runs: int = 200,
         max_workers: int = 4,
+        trace_dir: Path | str | None = None,
+        write_trace: bool = True,
     ):
         if agent is None and not allow_echo:
             raise ValueError("Chưa cắm agent cho RunService; echo agent chỉ dùng khi bật chế độ dev.")
@@ -161,6 +165,8 @@ class RunService:
         self.bus = EventBus()
         self.background = background
         self.max_runs = max_runs
+        self.trace_dir = trace_dir
+        self.write_trace = write_trace
         self._pool = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="run") if background else None
         self._runs: dict[str, RunRecord] = {}
         self._lock = threading.Lock()
@@ -187,13 +193,31 @@ class RunService:
         return run_id
 
     def _execute(self, record: RunRecord) -> None:
-        tracer = BusTracer(self.bus, record.run_id)
+        inner = (
+            JsonlTracer(
+                run_id=record.run_id,
+                root=self.trace_dir,
+                user_id=record.identity.user_id,
+                role=record.identity.role,
+                department=record.identity.department,
+            )
+            if self.write_trace
+            else None
+        )
+        tracer = BusTracer(self.bus, record.run_id, inner=inner)
         try:
             result = self.agent.run(
                 record.message, identity=record.identity, run_id=record.run_id, tracer=tracer, inputs=record.inputs
             )
         except Exception as e:  # lỗi của agent không được làm treo stream
             record.status, record.error = "failed", ErrorInfo(code="internal", message=f"{type(e).__name__}: {e}")
+            tracer.span(
+                kind="error",
+                name="run.error",
+                agent="orchestrator",
+                input={"message": record.message},
+                output={"error": record.error.model_dump()},
+            )
             self.bus.publish(record.run_id, "run_failed", {"error": record.error.model_dump()}, close=True)
             return
         record.result = result

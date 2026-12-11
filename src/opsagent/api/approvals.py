@@ -165,6 +165,47 @@ class ApprovalService:
         except (audit.AuditCorrupt, OSError):
             pass
 
+    def _employee_names(self) -> dict[str, str]:
+        """Đọc ánh xạ `employee_id -> name` (chỉ tên, không đọc trường lương/bí mật) để hiển thị UI."""
+        names: dict[str, str] = {}
+        hr_db = self._db_path().parent / "hr.db"
+        if hr_db.is_file():
+            try:
+                with closing(sqlite3.connect(hr_db, timeout=10)) as conn:
+                    for eid, name in conn.execute("SELECT employee_id, name FROM employees").fetchall():
+                        if eid and name:
+                            names[str(eid)] = str(name)
+            except sqlite3.Error:
+                pass
+        repo = getattr(self.hr_workflow, "repository", None)
+        if repo is not None and hasattr(repo, "connect"):
+            try:
+                with repo.connect() as conn:
+                    for row in conn.execute("SELECT employee_id, payload FROM employees").fetchall():
+                        eid = str(row["employee_id"] if hasattr(row, "keys") else row[0])
+                        if eid in names:
+                            continue
+                        raw_payload = row["payload"] if hasattr(row, "keys") else row[1]
+                        data = json.loads(raw_payload) if isinstance(raw_payload, str) else {}
+                        if isinstance(data, dict) and data.get("name"):
+                            names[eid] = str(data["name"])
+            except Exception:  # noqa: BLE001
+                pass
+        return names
+
+    def _enrich_people(self, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        if not items:
+            return items
+        names = self._employee_names()
+        for item in items:
+            approver_id = str(item.get("approver_user_id") or "")
+            requester_id = str(item.get("requested_by") or "")
+            if approver_id:
+                item.setdefault("approver_name", names.get(approver_id, ""))
+            if requester_id:
+                item.setdefault("requested_by_name", names.get(requester_id, ""))
+        return items
+
     def list_approvals(
         self,
         identity: Identity,
@@ -224,7 +265,8 @@ class ApprovalService:
                         continue
                     seen.setdefault(item["approval_id"], item)
 
-        return sorted(seen.values(), key=lambda x: str(x.get("created_at", "")))
+        items = sorted(seen.values(), key=lambda x: str(x.get("created_at", "")))
+        return self._enrich_people(items)
 
     def get_approval(self, identity: Identity, approval_id: str) -> dict[str, Any]:
         """Lấy chi tiết 1 `ApprovalRequest`; chỉ người yêu cầu, người duyệt hoặc director xem được."""
@@ -234,7 +276,7 @@ class ApprovalService:
         allowed_users = {found.get("approver_user_id"), found.get("requested_by")}
         if identity.user_id not in allowed_users and identity.role not in {"director", "admin"}:
             raise ApprovalServiceError("policy_denied", "Bạn không có quyền xem yêu cầu duyệt này.", 403)
-        return found
+        return self._enrich_people([found])[0]
 
     def _find_raw(self, identity: Identity, approval_id: str) -> dict[str, Any] | None:
         if self.hr_workflow is not None:

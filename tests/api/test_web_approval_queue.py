@@ -168,13 +168,16 @@ def test_web_ui_renders_unified_approval_queue_for_all_four_kinds(tmp_path: Path
     )
     assert [a["approval_id"] for a in filtered.json()["approvals"]] == ["apr_bank_0001"]
 
-    # emp_016 thấy đơn nghỉ phép leave_request
+    # emp_016 thấy đơn nghỉ phép leave_request kèm tên người duyệt và người đề xuất
     res_016 = client.get(
         "/approvals",
         params={"status": "pending_approval", "kind": "leave_request"},
         headers={"X-Dev-User-Id": "emp_016"},
     )
-    assert [a["approval_id"] for a in res_016.json()["approvals"]] == ["apr_leave_0001"]
+    items_016 = res_016.json()["approvals"]
+    assert [a["approval_id"] for a in items_016] == ["apr_leave_0001"]
+    assert items_016[0]["approver_name"]
+    assert items_016[0]["requested_by_name"]
 
 
 def test_web_and_bot_approval_produce_identical_outcomes(tmp_path: Path) -> None:

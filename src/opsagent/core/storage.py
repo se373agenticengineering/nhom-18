@@ -1,8 +1,8 @@
 """Lớp lưu trữ tệp (Object Storage) cho hoá đơn PDF/ảnh, trace và backup audit.
 
 - Mặc định lưu cục bộ (`LocalObjectStorage`) để unit test và CI không cần mạng.
-- Khi bật cloud (`OPSAGENT_USE_CLOUD_DB=1` + cấu hình `R2_*`), dùng **Cloudflare R2**
-  (chuẩn S3 API qua `boto3`, miễn phí 10 GB/tháng, 0 phí egress).
+- Khi bật cloud (`OPSAGENT_USE_CLOUD_DB=1` + cấu hình `S3_*` hoặc `R2_*`), dùng Object Storage chuẩn S3
+  qua `boto3` (hỗ trợ **Neon Object Storage**, **Cloudflare R2**, **Tigris**, **Backblaze B2**, ...).
 """
 
 from __future__ import annotations
@@ -87,7 +87,7 @@ class LocalObjectStorage:
 
 
 class R2ObjectStorage:
-    """Lưu tệp trên Cloudflare R2 thông qua giao thức S3 (`boto3`)."""
+    """Lưu tệp trên Object Storage chuẩn S3 (Neon Object Storage, Cloudflare R2, Tigris, B2) qua `boto3`."""
 
     def __init__(
         self,
@@ -96,23 +96,31 @@ class R2ObjectStorage:
         bucket: str,
         access_key_id: str,
         secret_access_key: str,
+        region_name: str = "auto",
+        addressing_style: str | None = None,
+        scheme: str = "r2",
         client: Any = None,
     ) -> None:
         self.endpoint_url = endpoint_url.rstrip("/")
         self.bucket = bucket
+        self.region_name = region_name
+        self.scheme = scheme
         if client is not None:
             self._client = client
         else:
             import boto3
             from botocore.config import Config
 
+            cfg_kwargs: dict[str, Any] = {"signature_version": "s3v4"}
+            if addressing_style:
+                cfg_kwargs["s3"] = {"addressing_style": addressing_style}
             self._client = boto3.client(
                 "s3",
                 endpoint_url=self.endpoint_url,
                 aws_access_key_id=access_key_id,
                 aws_secret_access_key=secret_access_key,
-                region_name="auto",
-                config=Config(signature_version="s3v4"),
+                region_name=region_name or "auto",
+                config=Config(**cfg_kwargs),
             )
 
     def put_bytes(self, key: str, data: bytes, *, content_type: str | None = None) -> str:
@@ -121,7 +129,7 @@ class R2ObjectStorage:
         if content_type:
             kwargs["ContentType"] = content_type
         self._client.put_object(**kwargs)
-        return f"r2://{self.bucket}/{norm}"
+        return f"{self.scheme}://{self.bucket}/{norm}"
 
     def put_file(self, key: str, path: Path | str, *, content_type: str | None = None) -> str:
         src = Path(path)
@@ -165,37 +173,59 @@ class R2ObjectStorage:
         return True
 
 
+S3ObjectStorage = R2ObjectStorage
+
+
+def _resolve_s3_config(mode: str) -> tuple[str, str, str, str, str, str | None, str]:
+    """Đọc cấu hình S3 chung (`S3_*`) hoặc Cloudflare R2 (`R2_*`)."""
+    s3_endpoint = os.getenv("S3_ENDPOINT_URL", "").strip()
+    s3_bucket = os.getenv("S3_BUCKET", "").strip()
+    use_s3_vars = mode == "s3" or bool(s3_endpoint or s3_bucket)
+    prefix = "S3" if use_s3_vars else "R2"
+    endpoint = s3_endpoint if use_s3_vars else os.getenv("R2_ENDPOINT_URL", "").strip()
+    bucket = s3_bucket if use_s3_vars else os.getenv("R2_BUCKET", "").strip()
+    access_key = os.getenv(f"{prefix}_ACCESS_KEY_ID", "").strip()
+    secret_key = os.getenv(f"{prefix}_SECRET_ACCESS_KEY", "").strip()
+    region = (os.getenv(f"{prefix}_REGION") or os.getenv("AWS_REGION") or "auto").strip() or "auto"
+    addr_style = (os.getenv(f"{prefix}_ADDRESSING_STYLE") or "").strip() or (
+        "path" if "neon.tech" in endpoint.lower() else None
+    )
+    scheme = "s3" if use_s3_vars else "r2"
+    return endpoint, bucket, access_key, secret_key, region, addr_style, scheme
+
+
 def get_object_storage(
     *,
     local_root: Path | str = "var/objects",
     backend: str | None = None,
 ) -> LocalObjectStorage | R2ObjectStorage:
-    """Chọn backend lưu trữ tệp: mặc định cục bộ, chuyển sang R2 khi bật cloud."""
+    """Chọn backend lưu trữ tệp: mặc định cục bộ, chuyển sang S3/R2 khi bật cloud."""
     mode = (backend or os.getenv("OPSAGENT_OBJECT_BACKEND") or "auto").strip().lower()
     use_cloud = os.getenv("OPSAGENT_USE_CLOUD_DB") == "1"
-    endpoint = os.getenv("R2_ENDPOINT_URL", "").strip()
-    bucket = os.getenv("R2_BUCKET", "").strip()
-    access_key = os.getenv("R2_ACCESS_KEY_ID", "").strip()
-    secret_key = os.getenv("R2_SECRET_ACCESS_KEY", "").strip()
+    endpoint, bucket, access_key, secret_key, region, addr_style, scheme = _resolve_s3_config(mode)
 
-    if mode == "r2" or (mode == "auto" and use_cloud and endpoint and bucket):
+    if mode in {"r2", "s3"} or (mode == "auto" and use_cloud and endpoint and bucket):
+        prefix = "S3" if scheme == "s3" else "R2"
         missing = [
             name
             for name, val in (
-                ("R2_ENDPOINT_URL", endpoint),
-                ("R2_BUCKET", bucket),
-                ("R2_ACCESS_KEY_ID", access_key),
-                ("R2_SECRET_ACCESS_KEY", secret_key),
+                (f"{prefix}_ENDPOINT_URL", endpoint),
+                (f"{prefix}_BUCKET", bucket),
+                (f"{prefix}_ACCESS_KEY_ID", access_key),
+                (f"{prefix}_SECRET_ACCESS_KEY", secret_key),
             )
             if not val
         ]
         if missing:
-            raise ValueError(f"Thiếu cấu hình Cloudflare R2: {', '.join(missing)}")
+            raise ValueError(f"Thiếu cấu hình Object Storage ({prefix}): {', '.join(missing)}")
         return R2ObjectStorage(
             endpoint_url=endpoint,
             bucket=bucket,
             access_key_id=access_key,
             secret_access_key=secret_key,
+            region_name=region,
+            addressing_style=addr_style,
+            scheme=scheme,
         )
     return LocalObjectStorage(local_root)
 

@@ -67,7 +67,7 @@ Mỗi lớp harness một dòng; thêm dòng khi thành phần đầu tiên củ
 | workflow | Điều phối subtask theo DAG (UC-01) | `src/opsagent/graph/dispatch.py`, `trace_check.py` | [Điều phối](#điều-phối-subtask-theo-dag) |
 | verification | Eval định tuyến (UC-01) | `evals/scorers/uc_01.py` | [Eval định tuyến](#eval-định-tuyến) |
 | skill / context | Skill `leave-request-review` & progressive disclosure (UC-03) | `skills/leave-request-review/SKILL.md`, `src/opsagent/hr/agent.py` (`HRAgent._extract`) | [Skill nghỉ phép](#skill-nghỉ-phép-và-progressive-disclosure) |
-| state / memory | Checkpoint SQLite, resume bền vững, idempotency `job_id:period` | `src/opsagent/core/checkpointer.py`, `hr/workflow.py`, `finance/workflow.py`, `graph/report.py` | [State và Checkpoint bền vững](#state-và-checkpoint-bền-vững) |
+| state / memory | Checkpoint SQLite/Neon, lịch sử phiên chat `/assistant` (`ChatThreadStore`), idempotency `job_id:period` | `src/opsagent/core/checkpointer.py`, `api/chat_threads.py`, `hr/workflow.py`, `finance/workflow.py`, `graph/report.py` | [State và Checkpoint bền vững](#state-và-checkpoint-bền-vững) |
 | permission | RBAC 2 tầng, `branch_scope` tập trung, kiểm quyền người nhận UC-06, chống tự duyệt | `config/policy.yaml`, `src/opsagent/policy/{engine,hooks}.py`, `mcp/*_mcp.py` | [Phân quyền 2 tầng và chống giả mạo](#phân-quyền-2-tầng-và-chống-giả-mạo) |
 | human approval | Hàng đợi duyệt hợp nhất 4 loại, LangGraph `interrupt` / `Command(resume)` | `src/opsagent/api/approvals.py`, `scheduler/store.py`, `finance/guardrails.py` | [Phê duyệt HITL hợp nhất](#phê-duyệt-hitl-hợp-nhất) |
 | logging | Trace JSONL che bí mật & Audit log append-only hash-chain SHA-256 | `src/opsagent/core/trace.py`, `src/opsagent/policy/audit.py`, `api/audit_routes.py`, `api/traces_routes.py` | [Trace và Audit hash-chain](#trace-và-audit-hash-chain) |
@@ -212,11 +212,12 @@ Chủ: truongto1110 · UC-03
 Chủ: truongto1110, huynhhoangtuvan-ops, ngocxuyen0629 · UC-01, UC-03, UC-04, UC-06
 
 - **Vấn đề:** tiến trình khởi động lại khi đang chờ người duyệt hoặc giữa chừng chạy báo cáo nhiều phòng ban làm mất trạng thái hoặc gửi/trừ phép lặp.
-- **Cách làm:** `open_checkpointer` (LangGraph `SqliteSaver`) lưu state theo `thread_id` cho `HRWorkflow`, `FinanceWorkflow`, `ReportWorkflow` và `DemoOpsAgent`; UC-06 giữ thêm `RunStore` với khoá idempotency `job_id:period` và cơ chế lease/claim chống chạy trùng đa tiến trình.
-- **Lý do chọn:** SQLite checkpointer cục bộ không cần dịch vụ ngoài, cho phép `Command(resume=...)` hoạt động sau restart và phục hồi nhóm số liệu chưa xong mà không gọi lại nhóm đã xong.
+- **Cách làm:** `open_checkpointer` (LangGraph `SqliteSaver` cục bộ hoặc `PostgresSaver` trên Neon PostgreSQL khi bật `OPSAGENT_USE_CLOUD_DB=1`) lưu state theo `thread_id`; `ChatThreadStore` lưu phiên `/assistant` gắn chặt `user_id` với cửa sổ ngữ cảnh trượt + nén cuốn chiếu, cô lập `<conversation_context><untrusted_data>`, áp `redact` lên `meta_json` + `redact_text` che bí mật/credential trước khi ghi và hỗ trợ dọn phiên hết hạn (`purge_expired`, thời hạn giữ mặc định 30 ngày hoặc xoá ngay qua `DELETE /api/assistant/threads/{thread_id}`); UC-06 giữ thêm `RunStore` với khoá idempotency `job_id:period` và cơ chế lease/claim chống chạy trùng đa tiến trình.
+- **Lý do chọn:** hỗ trợ song song SQLite cục bộ (chạy test không cần mạng) và Neon PostgreSQL (bền vững trên cloud), giữ ngữ cảnh nối tiếp nhiều lượt mà không làm phình token hay trộn phiên giữa các người dùng.
 - **Nguồn:** slide buổi 7 "Memory, State & Context"; tài liệu LangGraph Persistence & Interrupts.
-- **Kiểm chứng:** `tests/hr/`, `tests/test_payment_approval.py`, `tests/scheduler/test_report_workflow.py`, `tests/api/test_demo_agent_unified.py`.
-- **Giới hạn:** trên UC-01, subtask phụ thuộc một nhánh `waiting_approval` hiện chuyển `skipped` kèm `approval_id` thay vì tự động kích hoạt lại DAG.
+- **Kiểm chứng:** `tests/hr/`, `tests/test_payment_approval.py`, `tests/scheduler/test_report_workflow.py`, `tests/api/test_demo_agent_unified.py`, `tests/api/test_demo_chat.py`, `tests/test_cloud_storage.py`.
+- **Giới hạn:** trên UC-01, subtask phụ thuộc một nhánh `waiting_approval` hiện chuyển `skipped` kèm `approval_id` thay vì tự động kích hoạt lại DAG; `chat_turns` vẫn giữ câu trả lời văn bản cho đúng chủ phiên (`user_id`, người khác 404) để nối ngữ cảnh (kể cả số liệu mà chủ phiên hợp pháp xem như tổng quỹ lương), nên cần giữ thời hạn dọn định kỳ (`purge_expired`, 30 ngày) và chỉ dùng dữ liệu hư cấu khi bật Neon.
+- **AI:** Antigravity hỗ trợ cài đặt `ChatThreadStore`, nối `ConnectionPool` Neon và kiểm thử đa lượt bằng `pytest` + `ruff`.
 
 ### Phân quyền 2 tầng và chống giả mạo
 Chủ: CallMeeTiiu · UC-09
@@ -243,11 +244,12 @@ Chủ: huynhhoangtuvan-ops, truongto1110 · UC-03, UC-04, UC-06, UC-09
 Chủ: ngocxuyen0629, CallMeeTiiu · dùng chung, UC-09
 
 - **Vấn đề:** khó truy nguyên lỗi nhiều phòng ban hoặc phát hiện thao tác giả mạo/xoá nhật ký phân quyền.
-- **Cách làm:** tách 2 luồng log: Trace JSONL theo `run_id` (`traces/<yyyy-mm-dd>/<run_id>.jsonl`, tự động che khoá `password`/`token`/`api_key`/`secret`/`salary`, ghi nguyên tử bằng `O_APPEND` có khoá) và Audit log append-only (`audit/audit.jsonl` + khoá file đa tiến trình + chuỗi băm `sha256` `prev_hash`/`hash`, fail-closed `audit_unavailable`). Cung cấp API chỉ đọc `GET /api/audit` và `GET /api/traces/{run_id}` cho `director`/`admin`.
-- **Lý do chọn:** JSONL nhẹ, dễ kiểm chứng độc lập bằng `scripts/trace_view.py --verify-audit`, không phụ thuộc hạ tầng logging ngoài.
+- **Cách làm:** tách 2 luồng log: Trace JSONL theo `run_id` (`traces/<yyyy-mm-dd>/<run_id>.jsonl`, chuẩn hoá ngày `trace_day` theo giờ Việt Nam `Asia/Ho_Chi_Minh`, tự động che khoá `password`/`token`/`api_key`/`secret`/`salary`, ghi nguyên tử bằng `O_APPEND` có khoá, đồng thời đẩy bất đồng bộ qua hàng đợi nền có timeout ngắn 3 giây và cooldown 60 giây vào bảng `trace_spans` trên Neon PostgreSQL khi bật cloud) và Audit log append-only (`audit/audit.jsonl` + khoá file đa tiến trình + chuỗi băm `sha256` `prev_hash`/`hash`, fail-closed `audit_unavailable`, hỗ trợ đồng bộ bảng `audit_log` trên TiDB Cloud). `RunService._execute` gắn `Tracer` để mọi lượt Trợ lý/Bot đều ghi đủ span cho `GET /api/traces/{run_id}` và `GET /api/audit`.
+- **Lý do chọn:** giữ định dạng JSONL nhẹ và tương thích offline theo `contracts §7`, đồng thời đồng bộ được trên cloud DB mà không chặn đường chạy chính khi mất mạng hay Neon ngủ; cả JSONL và Neon dùng chung `trace_day` (UTC+7) để tránh lệch ngày quanh nửa đêm trên `/audit`.
 - **Nguồn:** slide buổi 10 "Observability & Auditability".
-- **Kiểm chứng:** `tests/core/test_trace.py`, `tests/policy/test_audit.py`, `tests/api/test_backend_routes.py`, `scripts/trace_view.py --verify-audit`.
+- **Kiểm chứng:** `tests/test_trace.py`, `tests/test_trace_api.py`, `tests/policy/test_audit.py`, `tests/api/test_demo_chat.py`, `scripts/trace_view.py --verify-audit`.
 - **Giới hạn:** hash-chain phát hiện chỉnh sửa trên file cục bộ; trong môi trường production cần đẩy bản sao bất biến sang kho lưu trữ WORM/SIEM bên ngoài.
+- **AI:** Antigravity hỗ trợ cài đặt dual-write `trace_spans` và nối `RunService` với `Tracer`, kiểm chứng trên `pytest` và Neon thực tế.
 
 ---
 

@@ -58,14 +58,38 @@
     submitLeave(msg.value.trim());
   };
 
+  function formatBalance(out) {
+    if (out.balance_before != null && out.balance_after != null) {
+      if (String(out.balance_before) === String(out.balance_after)) {
+        return out.balance_before + " ngày (giữ nguyên " + out.balance_after + " ngày)";
+      }
+      return out.balance_before + " → còn " + out.balance_after + " ngày";
+    }
+    if (out.balance_before != null) return "Hiện còn " + out.balance_before + " ngày";
+    return "—";
+  }
+
+  function formatEvidenceSummary(out) {
+    const refs = Array.isArray(out.evidence_refs) ? out.evidence_refs : [];
+    const shifts = refs.filter((r) => String(r).startsWith("shift:")).map((r) => String(r).slice(6));
+    const parts = [];
+    if (out.policy_version) parts.push("Quy chế: " + out.policy_version);
+    if (shifts.length) parts.push("Ca đối chiếu: " + shifts.join(", "));
+    return parts.join(" · ");
+  }
+
+  let lastCheckedText = "";
+
   async function submitLeave(text) {
+    lastCheckedText = text;
     submit.setAttribute("aria-busy", "true");
     submit.disabled = true;
     result.replaceChildren(ws.skeleton(3));
     try {
       const data = await ws.api("/api/leave", { body: { message: text, request_approval: send.checked } });
       renderLeave(data);
-      if (data.status === "pending_approval") { ws.toast("Đã gửi đơn, chờ quản lý duyệt."); loadQueue(); }
+      const isPendingApproval = data.status === "waiting_approval" || data.status === "pending_approval" || (data.approval_id && !["approved", "rejected"].includes(data.status));
+      if (isPendingApproval) { ws.toast("Đã gửi đơn, chờ quản lý duyệt."); loadQueue(); ws.loadCounts && ws.loadCounts(); }
     } catch (e) {
       result.replaceChildren(ws.errorBox(e, () => submitLeave(text)));
     } finally {
@@ -79,14 +103,37 @@
     const [label, tone] = REC[out.recommendation] || [out.recommendation || "Đã xử lý", ""];
     const box = el("div", { class: "ws-item" },
       el("div", { class: "ws-item-head" }, el("strong", { text: "Kết quả kiểm tra" }), el("span", { class: "ws-badge " + tone, text: label })));
-    if (data.status === "pending_approval") box.append(el("div", { class: "ws-note t-warn", text: "Đơn đã gửi, đang chờ quản lý duyệt." }));
+    const isPendingApproval = data.status === "waiting_approval" || data.status === "pending_approval" || (data.approval_id && !["approved", "rejected"].includes(data.status));
+    if (isPendingApproval) box.append(el("div", { class: "ws-note t-warn", text: "Đơn đã gửi, đang chờ quản lý duyệt." }));
     else if (data.status === "approved") box.append(el("div", { class: "ws-note t-ok", text: "Đơn đã được duyệt." }));
     else if (data.status === "rejected") box.append(el("div", { class: "ws-note t-bad", text: "Đơn đã bị từ chối." }));
     const range = out.date_from ? (out.date_to && out.date_to !== out.date_from ? fmt.date(out.date_from) + " → " + fmt.date(out.date_to) : fmt.date(out.date_from)) : "Chưa rõ";
+    const rows = [
+      ["Ngày nghỉ", range],
+      ["Loại phép", LEAVE_TYPE[out.leave_type] || "—"],
+      ["Buổi", SESSION[out.session] || "—"],
+      ["Số ngày", out.requested_days != null ? out.requested_days + " ngày" : "—"],
+      ["Phép còn lại", formatBalance(out)],
+      ["Mã đơn", out.request_id || "—"],
+    ];
+    if (data.approval_id) rows.push(["Mã phiếu duyệt", data.approval_id]);
     box.append(el("dl", { class: "ws-kv" },
-      ...[["Ngày nghỉ", range], ["Loại phép", LEAVE_TYPE[out.leave_type] || "—"], ["Buổi", SESSION[out.session] || "—"], ["Số ngày", out.requested_days != null ? out.requested_days + " ngày" : "—"]]
-        .map(([k, v]) => el("div", {}, el("dt", { text: k }), el("dd", { text: v })))));
+      ...rows.map(([k, v]) => el("div", {}, el("dt", { text: k }), el("dd", { text: v })))));
     if (Array.isArray(out.reasons) && out.reasons.length) box.append(el("ul", { class: "ws-bullets" }, ...out.reasons.map((r) => el("li", { text: r }))));
+    const evSummary = formatEvidenceSummary(out);
+    if (evSummary) box.append(el("div", { class: "ws-sub", text: evSummary }));
+    if (!data.approval_id && out.recommendation === "recommend_approve" && lastCheckedText) {
+      box.append(el("div", { class: "ws-actions" }, el("button", {
+        class: "ws-btn",
+        type: "button",
+        text: "Gửi quản lý duyệt ngay",
+        onclick: () => {
+          send.checked = true;
+          submit.textContent = "Gửi quản lý duyệt";
+          submitLeave(lastCheckedText);
+        },
+      })));
+    }
     if (out.recommendation === "needs_info") box.append(clarifyForm(out));
     result.replaceChildren(box);
   }
@@ -140,13 +187,41 @@
     queueCard.replaceChildren(head, list);
   }
 
+  const personLabel = (name, uid) => (name && uid && name !== uid ? name + " (" + uid + ")" : (name || uid || "—"));
+
   function queueItem(a) {
     const p = a.payload || {};
     const mine = a.requested_by === id.user_id;
     const range = p.date_from ? fmt.date(p.date_from) + (p.date_to && p.date_to !== p.date_from ? " → " + fmt.date(p.date_to) : "") : "";
+    const metaParts = [
+      mine ? "Đơn của tôi" : "Từ " + personLabel(a.requested_by_name, a.requested_by),
+      range,
+      LEAVE_TYPE[p.leave_type] || "",
+      SESSION[p.session] || "",
+      p.requested_days != null ? p.requested_days + " ngày" : "",
+    ].filter(Boolean);
+    const balInfo = p.balance_before != null
+      ? (p.balance_after != null ? "Phép: " + p.balance_before + " → " + p.balance_after + " ngày" : "Phép hiện có: " + p.balance_before + " ngày")
+      : "";
+    const idParts = [
+      balInfo,
+      a.approver_user_id ? "Người duyệt: " + personLabel(a.approver_name, a.approver_user_id) : "",
+      a.approval_id ? "Mã phiếu: " + a.approval_id : "",
+      p.request_id ? "Mã đơn: " + p.request_id : "",
+    ].filter(Boolean);
+    const timeParts = [
+      a.created_at ? "Tạo: " + fmt.when(a.created_at) : "",
+      ws.isPending(a) && a.expires_at ? "Hạn duyệt: " + fmt.when(a.expires_at) : "",
+      !ws.isPending(a) && a.decided_at ? "Quyết định: " + fmt.when(a.decided_at) : "",
+    ].filter(Boolean);
     const item = el("div", { class: "ws-item" },
       el("div", { class: "ws-item-head" }, el("strong", { text: a.title || "Đơn nghỉ phép" }), ws.badge(a.status)),
-      el("div", { class: "ws-sub", text: [mine ? "Đơn của tôi" : "Từ " + (a.requested_by || "—"), range, LEAVE_TYPE[p.leave_type] || "", a.created_at ? fmt.when(a.created_at) : ""].filter(Boolean).join(" · ") }));
+      el("div", { class: "ws-sub", text: metaParts.join(" · ") }),
+      idParts.length ? el("div", { class: "ws-sub", text: idParts.join(" · ") }) : null,
+      timeParts.length ? el("div", { class: "ws-sub", text: timeParts.join(" · ") }) : null);
+    if (a.decision_note) {
+      item.append(el("div", { class: "ws-note " + (a.status === "rejected" ? "t-bad" : "t-ok"), text: "Ghi chú duyệt: " + a.decision_note }));
+    }
     if (ws.isPending(a) && a.approver_user_id === id.user_id && !mine) {
       const note = el("input", { type: "text", "aria-label": "Ghi chú quyết định", placeholder: "Ghi chú (bắt buộc khi từ chối)" });
       const decide = async (decision, btn) => {

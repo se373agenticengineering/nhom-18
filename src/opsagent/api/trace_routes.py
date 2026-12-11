@@ -4,7 +4,6 @@ Giám đốc và quản trị xem mọi run. Người khác chỉ thấy run c�
 người khác trả 404 như không tồn tại để không lộ `run_id`. Trace đã được che khoá nhạy cảm (`redact`) lúc ghi.
 """
 
-import json
 from collections.abc import Callable
 from datetime import date
 from pathlib import Path
@@ -12,7 +11,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
-from opsagent.core.trace import check_run_id, read_trace, redact, trace_root
+from opsagent.core.trace import check_run_id, list_day_traces, read_trace, redact
 
 TRACE_VIEWER_ROLES = frozenset({"director", "admin"})
 MAX_RUNS = 200
@@ -48,9 +47,6 @@ def summarize_run(run_id: str, spans: list[dict[str, Any]]) -> dict[str, Any]:
 def trace_router(identity_of: Callable[[Request], dict[str, Any]], root: Path | str | None = None) -> APIRouter:
     router = APIRouter()
 
-    def base() -> Path:
-        return Path(root) if root is not None else trace_root()
-
     @router.get("/api/traces")
     def list_traces(
         request: Request,
@@ -58,14 +54,12 @@ def trace_router(identity_of: Callable[[Request], dict[str, Any]], root: Path | 
         user_id: Annotated[str | None, Query(max_length=64)] = None,
     ) -> dict[str, Any]:
         viewer = identity_of(request)
-        folder = base() / day.isoformat()
+        grouped = list_day_traces(day.isoformat(), root)
         runs = []
-        for path in sorted(folder.glob("*.jsonl")) if folder.is_dir() else []:
-            spans = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
-            spans.sort(key=lambda s: s["ts"])
+        for run_id, spans in grouped.items():
             if not _can_view(viewer, spans):
                 continue
-            summary = summarize_run(path.stem, spans)
+            summary = summarize_run(run_id, spans)
             if user_id and summary["user_id"] != user_id:
                 continue
             runs.append(summary)
@@ -84,7 +78,7 @@ def trace_router(identity_of: Callable[[Request], dict[str, Any]], root: Path | 
             check_run_id(run_id)
         except ValueError:
             raise HTTPException(404, "Không có trace này.") from None
-        spans = read_trace(run_id, base())
+        spans = read_trace(run_id, root)
         if not spans or not _can_view(viewer, spans):
             raise HTTPException(404, "Không có trace này hoặc bạn không có quyền xem.")
         safe_spans = []

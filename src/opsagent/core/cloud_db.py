@@ -11,7 +11,9 @@ import hashlib
 import json
 import os
 import re
+import sqlite3
 import ssl
+from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -72,24 +74,92 @@ EXTRA_CLOUD_TABLES: dict[str, str] = {
     """,
     "job_runs": """
         CREATE TABLE IF NOT EXISTS job_runs (
-            run_id VARCHAR(191) PRIMARY KEY,
+            idempotency_key VARCHAR(191) PRIMARY KEY,
+            run_id VARCHAR(191) NOT NULL,
             job_id VARCHAR(191) NOT NULL,
             period VARCHAR(64) NOT NULL,
             status VARCHAR(64) NOT NULL,
             lease_until VARCHAR(64),
-            updated_at VARCHAR(64) NOT NULL,
-            detail LONGTEXT,
-            UNIQUE KEY uq_job_runs_job_period (job_id, period)
+            sections_done LONGTEXT NOT NULL,
+            scheduled_for VARCHAR(64) NOT NULL,
+            started_at VARCHAR(64) NOT NULL,
+            finished_at VARCHAR(64),
+            error LONGTEXT,
+            UNIQUE KEY uq_job_runs_run_id (run_id)
         )
     """,
     "job_deliveries": """
         CREATE TABLE IF NOT EXISTS job_deliveries (
-            job_id VARCHAR(191) NOT NULL,
-            period VARCHAR(64) NOT NULL,
-            recipient VARCHAR(191) NOT NULL,
+            dedupe_key VARCHAR(191) PRIMARY KEY,
+            idempotency_key VARCHAR(191) NOT NULL,
+            user_id VARCHAR(191) NOT NULL,
+            status VARCHAR(64) NOT NULL
+        )
+    """,
+    "uc03_hr_metadata": """
+        CREATE TABLE IF NOT EXISTS uc03_hr_metadata (
+            `key` VARCHAR(191) PRIMARY KEY,
+            value LONGTEXT NOT NULL
+        )
+    """,
+    "uc03_hr_employees": """
+        CREATE TABLE IF NOT EXISTS uc03_hr_employees (
+            employee_id VARCHAR(191) PRIMARY KEY,
+            payload LONGTEXT NOT NULL
+        )
+    """,
+    "uc03_hr_balances": """
+        CREATE TABLE IF NOT EXISTS uc03_hr_balances (
+            employee_id VARCHAR(191) NOT NULL,
+            year BIGINT NOT NULL,
+            annual_days VARCHAR(64) NOT NULL,
+            version BIGINT NOT NULL DEFAULT 1,
+            PRIMARY KEY (employee_id, year)
+        )
+    """,
+    "uc03_hr_shifts": """
+        CREATE TABLE IF NOT EXISTS uc03_hr_shifts (
+            shift_id VARCHAR(191) PRIMARY KEY,
+            employee_id VARCHAR(191),
+            branch VARCHAR(64),
+            work_date VARCHAR(64),
+            payload LONGTEXT NOT NULL
+        )
+    """,
+    "uc03_hr_attendance": """
+        CREATE TABLE IF NOT EXISTS uc03_hr_attendance (
+            attendance_id VARCHAR(191) PRIMARY KEY,
+            employee_id VARCHAR(191),
+            branch VARCHAR(64),
+            work_date VARCHAR(64),
+            payload LONGTEXT NOT NULL
+        )
+    """,
+    "uc03_hr_approvals": """
+        CREATE TABLE IF NOT EXISTS uc03_hr_approvals (
+            approval_id VARCHAR(191) PRIMARY KEY,
+            run_id VARCHAR(191) NOT NULL,
+            requested_by VARCHAR(191) NOT NULL,
+            approver_user_id VARCHAR(191) NOT NULL,
             status VARCHAR(64) NOT NULL,
-            updated_at VARCHAR(64) NOT NULL,
-            PRIMARY KEY (job_id, period, recipient)
+            payload LONGTEXT NOT NULL,
+            payload_hash VARCHAR(128) NOT NULL,
+            created_at VARCHAR(64) NOT NULL,
+            decided_at VARCHAR(64),
+            decision_note LONGTEXT,
+            expires_at VARCHAR(64) NOT NULL,
+            UNIQUE KEY uq_uc03_hr_approvals_run (run_id)
+        )
+    """,
+    "uc03_hr_leave_updates": """
+        CREATE TABLE IF NOT EXISTS uc03_hr_leave_updates (
+            record_id VARCHAR(191) PRIMARY KEY,
+            approval_id VARCHAR(191) NOT NULL,
+            request_id VARCHAR(191) NOT NULL,
+            employee_id VARCHAR(191) NOT NULL,
+            applied_at VARCHAR(64) NOT NULL,
+            UNIQUE KEY uq_uc03_hr_leave_approval (approval_id),
+            UNIQUE KEY uq_uc03_hr_leave_request (request_id)
         )
     """,
     "audit_log": """
@@ -98,7 +168,7 @@ EXTRA_CLOUD_TABLES: dict[str, str] = {
             ts VARCHAR(64) NOT NULL,
             run_id VARCHAR(191) NOT NULL,
             user_id VARCHAR(191),
-            agent VARCHAR(64) NOT NULL,
+            agent VARCHAR(64),
             tool VARCHAR(128) NOT NULL,
             resource VARCHAR(128) NOT NULL,
             action VARCHAR(64) NOT NULL,
@@ -118,9 +188,14 @@ _LONG_TEXT_COLS = {"items_json", "payload_json", "description", "reason", "decis
 def sqlite_ddl_to_mysql(ddl: str) -> str:
     """Chuyển 1 câu CREATE TABLE từ SQLite sang DDL tương thích MySQL 8 / TiDB Cloud."""
     sql = re.sub(r"\bCREATE\s+TABLE\s+(?!IF\s+NOT\s+EXISTS)", "CREATE TABLE IF NOT EXISTS ", ddl.strip(), flags=re.I)
-    # Bỏ inline `REFERENCES tbl(col)` trong định nghĩa cột vì TiDB/MySQL yêu cầu cú pháp FOREIGN KEY chuẩn
-    # và các khoá chính đã chuyển sang VARCHAR(191).
-    sql = re.sub(r"\s+REFERENCES\s+[A-Za-z0-9_]+\s*\([^)]+\)", "", sql, flags=re.I)
+    # Bỏ inline `REFERENCES tbl(col)` trong định nghĩa cột vì TiDB/MySQL yêu cầu cú pháp FOREIGN KEY chuẩn,
+    # nhưng giữ nguyên mệnh đề `FOREIGN KEY (col) REFERENCES tbl(col)` ở cấp bảng.
+    sql = re.sub(
+        r"(FOREIGN\s+KEY\s*\([^)]+\)\s+REFERENCES\s+[A-Za-z0-9_]+\s*\([^)]+\))|\s+REFERENCES\s+[A-Za-z0-9_]+\s*\([^)]+\)",
+        lambda m: m.group(1) or "",
+        sql,
+        flags=re.I,
+    )
 
     def _replace_text_col(match: re.Match[str]) -> str:
         prefix, col_name, rest = match.groups()
@@ -174,8 +249,43 @@ def create_tidb_engine(url: str | None = None) -> Engine:
     return create_engine(clean_url, connect_args=connect_args, pool_pre_ping=True, future=True)
 
 
+_UPGRADE_REQUIRED_COL = {"job_runs": "idempotency_key", "job_deliveries": "dedupe_key"}
+
+
+def _upgrade_empty_legacy_tables(conn: Any) -> None:
+    """Nếu `job_runs`/`job_deliveries` rỗng mang schema cũ, xoá để tạo lại đúng chuẩn `scheduler/runs.py`."""
+    for tbl, required_col in _UPGRADE_REQUIRED_COL.items():
+        has_tbl = conn.execute(
+            text(
+                "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :tbl"
+            ),
+            {"tbl": tbl},
+        ).scalar()
+        if not has_tbl:
+            continue
+        has_col = conn.execute(
+            text(
+                "SELECT COUNT(*) FROM information_schema.COLUMNS "
+                "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :tbl AND COLUMN_NAME = :col"
+            ),
+            {"tbl": tbl, "col": required_col},
+        ).scalar()
+        if not has_col:
+            row_cnt = conn.execute(text(f"SELECT COUNT(*) FROM {tbl}")).scalar() or 0
+            if row_cnt == 0:
+                conn.execute(text(f"DROP TABLE {tbl}"))
+    is_nullable = conn.execute(
+        text(
+            "SELECT IS_NULLABLE FROM information_schema.COLUMNS "
+            "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'audit_log' AND COLUMN_NAME = 'agent'"
+        )
+    ).scalar()
+    if is_nullable == "NO":
+        conn.execute(text("ALTER TABLE audit_log MODIFY COLUMN agent VARCHAR(64) NULL"))
+
+
 def ensure_tidb_schema(engine: Engine) -> list[str]:
-    """Tạo đầy đủ 22 bảng dữ liệu công ty và các bảng scheduler/audit trên TiDB (hoặc SQLite test)."""
+    """Tạo đầy đủ 22 bảng dữ liệu công ty và các bảng scheduler/UC-03/audit trên TiDB (hoặc SQLite test)."""
     from scripts.company_schema import SCHEMA
 
     is_mysql = engine.dialect.name in {"mysql", "mariadb"}
@@ -183,6 +293,7 @@ def ensure_tidb_schema(engine: Engine) -> list[str]:
     with engine.begin() as conn:
         if is_mysql:
             conn.execute(text("SET FOREIGN_KEY_CHECKS = 0"))
+            _upgrade_empty_legacy_tables(conn)
         try:
             for table in SEED_TABLE_ORDER:
                 ddl = SCHEMA[table]
@@ -203,9 +314,11 @@ def ensure_tidb_schema(engine: Engine) -> list[str]:
                 if is_mysql:
                     conn.execute(text(mysql_ddl))
                 else:
-                    sqlite_stmt = mysql_ddl.replace(
-                        "BIGINT AUTO_INCREMENT PRIMARY KEY", "INTEGER PRIMARY KEY AUTOINCREMENT"
-                    ).replace("LONGTEXT", "TEXT")
+                    sqlite_stmt = (
+                        mysql_ddl.replace("BIGINT AUTO_INCREMENT PRIMARY KEY", "INTEGER PRIMARY KEY AUTOINCREMENT")
+                        .replace("LONGTEXT", "TEXT")
+                        .replace("`", '"')
+                    )
                     sqlite_stmt = re.sub(r",?\s*\bINDEX\s+\w+\s*\([^)]+\)", "", sqlite_stmt)
                     sqlite_stmt = re.sub(r",\s*UNIQUE\s+KEY\s+\w+\s*(\([^)]+\))", r", UNIQUE \1", sqlite_stmt)
                     conn.execute(text(sqlite_stmt))
@@ -214,6 +327,17 @@ def ensure_tidb_schema(engine: Engine) -> list[str]:
             if is_mysql:
                 conn.execute(text("SET FOREIGN_KEY_CHECKS = 1"))
     return created
+
+
+def _insert_rows(conn: Any, preparer: Any, table: str, rows: list[dict[str, Any]]) -> int:
+    if not rows:
+        return 0
+    cols = list(rows[0].keys())
+    col_list = ", ".join(preparer.quote(c) for c in cols)
+    placeholders = ", ".join(f":{c}" for c in cols)
+    stmt = text(f"INSERT INTO {preparer.quote(table)} ({col_list}) VALUES ({placeholders})")
+    conn.execute(stmt, rows)
+    return len(rows)
 
 
 def seed_company_to_tidb(engine: Engine, source: Path | str | None = None) -> dict[str, int]:
@@ -225,6 +349,7 @@ def seed_company_to_tidb(engine: Engine, source: Path | str | None = None) -> di
     ensure_tidb_schema(engine)
 
     is_mysql = engine.dialect.name in {"mysql", "mariadb"}
+    preparer = engine.dialect.identifier_preparer
     counts: dict[str, int] = {}
     with engine.begin() as conn:
         if is_mysql:
@@ -233,17 +358,135 @@ def seed_company_to_tidb(engine: Engine, source: Path | str | None = None) -> di
             for table in reversed(SEED_TABLE_ORDER):
                 conn.execute(text(f"DELETE FROM {table}"))
             for table in SEED_TABLE_ORDER:
-                rows = data.get(table) or []
-                if rows:
-                    cols = list(rows[0].keys())
-                    col_list = ", ".join(cols)
-                    placeholders = ", ".join(f":{c}" for c in cols)
-                    stmt = text(f"INSERT INTO {table} ({col_list}) VALUES ({placeholders})")
-                    conn.execute(stmt, rows)
-                counts[table] = len(rows)
+                counts[table] = _insert_rows(conn, preparer, table, data.get(table) or [])
         finally:
             if is_mysql:
                 conn.execute(text("SET FOREIGN_KEY_CHECKS = 1"))
+    return counts
+
+
+def _read_sqlite_rows(db_path: Path, table: str) -> list[dict[str, Any]]:
+    if not db_path.is_file():
+        return []
+    with closing(sqlite3.connect(db_path)) as sconn:
+        sconn.row_factory = sqlite3.Row
+        exists = sconn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone()
+        if not exists:
+            return []
+        return [dict(r) for r in sconn.execute(f'SELECT * FROM "{table}"').fetchall()]
+
+
+def migrate_runtime_to_tidb(
+    engine: Engine,
+    *,
+    db_dir: Path | str | None = None,
+    company_dir: Path | str | None = None,
+    audit_file: Path | str | None = None,
+) -> dict[str, int]:
+    """Chuyển toàn bộ dữ liệu thực tế từ `var/*.db`, `var/scheduler.db`, `var/uc03/hr.db` và `audit.jsonl` lên TiDB."""
+    from scripts.seed import load_data
+
+    resolved_db = Path(db_dir or ROOT / "var")
+    resolved_company = Path(company_dir or ROOT / "data" / "company")
+    resolved_audit = Path(audit_file or ROOT / "audit" / "audit.jsonl")
+
+    ensure_tidb_schema(engine)
+    fallback_data = load_data(resolved_company) if resolved_company.is_dir() else {}
+
+    # Bảng nguồn chuẩn cho 22 bảng nghiệp vụ (ưu tiên dữ liệu runtime trong var/*.db)
+    runtime_sources: dict[str, Path] = {
+        "approvals": resolved_db / "approvals.db",
+        "customers": resolved_db / "crm.db",
+        "orders": resolved_db / "crm.db",
+        "company": resolved_db / "hr.db",
+        "branches": resolved_db / "hr.db",
+        "departments": resolved_db / "hr.db",
+        "employees": resolved_db / "hr.db",
+        "shifts": resolved_db / "hr.db",
+        "attendance": resolved_db / "hr.db",
+        "leave_balance": resolved_db / "hr.db",
+        "leave_requests": resolved_db / "hr.db",
+        "payroll": resolved_db / "hr.db",
+        "items": resolved_db / "inventory.db",
+        "stocks": resolved_db / "inventory.db",
+        "stock_requests": resolved_db / "inventory.db",
+        "products": resolved_db / "inventory.db",
+        "suppliers": resolved_db / "ledger.db",
+        "purchase_orders": resolved_db / "ledger.db",
+        "receipts": resolved_db / "ledger.db",
+        "invoices": resolved_db / "ledger.db",
+        "entries": resolved_db / "ledger.db",
+        "payment_requests": resolved_db / "ledger.db",
+    }
+
+    scheduler_tables = ("scheduled_jobs", "confirmations", "job_runs", "job_deliveries")
+    uc03_map = {
+        "uc03_hr_metadata": "metadata",
+        "uc03_hr_employees": "employees",
+        "uc03_hr_balances": "balances",
+        "uc03_hr_shifts": "shifts",
+        "uc03_hr_attendance": "attendance",
+        "uc03_hr_approvals": "approvals",
+        "uc03_hr_leave_updates": "leave_updates",
+    }
+
+    audit_rows: list[dict[str, Any]] = []
+    if resolved_audit.is_file():
+        for raw_line in resolved_audit.read_text(encoding="utf-8").splitlines():
+            if not raw_line.strip():
+                continue
+            rec = json.loads(raw_line)
+            audit_rows.append(
+                {
+                    "ts": rec["ts"],
+                    "run_id": rec["run_id"],
+                    "user_id": rec.get("user_id"),
+                    "agent": rec["agent"],
+                    "tool": rec["tool"],
+                    "resource": rec["resource"],
+                    "action": rec["action"],
+                    "decision": rec["decision"],
+                    "reason": rec["reason"],
+                    "prev_hash": rec["prev_hash"],
+                    "hash": rec["hash"],
+                }
+            )
+
+    is_mysql = engine.dialect.name in {"mysql", "mariadb"}
+    preparer = engine.dialect.identifier_preparer
+    counts: dict[str, int] = {}
+
+    with engine.begin() as conn:
+        if is_mysql:
+            conn.execute(text("SET FOREIGN_KEY_CHECKS = 0"))
+        try:
+            for tbl in (*reversed(SEED_TABLE_ORDER), *scheduler_tables, *uc03_map):
+                conn.execute(text(f"DELETE FROM {tbl}"))
+
+            for tbl in SEED_TABLE_ORDER:
+                src_db = runtime_sources[tbl]
+                rows = _read_sqlite_rows(src_db, tbl) if src_db.is_file() else list(fallback_data.get(tbl) or [])
+                counts[tbl] = _insert_rows(conn, preparer, tbl, rows)
+
+            sched_db = resolved_db / "scheduler.db"
+            for tbl in scheduler_tables:
+                counts[tbl] = _insert_rows(conn, preparer, tbl, _read_sqlite_rows(sched_db, tbl))
+
+            uc03_db = resolved_db / "uc03" / "hr.db"
+            for cloud_tbl, local_tbl in uc03_map.items():
+                counts[cloud_tbl] = _insert_rows(conn, preparer, cloud_tbl, _read_sqlite_rows(uc03_db, local_tbl))
+
+            if audit_rows:
+                conn.execute(text("DELETE FROM audit_log"))
+                counts["audit_log"] = _insert_rows(conn, preparer, "audit_log", audit_rows)
+        finally:
+            if is_mysql:
+                conn.execute(text("SET FOREIGN_KEY_CHECKS = 1"))
+
+    if audit_rows:
+        chain = verify_tidb_audit(engine)
+        if not chain["ok"]:
+            raise RuntimeError(f"Audit log hash-chain trên TiDB không hợp lệ sau khi chuyển: {chain}")
     return counts
 
 

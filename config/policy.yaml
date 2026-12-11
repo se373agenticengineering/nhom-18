@@ -87,6 +87,11 @@ rules:
     allow:
       - {departments: [ops], roles: [staff, manager, director]}
       - {roles: [director]}
+  - id: approval-queue-read
+    resource: approval.queue
+    actions: [read]                   # ApprovalService lọc theo identity: chỉ phiếu của mình hoặc giao mình duyệt
+    allow:
+      - {roles: [staff, manager, director]}
   - id: sales-crm-read
     resource: sales.crm
     actions: [read]
@@ -144,6 +149,7 @@ actions:
   ops.get_stock: {resource: ops.inventory, action: read}
   ops.list_below_min: {resource: ops.inventory, action: read}
   ops.create_stock_request: {resource: ops.inventory, action: request}
+  ops.list_approvals: {resource: approval.queue, action: read}
   sales.get_sales_summary: {resource: sales.report, action: read}
   sales.search_customer: {resource: sales.crm, action: read}
 

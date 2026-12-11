@@ -175,6 +175,49 @@ def test_checkpointer_defaults_to_sqlite_unless_cloud_enabled(tmp_path: Path, mo
     assert resolve_postgres_url() == "postgresql://user:pass@ep-demo.neon.tech/neondb"
 
 
+def test_open_checkpointer_uses_checked_connection_pool_for_postgres(tmp_path: Path, monkeypatch):
+    pg_mod = pytest.importorskip("langgraph.checkpoint.postgres")
+    psycopg_pool = pytest.importorskip("psycopg_pool")
+
+    captured: dict[str, object] = {}
+
+    class _FakePool:
+        check_connection = staticmethod(lambda conn: None)
+
+        def __init__(self, conninfo, **kwargs):
+            captured["conninfo"] = conninfo
+            captured["kwargs"] = kwargs
+            captured["closed"] = False
+
+        def close(self):
+            captured["closed"] = True
+
+    class _FakeSaver:
+        def __init__(self, conn):
+            captured["saver_conn"] = conn
+            captured["setup_called"] = False
+
+        def setup(self):
+            captured["setup_called"] = True
+
+    monkeypatch.setattr(psycopg_pool, "ConnectionPool", _FakePool)
+    monkeypatch.setattr(pg_mod, "PostgresSaver", _FakeSaver)
+
+    saver, conn = open_checkpointer(tmp_path / "cp.db", postgres_url="postgresql://user:pass@ep-demo.neon.tech/neondb")
+    try:
+        assert isinstance(saver, _FakeSaver)
+        assert isinstance(conn, _FakePool)
+        assert captured["setup_called"] is True
+        pool_kwargs = captured["kwargs"]
+        assert isinstance(pool_kwargs, dict)
+        assert pool_kwargs["check"] is psycopg_pool.ConnectionPool.check_connection
+        assert pool_kwargs["kwargs"]["keepalives"] == 1
+        assert pool_kwargs["kwargs"]["prepare_threshold"] == 0
+    finally:
+        conn.close()
+    assert captured["closed"] is True
+
+
 def test_tidb_ddl_conversion_url_normalization_seed_and_audit():
     clean_url, args = normalize_tidb_url("mysql://user:pw@gateway01.ap-southeast-1.prod.aws.tidbcloud.com:4000/test")
     assert clean_url.startswith("mysql+pymysql://")
@@ -189,12 +232,20 @@ def test_tidb_ddl_conversion_url_normalization_seed_and_audit():
     assert "items_json LONGTEXT NOT NULL" in sample_mysql
 
     # Kiểm toàn bộ 22 bảng chuẩn đều chuyển đổi sạch không sót `TEXT` ở khoá chính/phụ
+    # và không làm rụng `REFERENCES` ở mệnh đề `FOREIGN KEY (...)` cấp bảng.
+    import re
+
     from scripts.company_schema import SCHEMA
 
     for tbl, ddl in SCHEMA.items():
         converted = sqlite_ddl_to_mysql(ddl)
         assert "CREATE TABLE IF NOT EXISTS" in converted, tbl
         assert " TEXT " not in converted, f"{tbl} còn cột TEXT thô: {converted}"
+        for fk_match in re.finditer(r"FOREIGN\s+KEY\s*\([^)]+\)(.*)$", converted, flags=re.I | re.M):
+            assert re.match(r"\s+REFERENCES\s+\w+\s*\([^)]+\)", fk_match.group(1), flags=re.I), (
+                f"{tbl} bị mất REFERENCES sau FOREIGN KEY: {converted}"
+            )
+    assert "FOREIGN KEY (customer_id) REFERENCES customers (customer_id)" in sqlite_ddl_to_mysql(SCHEMA["orders"])
 
     # Test end-to-end schema + seed + audit hash-chain trên SQLAlchemy SQLite in-memory
     engine = create_engine("sqlite:///:memory:", future=True)
@@ -237,5 +288,155 @@ def test_tidb_ddl_conversion_url_normalization_seed_and_audit():
         tampered = verify_tidb_audit(engine)
         assert tampered["ok"] is False
         assert tampered["bad_line"] == 2
+    finally:
+        engine.dispose()
+
+
+def test_pgvector_sql_filter_and_s3_config_resolution(monkeypatch):
+    from opsagent.core.storage import _resolve_s3_config
+    from opsagent.rag.store import chroma_where_to_sql
+
+    staff = SimpleNamespace(role="staff", department="ops")
+    hr_mgr = SimpleNamespace(role="manager", department="hr")
+    director = SimpleNamespace(role="director", department="ops")
+
+    assert chroma_where_to_sql(access_where(director)) == ("1 = 1", {})
+    sql_staff, p_staff = chroma_where_to_sql(access_where(staff))
+    assert "access_level IN (" in sql_staff and set(p_staff.values()) == {"public", "internal"}
+
+    sql_mgr, p_mgr = chroma_where_to_sql(access_where(hr_mgr))
+    assert "OR" in sql_mgr and "AND" in sql_mgr
+    assert "hr" in p_mgr.values() and "confidential" in p_mgr.values()
+
+    with pytest.raises(ValueError):
+        chroma_where_to_sql({"id; DROP TABLE kb_chunks--": "x"})
+
+    # Kiểm tra phân giải cấu hình S3_* thuần Python (không đòi hỏi cài boto3)
+    monkeypatch.setenv("OPSAGENT_USE_CLOUD_DB", "1")
+    monkeypatch.setenv("S3_ENDPOINT_URL", "https://br-demo.storage.c-5.ap-southeast-1.aws.neon.tech")
+    monkeypatch.setenv("S3_BUCKET", "gomoc-ops")
+    monkeypatch.setenv("S3_REGION", "ap-southeast-1")
+    monkeypatch.setenv("S3_ACCESS_KEY_ID", "nak_test")
+    monkeypatch.setenv("S3_SECRET_ACCESS_KEY", "nsk_test")
+    endpoint, bucket, ak, sk, region, addr_style, scheme = _resolve_s3_config("auto")
+    assert endpoint == "https://br-demo.storage.c-5.ap-southeast-1.aws.neon.tech"
+    assert (bucket, ak, sk, region, addr_style, scheme) == (
+        "gomoc-ops",
+        "nak_test",
+        "nsk_test",
+        "ap-southeast-1",
+        "path",
+        "s3",
+    )
+
+
+def test_get_object_storage_s3_backend_with_boto3(tmp_path: Path, monkeypatch):
+    pytest.importorskip("boto3")
+    from opsagent.core.storage import get_object_storage
+
+    monkeypatch.setenv("OPSAGENT_USE_CLOUD_DB", "1")
+    monkeypatch.setenv("S3_ENDPOINT_URL", "https://br-demo.storage.c-5.ap-southeast-1.aws.neon.tech")
+    monkeypatch.setenv("S3_BUCKET", "gomoc-ops")
+    monkeypatch.setenv("S3_REGION", "ap-southeast-1")
+    monkeypatch.setenv("S3_ACCESS_KEY_ID", "nak_test")
+    monkeypatch.setenv("S3_SECRET_ACCESS_KEY", "nsk_test")
+    store = get_object_storage(local_root=tmp_path / "objs")
+    assert isinstance(store, R2ObjectStorage)
+    assert store.bucket == "gomoc-ops"
+    assert store.region_name == "ap-southeast-1"
+    assert store.scheme == "s3"
+
+
+def test_migrate_runtime_to_tidb_includes_scheduler_uc03_and_nullable_audit(tmp_path: Path):
+    import json
+    import sqlite3
+
+    from opsagent.core.cloud_db import GENESIS_HASH, _audit_hash, migrate_runtime_to_tidb
+    from scripts.seed import main as seed_main
+
+    db_dir = tmp_path / "var"
+    seed_main(db_dir=db_dir)
+
+    with sqlite3.connect(db_dir / "approvals.db") as c:
+        c.execute(
+            "INSERT INTO approvals (approval_id, run_id, kind, title, payload_json, requested_by, "
+            "approver_user_id, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                "apr_runtime_1",
+                "run_1",
+                "leave_request",
+                "Nghỉ phép",
+                "{}",
+                "emp_012",
+                "emp_011",
+                "approved",
+                "2026-12-10",
+            ),
+        )
+        c.commit()
+
+    with sqlite3.connect(db_dir / "scheduler.db") as c:
+        c.executescript(
+            """
+            CREATE TABLE scheduled_jobs (
+                job_id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, status TEXT NOT NULL,
+                body TEXT NOT NULL, created_at TEXT NOT NULL
+            );
+            CREATE TABLE confirmations (
+                confirmation_id TEXT PRIMARY KEY, owner_id TEXT NOT NULL,
+                body TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL
+            );
+            CREATE TABLE job_runs (
+                idempotency_key TEXT PRIMARY KEY, run_id TEXT NOT NULL, job_id TEXT NOT NULL,
+                period TEXT NOT NULL, status TEXT NOT NULL, lease_until TEXT, sections_done TEXT NOT NULL,
+                scheduled_for TEXT NOT NULL, started_at TEXT NOT NULL, finished_at TEXT, error TEXT
+            );
+            CREATE TABLE job_deliveries (
+                dedupe_key TEXT PRIMARY KEY, idempotency_key TEXT NOT NULL, user_id TEXT NOT NULL, status TEXT NOT NULL
+            );
+            INSERT INTO scheduled_jobs VALUES ('j1', 'emp_011', 'active', '{}', '2026-12-10');
+            INSERT INTO job_runs VALUES ('j1:W43', 'r1', 'j1', 'W43', 'sent', NULL, '[]', 't0', 't1', 't2', NULL);
+            INSERT INTO job_deliveries VALUES ('j1:W43:emp_011', 'j1:W43', 'emp_011', 'sent');
+            """
+        )
+
+    (db_dir / "uc03").mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(db_dir / "uc03" / "hr.db") as c:
+        c.executescript(
+            """
+            CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            CREATE TABLE employees (employee_id TEXT PRIMARY KEY, payload TEXT NOT NULL);
+            INSERT INTO metadata VALUES ('initialized', '1');
+            INSERT INTO employees VALUES ('emp_012', '{}');
+            """
+        )
+
+    rec1_body = {
+        "ts": "2026-12-10T00:00:00+00:00",
+        "run_id": "r1",
+        "user_id": "emp_012",
+        "agent": None,
+        "tool": "api:audit_query",
+        "resource": "audit.log",
+        "action": "read",
+        "decision": "deny",
+        "reason": "default_deny",
+        "prev_hash": GENESIS_HASH,
+    }
+    rec1 = {**rec1_body, "hash": _audit_hash(rec1_body, GENESIS_HASH)}
+    audit_file = tmp_path / "audit.jsonl"
+    audit_file.write_text(json.dumps(rec1, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    engine = create_engine("sqlite:///:memory:", future=True)
+    try:
+        counts = migrate_runtime_to_tidb(engine, db_dir=db_dir, audit_file=audit_file)
+        assert counts["approvals"] >= 3
+        assert counts["scheduled_jobs"] == 1
+        assert counts["job_runs"] == 1
+        assert counts["job_deliveries"] == 1
+        assert counts["uc03_hr_metadata"] == 1
+        assert counts["uc03_hr_employees"] == 1
+        assert counts["audit_log"] == 1
+        assert verify_tidb_audit(engine) == {"ok": True, "lines": 1, "bad_line": None, "error": None}
     finally:
         engine.dispose()

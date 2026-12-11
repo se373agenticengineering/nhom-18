@@ -183,7 +183,10 @@ def sop_router(
             from opsagent.rag.ingest import DEFAULT_STORE_DIR
             from opsagent.rag.tool import default_retriever
 
-            if not Path(DEFAULT_STORE_DIR).is_dir():
+            cloud_vector = os.getenv("OPSAGENT_USE_CLOUD_DB") == "1" and bool(
+                os.getenv("QDRANT_URL", "").strip() or os.getenv("NEON_DATABASE_URL", "").strip()
+            )
+            if not cloud_vector and not Path(DEFAULT_STORE_DIR).is_dir():
                 return None
             cand = default_retriever()
             if not hasattr(cand, "store") or cand.store.doc_ids():

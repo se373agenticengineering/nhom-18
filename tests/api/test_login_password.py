@@ -27,3 +27,24 @@ def test_public_host_right_password_is_accepted(monkeypatch):
 
 def test_localhost_quick_login_still_works(monkeypatch):
     assert _login(monkeypatch, "http://localhost", {"code": "quantri"}) == 200
+
+
+def test_public_host_without_configured_password_refuses_default(monkeypatch):
+    monkeypatch.setenv("OPSAGENT_DEV", "1")
+    monkeypatch.delenv("OPSAGENT_DEMO_PASSWORD", raising=False)
+    monkeypatch.setenv("OPSAGENT_PUBLIC_HOSTS", "172.197.248.78")
+    with TestClient(create_app(), base_url="http://172.197.248.78") as c:
+        assert c.post("/api/login", json={"code": "quantri", "password": "gomoc"}).status_code == 401
+
+
+def test_wrong_password_is_rate_limited(monkeypatch):
+    from opsagent.api import app as app_module
+
+    app_module._LOGIN_FAILURES.clear()
+    monkeypatch.setenv("OPSAGENT_DEV", "1")
+    monkeypatch.setenv("OPSAGENT_PUBLIC_HOSTS", "172.197.248.78")
+    monkeypatch.setenv("OPSAGENT_DEMO_PASSWORD", "mat-khau-thu")
+    with TestClient(create_app(), base_url="http://172.197.248.78") as c:
+        codes = [c.post("/api/login", json={"code": "ketoan", "password": "sai"}).status_code for _ in range(6)]
+        assert codes[:5] == [401] * 5 and codes[5] == 429
+    app_module._LOGIN_FAILURES.clear()

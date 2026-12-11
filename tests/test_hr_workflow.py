@@ -449,3 +449,15 @@ def test_attendance_normalizes_naive_and_utc_timestamps_to_ho_chi_minh(workflow)
     assert result["error"] is None
     att003 = [a for a in result["output"]["anomalies"] if a["attendance_id"] == "att-003"]
     assert len(att003) == 1 and att003[0]["type"] == "late"
+
+
+def test_hr_decision_is_written_to_central_audit(workflow):
+    """Duyệt/từ chối nghỉ phép phải có trong audit tập trung (đọc bởi /api/audit), truy vấn được theo run."""
+    from opsagent.policy import audit as central
+
+    result = submit(workflow)
+    run_id = workflow.repository.get_approval(result["approval_id"])["run_id"]
+    workflow.resume(MANAGER, result["approval_id"], "rejected")
+    rows = [json.loads(line) for line in central.audit_path().read_text(encoding="utf-8").splitlines() if line]
+    decided = [r for r in rows if r.get("run_id") == run_id and r.get("tool") == "decide_approval"]
+    assert decided and decided[-1]["decision"] == "allow" and decided[-1]["agent"] == "hr"

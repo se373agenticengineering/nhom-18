@@ -1,10 +1,13 @@
 """Tạo / liệt kê hồ sơ nhân viên qua hr_mcp: chỉ quản lý nhân sự hoặc giám đốc được tạo."""
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from opsagent.core.schemas import Identity
 from opsagent.hr.repository import HRRepository
+from opsagent.hr.schemas import HRFailure
 from opsagent.hr.tools import HRTools
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -36,12 +39,43 @@ NEW = {
 }
 
 
-def test_hr_manager_creates_employee_with_prorated_leave(tools):
-    out = tools.call("create_employee", who(tools, "emp_002"), **NEW)
-    assert out["employee_id"] == "emp_016" and out["status"] == "active" and out["annual_days"] == 1
+def decide(tools, director_or_other, request_id, decision):
+    return tools.call(
+        "decide_employee_request", who(tools, director_or_other), request_id=request_id, decision=decision
+    )
+
+
+def create_and_approve(tools, fields):
+    """Quản lý tạo yêu cầu; giám đốc (emp_001) duyệt. Trả về kết quả duyệt."""
+    req = tools.call("create_employee", who(tools, "emp_002"), **fields)
+    assert req["status"] == "pending_approval" and req["approver_user_id"] == "emp_001"
+    return decide(tools, "emp_001", req["request_id"], "approved")
+
+
+def test_create_employee_waits_for_director_then_writes(tools):
+    req = tools.call("create_employee", who(tools, "emp_002"), **NEW)
+    assert req["status"] == "pending_approval"
+    with pytest.raises(HRFailure):
+        tools.repository.employee("emp_016")
+    done = decide(tools, "emp_001", req["request_id"], "approved")
+    assert done["status"] == "approved" and done["employee_id"] == "emp_016" and done["annual_days"] == 1
+    assert done["employee_status"] == "active"
     assert tools.repository.balances("emp_016", 2026)["annual_days"] == "1"
     listed = tools.call("list_employees", who(tools, "emp_002"))["employees"]
     assert any(e["employee_id"] == "emp_016" for e in listed)
+
+
+def test_rejected_request_writes_nothing(tools):
+    req = tools.call("create_employee", who(tools, "emp_002"), **NEW)
+    out = decide(tools, "emp_001", req["request_id"], "rejected")
+    assert out["status"] == "rejected"
+    assert all(e["name"] != NEW["full_name"] for e in tools.call("list_employees", who(tools, "emp_001"))["employees"])
+
+
+def test_only_designated_director_can_decide(tools):
+    req = tools.call("create_employee", who(tools, "emp_002"), **NEW)
+    other = decide(tools, "emp_002", req["request_id"], "approved")
+    assert other["error"]["code"] == "policy_denied"
 
 
 @pytest.mark.parametrize("employee_id", ["emp_009", "emp_011", "emp_012"])  # quản lý kho, quản lý quán, nhân viên
@@ -54,7 +88,7 @@ def test_create_employee_validates_and_rejects_duplicates(tools):
     hr = who(tools, "emp_002")
     assert tools.call("create_employee", hr, **{**NEW, "role": "director"})["error"]["code"] == "validation_failed"
     assert tools.call("create_employee", hr, **{**NEW, "branch": "mars"})["error"]["code"] == "validation_failed"
-    tools.call("create_employee", hr, **NEW)
+    create_and_approve(tools, NEW)
     assert tools.call("create_employee", hr, **NEW)["error"]["code"] == "validation_failed"
 
 
@@ -75,13 +109,26 @@ def test_hr_agent_handler_creates_employee_and_asks_for_missing_fields(tools):
     assert ask.status == "failed" and "phòng ban" in ask.summary
     inputs = {"name": "Nhân vật Mai Mộc", "department": "ops", "role": "staff", "branch": "q3"}
     done = handle(Subtask(id="t2", department="hr", action="create_employee", inputs=inputs), hr)
-    assert done.status == "done" and "emp_016" in done.summary
+    assert done.status == "done" and "chờ emp_001 duyệt" in done.summary
     staff = Identity(**who(tools, "emp_012"))
     denied = handle(Subtask(id="t3", department="hr", action="create_employee", inputs=inputs), staff)
     assert denied.status == "failed" and "Chỉ quản lý nhân sự" in denied.summary
 
 
 def test_full_year_hire_gets_14_annual_days(tools):
-    out = tools.call("create_employee", who(tools, "emp_002"), **{**NEW, "joined_date": "2026-01-05"})
+    out = create_and_approve(tools, {**NEW, "joined_date": "2026-01-05"})
     assert out["annual_days"] == 14
     assert tools.repository.balances(out["employee_id"], 2026)["annual_days"] == "14"
+
+
+def test_queue_shows_request_to_director_and_decides_through_approvals(tools):
+    from opsagent.api.approvals import ApprovalService
+
+    req = tools.call("create_employee", who(tools, "emp_002"), **NEW)
+    hr = SimpleNamespace(repository=tools.repository, approvals=lambda i: [])
+    svc = ApprovalService(hr_workflow=hr, audit_path=None)
+    listed = svc.list_approvals(Identity(**who(tools, "emp_001")), kind="employee_request")
+    assert [i["approval_id"] for i in listed] == [req["request_id"]]
+    out = svc.decide(Identity(**who(tools, "emp_001")), req["request_id"], "approved", "ok")
+    assert out["approval"]["status"] == "approved" and out["transitioned"] is True
+    assert tools.repository.balances(out["approval"]["employee_id"], 2026)["annual_days"] == "1"

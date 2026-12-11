@@ -70,19 +70,24 @@ def workspace_router(
     def identity(current: dict) -> Identity:
         return Identity(**current["identity"])
 
+    # Mỗi route đóng tên tệp và MIME bằng closure, không nhận tham số từ query (tránh đọc tệp tuỳ ý).
+    def make_page(name: str):
+        def page() -> str:
+            return (web / name).read_text(encoding="utf-8")
+
+        return page
+
+    def make_asset(name: str, media: str):
+        def asset() -> PlainTextResponse:
+            return PlainTextResponse((web / name).read_text(encoding="utf-8"), media_type=media)
+
+        return asset
+
     for path, name in PAGES.items():
-
-        def page(_name: str = name) -> str:
-            return (web / _name).read_text(encoding="utf-8")
-
-        router.add_api_route(path, page, methods=["GET"], response_class=HTMLResponse)
+        router.add_api_route(path, make_page(name), methods=["GET"], response_class=HTMLResponse)
 
     for name, media in ASSETS.items():
-
-        def asset(_name: str = name, _media: str = media) -> PlainTextResponse:
-            return PlainTextResponse((web / _name).read_text(encoding="utf-8"), media_type=_media)
-
-        router.add_api_route(f"/web/{name}", asset, methods=["GET"])
+        router.add_api_route(f"/web/{name}", make_asset(name, media), methods=["GET"])
 
     @router.get("/approvals-inbox")
     def approvals_inbox() -> RedirectResponse:

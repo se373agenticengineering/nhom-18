@@ -8,6 +8,7 @@ import json
 import logging
 import os
 import secrets
+import time
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime
@@ -141,6 +142,22 @@ class Login(Payload):
 
 # Mật khẩu chung của bản demo (dữ liệu hư cấu); đặt OPSAGENT_DEMO_PASSWORD để đổi.
 DEMO_PASSWORD_DEFAULT = "gomoc"
+
+# Giới hạn đăng nhập sai: tối đa 5 lần trong 5 phút cho mỗi (IP, tài khoản).
+_LOGIN_FAILURES: dict[tuple[str, str], list[float]] = {}
+_LOGIN_WINDOW = 300.0
+_LOGIN_MAX = 5
+
+
+def _too_many_failures(key: tuple[str, str]) -> bool:
+    now = time.monotonic()
+    recent = [t for t in _LOGIN_FAILURES.get(key, []) if now - t < _LOGIN_WINDOW]
+    _LOGIN_FAILURES[key] = recent
+    return len(recent) >= _LOGIN_MAX
+
+
+def _record_failure(key: tuple[str, str]) -> None:
+    _LOGIN_FAILURES.setdefault(key, []).append(time.monotonic())
 
 
 class Leave(Payload):
@@ -512,12 +529,21 @@ def create_app(
         employee = employees.get(employee_id)
         if employee is None or employee.get("status") != "active":
             raise HTTPException(401, "Tên đăng nhập hoặc mật khẩu không đúng.")
+        is_local = request.url.hostname in LOCAL_HOSTS
         # Host công khai luôn bắt buộc mật khẩu; chỉ localhost mới được đăng nhập chọn nhanh không mật khẩu.
-        if payload.password is None and request.url.hostname not in LOCAL_HOSTS:
+        if payload.password is None and not is_local:
             raise HTTPException(401, "Tên đăng nhập hoặc mật khẩu không đúng.")
+        key = (request.client.host if request.client else "", employee_id)
+        if _too_many_failures(key):
+            raise HTTPException(429, "Đăng nhập sai quá nhiều lần, thử lại sau vài phút.")
         if payload.password is not None:
-            expected = os.environ.get("OPSAGENT_DEMO_PASSWORD") or DEMO_PASSWORD_DEFAULT
+            configured = os.environ.get("OPSAGENT_DEMO_PASSWORD", "")
+            # Ngoài localhost không có mật khẩu cấu hình thì từ chối (không rơi về mật khẩu mặc định).
+            if not configured and not is_local:
+                raise HTTPException(401, "Tên đăng nhập hoặc mật khẩu không đúng.")
+            expected = configured or DEMO_PASSWORD_DEFAULT
             if not secrets.compare_digest(payload.password.encode(), expected.encode()):
+                _record_failure(key)
                 raise HTTPException(401, "Tên đăng nhập hoặc mật khẩu không đúng.")
         old = request.cookies.get(COOKIE)
         application.state.sessions.pop(old, None)
@@ -535,7 +561,14 @@ def create_app(
             "csrf_token": secrets.token_urlsafe(32),
         }
         application.state.sessions[token] = current
-        response.set_cookie(COOKIE, token, httponly=True, samesite="strict", path="/")
+        response.set_cookie(
+            COOKIE,
+            token,
+            httponly=True,
+            samesite="strict",
+            path="/",
+            secure=os.environ.get("OPSAGENT_COOKIE_SECURE") == "1",
+        )
         return {**current, "mode": app_mode}
 
     @application.get("/api/me")

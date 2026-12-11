@@ -134,3 +134,52 @@ def test_ghi_song_song_khong_lam_hong_dong(tmp_path):
     spans = read_trace("RUN_CONC", root=tmp_path)
     assert len(spans) == 8 * 40
     assert len({s["span_id"] for s in spans}) == 8 * 40
+
+
+def test_cloud_dual_write_redacts_and_merges_when_local_missing(tmp_path, monkeypatch):
+    import opsagent.core.trace as trace_mod
+
+    cloud_rows: list[dict] = []
+
+    def fake_write(record, pg_url):
+        assert pg_url == "postgresql://fake-neon"
+        cloud_rows.append(dict(record))
+        return True
+
+    def fake_read(run_id, pg_url):
+        return [r for r in cloud_rows if r["run_id"] == run_id]
+
+    def fake_list(day, pg_url):
+        grouped: dict[str, list[dict]] = {}
+        for r in cloud_rows:
+            if r["ts"][:10] == day:
+                grouped.setdefault(r["run_id"], []).append(r)
+        return grouped
+
+    monkeypatch.setattr(trace_mod, "_write_cloud_span", fake_write)
+    monkeypatch.setattr(trace_mod, "_read_cloud_trace", fake_read)
+    monkeypatch.setattr(trace_mod, "_list_cloud_day_traces", fake_list)
+
+    tracer = Tracer(
+        "run_cloud_1",
+        root=tmp_path,
+        user_id="emp_001",
+        role="director",
+        department="ops",
+        postgres_url="postgresql://fake-neon",
+    )
+    tracer.span(kind="node", name="uc01.classify", agent="orchestrator", input={"api_key": "secret123"})
+    assert len(cloud_rows) == 1
+    assert cloud_rows[0]["input"] == {"api_key": "***"}
+
+    day = cloud_rows[0]["ts"][:10]
+    # Đọc hợp nhất cả local lẫn cloud không bị trùng span_id
+    merged = trace_mod.read_trace("run_cloud_1", tmp_path, postgres_url="postgresql://fake-neon")
+    assert len(merged) == 1
+
+    # Ngay cả khi file JSONL cục bộ bị xoá, vẫn đọc & liệt kê lại được từ cloud DB
+    tracer.path.unlink()
+    from_cloud = trace_mod.read_trace("run_cloud_1", tmp_path, postgres_url="postgresql://fake-neon")
+    assert len(from_cloud) == 1 and from_cloud[0]["name"] == "uc01.classify"
+    by_day = trace_mod.list_day_traces(day, tmp_path, postgres_url="postgresql://fake-neon")
+    assert "run_cloud_1" in by_day and len(by_day["run_cloud_1"]) == 1

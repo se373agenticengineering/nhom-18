@@ -7,6 +7,7 @@ Thư mục gốc đổi được qua biến môi trường `OPSAGENT_TRACE_DIR`.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import threading
@@ -18,6 +19,10 @@ from contextvars import ContextVar
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+
+from opsagent.core.checkpointer import resolve_postgres_url
+
+log = logging.getLogger(__name__)
 
 KINDS = ("node", "llm", "tool", "mcp", "skill", "policy", "approval", "error")
 RUN_ID_RE = re.compile(r"^[A-Za-z0-9_-]+$")
@@ -74,6 +79,185 @@ class Span:
 
 
 _WRITE_LOCK = threading.Lock()
+_CLOUD_LOCK = threading.Lock()
+_CLOUD_POOLS: dict[str, Any] = {}
+_CLOUD_READY: set[str] = set()
+
+_TRACE_DDL = """
+CREATE TABLE IF NOT EXISTS trace_spans (
+    span_id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL,
+    day TEXT NOT NULL,
+    ts TEXT NOT NULL,
+    parent_span_id TEXT,
+    kind TEXT,
+    name TEXT,
+    agent TEXT,
+    user_id TEXT,
+    role TEXT,
+    department TEXT,
+    duration_ms INTEGER,
+    tokens_in INTEGER,
+    tokens_out INTEGER,
+    cost_usd DOUBLE PRECISION,
+    record_json TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_trace_spans_run_id ON trace_spans (run_id);
+CREATE INDEX IF NOT EXISTS idx_trace_spans_day ON trace_spans (day, ts);
+"""
+
+
+def _resolve_cloud_url(
+    root: Path | str | None,
+    postgres_url: str | None = None,
+    cloud: bool | None = None,
+) -> str:
+    """Trả về URL Neon PostgreSQL khi bật cloud DB; giữ test dùng `root=tmp_path` cô lập cục bộ."""
+    if postgres_url is not None:
+        return postgres_url.strip()
+    if cloud is False:
+        return ""
+    if cloud is True or root is None:
+        return resolve_postgres_url()
+    return ""
+
+
+def _get_cloud_pool(pg_url: str) -> Any:
+    with _CLOUD_LOCK:
+        pool = _CLOUD_POOLS.get(pg_url)
+        if pool is None:
+            from psycopg.rows import dict_row
+            from psycopg_pool import ConnectionPool
+
+            pool = ConnectionPool(
+                pg_url,
+                min_size=1,
+                max_size=4,
+                max_idle=120.0,
+                max_lifetime=240.0,
+                check=ConnectionPool.check_connection,
+                kwargs={
+                    "autocommit": True,
+                    "prepare_threshold": 0,
+                    "row_factory": dict_row,
+                    "keepalives": 1,
+                    "keepalives_idle": 30,
+                    "keepalives_interval": 10,
+                    "keepalives_count": 3,
+                },
+                open=True,
+            )
+            _CLOUD_POOLS[pg_url] = pool
+        if pg_url not in _CLOUD_READY:
+            with pool.connection() as conn:
+                for stmt in (s.strip() for s in _TRACE_DDL.split(";") if s.strip()):
+                    conn.execute(stmt)
+            _CLOUD_READY.add(pg_url)
+        return pool
+
+
+def _write_cloud_span(record: dict[str, Any], pg_url: str) -> bool:
+    """Ghi 1 span đã che bí mật vào bảng `trace_spans` trên Neon PostgreSQL (lỗi mạng không làm sập run)."""
+    try:
+        pool = _get_cloud_pool(pg_url)
+        ts = str(record.get("ts") or datetime.now(UTC).isoformat())
+        day = ts[:10]
+        payload = json.dumps(record, ensure_ascii=False, default=str)
+        with pool.connection() as conn:
+            conn.execute(
+                """
+                INSERT INTO trace_spans (
+                    span_id, run_id, day, ts, parent_span_id, kind, name, agent,
+                    user_id, role, department, duration_ms, tokens_in, tokens_out, cost_usd, record_json
+                ) VALUES (
+                    %s, %s, %s, %s, %s, %s, %s, %s,
+                    %s, %s, %s, %s, %s, %s, %s, %s
+                ) ON CONFLICT (span_id) DO NOTHING
+                """,
+                (
+                    str(record.get("span_id") or new_id()),
+                    str(record.get("run_id") or ""),
+                    day,
+                    ts,
+                    record.get("parent_span_id"),
+                    record.get("kind"),
+                    record.get("name"),
+                    record.get("agent"),
+                    record.get("user_id"),
+                    record.get("role"),
+                    record.get("department"),
+                    record.get("duration_ms"),
+                    record.get("tokens_in"),
+                    record.get("tokens_out"),
+                    record.get("cost_usd"),
+                    payload,
+                ),
+            )
+        return True
+    except Exception as exc:  # noqa: BLE001
+        log.warning("Không ghi được span trace lên Neon PostgreSQL (%s); bản JSONL cục bộ vẫn được giữ.", exc)
+        return False
+
+
+def _read_cloud_trace(run_id: str, pg_url: str) -> list[dict[str, Any]]:
+    try:
+        pool = _get_cloud_pool(pg_url)
+        with pool.connection() as conn:
+            rows = conn.execute(
+                "SELECT record_json FROM trace_spans WHERE run_id = %s ORDER BY ts",
+                (run_id,),
+            ).fetchall()
+        return [json.loads(r["record_json"]) for r in rows if r.get("record_json")]
+    except Exception as exc:  # noqa: BLE001
+        log.warning("Không đọc được trace %s từ Neon PostgreSQL (%s); fallback về JSONL cục bộ.", run_id, exc)
+        return []
+
+
+def _list_cloud_day_traces(day: str, pg_url: str) -> dict[str, list[dict[str, Any]]]:
+    try:
+        pool = _get_cloud_pool(pg_url)
+        with pool.connection() as conn:
+            rows = conn.execute(
+                "SELECT run_id, record_json FROM trace_spans WHERE day = %s ORDER BY ts",
+                (day,),
+            ).fetchall()
+        grouped: dict[str, list[dict[str, Any]]] = {}
+        for row in rows:
+            raw = row.get("record_json")
+            rid = str(row.get("run_id") or "")
+            if rid and raw:
+                grouped.setdefault(rid, []).append(json.loads(raw))
+        return grouped
+    except Exception as exc:  # noqa: BLE001
+        log.warning("Không liệt kê được trace ngày %s từ Neon PostgreSQL (%s); fallback về JSONL cục bộ.", day, exc)
+        return {}
+
+
+def _sort_and_dedup_spans(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    deduped: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    for rec in records:
+        sid = rec.get("span_id")
+        if sid:
+            if sid in seen_ids:
+                continue
+            seen_ids.add(sid)
+        deduped.append(rec)
+
+    by_id = {r.get("span_id"): r for r in deduped if r.get("span_id")}
+
+    def _depth(rec: dict[str, Any]) -> int:
+        depth = 0
+        seen: set[str] = set()
+        parent = rec.get("parent_span_id")
+        while parent and parent in by_id and parent not in seen:
+            seen.add(parent)
+            depth += 1
+            parent = by_id[parent].get("parent_span_id")
+        return depth
+
+    deduped.sort(key=lambda r: (r["ts"], _depth(r)))
+    return deduped
 
 
 class Tracer:
@@ -87,9 +271,12 @@ class Tracer:
         department: str | None = None,
         job_id: str | None = None,
         period: str | None = None,
+        postgres_url: str | None = None,
+        cloud: bool | None = None,
     ):
         self.run_id = check_run_id(run_id) if run_id else new_id()
         self.root = Path(root) if root is not None else trace_root()
+        self._cloud_url = _resolve_cloud_url(root, postgres_url=postgres_url, cloud=cloud)
         self._ctx = {
             "user_id": user_id,
             "role": role,
@@ -201,29 +388,47 @@ class Tracer:
                 os.write(fd, data)
             finally:
                 os.close(fd)
+        if self._cloud_url:
+            _write_cloud_span(record, self._cloud_url)
 
 
-def read_trace(run_id: str, root: Path | str | None = None) -> list[dict[str, Any]]:
-    """Toàn bộ span của một run_id, theo thứ tự thời gian bắt đầu."""
+def read_trace(
+    run_id: str,
+    root: Path | str | None = None,
+    *,
+    postgres_url: str | None = None,
+    cloud: bool | None = None,
+) -> list[dict[str, Any]]:
+    """Toàn bộ span của một run_id (hợp nhất JSONL cục bộ và Neon PostgreSQL nếu bật cloud)."""
     check_run_id(run_id)
     base = Path(root) if root is not None else trace_root()
     records: list[dict[str, Any]] = []
     for path in sorted(base.glob(f"*/{run_id}.jsonl")):
         with path.open(encoding="utf-8") as f:
             records.extend(json.loads(line) for line in f if line.strip())
-    # span cha ghi sau con (ghi khi kết thúc), nên sắp lại theo ts bắt đầu; khi trùng ts (độ phân giải đồng hồ
-    # trên Windows), span có độ sâu lồng nhau nhỏ hơn (cha) luôn đứng trước con
-    by_id = {r.get("span_id"): r for r in records if r.get("span_id")}
+    pg_url = _resolve_cloud_url(root, postgres_url=postgres_url, cloud=cloud)
+    if pg_url:
+        records.extend(_read_cloud_trace(run_id, pg_url))
+    return _sort_and_dedup_spans(records)
 
-    def _depth(rec: dict[str, Any]) -> int:
-        depth = 0
-        seen: set[str] = set()
-        parent = rec.get("parent_span_id")
-        while parent and parent in by_id and parent not in seen:
-            seen.add(parent)
-            depth += 1
-            parent = by_id[parent].get("parent_span_id")
-        return depth
 
-    records.sort(key=lambda r: (r["ts"], _depth(r)))
-    return records
+def list_day_traces(
+    day: str,
+    root: Path | str | None = None,
+    *,
+    postgres_url: str | None = None,
+    cloud: bool | None = None,
+) -> dict[str, list[dict[str, Any]]]:
+    """Liệt kê toàn bộ run và span trong một ngày `YYYY-MM-DD` (hợp nhất JSONL cục bộ và Neon)."""
+    base = Path(root) if root is not None else trace_root()
+    folder = base / day
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for path in sorted(folder.glob("*.jsonl")) if folder.is_dir() else []:
+        spans = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+        if spans:
+            grouped[path.stem] = spans
+    pg_url = _resolve_cloud_url(root, postgres_url=postgres_url, cloud=cloud)
+    if pg_url:
+        for rid, spans in _list_cloud_day_traces(day, pg_url).items():
+            grouped.setdefault(rid, []).extend(spans)
+    return {rid: _sort_and_dedup_spans(spans) for rid, spans in grouped.items() if spans}

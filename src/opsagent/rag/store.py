@@ -1,8 +1,9 @@
-"""Kho lưu trữ vector cho UC-02: Chroma cục bộ (mặc định) và Qdrant Cloud (tuỳ chọn qua `.env`)."""
+"""Kho lưu trữ vector cho UC-02: Chroma cục bộ (mặc định), Neon pgvector hoặc Qdrant Cloud."""
 
 from __future__ import annotations
 
 import os
+import re
 import uuid
 from pathlib import Path
 from typing import Any
@@ -14,6 +15,10 @@ from opsagent.rag.schemas import KbChunk
 
 COLLECTION = "kb_chunks"
 _CHUNK_NAMESPACE = uuid.UUID("7f3b5c4d-9a21-4e6f-b812-3c0e91a4d2b6")
+_ALLOWED_WHERE_FIELDS = frozenset(
+    {"doc_id", "code", "heading_path", "department", "access_level", "effective_date", "version", "status"}
+)
+_COLLECTION_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,47}$")
 
 
 class EmbeddingModelMismatch(RuntimeError):
@@ -226,17 +231,282 @@ class QdrantKbStore:
         return [self._chunk_from_payload(pt.payload or {}) for pt in res.points]
 
 
+def chroma_where_to_sql(where: dict[str, Any] | None) -> tuple[str, dict[str, Any]]:
+    """Chuyển điều kiện `where` kiểu Chroma (`access_where`) sang mệnh đề SQL an toàn với tham số hoá."""
+    if not where:
+        return "1 = 1", {}
+
+    params: dict[str, Any] = {}
+    counter = 0
+
+    def _next_param(value: Any) -> str:
+        nonlocal counter
+        key = f"p_{counter}"
+        counter += 1
+        params[key] = value
+        return f":{key}"
+
+    def _build(node: dict[str, Any]) -> str:
+        if "$and" in node:
+            parts = [_build(child) for child in node["$and"]]
+            return "(" + " AND ".join(parts) + ")" if parts else "1 = 1"
+        if "$or" in node:
+            parts = [_build(child) for child in node["$or"]]
+            return "(" + " OR ".join(parts) + ")" if parts else "1 = 0"
+        clauses: list[str] = []
+        for field, cond in node.items():
+            if field not in _ALLOWED_WHERE_FIELDS:
+                raise ValueError(f"Trường lọc KB không được phép: {field!r}")
+            if isinstance(cond, dict) and "$in" in cond:
+                vals = list(cond["$in"])
+                if not vals:
+                    clauses.append("1 = 0")
+                else:
+                    placeholders = ", ".join(_next_param(v) for v in vals)
+                    clauses.append(f"{field} IN ({placeholders})")
+            else:
+                clauses.append(f"{field} = {_next_param(cond)}")
+        if not clauses:
+            return "1 = 1"
+        return "(" + " AND ".join(clauses) + ")" if len(clauses) > 1 else clauses[0]
+
+    return _build(where), params
+
+
+def _vector_literal(vec: list[float]) -> str:
+    return "[" + ",".join(str(float(x)) for x in vec) + "]"
+
+
+class PgVectorKbStore:
+    """Kho vector trên PostgreSQL + pgvector (Neon Free), cùng interface với `KbStore`."""
+
+    def __init__(
+        self,
+        embedder: Embedder,
+        *,
+        dsn: str | None = None,
+        collection: str = COLLECTION,
+        engine: Any = None,
+    ) -> None:
+        if not _COLLECTION_RE.fullmatch(collection):
+            raise ValueError(f"Tên collection không hợp lệ: {collection!r}")
+        self.embedder = embedder
+        self.collection = collection
+        self._table = f"pgvec_{collection}"
+
+        if engine is not None:
+            self._engine = engine
+        else:
+            from sqlalchemy import create_engine
+
+            raw_url = (dsn or os.getenv("NEON_DATABASE_URL", "")).strip()
+            if not raw_url:
+                raise ValueError("Thiếu biến môi trường NEON_DATABASE_URL để kết nối pgvector.")
+            if raw_url.startswith("postgresql://") and "+psycopg" not in raw_url:
+                raw_url = "postgresql+psycopg://" + raw_url[len("postgresql://") :]
+            self._engine = create_engine(
+                raw_url,
+                pool_pre_ping=True,
+                pool_size=4,
+                max_overflow=4,
+                connect_args={"prepare_threshold": 0},
+                future=True,
+            )
+
+        self._ensure_schema()
+
+    def _ensure_schema(self) -> None:
+        from sqlalchemy import text
+
+        with self._engine.begin() as conn:
+            conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
+            conn.execute(
+                text(
+                    "CREATE TABLE IF NOT EXISTS kb_collections ("
+                    "collection TEXT PRIMARY KEY, "
+                    "embedding_model TEXT NOT NULL, "
+                    "dim INTEGER NOT NULL)"
+                )
+            )
+            row = conn.execute(
+                text("SELECT embedding_model, dim FROM kb_collections WHERE collection = :c"),
+                {"c": self.collection},
+            ).fetchone()
+            if row is not None:
+                stored_model, dim = str(row[0]), int(row[1])
+                if stored_model != self.embedder.name:
+                    raise EmbeddingModelMismatch(
+                        f"collection `{self.collection}` trên pgvector dùng `{stored_model}`, "
+                        f"đang chạy `{self.embedder.name}`; xoá collection rồi reindex"
+                    )
+            else:
+                dim = int(getattr(self.embedder, "dim", 0) or len(self.embedder.embed(["probe"])[0]))
+                conn.execute(
+                    text(
+                        "INSERT INTO kb_collections (collection, embedding_model, dim) "
+                        "VALUES (:c, :m, :d) ON CONFLICT (collection) DO NOTHING"
+                    ),
+                    {"c": self.collection, "m": self.embedder.name, "d": dim},
+                )
+                recheck = conn.execute(
+                    text("SELECT embedding_model FROM kb_collections WHERE collection = :c"),
+                    {"c": self.collection},
+                ).scalar()
+                if recheck and str(recheck) != self.embedder.name:
+                    raise EmbeddingModelMismatch(
+                        f"collection `{self.collection}` trên pgvector dùng `{recheck}`, "
+                        f"đang chạy `{self.embedder.name}`; xoá collection rồi reindex"
+                    )
+
+            conn.execute(
+                text(
+                    f"CREATE TABLE IF NOT EXISTS {self._table} ("
+                    "chunk_id TEXT PRIMARY KEY, "
+                    "doc_id TEXT NOT NULL, "
+                    "code TEXT NOT NULL, "
+                    "heading_path TEXT NOT NULL, "
+                    "department TEXT NOT NULL, "
+                    "access_level TEXT NOT NULL, "
+                    "effective_date TEXT NOT NULL, "
+                    "version TEXT NOT NULL, "
+                    "status TEXT NOT NULL, "
+                    "text TEXT NOT NULL, "
+                    f"embedding vector({dim}) NOT NULL)"
+                )
+            )
+            conn.execute(text(f"CREATE INDEX IF NOT EXISTS idx_{self._table}_doc ON {self._table} (doc_id)"))
+            conn.execute(
+                text(f"CREATE INDEX IF NOT EXISTS idx_{self._table}_access ON {self._table} (access_level, department)")
+            )
+            if dim <= 2000:
+                conn.execute(
+                    text(
+                        f"CREATE INDEX IF NOT EXISTS idx_{self._table}_vec "
+                        f"ON {self._table} USING hnsw (embedding vector_cosine_ops)"
+                    )
+                )
+
+    @staticmethod
+    def _chunk_from_row(row: Any) -> KbChunk:
+        meta = {
+            "doc_id": row["doc_id"],
+            "code": row["code"],
+            "heading_path": row["heading_path"],
+            "department": row["department"],
+            "access_level": row["access_level"],
+            "effective_date": row["effective_date"],
+            "version": row["version"],
+            "status": row["status"],
+        }
+        return KbChunk.from_store(str(row["chunk_id"]), str(row["text"]), meta)
+
+    def upsert_document(self, doc_id: str, chunks: list[KbChunk]) -> None:
+        from sqlalchemy import text
+
+        embeddings = self.embedder.embed([c.embed_text() for c in chunks]) if chunks else []
+        rows = []
+        for chunk, vector in zip(chunks, embeddings, strict=True):
+            meta = chunk.to_metadata()
+            rows.append(
+                {
+                    "chunk_id": chunk.chunk_id,
+                    "doc_id": meta["doc_id"],
+                    "code": meta["code"],
+                    "heading_path": meta["heading_path"],
+                    "department": meta["department"],
+                    "access_level": meta["access_level"],
+                    "effective_date": meta["effective_date"],
+                    "version": meta["version"],
+                    "status": meta["status"],
+                    "text": chunk.text,
+                    "embedding": _vector_literal(vector),
+                }
+            )
+        with self._engine.begin() as conn:
+            conn.execute(text(f"DELETE FROM {self._table} WHERE doc_id = :doc_id"), {"doc_id": doc_id})
+            if rows:
+                conn.execute(
+                    text(
+                        f"INSERT INTO {self._table} "
+                        "(chunk_id, doc_id, code, heading_path, department, access_level, "
+                        "effective_date, version, status, text, embedding) "
+                        "VALUES (:chunk_id, :doc_id, :code, :heading_path, :department, :access_level, "
+                        ":effective_date, :version, :status, :text, CAST(:embedding AS vector)) "
+                        "ON CONFLICT (chunk_id) DO UPDATE SET "
+                        "doc_id = EXCLUDED.doc_id, code = EXCLUDED.code, heading_path = EXCLUDED.heading_path, "
+                        "department = EXCLUDED.department, access_level = EXCLUDED.access_level, "
+                        "effective_date = EXCLUDED.effective_date, version = EXCLUDED.version, "
+                        "status = EXCLUDED.status, text = EXCLUDED.text, embedding = EXCLUDED.embedding"
+                    ),
+                    rows,
+                )
+
+    def delete_document(self, doc_id: str) -> None:
+        from sqlalchemy import text
+
+        with self._engine.begin() as conn:
+            conn.execute(text(f"DELETE FROM {self._table} WHERE doc_id = :doc_id"), {"doc_id": doc_id})
+
+    def doc_ids(self) -> set[str]:
+        from sqlalchemy import text
+
+        with self._engine.connect() as conn:
+            rows = conn.execute(text(f"SELECT DISTINCT doc_id FROM {self._table}")).fetchall()
+        return {str(r[0]) for r in rows}
+
+    def count(self) -> int:
+        from sqlalchemy import text
+
+        with self._engine.connect() as conn:
+            return int(conn.execute(text(f"SELECT COUNT(*) FROM {self._table}")).scalar() or 0)
+
+    def all_chunks(self, where: dict | None = None) -> list[KbChunk]:
+        from sqlalchemy import text
+
+        clause, params = chroma_where_to_sql(where)
+        sql = text(
+            f"SELECT chunk_id, doc_id, code, heading_path, department, access_level, "
+            f"effective_date, version, status, text FROM {self._table} WHERE {clause}"
+        )
+        with self._engine.connect() as conn:
+            rows = conn.execute(sql, params).mappings().all()
+        return [self._chunk_from_row(r) for r in rows]
+
+    def query(self, text_query: str, n: int, where: dict | None = None) -> list[KbChunk]:
+        if n <= 0 or self.count() == 0:
+            return []
+        from sqlalchemy import text
+
+        vector = self.embedder.embed([text_query])[0]
+        clause, params = chroma_where_to_sql(where)
+        params["qvec"] = _vector_literal(vector)
+        params["limit"] = int(n)
+        sql = text(
+            f"SELECT chunk_id, doc_id, code, heading_path, department, access_level, "
+            f"effective_date, version, status, text FROM {self._table} "
+            f"WHERE {clause} ORDER BY embedding <=> CAST(:qvec AS vector) ASC LIMIT :limit"
+        )
+        with self._engine.connect() as conn:
+            rows = conn.execute(sql, params).mappings().all()
+        return [self._chunk_from_row(r) for r in rows]
+
+
 def get_kb_store(
     persist_dir: Path,
     embedder: Embedder,
     *,
     collection: str = COLLECTION,
     backend: str | None = None,
-) -> KbStore | QdrantKbStore:
-    """Chọn kho vector theo cấu hình: mặc định Chroma cục bộ; dùng Qdrant khi bật cloud."""
+) -> KbStore | QdrantKbStore | PgVectorKbStore:
+    """Chọn kho vector theo cấu hình: mặc định Chroma cục bộ; dùng Qdrant hoặc Neon pgvector khi bật cloud."""
     mode = (backend or os.getenv("OPSAGENT_VECTOR_BACKEND") or "auto").strip().lower()
     use_cloud = os.getenv("OPSAGENT_USE_CLOUD_DB") == "1"
     qdrant_url = os.getenv("QDRANT_URL", "").strip()
+    neon_url = os.getenv("NEON_DATABASE_URL", "").strip()
+    resolved_collection = (
+        os.getenv("PGVECTOR_COLLECTION", "").strip() or os.getenv("QDRANT_COLLECTION", "").strip() or collection
+    )
+
     if mode == "qdrant" or (mode == "auto" and use_cloud and qdrant_url):
         if not qdrant_url:
             raise ValueError("Thiếu biến môi trường QDRANT_URL để kết nối Qdrant Cloud.")
@@ -244,6 +514,14 @@ def get_kb_store(
             embedder,
             url=qdrant_url,
             api_key=os.getenv("QDRANT_API_KEY", "").strip() or None,
-            collection=os.getenv("QDRANT_COLLECTION", "").strip() or collection,
+            collection=resolved_collection,
+        )
+    if mode in {"pgvector", "neon"} or (mode == "auto" and use_cloud and neon_url):
+        if not neon_url:
+            raise ValueError("Thiếu biến môi trường NEON_DATABASE_URL để kết nối Neon pgvector.")
+        return PgVectorKbStore(
+            embedder,
+            dsn=neon_url,
+            collection=resolved_collection,
         )
     return KbStore(persist_dir, embedder, collection=collection)

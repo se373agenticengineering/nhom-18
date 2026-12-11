@@ -7,8 +7,6 @@
 - Các trang tĩnh mới của workspace (`web/*.html`).
 """
 
-from __future__ import annotations
-
 import logging
 from collections.abc import Callable
 from pathlib import Path

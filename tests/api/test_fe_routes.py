@@ -140,3 +140,25 @@ def test_demo_codes_and_invoice_rbac(tmp_path: Path, monkeypatch) -> None:
         assert r_fin.status_code == 200
         assert r_fin.json()["identity"]["department"] == "finance"
         assert client.get("/api/invoices/samples").status_code == 200
+
+
+def test_workspace_actions_api_uses_session_identity(tmp_path: Path) -> None:
+    """`/api/actions` lấy danh tính từ phiên (không phải tham số query) và đòi CSRF khi ghi."""
+    app = create_app(
+        tmp_path / "uc03",
+        ROOT / "data/hr",
+        workflow_factory=_FakeWorkflow,
+        schedule_factory=lambda _d: _FakeSchedule(),
+        trace_dir=tmp_path / "traces",
+    )
+    with TestClient(app) as client:
+        assert client.get("/api/actions").status_code == 401
+        me = client.post("/api/login", json={"code": "quanly-q1"}).json()
+        listed = client.get("/api/actions")
+        assert listed.status_code == 200
+        assert "ops.create_stock_request" in listed.json()["actions"]
+        assert client.post("/api/actions/ops.get_stock", json={"inputs": {}}).status_code == 403
+        r = client.post("/api/actions/ops.get_stock", json={"inputs": {}}, headers={"X-CSRF-Token": me["csrf_token"]})
+        assert r.status_code == 200
+        assert r.json()["status"] == "failed" and r.json()["field"] == "sku"
+        assert client.get("/api/workspace").json().keys() >= {"assistant", "mode"}

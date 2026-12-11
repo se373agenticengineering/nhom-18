@@ -183,6 +183,22 @@ def test_ocr_image_without_engine_returns_tool_error(monkeypatch):
     assert res["error"]["code"] == "tool_error"
 
 
+def test_image_preprocessing_deskews_and_enhances_inv014():
+    """Tiền xử lý ảnh mờ/nghiêng giúp tăng tương phản, upscale và ước lượng góc nghiêng."""
+    from PIL import Image
+
+    from opsagent.finance.ocr import _estimate_skew_angle, _preprocess_invoice_image
+
+    with Image.open(INVOICES_DIR / "inv_014_blurry_tilted_image.png") as img:
+        processed = _preprocess_invoice_image(img)
+        assert processed.mode == "L"
+        assert processed.width >= 2000
+        extrema = processed.getextrema()
+        assert extrema[0] < 10 and extrema[1] == 255
+        # Sau khi xoay chỉnh nghiêng, góc nghiêng còn lại gần 0 độ
+        assert abs(_estimate_skew_angle(processed)) <= 1.0
+
+
 # -----------------------------------------------------------------------------
 # 3. Tests cho Anti-Injection, Missing Fields, & Self-Correction (không ghi đè)
 # -----------------------------------------------------------------------------
@@ -338,3 +354,57 @@ def test_accuracy_benchmark_real_pdf_invoices():
     assert correct_total / len(pdf_items) >= 0.90
     assert correct_no / len(pdf_items) >= 0.90
     assert valid_arith == len(pdf_items)
+
+
+def test_real_ocr_inv014_blurry_tilted_image_extracts_exact_fields():
+    import shutil
+
+    if shutil.which("tesseract") is None:
+        pytest.skip("Tesseract OCR binary not installed")
+    try:
+        import pytesseract
+
+        langs = pytesseract.get_languages(config="")
+    except Exception:
+        pytest.skip("pytesseract unavailable")
+    if "vie" not in langs:
+        pytest.skip("Tesseract 'vie' language data not installed")
+
+    ocr_result = ocr_invoice(FINANCE_STAFF, INVOICES_DIR / "inv_014_blurry_tilted_image.png")
+    assert ocr_result["status"] == "ok"
+    inv = extract_invoice(ocr_result["untrusted_text"])
+    assert inv.invoice_no == "INV-2026-014"
+    assert inv.supplier_tax_code == "0000000004"
+    assert inv.po_no == "PO-2026-1012"
+    assert inv.bank_account_no == "9999000444"
+    assert inv.subtotal == 2400000
+    assert inv.vat_amount == 192000
+    assert inv.total_amount == 2592000
+    assert inv.is_arithmetic_valid()
+
+
+def test_extractor_preserves_vn_decimal_and_ignores_summary_or_so_luong():
+    from opsagent.finance.extractor import parse_invoice_text_deterministic
+
+    text = (
+        "Số lượng mặt hàng: 1\n"
+        "Ngày lập: 2026-10-27\n"
+        "Đơn vị bán hàng: Công ty Cà phê\n"
+        "Mã số thuế: 0000000002\n"
+        "Đơn vị mua hàng: Gỗ Mộc\n"
+        "Mã số thuế: 0318999888\n"
+        "1 Cà phê hạt Kg 2,500 100.000 250.000\n"
+        "Tổng cộng VND 2.400.000 192.000 2.592.000\n"
+        "Cộng tién hang: 250.000 VNĐ\n"
+        "Tiền thuế GTGT (8%): 20.000 VNĐ\n"
+        "Tổng cộng thanh toán: 270.000 VNĐ\n"
+    )
+    inv = parse_invoice_text_deterministic(text)
+    assert inv.invoice_no is None
+    assert "invoice_no" in inv.missing_fields
+    assert len(inv.items) == 1
+    assert inv.items[0].item_name == "Cà phê hạt"
+    assert inv.items[0].quantity == Decimal("2.500")
+    assert inv.subtotal == 250000
+    assert inv.vat_amount == 20000
+    assert inv.total_amount == 270000

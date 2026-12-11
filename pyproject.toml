@@ -16,6 +16,8 @@ dependencies = [
   "python-telegram-bot",
   "httpx",
   "pdfplumber",
+  "pillow",
+  "numpy",
   "pyyaml",
   "tzdata",
   "python-dotenv",

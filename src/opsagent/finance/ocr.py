@@ -49,49 +49,61 @@ def _verify_finance_identity(identity: Identity | dict[str, Any] | None) -> tupl
     return ident, None
 
 
-def _estimate_deskew_angle(gray: Any, *, max_angle: float = 5.0, step: float = 0.5) -> float:
-    """Ước lượng góc nghiêng nhỏ của tài liệu bằng phương sai chiếu ngang (projection profile)."""
-    from PIL import Image, ImageOps
-
-    w, h = gray.size
-    if w < 100 or h < 100:
+def _estimate_skew_angle(gray_img: Any) -> float:
+    """Ước lượng góc nghiêng nhỏ (-6..+6 độ) bằng phương sai chiếu ngang trên ảnh thu nhỏ."""
+    try:
+        import numpy as np
+    except ImportError:
+        logger.warning("Thiếu numpy; bỏ qua bước ước lượng góc nghiêng ảnh OCR.")
         return 0.0
 
-    scale = max(1, min(w, h) // 400)
-    small = gray.resize((max(1, w // scale), max(1, h // scale)), resample=Image.Resampling.BILINEAR)
-    inv = ImageOps.invert(small)
-    sw, sh = inv.size
+    thumb = gray_img.copy()
+    thumb.thumbnail((480, 480))
+    arr = 255 - np.asarray(thumb, dtype=np.float32)
+    arr = np.where(arr > 40, arr, 0.0)
+    if float(arr.sum()) <= 0:
+        return 0.0
 
-    steps = int(round(max_angle / step))
     best_angle = 0.0
-    best_var = -1.0
-    for idx in range(-steps, steps + 1):
-        angle = idx * step
-        rot = inv.rotate(angle, resample=Image.Resampling.BILINEAR, fillcolor=0)
-        pixels = list(rot.get_flattened_data() if hasattr(rot, "get_flattened_data") else rot.getdata())
-        row_sums = [sum(pixels[r * sw : (r + 1) * sw]) for r in range(sh)]
-        mean = sum(row_sums) / sh
-        var = sum((val - mean) ** 2 for val in row_sums) / sh
-        if var > best_var:
-            best_var = var
+    best_score = -1.0
+    for step in range(-12, 13):
+        angle = step * 0.5
+        rotated = thumb.rotate(angle, expand=False, fillcolor=255)
+        r_arr = 255 - np.asarray(rotated, dtype=np.float32)
+        r_arr = np.where(r_arr > 40, r_arr, 0.0)
+        row_sums = r_arr.sum(axis=1)
+        score = float(np.var(row_sums))
+        if score > best_score:
+            best_score = score
             best_angle = angle
     return best_angle
 
 
-def _preprocess_image_for_ocr(img: Any) -> Any:
-    """Tiền xử lý ảnh hoá đơn (ảnh xám, xoay thẳng góc nghiêng nhẹ, tăng tương phản và độ nét)."""
+def _preprocess_invoice_image(img: Any) -> Any:
+    """Tiền xử lý ảnh hoá đơn mờ/nghiêng: grayscale, autocontrast, deskew, upscale và làm nét."""
     from PIL import Image, ImageFilter, ImageOps
 
     gray = ImageOps.grayscale(img)
-    angle = _estimate_deskew_angle(gray)
+    contrasted = ImageOps.autocontrast(gray, cutoff=1)
+    angle = _estimate_skew_angle(contrasted)
     if abs(angle) >= 0.5:
-        gray = gray.rotate(angle, resample=Image.Resampling.BICUBIC, fillcolor=255)
-    enhanced = ImageOps.autocontrast(gray, cutoff=1)
-    return enhanced.filter(ImageFilter.UnsharpMask(radius=2, percent=180, threshold=3))
+        contrasted = contrasted.rotate(angle, resample=Image.Resampling.BICUBIC, expand=True, fillcolor=255)
+    if contrasted.width < 2000:
+        scale = 2
+        contrasted = contrasted.resize(
+            (contrasted.width * scale, contrasted.height * scale),
+            resample=Image.Resampling.BICUBIC,
+        )
+    result = contrasted.filter(ImageFilter.UnsharpMask(radius=2, percent=150, threshold=3))
+    result.info["ocr_preprocessed"] = abs(angle) >= 0.5 or img.width < 2000
+    return result
+
+
+_preprocess_image_for_ocr = _preprocess_invoice_image
 
 
 def _extract_image_text(file_path: Path) -> str:
-    """Trích xuất văn bản từ ảnh bằng OCR engine thật (pytesseract)."""
+    """Trích xuất văn bản từ ảnh bằng OCR engine thật (pytesseract) sau khi tiền xử lý."""
     import pytesseract
     from PIL import Image
 
@@ -111,8 +123,9 @@ def _extract_image_text(file_path: Path) -> str:
         os.environ["TESSDATA_PREFIX"] = tessdata_dir
     try:
         with Image.open(file_path) as img:
-            processed = _preprocess_image_for_ocr(img)
-            return pytesseract.image_to_string(processed, lang="vie+eng", config="--psm 6").strip()
+            processed = _preprocess_invoice_image(img)
+            config = "--psm 6" if processed.info.get("ocr_preprocessed") else ""
+            return pytesseract.image_to_string(processed, lang="vie+eng", config=config).strip()
     finally:
         if tessdata_dir is not None:
             if prev_tessdata is None:

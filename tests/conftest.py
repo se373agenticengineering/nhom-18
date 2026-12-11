@@ -1,4 +1,4 @@
-"""Cô lập môi trường test khỏi cấu hình cloud cục bộ trong `.env`."""
+"""Fixture chung: cô lập test khỏi cấu hình cloud trong `.env` và ghi audit tập trung vào thư mục tạm."""
 
 from __future__ import annotations
 
@@ -11,3 +11,9 @@ def _isolate_cloud_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("OPSAGENT_USE_CLOUD_DB", "0")
     monkeypatch.setenv("OPSAGENT_VECTOR_BACKEND", "auto")
     monkeypatch.setenv("OPSAGENT_OBJECT_BACKEND", "auto")
+
+
+@pytest.fixture(autouse=True)
+def _isolated_audit_dir(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPSAGENT_AUDIT_DIR", str(tmp_path / "audit_central"))
+    yield

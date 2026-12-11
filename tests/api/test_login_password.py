@@ -27,3 +27,34 @@ def test_public_host_right_password_is_accepted(monkeypatch):
 
 def test_localhost_quick_login_still_works(monkeypatch):
     assert _login(monkeypatch, "http://localhost", {"code": "quantri"}) == 200
+
+
+def test_public_host_without_configured_password_refuses_default(monkeypatch):
+    monkeypatch.setenv("OPSAGENT_DEV", "1")
+    monkeypatch.delenv("OPSAGENT_DEMO_PASSWORD", raising=False)
+    monkeypatch.setenv("OPSAGENT_PUBLIC_HOSTS", "172.197.248.78")
+    with TestClient(create_app(), base_url="http://172.197.248.78") as c:
+        assert c.post("/api/login", json={"code": "quantri", "password": "gomoc"}).status_code == 401
+
+
+def test_wrong_password_is_rate_limited(monkeypatch):
+    from opsagent.api import app as app_module
+
+    app_module._LOGIN_FAILURES.clear()
+    monkeypatch.setenv("OPSAGENT_DEV", "1")
+    monkeypatch.setenv("OPSAGENT_PUBLIC_HOSTS", "172.197.248.78")
+    monkeypatch.setenv("OPSAGENT_DEMO_PASSWORD", "mat-khau-thu")
+    with TestClient(create_app(), base_url="http://172.197.248.78") as c:
+        codes = [c.post("/api/login", json={"code": "ketoan", "password": "sai"}).status_code for _ in range(6)]
+        assert codes[:5] == [401] * 5 and codes[5] == 429
+    app_module._LOGIN_FAILURES.clear()
+
+
+def test_spoofed_localhost_host_through_proxy_needs_password(monkeypatch):
+    # Sau Caddy chế độ `:80`, người ngoài tự đặt `Host: localhost`; request qua proxy luôn có X-Forwarded-For.
+    monkeypatch.setenv("OPSAGENT_DEV", "1")
+    monkeypatch.setenv("OPSAGENT_PUBLIC_HOSTS", "172.197.248.78")
+    monkeypatch.setenv("OPSAGENT_DEMO_PASSWORD", "mat-khau-thu")
+    with TestClient(create_app(), base_url="http://localhost") as c:
+        r = c.post("/api/login", json={"code": "giamdoc"}, headers={"X-Forwarded-For": "203.0.113.5"})
+        assert r.status_code == 401

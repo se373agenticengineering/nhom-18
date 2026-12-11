@@ -26,6 +26,7 @@ class HRTools:
                 "update_leave",
                 "list_employees",
                 "create_employee",
+                "decide_employee_request",
             ]
         }
 
@@ -37,7 +38,7 @@ class HRTools:
             self.repository.verify_identity(identity)
             if name not in self.handlers:
                 raise HRFailure("policy_denied", "Tool is outside the HR allowlist")
-            writes = ("update_leave", "create_employee")
+            writes = ("update_leave", "create_employee", "decide_employee_request")
             for attempt in range((self.max_retries if name not in writes else 0) + 1):
                 try:
                     if name in writes:
@@ -143,3 +144,6 @@ class HRTools:
 
     def create_employee(self, identity, full_name, department, role, branch, joined_date=None, manager_id=None):
         return self.repository.create_employee(identity, full_name, department, role, branch, joined_date, manager_id)
+
+    def decide_employee_request(self, identity, request_id, decision, note=""):
+        return self.repository.decide_employee_request(identity, request_id, decision, note)

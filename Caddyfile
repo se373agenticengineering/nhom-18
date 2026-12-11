@@ -1,4 +1,4 @@
-# Mặc định: nhận HTTP trên cổng 80 theo IP. Khi có tên miền, đổi ":80" thành "ten-mien.example" để Caddy tự cấp HTTPS.
-:80 {
+# SITE_ADDRESS mặc định ":80" (HTTP theo IP). Đặt tên miền trong .env để Caddy tự cấp HTTPS.
+{$SITE_ADDRESS::80} {
 	reverse_proxy app:8000
 }

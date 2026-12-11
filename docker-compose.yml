@@ -18,6 +18,9 @@ services:
     restart: unless-stopped
     depends_on:
       - app
+    environment:
+      # Đặt SITE_ADDRESS trong file .env cạnh docker-compose.yml: ":80" (theo IP) hoặc tên miền để có HTTPS.
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
     ports:
       - "80:80"
       - "443:443"

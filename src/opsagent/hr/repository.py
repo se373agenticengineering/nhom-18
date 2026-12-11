@@ -30,6 +30,13 @@ def identity_dict(identity):
     )
 
 
+def _employee_title(fields):
+    return (
+        f"Hồ sơ nhân viên mới: {fields.get('name', '')} · {fields.get('department', '')} · "
+        f"{fields.get('role', '')} · {fields.get('branch', '')}"
+    )
+
+
 class HRRepository:
     def __init__(self, db_path, fixture_dir):
         self.db_path = Path(db_path)
@@ -62,6 +69,9 @@ class HRRepository:
                 work_date TEXT, payload TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS attendance (attendance_id TEXT PRIMARY KEY, employee_id TEXT,
                 branch TEXT, work_date TEXT, payload TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS employee_requests (request_id TEXT PRIMARY KEY, requested_by TEXT NOT NULL,
+                approver_user_id TEXT NOT NULL, status TEXT NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL,
+                decided_at TEXT, decision_note TEXT);
             CREATE TABLE IF NOT EXISTS approvals (approval_id TEXT PRIMARY KEY, run_id TEXT NOT NULL UNIQUE,
                 requested_by TEXT NOT NULL, approver_user_id TEXT NOT NULL, status TEXT NOT NULL,
                 payload TEXT NOT NULL, payload_hash TEXT NOT NULL, created_at TEXT NOT NULL, decided_at TEXT,
@@ -211,43 +221,151 @@ class HRRepository:
             if manager.get("role") not in ("manager", "director") or manager.get("status") != "active":
                 raise HRFailure("validation_failed", "manager_id must be an active manager")
         with self.connect() as db:
-            numbers = [
-                int(r[0][4:])
-                for r in db.execute("SELECT employee_id FROM employees WHERE employee_id LIKE 'emp_%'")
-                if r[0][4:].isdigit()
-            ]
             duplicate = any(
                 json.loads(r[0]).get("name") == name and json.loads(r[0]).get("branch") == branch
                 for r in db.execute("SELECT payload FROM employees")
             )
             if duplicate:
                 raise HRFailure("validation_failed", "An employee with this name already exists in that branch")
-            number = max(numbers, default=0) + 1
-            employee_id = f"emp_{number:03d}"
-            record = {
-                "employee_id": employee_id,
+            approver = self._hr_approver(db, who["user_id"])
+            request = {
                 "name": name,
                 "department": department,
                 "role": role,
                 "branch": branch,
                 "manager_id": manager_id or None,
-                "email": f"emp{number:03d}@gomoc.example",
-                "status": "active",
                 "joined_date": joined.isoformat(),
-                "created_by": who["user_id"],
             }
-            try:
-                db.execute("INSERT INTO employees VALUES (?,?)", (employee_id, canonical(record)))
-            except sqlite3.IntegrityError as exc:
-                # Hai yêu cầu tạo cùng lúc có thể lấy cùng mã; báo lỗi rõ để người dùng thử lại.
-                raise HRFailure("conflict", "Mã nhân viên vừa bị trùng, vui lòng thử lại") from exc
-            # Phép năm tính theo tháng còn lại của năm vào làm (14 ngày/năm).
-            days = max(1, round(self.ANNUAL_DAYS * (13 - joined.month) / 12))
+            request_id = f"empreq_{uuid4().hex[:12]}"
             db.execute(
-                "INSERT INTO balances(employee_id,year,annual_days) VALUES (?,?,?)",
-                (employee_id, joined.year, str(days)),
+                "INSERT INTO employee_requests VALUES (?,?,?,?,?,?,NULL,NULL)",
+                (
+                    request_id,
+                    who["user_id"],
+                    approver,
+                    "pending_approval",
+                    canonical(request),
+                    datetime.now(UTC).isoformat(),
+                ),
             )
-        return {k: v for k, v in record.items() if k != "created_by"} | {"annual_days": days}
+        # Chưa ghi hồ sơ: chờ người duyệt (giám đốc) chấp thuận, xem decide_employee_request.
+        return {
+            "status": "pending_approval",
+            "request_id": request_id,
+            "approver_user_id": approver,
+            "name": name,
+            "branch": branch,
+        }
+
+    def _hr_approver(self, db, requester_id):
+        rows = db.execute("SELECT payload FROM employees ORDER BY employee_id").fetchall()
+        for row in rows:
+            emp = json.loads(row[0])
+            if emp.get("role") == "director" and emp.get("status") == "active" and emp["employee_id"] != requester_id:
+                return emp["employee_id"]
+        raise HRFailure("validation_failed", "No active director is available to approve this request")
+
+    def employee_requests(self, identity, status="pending_approval"):
+        """Yêu cầu tạo nhân viên liên quan người gọi (là người duyệt hoặc người gửi)."""
+        who = self.verify_identity(identity)
+        with self.connect() as db:
+            rows = db.execute(
+                "SELECT * FROM employee_requests WHERE (approver_user_id=? OR requested_by=?) ORDER BY created_at",
+                (who["user_id"], who["user_id"]),
+            ).fetchall()
+        items = []
+        for row in rows:
+            if status is not None and row["status"] != status:
+                continue
+            items.append(
+                {
+                    "approval_id": row["request_id"],
+                    "kind": "employee_request",
+                    "status": row["status"],
+                    "requested_by": row["requested_by"],
+                    "approver_user_id": row["approver_user_id"],
+                    "created_at": row["created_at"],
+                    "payload": json.loads(row["payload"]),
+                    "title": _employee_title(json.loads(row["payload"])),
+                }
+            )
+        return items
+
+    def has_employee_request(self, request_id):
+        with self.connect() as db:
+            row = db.execute("SELECT 1 FROM employee_requests WHERE request_id=?", (request_id,)).fetchone()
+        return row is not None
+
+    def decide_employee_request(self, identity, request_id, decision, note=""):
+        """Giám đốc duyệt/từ chối yêu cầu tạo nhân viên. Chỉ khi duyệt mới ghi hồ sơ và số dư phép."""
+        who = self.verify_identity(identity)
+        if decision not in {"approved", "rejected"}:
+            raise HRFailure("validation_failed", "Unsupported decision")
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT * FROM employee_requests WHERE request_id=?", (request_id,)).fetchone()
+            if row is None:
+                raise HRFailure("not_found", "Employee request not found")
+            if row["approver_user_id"] != who["user_id"]:
+                raise HRFailure("policy_denied", "Only the designated director can decide")
+            if row["status"] != "pending_approval":
+                if row["status"] == decision:
+                    return {"request_id": request_id, "status": row["status"]}
+                raise HRFailure("validation_failed", "Request has already been decided")
+            if decision == "rejected":
+                db.execute(
+                    "UPDATE employee_requests SET status='rejected',decided_at=?,decision_note=? WHERE request_id=?",
+                    (datetime.now(UTC).isoformat(), note[:1000], request_id),
+                )
+                return {"request_id": request_id, "status": "rejected"}
+            fields = json.loads(row["payload"])
+            record = self._insert_employee(db, fields, who, row["requested_by"])
+            db.execute(
+                "UPDATE employee_requests SET status='approved',decided_at=?,decision_note=? WHERE request_id=?",
+                (datetime.now(UTC).isoformat(), note[:1000], request_id),
+            )
+        public = {k: v for k, v in record.items() if k not in ("created_by", "status")}
+        return {"request_id": request_id, "status": "approved", "employee_status": record["status"], **public}
+
+    def _insert_employee(self, db, fields, who, created_by):
+        # Kiểm lại trùng trong cùng transaction duyệt: hai phiếu cùng tên/chi nhánh có thể cùng đang chờ.
+        if any(
+            json.loads(r[0]).get("name") == fields["name"] and json.loads(r[0]).get("branch") == fields["branch"]
+            for r in db.execute("SELECT payload FROM employees")
+        ):
+            raise HRFailure("validation_failed", "An employee with this name already exists in that branch")
+        joined = date.fromisoformat(fields["joined_date"])
+        numbers = [
+            int(r[0][4:])
+            for r in db.execute("SELECT employee_id FROM employees WHERE employee_id LIKE 'emp_%'")
+            if r[0][4:].isdigit()
+        ]
+        number = max(numbers, default=0) + 1
+        employee_id = f"emp_{number:03d}"
+        record = {
+            "employee_id": employee_id,
+            "name": fields["name"],
+            "department": fields["department"],
+            "role": fields["role"],
+            "branch": fields["branch"],
+            "manager_id": fields.get("manager_id"),
+            "email": f"emp{number:03d}@gomoc.example",
+            "status": "active",
+            "joined_date": joined.isoformat(),
+            "created_by": created_by,
+            "approved_by": who["user_id"],
+        }
+        try:
+            db.execute("INSERT INTO employees VALUES (?,?)", (employee_id, canonical(record)))
+        except sqlite3.IntegrityError as exc:
+            raise HRFailure("conflict", "Mã nhân viên vừa bị trùng, vui lòng thử lại") from exc
+        # Phép năm tính theo tháng còn lại của năm vào làm (14 ngày/năm).
+        days = max(1, round(self.ANNUAL_DAYS * (13 - joined.month) / 12))
+        db.execute(
+            "INSERT INTO balances(employee_id,year,annual_days) VALUES (?,?,?)",
+            (employee_id, joined.year, str(days)),
+        )
+        return record | {"annual_days": days}
 
     def balances(self, employee_id, year):
         with self.connect() as db:

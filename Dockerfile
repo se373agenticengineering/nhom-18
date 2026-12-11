@@ -22,4 +22,5 @@ COPY mcp_servers ./mcp_servers
 
 RUN mkdir -p /app/var /app/audit /app/traces
 EXPOSE 8000
-CMD ["uvicorn", "opsagent.api.app:app", "--host", "0.0.0.0", "--port", "8000"]
+# Sau Caddy (TLS ở proxy): tin X-Forwarded-Proto để so Origin đúng https. Cổng 8000 chỉ mở trong mạng compose.
+CMD ["uvicorn", "opsagent.api.app:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]

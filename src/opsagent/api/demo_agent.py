@@ -1251,13 +1251,14 @@ def _hr_directory(hr_workflow: Any, subtask: Subtask, identity: Identity) -> Sub
             else f"Không tạo được hồ sơ: {err.get('message')}"
         )
         return SubtaskResult(subtask_id=subtask.id, department="hr", status="failed", summary=message)
+    # Hồ sơ chỉ được ghi sau khi giám đốc duyệt phiếu (employee_requests), không ghi ngay.
     return SubtaskResult(
         subtask_id=subtask.id,
         department="hr",
         status="done",
         summary=(
-            f"Đã tạo hồ sơ {res['name']} ({res['employee_id']}), "
-            f"{res['annual_days']} ngày phép năm {res['joined_date'][:4]}."
+            f"Đã gửi yêu cầu tạo hồ sơ {res['name']} (mã phiếu {res['request_id']}), "
+            f"chờ {res['approver_user_id']} duyệt."
         ),
         output=res,
     )

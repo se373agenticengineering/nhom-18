@@ -63,7 +63,7 @@ class Trace:
     def audit(self, run_id, identity, tool, decision, reason="", **extra):
         who = identity.model_dump() if hasattr(identity, "model_dump") else identity or {}
         # Shared audit supports allow/deny; failures are deny with their reason code.
-        audit.append(
+        fields = dict(
             run_id=run_id,
             user_id=who.get("user_id"),
             agent="hr",
@@ -72,8 +72,10 @@ class Trace:
             action=extra.pop("action", "write" if tool == "update_leave" else "read"),
             decision="allow" if decision == "allow" else "deny",
             reason=reason,
-            path=self.root_dir / "audit.jsonl",
         )
+        # Ghi cả hai: file HR (trace riêng) và audit tập trung đọc bởi /api/audit (UC-09).
+        audit.append(**fields, path=self.root_dir / "audit.jsonl")
+        audit.append(**fields)
         if extra:
             self.event(run_id, "policy", tool, identity, output={"decision": decision, **extra})
         return str(self.root_dir / "audit.jsonl")

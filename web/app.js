@@ -592,7 +592,7 @@
         const ul = el("ul", { class: "ws-steps" });
         for (const s of results) {
           const st = s && s.error && s.error.code === "policy_denied" ? "denied" : (s && s.status) || "done";
-          ul.append(el("li", {}, el("span", { text: (DEPT_STEP[s.department] || s.department || "Việc") + (s.summary ? " · " + s.summary : "") }), badge(st)));
+          ul.append(el("li", {}, el("span", { text: (DEPT_STEP[s.department] || s.department || "Việc") + (s.summary && !answer.includes(s.summary.slice(0, 40)) ? " · " + s.summary : "") }), badge(st)));
         }
         bot.append(ul);
       }

@@ -44,6 +44,22 @@ def _allowed_hosts() -> frozenset[str]:
     return LOCAL_HOSTS | extra
 
 
+_LOOPBACK_CLIENTS = frozenset({"127.0.0.1", "::1", "testclient"})
+
+
+def _is_direct_local_request(request: Request) -> bool:
+    """Request gửi thẳng từ chính máy chạy app, không qua proxy.
+
+    Không tin riêng header `Host` vì người gửi tự đặt được: sau Caddy ở chế độ `:80`, `Host: localhost`
+    vẫn tới app. Cần đồng thời Host là localhost, địa chỉ socket là loopback và không có `X-Forwarded-For`
+    (request qua Caddy luôn có header này).
+    """
+    client = request.client.host if request.client else ""
+    return (
+        request.url.hostname in LOCAL_HOSTS and client in _LOOPBACK_CLIENTS and "x-forwarded-for" not in request.headers
+    )
+
+
 ROOT = Path(__file__).resolve().parents[3]
 COOKIE = "gomoc_demo_session"
 DEMO_CODES = {
@@ -529,7 +545,7 @@ def create_app(
         employee = employees.get(employee_id)
         if employee is None or employee.get("status") != "active":
             raise HTTPException(401, "Tên đăng nhập hoặc mật khẩu không đúng.")
-        is_local = request.url.hostname in LOCAL_HOSTS
+        is_local = _is_direct_local_request(request)
         # Host công khai luôn bắt buộc mật khẩu; chỉ localhost mới được đăng nhập chọn nhanh không mật khẩu.
         if payload.password is None and not is_local:
             raise HTTPException(401, "Tên đăng nhập hoặc mật khẩu không đúng.")

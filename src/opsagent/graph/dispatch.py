@@ -35,7 +35,7 @@ def current_run_id() -> str | None:
 
 SUBTASK_TIMEOUT_S = 60.0
 RUN_TIMEOUT_S = 180.0
-TERMINAL = ("done", "failed", "skipped", "waiting_approval")
+TERMINAL = ("done", "failed", "skipped", "waiting_approval", "needs_confirmation")
 
 # Lý do lỗi cho người dùng đọc, theo ErrorInfo.code
 ERROR_LABELS = {
@@ -148,7 +148,10 @@ def ready_and_skipped(
             bad = [d for d in task.depends_on if d in known and known[d].status != "done"]
             if bad:
                 dep = known[bad[0]]
-                why = "đang chờ duyệt" if dep.status == "waiting_approval" else f"bị {_status_vi(dep.status)}"
+                why = {
+                    "waiting_approval": "đang chờ duyệt",
+                    "needs_confirmation": "đang chờ bạn xác nhận",
+                }.get(dep.status, f"bị {_status_vi(dep.status)}")
                 skipped[task.id] = _skipped(task, f"Bỏ qua vì việc {dep.subtask_id} ({_dept(dep.department)}) {why}.")
                 known[task.id] = skipped[task.id]
                 changed = True
@@ -213,10 +216,11 @@ def render_answer(request: OpsRequest, results: dict[str, SubtaskResult]) -> str
     titles = {
         "done": "Đã xong",
         "waiting_approval": "Đang chờ duyệt",
+        "needs_confirmation": "Chờ bạn xác nhận",
         "failed": "Bị lỗi",
         "skipped": "Bỏ qua",
     }
-    n_ok = len(groups["done"]) + len(groups["waiting_approval"])
+    n_ok = len(groups["done"]) + len(groups["waiting_approval"]) + len(groups["needs_confirmation"])
     parts = [f"Kết quả {n_ok}/{len(rows)} việc:"]
     for status, title in titles.items():
         if groups[status]:

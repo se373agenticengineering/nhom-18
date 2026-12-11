@@ -182,7 +182,7 @@ def evaluate(case: dict[str, Any], state: dict[str, Any], spans: list[dict[str, 
         scores["error_code"] = any(r.error and r.error.code == exp["error_code"] for r in results.values())
     if exp.get("answer_mentions_failure"):
         failed = [r for r in results.values() if r.status in ("failed", "skipped")]
-        done = [r for r in results.values() if r.status in ("done", "waiting_approval")]
+        done = [r for r in results.values() if r.status in ("done", "waiting_approval", "needs_confirmation")]
         scores["answer_mentions_failure"] = bool(failed) and all(f"[{r.subtask_id} ·" in answer for r in failed + done)
     if exp["route"] == "ask_user" and route == "ask_user":
         scores["ask_user_specific"] = judge(answer, req.missing_info)

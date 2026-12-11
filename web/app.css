@@ -2407,3 +2407,9 @@ body:not(.ws-legacy-admin) .ws-legacy .gm-page-head {
 .ws-tabs button { font: inherit; border: 0; background: none; padding: 10px 14px; min-height: 44px; cursor: pointer; color: var(--muted); border-bottom: 3px solid transparent; }
 .ws-tabs button[aria-selected="true"] { color: var(--ink); font-weight: 600; border-bottom-color: var(--accent); }
 .ws-quote { border-left: 3px solid var(--pill); padding: 6px 12px; margin: 8px 0; color: var(--ink); background: var(--bg); border-radius: 0 10px 10px 0; font-size: 14px; }
+
+/* ô xác nhận bản nháp trong khung chat */
+.ws-draft { margin-top: 10px; padding: 12px 14px; border-radius: 14px; background: var(--card); border: 1px solid var(--line-strong); display: grid; gap: 8px; color: var(--ink); }
+.ws-draft.is-done { border-color: var(--ok); }
+.ws-draft .ws-kv { margin: 4px 0; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+.ws-draft dd.t-bad { color: var(--bad); }

@@ -127,7 +127,14 @@ def mount_assistant(
     if llm is not None:
         from opsagent.api.demo_agent import DemoOpsAgent, finance_resume
 
-        agent = DemoOpsAgent(llm=llm, hr_workflow=hr_workflow, db_dir=db_dir, kb_dir=kb_dir, upload_dir=upload_dir)
+        agent = DemoOpsAgent(
+            llm=llm,
+            hr_workflow=hr_workflow,
+            db_dir=db_dir,
+            kb_dir=kb_dir,
+            upload_dir=upload_dir,
+            confirm_writes=True,
+        )
         service = RunService(agent=agent)
         schedule = agent.schedule_service
         on_resume = finance_resume(db_dir)

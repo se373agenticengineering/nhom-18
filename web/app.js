@@ -278,6 +278,7 @@
       denied: ["Bị chặn quyền", "t-bad"],
       skipped: ["Bỏ qua", ""],
       running: ["Đang xử lý", "t-info"],
+      needs_confirmation: ["Chờ bạn xác nhận", "t-info"],
     };
     const [label, tone] = map[status] || [status || "—", ""];
     return el("span", { class: "ws-badge " + tone }, status === "denied" ? icon("lock") : null, label);
@@ -592,6 +593,7 @@
           ul.append(el("li", {}, el("span", { text: (DEPT_STEP[s.department] || s.department || "Việc") + (s.summary && !answer.includes(s.summary.slice(0, 40)) ? " · " + s.summary : "") }), badge(st)));
         }
         bot.append(ul);
+        for (const s of results) if (s && s.status === "needs_confirmation" && s.output && s.output.draft) bot.append(draftCard(s.output.draft));
       }
       const ids = new Set([r.approval_id, ...results.map((s) => s && s.approval_id), ...(r.pending_approvals || []).map((p) => (typeof p === "string" ? p : p && p.approval_id))].filter(Boolean));
       const acts = el("div", { class: "ws-acts" });
@@ -602,6 +604,107 @@
       this.chat.scrollTop = this.chat.scrollHeight;
     },
   };
+
+  // ---------------------------------------------------------------- ô xác nhận Tạo / Chỉnh sửa cho việc ghi của trợ lý
+  const BRANCH_OPTS = [["q1", "Quán Quận 1"], ["q3", "Quán Quận 3"], ["binh_thanh", "Quán Bình Thạnh"], ["phu_nhuan", "Quán Phú Nhuận"], ["thu_duc", "Quán Thủ Đức"], ["kho_go_vap", "Kho Gò Vấp"], ["hq", "Văn phòng"]];
+  const DRAFT_FIELDS = {
+    "ops.create_stock_request": [["sku", "Mã mặt hàng", "text"], ["qty", "Số lượng", "number"], ["branch", "Chi nhánh", BRANCH_OPTS]],
+    "hr.review_leave": [["message", "Nội dung đơn", "textarea"]],
+    "hr.create_employee": [
+      ["name", "Họ và tên", "text"],
+      ["department", "Phòng ban", [["ops", "Vận hành"], ["sales", "Bán hàng"], ["hr", "Nhân sự"], ["finance", "Kế toán"], ["marketing", "Marketing"], ["cs", "Chăm sóc khách hàng"]]],
+      ["role", "Vai trò", [["staff", "Nhân viên"], ["manager", "Quản lý"]]],
+      ["branch", "Nơi làm việc", BRANCH_OPTS],
+      ["joined_date", "Ngày vào làm", "date"],
+    ],
+    "finance.prepare_payment": [["supplier_id", "MST nhà cung cấp", "text"], ["amount", "Số tiền (₫)", "number"], ["ref", "Số PO", "text", true], ["reason", "Lý do", "text", true]],
+  };
+  let draftSeq = 0;
+
+  function draftCard(draft) {
+    const fields = DRAFT_FIELDS[draft.action] || [];
+    const values = { ...(draft.inputs || {}) };
+    const missing = new Set(draft.missing || []);
+    const box = el("div", { class: "ws-draft", role: "group", "aria-label": draft.title });
+    const view = el("dl", { class: "ws-kv" });
+    const form = el("form", { class: "ws-form", novalidate: true, hidden: true });
+    const status = el("p", { class: "ws-sub", "aria-live": "polite" });
+    const create = el("button", { class: "ws-btn", type: "button", text: "Tạo" });
+    const edit = el("button", { class: "ws-btn is-ghost", type: "button", text: "Chỉnh sửa", "aria-expanded": "false" });
+    const inputs = {};
+    const seq = ++draftSeq;
+    const show = (f, v) => {
+      if (Array.isArray(f[2])) return (f[2].find((o) => o[0] === v) || [v, v])[1] || "—";
+      if (f[0] === "amount" && v) return fmt.money(v);
+      if (f[2] === "date" && v) return fmt.date(v);
+      return v == null || v === "" ? "—" : String(v);
+    };
+    const paintView = () => view.replaceChildren(...fields.map((f) => el("div", {}, el("dt", { text: f[1] }), el("dd", { class: missing.has(f[0]) ? "t-bad" : null, text: missing.has(f[0]) ? "Còn thiếu" : show(f, values[f[0]]) }))));
+    for (const f of fields) {
+      const id = "d" + seq + "-" + f[0];
+      let input;
+      if (Array.isArray(f[2])) input = el("select", { id }, el("option", { value: "", text: "Chọn…" }), ...f[2].map(([v, t]) => el("option", { value: v, text: t, selected: values[f[0]] === v })));
+      else if (f[2] === "textarea") input = el("textarea", { id, text: values[f[0]] || "" });
+      else input = el("input", { id, type: f[2], value: values[f[0]] ?? "", min: f[2] === "number" ? "1" : null, autocomplete: "off" });
+      if (missing.has(f[0])) input.setAttribute("aria-invalid", "true");
+      inputs[f[0]] = input;
+      form.append(el("div", { class: "ws-field" }, el("label", { for: id, text: f[1] + (f[3] ? " (tuỳ chọn)" : "") }), input));
+    }
+    const setEditing = (on) => {
+      form.hidden = !on;
+      view.hidden = on;
+      edit.textContent = on ? "Xong" : "Chỉnh sửa";
+      edit.setAttribute("aria-expanded", String(on));
+      if (on) (form.querySelector('[aria-invalid="true"]') || form.querySelector("input,select,textarea")).focus();
+    };
+    const collect = () => {
+      missing.clear();
+      for (const f of fields) {
+        const v = inputs[f[0]].value.trim();
+        values[f[0]] = f[2] === "number" && v ? Number(v) : v;
+        const bad = !f[3] && (v === "" || (f[2] === "number" && !(Number(v) > 0)));
+        if (bad) inputs[f[0]].setAttribute("aria-invalid", "true");
+        else inputs[f[0]].removeAttribute("aria-invalid");
+        if (bad) missing.add(f[0]);
+      }
+      paintView();
+      return missing.size === 0;
+    };
+    edit.onclick = () => { if (!form.hidden) collect(); setEditing(form.hidden); };
+    form.onsubmit = (ev) => { ev.preventDefault(); create.click(); };
+    create.onclick = async () => {
+      if (!form.hidden || missing.size) {
+        if (!collect()) { setEditing(true); status.textContent = "Điền đủ các mục còn thiếu rồi bấm Tạo."; return; }
+      }
+      create.setAttribute("aria-busy", "true");
+      create.disabled = edit.disabled = true;
+      status.textContent = "";
+      const body = Object.fromEntries(Object.entries(values).filter(([, v]) => v !== "" && v != null));
+      try {
+        const r = await action(draft.action, body);
+        if (r.status === "failed") throw new ApiError(0, r.error && r.error.code, r.message || r.summary);
+        setEditing(false);
+        create.remove();
+        edit.remove();
+        box.classList.add("is-done");
+        tag.className = "ws-badge " + (r.approval_id ? "t-warn" : "t-ok");
+        tag.textContent = r.approval_id ? "Chờ duyệt" : "Đã tạo";
+        status.replaceChildren(el("span", { text: r.summary + " " }));
+        if (r.approval_id) status.append(el("a", { href: "/home#approvals", text: "Xem phiếu " + r.approval_id }));
+        loadCounts();
+      } catch (e) {
+        status.textContent = e.message;
+        create.disabled = edit.disabled = false;
+        create.removeAttribute("aria-busy");
+      }
+    };
+    paintView();
+    const tag = el("span", { class: "ws-badge t-info", text: "Bản nháp" });
+    box.append(el("div", { class: "ws-item-head" }, el("strong", { text: draft.title }), tag),
+      view, form, el("div", { class: "ws-actions" }, create, edit), status);
+    if (missing.size) setTimeout(() => setEditing(true), 0);
+    return box;
+  }
 
   // ---------------------------------------------------------------- bảng lệnh Ctrl+K
   const palette = {

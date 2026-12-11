@@ -53,6 +53,16 @@ def _below_summary(out: dict[str, Any]) -> str:
     return f"{len(items)} mặt hàng dưới mức tối thiểu." if items else "Không có mặt hàng nào dưới mức tối thiểu."
 
 
+def _leave_summary(out: dict[str, Any]) -> str:
+    rec = out.get("recommendation")
+    reasons = " ".join(out.get("reasons") or [])
+    if rec == "needs_info":
+        return ("Đơn chưa gửi: cần bổ sung thông tin. " + reasons).strip()
+    if rec == "recommend_reject":
+        return ("Đơn chưa gửi: không đủ điều kiện. " + reasons).strip()
+    return "Đã gửi đơn nghỉ phép, chờ quản lý duyệt."
+
+
 _SPECS = [
     ActionSpec(
         "ops.get_stock",
@@ -137,7 +147,7 @@ _SPECS = [
         required=("message",),
         write=True,
         map_inputs=lambda d: _pick(d, message="message"),
-        summarize=lambda out: "Đã gửi đơn nghỉ phép, chờ quản lý duyệt.",
+        summarize=_leave_summary,
     ),
     ActionSpec(
         "hr.review_attendance",

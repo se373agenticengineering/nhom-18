@@ -13,7 +13,7 @@
 | Chi nhánh (`Branch`) | `q1` · `q3` · `binh_thanh` · `phu_nhuan` · `thu_duc` · `kho_go_vap` · `hq` | |
 | Mức truy cập tài liệu (`AccessLevel`) | `public` · `internal` · `confidential` | Metadata của tài liệu KB; `kb_search` lọc theo mức này ngay trong truy vấn |
 | Trạng thái duyệt (`ApprovalStatus`) | `pending_approval` · `approved` · `rejected` · `expired` | Mọi bản ghi cần người duyệt đều dùng tập này |
-| Trạng thái việc con (`SubtaskStatus`) | `pending` · `running` · `done` · `failed` · `skipped` · `waiting_approval` | |
+| Trạng thái việc con (`SubtaskStatus`) | `pending` · `running` · `done` · `failed` · `skipped` · `waiting_approval` · `needs_confirmation` | `needs_confirmation`: việc ghi mới là bản nháp (`output.draft = {action, title, inputs, missing}`), chưa ghi gì; web hiện ô Tạo / Chỉnh sửa và gọi `POST /api/actions/{action}` khi người dùng bấm Tạo. Việc phụ thuộc bị `skipped`. |
 | Mã chạy | `run_id` = `run_<ulid>` | Một yêu cầu người dùng hoặc một lần kích hoạt job = 1 `run_id` |
 | Tiền | `int`, đơn vị **đồng** | Không dùng float cho tiền |
 | Ngày giờ | ISO 8601, múi giờ `Asia/Ho_Chi_Minh` | |

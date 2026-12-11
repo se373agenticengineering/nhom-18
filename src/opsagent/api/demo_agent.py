@@ -924,6 +924,82 @@ def _default_hr_handler(hr_workflow: Any) -> AgentHandler:
     return handle
 
 
+# Việc ghi cần người dùng bấm "Tạo" trên giao diện web trước khi chạy (department, action) → action dùng chung.
+CONFIRM_ACTIONS = {
+    ("ops", "create_stock_request"): "ops.create_stock_request",
+    ("hr", "review_leave"): "hr.review_leave",
+    ("hr", "create_employee"): "hr.create_employee",
+    ("finance", "prepare_payment"): "finance.prepare_payment",
+}
+_DRAFT_TITLES = {
+    "ops.create_stock_request": "Phiếu nhập kho",
+    "hr.review_leave": "Đơn nghỉ phép",
+    "hr.create_employee": "Hồ sơ nhân viên mới",
+    "finance.prepare_payment": "Đề nghị thanh toán",
+}
+_DRAFT_REQUIRED = {
+    "ops.create_stock_request": ("sku", "qty"),
+    "hr.review_leave": ("message",),
+    "hr.create_employee": ("name", "department", "role", "branch", "joined_date"),
+    "finance.prepare_payment": ("supplier_id", "amount"),
+}
+
+
+def _draft_inputs(action: str, subtask: Subtask, identity: Identity, db_dir: Path) -> dict[str, Any]:
+    """Chuẩn hoá tham số model điền thành tham số của action dùng chung; không ghi gì."""
+    raw = {k: v for k, v in (subtask.inputs or {}).items() if v not in (None, "")}
+    if action == "ops.create_stock_request":
+        sku = str(raw.get("sku") or "")
+        return {
+            "sku": _resolve_inventory_sku(db_dir, sku) if sku else "",
+            "qty": raw.get("qty", raw.get("quantity")),
+            "branch": raw.get("branch") or identity.branch,
+        }
+    if action == "hr.review_leave":
+        return {"message": str(raw.get("message") or "")}
+    if action == "hr.create_employee":
+        return {
+            "name": raw.get("name") or raw.get("full_name") or "",
+            "department": raw.get("department") or "",
+            "role": raw.get("role") or "staff",
+            "branch": raw.get("branch") or "",
+            "joined_date": str(raw.get("joined_date") or now_vn().date().isoformat()),
+        }
+    return {
+        "supplier_id": raw.get("supplier_id") or raw.get("supplier_tax_code") or "",
+        "amount": raw.get("amount"),
+        "ref": raw.get("po_no") or raw.get("ref") or "",
+        "reason": raw.get("reason") or "",
+    }
+
+
+def _confirm_writes(agents: dict[str, AgentHandler], db_dir: Path) -> dict[str, AgentHandler]:
+    """Bọc handler: việc ghi trả bản nháp `needs_confirmation`; giao diện gọi /api/actions khi người dùng bấm Tạo."""
+
+    def wrap(dept: str, inner: AgentHandler) -> AgentHandler:
+        def handle(subtask: Subtask, identity: Identity) -> SubtaskResult:
+            action = CONFIRM_ACTIONS.get((dept, subtask.action))
+            # Đề nghị thanh toán kèm tệp hoá đơn là luồng đối chiếu 3 bên: giữ nguyên (đã ra phiếu chờ duyệt).
+            if action is None or (action == "finance.prepare_payment" and (subtask.inputs or {}).get("file")):
+                return inner(subtask, identity)
+            inputs = _draft_inputs(action, subtask, identity, db_dir)
+            missing = [k for k in _DRAFT_REQUIRED[action] if inputs.get(k) in (None, "")]
+            title = _DRAFT_TITLES[action]
+            return SubtaskResult(
+                subtask_id=subtask.id,
+                department=dept,
+                status="needs_confirmation",
+                summary=f"Đã soạn {title.lower()}; kiểm tra rồi bấm Tạo để gửi."
+                if not missing
+                else f"Đã soạn {title.lower()}; còn thiếu vài thông tin, hãy điền rồi bấm Tạo.",
+                output={"draft": {"action": action, "title": title, "inputs": inputs, "missing": missing}},
+            )
+
+        return handle
+
+    return {dept: wrap(dept, handler) for dept, handler in agents.items()}
+
+
 class DemoOpsAgent:
     """Bọc router UC-01 + handler UC-02/UC-03/UC-04/UC-06/ops/sales thành `Agent` cho `RunService`."""
 
@@ -941,7 +1017,9 @@ class DemoOpsAgent:
         retriever: Any = None,
         audit_path: Path | str | None = None,
         upload_dir: Path | str | None = None,
+        confirm_writes: bool = False,
     ) -> None:
+        """`confirm_writes=True` (web): việc ghi dừng ở bản nháp chờ người dùng bấm Tạo."""
         self.llm = llm or _default_llm()
         self.hr_workflow = hr_workflow
         self.db_dir = Path(db_dir or os.getenv("DB_DIR", ROOT / "var"))
@@ -966,6 +1044,8 @@ class DemoOpsAgent:
             ),
         )
         dept_agents.setdefault("hr", _default_hr_handler(hr_workflow))
+        if confirm_writes:
+            dept_agents = _confirm_writes(dept_agents, self.db_dir)
 
         self.db_dir.mkdir(parents=True, exist_ok=True)
         saver, self._checkpoint_conn = open_checkpointer(self.db_dir / "checkpoints.db")

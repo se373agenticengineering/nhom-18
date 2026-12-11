@@ -48,7 +48,8 @@ Department = Literal["sales", "marketing", "hr", "finance", "cs", "ops"]
 Role = Literal["staff", "manager", "director", "admin"]
 Branch = Literal["q1", "q3", "binh_thanh", "phu_nhuan", "thu_duc", "kho_go_vap", "hq"]
 ApprovalStatus = Literal["pending_approval", "approved", "rejected", "expired"]
-SubtaskStatus = Literal["pending", "running", "done", "failed", "skipped", "waiting_approval"]
+# needs_confirmation: việc ghi mới ở dạng bản nháp, chờ người dùng bấm "Tạo" trên giao diện (chưa ghi gì).
+SubtaskStatus = Literal["pending", "running", "done", "failed", "skipped", "waiting_approval", "needs_confirmation"]
 Channel = Literal["telegram", "web", "scheduler", "eval"]
 UrgencyLevel = Literal["low", "normal", "high"]
 ErrorCode = Literal[

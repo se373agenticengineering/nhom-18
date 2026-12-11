@@ -32,3 +32,6 @@ baitap/
 # Local Telegram identity mapping (commit only the example)
 data/company/telegram_mapping.local.json
 var/
+
+# Cấu hình production trên máy chủ (secret thật)
+.env.production

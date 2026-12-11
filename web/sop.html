@@ -1,247 +1,99 @@
 <!doctype html>
 <html lang="vi">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Hỏi đáp SOP có trích dẫn (UC-02) — Cà phê Gỗ Mộc</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231d5c46' stroke-width='2'%3E%3Crect x='3' y='3' width='18' height='18' rx='5'/%3E%3Cpath d='M8 14.5c0-3 1.8-5.5 4-5.5s4 2.5 4 5.5M12 7v9.5'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="/web/shared.css">
-  <style>
-    .sop-answer-box { font-size: 16px; line-height: 1.7; max-width: 70ch; white-space: pre-wrap; margin: 12px 0; color: var(--ink); }
-    .cite-ref {
-      display: inline-block;
-      background: var(--accent-soft);
-      color: var(--accent);
-      border: 1px solid var(--ok-line);
-      padding: 1px 7px;
-      border-radius: 5px;
-      font: 600 13px/1.3 var(--font-mono);
-      margin: 0 2px;
-    }
-    .cite-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; margin-top: 10px; }
-    .cite-card {
-      border: 1px solid var(--line);
-      border-radius: var(--r-md);
-      padding: 14px 16px;
-      background: var(--bg);
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-    .cite-badges { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-    .cite-quote { margin: 0; font-size: 13.5px; line-height: 1.55; color: var(--ink); }
-    .sop-meta-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 8px; }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quy định nội bộ · Gỗ Mộc</title>
+<link rel="stylesheet" href="/web/app.css">
+<style>
+  .answer { white-space: pre-wrap; line-height: 1.6; }
+  .cite-ref { background: var(--accent-soft); color: var(--accent); border-radius: 6px; padding: 0 4px; font-size: .9em; font-weight: 600; }
+  .cites { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); margin-top: 8px; }
+</style>
 </head>
 <body>
-<main class="gm-main gm-enter" id="gm-main-content">
-  <div class="gm-page-head">
-    <div>
-      <div class="gm-eyebrow">UC-02 · RAG &amp; Phân quyền tài liệu</div>
-      <h1>Hỏi đáp Quy chế &amp; SOP có trích dẫn</h1>
-      <p class="gm-sub">Tra cứu kho SOP nội bộ Cà phê Gỗ Mộc (<code>public</code> / <code>internal</code> / <code>confidential</code>), bắt buộc trích dẫn nguồn <code>[doc_id §n.m]</code> và từ chối trả lời khi không đủ căn cứ.</p>
-    </div>
-  </div>
-
-  <section class="gm-card">
-    <div id="sop-auth-note" class="gm-notice" hidden></div>
-    <h2 style="margin-bottom:4px">Đặt câu hỏi quy trình / chính sách</h2>
-    <p class="small">Chọn nhanh các kịch bản kiểm thử điển hình (tài liệu hiệu lực, mã văn bản không dấu, ngoài phạm vi kho và tài liệu bảo mật <code>confidential</code>).</p>
-    <div class="gm-chips">
-      <button type="button" class="gm-chip chip" data-q="Nhân viên chính thức có bao nhiêu ngày phép năm?">Phép năm (active)</button>
-      <button type="button" class="gm-chip chip" data-q="quy trinh QT-FIN-02 dieu 2 noi gi">QT-FIN-02 điều 2 (không dấu)</button>
-      <button type="button" class="gm-chip chip" data-q="Công ty có chính sách mang thú cưng lên văn phòng không?">Ngoài kho (abstain)</button>
-      <button type="button" class="gm-chip chip" data-q="Khung lương quản lý quán năm 2026 là bao nhiêu?">Khung lương (confidential)</button>
-    </div>
-    <form id="sop-form">
-      <label for="sop-q">Câu hỏi của bạn</label>
-      <textarea id="sop-q" placeholder="Ví dụ: Quy định nghỉ phép năm, quy trình duyệt chi, hoặc chính sách ca làm việc..."></textarea>
-      <div class="gm-btn-row">
-        <button id="sop-btn" type="submit" class="gm-btn">Hỏi SOP</button>
-        <span class="small" style="margin:0">Mẹo: nhấn <code>Ctrl + Enter</code> để gửi nhanh</span>
-      </div>
-    </form>
-  </section>
-
-  <section id="sop-res" class="gm-card" hidden></section>
-</main>
-
-<script src="/web/shared.js"></script>
+<script src="/web/app.js"></script>
 <script>
-"use strict";
+(async function () {
+  const ws = window.ws;
+  const { el } = ws;
+  await ws.ready;
+  const DEPT = ws.DEPT_LABEL || {};
 
-for (const btn of document.querySelectorAll(".chip")) {
-  btn.addEventListener("click", () => {
-    document.getElementById("sop-q").value = btn.getAttribute("data-q") || "";
-  });
-}
+  const askCard = el("section", { class: "ws-card", "aria-labelledby": "t-ask" });
+  const out = el("div", { class: "ws-content", "aria-live": "polite" });
+  ws.mount({ title: "Quy định nội bộ", content: el("div", { class: "ws-content" }, askCard, out) });
 
-document.getElementById("sop-q").addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
-    e.preventDefault();
-    document.getElementById("sop-form").requestSubmit();
-  }
-});
+  const q = el("textarea", { id: "sop-q", placeholder: "Ví dụ: Nhân viên chính thức có bao nhiêu ngày phép năm?" });
+  const go = el("button", { class: "ws-btn", type: "submit", text: "Tra cứu" });
+  const examples = ["Nhân viên chính thức có bao nhiêu ngày phép năm?", "Quy trình duyệt chi trên 20 triệu thế nào?", "Đổi ca làm việc cần báo trước bao lâu?"];
+  const form = el("form", { class: "ws-form", novalidate: true },
+    el("div", { class: "ws-field" }, el("label", { for: "sop-q", text: "Câu hỏi về quy chế, quy trình" }), q),
+    el("div", { class: "ws-chips", "aria-label": "Câu hỏi thường gặp" }, ...examples.map((t) => el("button", { class: "ws-chip", type: "button", text: t, onclick: () => { q.value = t; form.requestSubmit(); } }))),
+    el("div", { class: "ws-actions" }, go, el("span", { class: "ws-sub", text: "Ctrl + Enter để gửi" })));
+  askCard.append(el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { id: "t-ask", text: "Tra cứu quy định" }),
+    el("p", { class: "ws-sub", text: "Câu trả lời luôn kèm nguồn trong kho quy chế. Bạn chỉ thấy tài liệu thuộc quyền xem của mình." }))), form);
+  q.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); form.requestSubmit(); } });
 
-function appendHighlightedAnswer(target, text) {
-  const regex = /\[[A-Za-z0-9_-]+\s+§[^\]]+\]/g;
-  let last = 0;
-  let match;
-  while ((match = regex.exec(text)) !== null) {
-    if (match.index > last) {
-      target.appendChild(document.createTextNode(text.slice(last, match.index)));
+  form.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const text = q.value.trim();
+    if (!text) { q.setAttribute("aria-invalid", "true"); q.focus(); return; }
+    q.removeAttribute("aria-invalid");
+    go.setAttribute("aria-busy", "true");
+    go.disabled = true;
+    out.replaceChildren(el("section", { class: "ws-card" }, ws.skeleton(4)));
+    try {
+      render(await ws.api("/api/sop/ask", { body: { question: text } }));
+    } catch (e) {
+      out.replaceChildren(el("section", { class: "ws-card" }, ws.errorBox(e)));
+    } finally {
+      go.removeAttribute("aria-busy");
+      go.disabled = false;
     }
-    const ref = document.createElement("span");
-    ref.className = "cite-ref";
-    ref.textContent = match[0];
-    target.appendChild(ref);
-    last = match.index + match[0].length;
-  }
-  if (last < text.length) {
-    target.appendChild(document.createTextNode(text.slice(last)));
-  }
-}
+  };
 
-function renderSop(data) {
-  const box = document.getElementById("sop-res");
-  box.hidden = false;
-  const frag = document.createDocumentFragment();
-
-  const metaRow = document.createElement("div");
-  metaRow.className = "sop-meta-row";
-  const isSearchOnly = data.mode === "search_only";
-  const h = document.createElement("h2");
-  h.style.margin = "0";
-  h.textContent = isSearchOnly
-    ? "Chế độ tìm kiếm (chưa có câu trả lời tổng hợp)"
-    : (data.abstained ? "Không tìm thấy trong tài liệu bạn được phép xem" : "Câu trả lời");
-  const statusPill = window.gmUI.pill(
-    isSearchOnly
-      ? "Chế độ tìm kiếm · chưa cấu hình LLM"
-      : (data.abstained ? "Từ chối bịa (abstained)" : "Có trích dẫn xác thực"),
-    isSearchOnly || data.abstained ? "warn" : "ok"
-  );
-  metaRow.append(h, statusPill);
-  frag.appendChild(metaRow);
-
-  if (data.used_superseded) {
-    const sup = document.createElement("div");
-    sup.className = "gm-banner warn";
-    sup.textContent = "Lưu ý: Kết quả có tham chiếu tài liệu đã hết hiệu lực (superseded). Hãy ưu tiên bản mới nhất nếu có.";
-    frag.appendChild(sup);
-  }
-
-  const ans = document.createElement("div");
-  ans.className = "sop-answer-box";
-  appendHighlightedAnswer(ans, data.answer || "");
-  frag.appendChild(ans);
-
-  if (data.abstained && data.suggested_department) {
-    const row = document.createElement("div");
-    row.style.marginTop = "8px";
-    row.appendChild(window.gmUI.pill("Gợi ý liên hệ phòng ban: " + data.suggested_department, "warn"));
-    frag.appendChild(row);
-  }
-
-  const cites = data.citations || [];
-  if (cites.length) {
-    const ch = document.createElement("h3");
-    ch.style.marginTop = "18px";
-    ch.textContent = "Nguồn trích dẫn (" + cites.length + ")";
-    frag.appendChild(ch);
-
-    const grid = document.createElement("div");
-    grid.className = "cite-grid";
-    for (const c of cites) {
-      const card = document.createElement("div");
-      card.className = "cite-card";
-
-      const top = document.createElement("div");
-      top.style.fontWeight = "600";
-      top.textContent = "[" + c.doc_id + " §" + (c.section || "?") + "]" + (c.title ? " " + c.title : "");
-
-      const badges = document.createElement("div");
-      badges.className = "cite-badges";
-
-      const st = c.status || "active";
-      badges.appendChild(
-        window.gmUI.pill(st === "superseded" ? "superseded (hết hiệu lực)" : "active", st === "superseded" ? "warn" : "ok")
-      );
-
-      const lvl = c.access_level || "internal";
-      badges.appendChild(
-        window.gmUI.pill("mức: " + lvl, lvl === "confidential" ? "bad" : lvl === "public" ? "ok" : "muted")
-      );
-
-      badges.appendChild(window.gmUI.el("span", "Phiên bản: " + (c.version || "—"), "small"));
-
-      const excerpt = document.createElement("p");
-      excerpt.className = "cite-quote";
-      excerpt.textContent = c.excerpt || c.quote || c.text || "";
-
-      card.append(top, badges, excerpt);
-      grid.appendChild(card);
+  // Tô các mã trích dẫn dạng [DOC-ID §n] trong câu trả lời (chèn bằng text node, không dùng HTML).
+  function answerNode(text) {
+    const box = el("div", { class: "answer" });
+    const re = /\[[A-Za-z0-9_-]+\s+§[^\]]+\]/g;
+    let last = 0;
+    let m;
+    while ((m = re.exec(text)) !== null) {
+      if (m.index > last) box.append(document.createTextNode(text.slice(last, m.index)));
+      box.append(el("span", { class: "cite-ref", text: m[0] }));
+      last = m.index + m[0].length;
     }
-    frag.appendChild(grid);
+    if (last < text.length) box.append(document.createTextNode(text.slice(last)));
+    return box;
   }
 
-  if (Array.isArray(data.hits) && data.hits.length) {
-    const det = document.createElement("details");
-    det.className = "gm-tech";
-    const sum = document.createElement("summary");
-    sum.textContent = "Xem danh sách đoạn truy xuất thô (" + data.hits.length + " chunk đã qua kiểm quyền)";
-    const pre = document.createElement("pre");
-    pre.textContent = JSON.stringify(data.hits, null, 2);
-    det.append(sum, pre);
-    frag.appendChild(det);
-  }
-
-  box.replaceChildren(frag);
-}
-
-document.getElementById("sop-form").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const q = document.getElementById("sop-q").value.trim();
-  if (!q) return;
-  const btn = document.getElementById("sop-btn");
-  const prev = btn.textContent;
-  btn.disabled = true;
-  btn.textContent = "Đang tra cứu & tổng hợp…";
-  try {
-    const res = await fetch("/api/sop/ask", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-CSRF-Token": window.gmAuth.csrfToken || "",
-      },
-      body: JSON.stringify({ question: q }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      renderSop({
-        abstained: true,
-        answer: "Lỗi (" + res.status + "): " + (data.detail || JSON.stringify(data)),
-        citations: [],
-      });
-      return;
+  function render(d) {
+    const searchOnly = d.mode === "search_only";
+    const [label, tone] = searchOnly ? ["Chỉ tìm kiếm", "t-warn"] : d.abstained ? ["Không có trong tài liệu", "t-warn"] : ["Có nguồn", "t-ok"];
+    const card = el("section", { class: "ws-card", "aria-labelledby": "t-ans" },
+      el("div", { class: "ws-card-head" }, el("h2", { id: "t-ans", text: d.abstained ? "Chưa tìm thấy câu trả lời" : "Câu trả lời" }), el("span", { class: "ws-badge " + tone, text: label })));
+    if (searchOnly) card.append(el("div", { class: "ws-note t-info", text: "Máy chủ chưa bật mô hình ngôn ngữ nên chỉ hiện các đoạn tài liệu liên quan." }));
+    if (d.used_superseded) card.append(el("div", { class: "ws-note t-warn", text: "Có dùng tài liệu đã hết hiệu lực. Hãy đối chiếu bản mới nhất." }));
+    card.append(answerNode(d.answer || ""));
+    if (d.abstained && d.suggested_department) card.append(el("div", { class: "ws-note t-info", text: "Bạn có thể hỏi phòng " + (DEPT[d.suggested_department] || d.suggested_department) + "." }));
+    const cites = d.citations || [];
+    if (cites.length) {
+      card.append(el("h3", { text: "Nguồn (" + cites.length + ")" }));
+      const grid = el("div", { class: "cites" });
+      for (const c of cites) {
+        const old = c.status === "superseded";
+        grid.append(el("div", { class: "ws-item" },
+          el("div", { class: "ws-item-head" }, el("strong", { text: c.doc_id + " §" + (c.section || "?") }),
+            el("span", { class: "ws-badge " + (old ? "t-warn" : "t-ok"), text: old ? "Hết hiệu lực" : "Đang hiệu lực" })),
+          c.title ? el("span", { class: "ws-sub", text: c.title }) : null,
+          el("div", { class: "ws-quote", text: c.excerpt || c.quote || c.text || "" })));
+      }
+      card.append(grid);
     }
-    renderSop(data);
-  } finally {
-    btn.disabled = false;
-    btn.textContent = prev;
+    out.replaceChildren(card);
   }
-});
-
-window.addEventListener("gm-auth-ready", (e) => {
-  const note = document.getElementById("sop-auth-note");
-  const u = e.detail;
-  if (!u || !u.identity) {
-    note.textContent = "Bạn chưa đăng nhập. Hãy chọn một tài khoản ở thanh trên cùng (ví dụ nhanvien-012 để thử chặn confidential, hoặc nhansu/giamdoc để xem toàn bộ).";
-    note.hidden = false;
-  } else {
-    note.hidden = true;
-  }
-});
+})();
 </script>
 </body>
 </html>

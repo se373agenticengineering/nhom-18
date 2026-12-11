@@ -66,7 +66,7 @@ Hệ thống hiện có hai ứng dụng FastAPI phục vụ hai nhóm màn hìn
 python -m uvicorn opsagent.api.app:app --host 127.0.0.1 --port 8000
 ```
 Mở trình duyệt tại `http://127.0.0.1:8000`:
-- `/` (`web/uc03.html`): Gửi đơn nghỉ phép, duyệt/từ chối theo quản lý và rà soát bất thường chấm công (xem kịch bản chi tiết trong [docs/uc03-demo.md](docs/uc03-demo.md)).
+- `/hr` (`web/hr.html`): Gửi đơn nghỉ phép, duyệt/từ chối theo quản lý và rà soát bất thường chấm công (xem kịch bản chi tiết trong [docs/uc03-demo.md](docs/uc03-demo.md)).
 - `/jobs` (`web/jobs.html`): Xem danh sách job định kỳ, lịch sử chạy, tạm dừng / bật lại / xoá job (UC-06).
 - `/agents` (`web/agents.html`): Xem sơ đồ đội agent và tool allowlist từ `agents/*/agent.yaml` *(chỉ `director`/`admin` xem được — dùng mã `giamdoc`)*.
 - `/evals` (`web/evals.html`): Dashboard so sánh kết quả `evals/results/` *(chỉ `director`/`admin` xem được — dùng mã `giamdoc`)*.
@@ -223,5 +223,5 @@ python scripts/validate_kb.py
 | `scripts/` | `seed.py`, `check_skills.py`, `validate_kb.py`, `trace_view.py`, `uc02_demo.py`, `company_identity.py` |
 | `config/` | Cấu hình policy RBAC và giới hạn scheduler (`config/policy.yaml`) |
 | `docs/` | Kế hoạch (`plan.md`), hợp đồng (`contracts.md`), spec từng UC (`uc/`), báo cáo eval (`reports/`), thiết kế (`design-notes.md`) |
-| `web/` | Giao diện tĩnh của `opsagent.api.app` (`uc03.html`, `jobs.html`, `agents.html`, `evals.html`) |
+| `web/` | Giao diện tĩnh của `opsagent.api.app` (khung chung `app.css`/`app.js`; `home.html`, `hr.html`, `inventory.html`, `invoices.html`, `jobs.html`, `sop.html`, `audit.html`, `agents.html`, `evals.html`) |
 | `tests/` | Bộ kiểm thử đơn vị và tích hợp theo từng phân hệ |

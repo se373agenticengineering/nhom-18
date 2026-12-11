@@ -1,0 +1,176 @@
+"""`ActionExecutor`: chạy một action bằng `Identity` của người gọi.
+
+Thứ tự: tra registry → kiểm tham số bắt buộc → policy tầng 1 (`check_dispatch`, có audit)
+→ gọi tool (lớp tool tự kiểm tầng 2 và ghi audit) → chuẩn hoá thành `ActionResult`.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+from opsagent.actions.registry import REGISTRY, ActionSpec
+from opsagent.actions.schemas import ActionResult, Via
+from opsagent.core.schemas import ErrorInfo, Identity, Subtask
+from opsagent.graph.classify import current_time
+from opsagent.policy.hooks import check_dispatch
+
+DENIED_MESSAGE = "Bạn không có quyền thực hiện việc này."
+
+INVOICE_DIR = Path(__file__).resolve().parents[3] / "data" / "invoices"
+
+
+def _invoice_path(raw: Any) -> str:
+    """Chỉ nhận tên tệp phẳng nằm trong `data/invoices`; không nhận đường dẫn, không lộ đường dẫn tuyệt đối."""
+    name = str(raw or "").strip()
+    flat = bool(name) and Path(name).name == name and name not in {".", ".."} and "/" not in name and "\\" not in name
+    candidate = (INVOICE_DIR / name).resolve() if flat else None
+    if candidate is None or not candidate.is_relative_to(INVOICE_DIR.resolve()):
+        raise ValueError("Chỉ chấp nhận tên tệp hoá đơn trong thư mục hệ thống.")
+    return str(candidate)
+
+
+class ActionExecutor:
+    """Gom các dịch vụ nghiệp vụ; dịch vụ nào chưa có thì action của nó trả lỗi `tool_error`."""
+
+    def __init__(
+        self,
+        *,
+        inventory: Any = None,
+        ledger: Any = None,
+        crm: Any = None,
+        hr: Any = None,
+        finance: Any = None,
+        policy_engine: Any = None,
+        audit_path: Path | str | None = None,
+    ) -> None:
+        self.services = {"inventory": inventory, "ledger": ledger, "crm": crm, "hr": hr, "finance": finance}
+        self.policy_engine = policy_engine
+        self.audit_path = audit_path
+
+    # ------------------------------------------------------------------ public
+    def allowed_actions(self, identity: Identity) -> list[str]:
+        """Action người dùng được gọi theo policy tầng 1 (không ghi audit), dùng cho menu."""
+        from opsagent.policy.engine import get_engine
+
+        engine = self.policy_engine or get_engine()
+        out = []
+        for name in REGISTRY:
+            mapping = engine.actions.get(name)
+            if mapping is not None and engine.check(identity, mapping.resource, mapping.action).allowed:
+                out.append(name)
+        return out
+
+    def run(
+        self,
+        identity: Identity,
+        action: str,
+        inputs: dict[str, Any] | None = None,
+        *,
+        via: Via = "manual",
+        run_id: str | None = None,
+    ) -> ActionResult:
+        rid = run_id or ("act_" if via == "manual" else "run_") + uuid4().hex[:12]
+        inputs = dict(inputs or {})
+        spec = REGISTRY.get(action)
+        if spec is None:
+            return self._fail(action, rid, via, "validation_failed", f"Không có thao tác {action}.")
+        if "identity" in inputs:
+            return self._fail(action, rid, via, "validation_failed", "Không được gửi danh tính trong dữ liệu.")
+        for key in spec.required:
+            if inputs.get(key) in (None, ""):
+                return self._fail(action, rid, via, "validation_failed", f"Thiếu {key}.", field=key)
+
+        subtask = Subtask(id="t1", department=spec.department, action=spec.action, inputs=inputs)
+        try:
+            decision = check_dispatch(
+                identity, subtask, run_id=rid, engine=self.policy_engine, audit_path=self.audit_path
+            )
+            allowed = decision.allowed
+        except Exception:  # noqa: BLE001 - lỗi kiểm quyền coi như từ chối (fail closed)
+            allowed = False
+        if not allowed:
+            return self._fail(action, rid, via, "policy_denied", DENIED_MESSAGE)
+
+        service = self.services.get(spec.service)
+        if service is None:
+            return self._fail(action, rid, via, "tool_error", "Dịch vụ chưa sẵn sàng.")
+        try:
+            raw = self._call(spec, service, identity, inputs, rid)
+        except Exception as exc:  # noqa: BLE001 - lỗi tool không được làm sập request
+            return self._fail(action, rid, via, "tool_error", f"Lỗi khi thực hiện: {exc}")
+        return self._normalize(spec, raw, rid, via)
+
+    # ----------------------------------------------------------------- helpers
+    def _call(self, spec: ActionSpec, service: Any, identity: Identity, inputs: dict[str, Any], rid: str) -> dict:
+        kwargs = spec.map_inputs(inputs)
+        if spec.service == "hr":
+            today = current_time().date().isoformat()
+            if spec.tool == "review":
+                return service.review(
+                    identity.model_dump(),
+                    kwargs["message"],
+                    current_time().isoformat(),  # thời điểm nộp do server ghi
+                    run_id=rid,
+                    request_approval=True,
+                )
+            if spec.tool == "attendance":
+                return service.attendance(
+                    identity.model_dump(),
+                    kwargs.get("branch") or identity.branch,
+                    kwargs.get("date_from") or today,
+                    kwargs.get("date_to") or today,
+                    run_id=rid,
+                )
+            if spec.tool == "get_leave_balance":
+                kwargs.setdefault("employee_id", identity.user_id)
+                kwargs.setdefault("year", current_time().year)
+            if spec.tool == "get_shift_schedule":
+                kwargs.setdefault("branch", identity.branch)
+            return service.tools.call(spec.tool, identity.model_dump(), run_id=rid, **kwargs)
+        if spec.service == "finance":
+            return service.run(identity, _invoice_path(kwargs.pop("file_path")), run_id=rid, **kwargs)
+        if spec.service == "inventory" and "branch" not in kwargs and spec.tool != "list_below_min":
+            kwargs["branch"] = identity.branch
+        return service.call(spec.tool, identity, run_id=rid, **kwargs)
+
+    def _normalize(self, spec: ActionSpec, raw: Any, rid: str, via: Via) -> ActionResult:
+        raw = raw if isinstance(raw, dict) else {"value": raw}
+        err = raw.get("error")
+        if err:
+            info = ErrorInfo(**err) if isinstance(err, dict) else ErrorInfo(code="tool_error", message=str(err))
+            message = DENIED_MESSAGE if info.code == "policy_denied" else info.message
+            return ActionResult(
+                action=spec.name,
+                status="failed",
+                summary=message,
+                error=ErrorInfo(code=info.code, message=message, retryable=info.retryable),
+                run_id=rid,
+                via=via,
+            )
+        # workflow HR / finance bọc kết quả trong {"status", "output", "approval_id"}
+        output = raw.get("output") if isinstance(raw.get("output"), dict) else raw
+        approval_id = raw.get("approval_id") or output.get("approval_id")
+        status = "waiting_approval" if approval_id else "done"
+        return ActionResult(
+            action=spec.name,
+            status=status,
+            summary=spec.summarize(output),
+            output=output,
+            approval_id=approval_id,
+            run_id=rid,
+            via=via,
+        )
+
+    @staticmethod
+    def _fail(action: str, rid: str, via: Via, code: str, message: str, field: str | None = None) -> ActionResult:
+        return ActionResult(
+            action=action,
+            status="failed",
+            summary=message,
+            error=ErrorInfo(code=code, message=message),
+            run_id=rid,
+            via=via,
+            field=field,
+        )

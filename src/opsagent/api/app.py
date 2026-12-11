@@ -8,6 +8,7 @@ import json
 import logging
 import os
 import secrets
+import time
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime
@@ -17,7 +18,7 @@ from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
-from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from opsagent.api.audit_routes import audit_router
@@ -25,12 +26,40 @@ from opsagent.api.invoices_routes import invoices_router
 from opsagent.api.sop_routes import _UNSET as _SOP_UNSET
 from opsagent.api.sop_routes import sop_router
 from opsagent.api.trace_routes import trace_router
+from opsagent.api.usage_routes import usage_router
+from opsagent.api.workspace_routes import build_executor, mount_assistant, workspace_router
 from opsagent.core.schemas import Identity
 from opsagent.hr.schemas import HRFailure
 from opsagent.policy import hooks
 from opsagent.policy.messages import denial_message
 
 log = logging.getLogger(__name__)
+
+LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "testserver"})
+
+
+def _allowed_hosts() -> frozenset[str]:
+    """Host được phục vụ: mặc định chỉ localhost; OPSAGENT_PUBLIC_HOSTS (cách nhau bằng dấu phẩy) thêm host khác."""
+    extra = {h.strip().lower() for h in os.environ.get("OPSAGENT_PUBLIC_HOSTS", "").split(",") if h.strip()}
+    return LOCAL_HOSTS | extra
+
+
+_LOOPBACK_CLIENTS = frozenset({"127.0.0.1", "::1", "testclient"})
+
+
+def _is_direct_local_request(request: Request) -> bool:
+    """Request gửi thẳng từ chính máy chạy app, không qua proxy.
+
+    Không tin riêng header `Host` vì người gửi tự đặt được: sau Caddy ở chế độ `:80`, `Host: localhost`
+    vẫn tới app. Cần đồng thời Host là localhost, địa chỉ socket là loopback và không có `X-Forwarded-For`
+    (request qua Caddy luôn có header này).
+    """
+    client = request.client.host if request.client else ""
+    return (
+        request.url.hostname in LOCAL_HOSTS and client in _LOOPBACK_CLIENTS and "x-forwarded-for" not in request.headers
+    )
+
+
 ROOT = Path(__file__).resolve().parents[3]
 COOKIE = "gomoc_demo_session"
 DEMO_CODES = {
@@ -123,6 +152,28 @@ class Payload(BaseModel):
 
 class Login(Payload):
     code: str = Field(min_length=1, max_length=64)
+    # Khung đăng nhập thường gửi kèm mật khẩu; thẻ chọn nhanh tài khoản demo thì không.
+    password: str | None = Field(default=None, max_length=128)
+
+
+# Mật khẩu chung của bản demo (dữ liệu hư cấu); đặt OPSAGENT_DEMO_PASSWORD để đổi.
+DEMO_PASSWORD_DEFAULT = "gomoc"
+
+# Giới hạn đăng nhập sai: tối đa 5 lần trong 5 phút cho mỗi (IP, tài khoản).
+_LOGIN_FAILURES: dict[tuple[str, str], list[float]] = {}
+_LOGIN_WINDOW = 300.0
+_LOGIN_MAX = 5
+
+
+def _too_many_failures(key: tuple[str, str]) -> bool:
+    now = time.monotonic()
+    recent = [t for t in _LOGIN_FAILURES.get(key, []) if now - t < _LOGIN_WINDOW]
+    _LOGIN_FAILURES[key] = recent
+    return len(recent) >= _LOGIN_MAX
+
+
+def _record_failure(key: tuple[str, str]) -> None:
+    _LOGIN_FAILURES.setdefault(key, []).append(time.monotonic())
 
 
 class Leave(Payload):
@@ -149,6 +200,17 @@ class JobPropose(Payload):
 class JobConfirm(Payload):
     confirmation_id: str = Field(min_length=1, max_length=128)
     accept: bool = True
+
+
+class _LazyState:
+    """Trỏ tới `application.state.<name>` lúc dùng: workflow chỉ được tạo trong lifespan."""
+
+    def __init__(self, application, name):
+        self._application = application
+        self._name = name
+
+    def __getattr__(self, attr):
+        return getattr(getattr(self._application.state, self._name), attr)
 
 
 def create_app(
@@ -256,7 +318,7 @@ def create_app(
 
     @application.middleware("http")
     async def local_demo_guard(request, call_next):
-        if request.url.hostname not in {"localhost", "127.0.0.1", "::1", "testserver"}:
+        if request.url.hostname not in _allowed_hosts():
             return Response("Demo chỉ dùng trên localhost.", status_code=403)
         origin = request.headers.get("origin")
         if origin:
@@ -279,6 +341,7 @@ def create_app(
         return current
 
     application.include_router(audit_router(lambda request: session(request)["identity"]))
+    application.include_router(usage_router(lambda request: session(request)["identity"]))
     application.include_router(
         invoices_router(
             session,
@@ -300,6 +363,30 @@ def create_app(
         trace_router(lambda request: session(request)["identity"], trace_dir if trace_dir is not None else trace_root)
     )
 
+    application.include_router(
+        workspace_router(
+            session,
+            root=ROOT,
+            executor_factory=lambda: build_executor(resolved_db_dir, application.state.workflow),
+        )
+    )
+    try:
+        mount_assistant(
+            application,
+            session,
+            llm=active_llm,
+            db_dir=resolved_db_dir,
+            kb_dir=Path(kb_dir or ROOT / "data/kb"),
+            hr_workflow=_LazyState(application, "workflow"),
+        )
+    except Exception:  # trợ lý lỗi khởi tạo không được làm hỏng phần nghiệp vụ
+        logging.getLogger(__name__).exception("Không gắn được trợ lý vào /api/assistant")
+        application.state.assistant_enabled = False
+
+    @application.get("/api/workspace")
+    def workspace_info():
+        return {"assistant": bool(getattr(application.state, "assistant_enabled", False)), "mode": app_mode}
+
     def result(value):
         if isinstance(value, dict) and value.get("error"):
             error = value["error"]
@@ -314,19 +401,13 @@ def create_app(
             raise HTTPException(status, detail=value)
         return value
 
-    @application.get("/", response_class=HTMLResponse)
+    @application.get("/")
     def index():
-        return (ROOT / "web/uc03.html").read_text(encoding="utf-8")
+        return RedirectResponse("/home", status_code=302)
 
-    @application.get("/web/shared.css")
-    def shared_css():
-        return PlainTextResponse((ROOT / "web/shared.css").read_text(encoding="utf-8"), media_type="text/css")
-
-    @application.get("/web/shared.js")
-    def shared_js():
-        return PlainTextResponse(
-            (ROOT / "web/shared.js").read_text(encoding="utf-8"), media_type="application/javascript"
-        )
+    @application.get("/hr", response_class=HTMLResponse)
+    def hr_page():
+        return (ROOT / "web/hr.html").read_text(encoding="utf-8")
 
     @application.get("/jobs", response_class=HTMLResponse)
     def jobs_page():
@@ -342,6 +423,10 @@ def create_app(
             "message": value.message,
             "job": value.job.model_dump(mode="json") if value.job else None,
         }
+
+    @application.get("/usage", response_class=HTMLResponse)
+    def usage_page():
+        return (ROOT / "web/usage.html").read_text(encoding="utf-8")
 
     @application.get("/audit", response_class=HTMLResponse)
     def audit_page():
@@ -456,10 +541,26 @@ def create_app(
 
     @application.post("/api/login")
     def login(payload: Login, request: Request, response: Response):
-        employee_id = DEMO_CODES.get(payload.code)
+        employee_id = DEMO_CODES.get(payload.code.strip().lower())
         employee = employees.get(employee_id)
         if employee is None or employee.get("status") != "active":
-            raise HTTPException(401, "Mã demo không hợp lệ.")
+            raise HTTPException(401, "Tên đăng nhập hoặc mật khẩu không đúng.")
+        is_local = _is_direct_local_request(request)
+        # Host công khai luôn bắt buộc mật khẩu; chỉ localhost mới được đăng nhập chọn nhanh không mật khẩu.
+        if payload.password is None and not is_local:
+            raise HTTPException(401, "Tên đăng nhập hoặc mật khẩu không đúng.")
+        key = (request.client.host if request.client else "", employee_id)
+        if _too_many_failures(key):
+            raise HTTPException(429, "Đăng nhập sai quá nhiều lần, thử lại sau vài phút.")
+        if payload.password is not None:
+            configured = os.environ.get("OPSAGENT_DEMO_PASSWORD", "")
+            # Ngoài localhost không có mật khẩu cấu hình thì từ chối (không rơi về mật khẩu mặc định).
+            if not configured and not is_local:
+                raise HTTPException(401, "Tên đăng nhập hoặc mật khẩu không đúng.")
+            expected = configured or DEMO_PASSWORD_DEFAULT
+            if not secrets.compare_digest(payload.password.encode(), expected.encode()):
+                _record_failure(key)
+                raise HTTPException(401, "Tên đăng nhập hoặc mật khẩu không đúng.")
         old = request.cookies.get(COOKIE)
         application.state.sessions.pop(old, None)
         token = secrets.token_urlsafe(32)
@@ -476,7 +577,14 @@ def create_app(
             "csrf_token": secrets.token_urlsafe(32),
         }
         application.state.sessions[token] = current
-        response.set_cookie(COOKIE, token, httponly=True, samesite="strict", path="/")
+        response.set_cookie(
+            COOKIE,
+            token,
+            httponly=True,
+            samesite="strict",
+            path="/",
+            secure=os.environ.get("OPSAGENT_COOKIE_SECURE") == "1",
+        )
         return {**current, "mode": app_mode}
 
     @application.get("/api/me")

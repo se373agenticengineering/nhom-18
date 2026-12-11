@@ -48,7 +48,7 @@ def login(client, code):
 
 def test_page_is_served_and_never_uses_innerhtml(client):
     page = client.get("/audit")
-    assert page.status_code == 200 and "Tra cứu audit log và trace" in page.text and "innerHTML" not in page.text
+    assert page.status_code == 200 and "Nhật ký &amp; trace" in page.text and "innerHTML" not in page.text
 
 
 def test_login_is_required(client, traces):
@@ -95,4 +95,4 @@ def test_span_without_user_id_does_not_hide_own_run(client, tmp_path):
 
 def test_audit_page_range_includes_whole_last_day(client):
     page = client.get("/audit").text
-    assert "T23:59:59" not in page and "nextDay(to)" in page
+    assert "T23:59:59" not in page and "nextDay(aTo.value)" in page

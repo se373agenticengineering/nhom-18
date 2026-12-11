@@ -67,11 +67,10 @@ def login(client, code="nhanvien-012"):
     return {"X-CSRF-Token": response.json()["csrf_token"]}
 
 
-def test_demo_home_explains_auth_and_offline_mode(client):
-    response = client.get("/")
+def test_hr_page_uses_workspace_shell(client):
+    response = client.get("/hr")
     assert response.status_code == 200
-    assert "offline" in response.text
-    assert "production" in response.text
+    assert "/web/app.js" in response.text and "/api/leave" in response.text
     assert "innerHTML" not in response.text
 
 

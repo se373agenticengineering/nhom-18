@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trợ lý · Gỗ Mộc</title>
+<link rel="stylesheet" href="/web/app.css">
+<style>
+  .asst { display: flex; flex-direction: column; min-height: calc(100vh - 160px); padding: 0; overflow: hidden; }
+  .asst .ws-chat { min-height: 320px; }
+  @media (min-width: 640px) { .asst { min-height: calc(100vh - 120px); } }
+</style>
+</head>
+<body data-assistant-page>
+<script src="/web/app.js"></script>
+<script>
+(async function () {
+  const ws = window.ws;
+  await ws.ready;
+  const box = ws.el("section", { class: "ws-card asst", "aria-labelledby": "ws-asst-t" });
+  ws.mount({ title: "Trợ lý", content: ws.el("div", { class: "ws-content" }, box) });
+  ws.assistant.build(box);
+  const q = new URLSearchParams(location.search).get("q");
+  if (q) ws.assistant.input.value = q;
+  ws.assistant.input.focus();
+})();
+</script>
+</body>
+</html>

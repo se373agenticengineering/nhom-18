@@ -800,6 +800,65 @@ def _default_finance_handler(
     return handle
 
 
+_EMPLOYEE_FIELDS = {"name": "họ tên", "department": "phòng ban", "role": "vai trò", "branch": "chi nhánh"}
+
+
+def _hr_directory(hr_workflow: Any, subtask: Subtask, identity: Identity) -> SubtaskResult:
+    """Tạo / liệt kê nhân viên qua hr_mcp; tầng 2 (hr.repository) tự kiểm quyền quản lý nhân sự."""
+    inputs = {k: v for k, v in (subtask.inputs or {}).items() if v not in (None, "")}
+    if subtask.action == "list_employees":
+        res = hr_workflow.tools.call("list_employees", identity.model_dump(), branch=inputs.get("branch"))
+        if res.get("error"):
+            return SubtaskResult(
+                subtask_id=subtask.id, department="hr", status="failed", summary=res["error"]["message"]
+            )
+        people = res.get("employees") or []
+        names = ", ".join(f"{e['name']} ({e['employee_id']})" for e in people[:10])
+        return SubtaskResult(
+            subtask_id=subtask.id,
+            department="hr",
+            status="done",
+            summary=f"{len(people)} nhân viên: {names}" if people else "Không có nhân viên nào trong phạm vi được xem.",
+            output=res,
+        )
+    missing = [label for key, label in _EMPLOYEE_FIELDS.items() if not inputs.get(key)]
+    if missing:
+        return SubtaskResult(
+            subtask_id=subtask.id,
+            department="hr",
+            status="failed",
+            summary="Cần thêm " + ", ".join(missing) + " để tạo hồ sơ nhân viên.",
+        )
+    res = hr_workflow.tools.call(
+        "create_employee",
+        identity.model_dump(),
+        full_name=str(inputs["name"]),
+        department=str(inputs["department"]),
+        role=str(inputs["role"]),
+        branch=str(inputs["branch"]),
+        joined_date=inputs.get("joined_date"),
+    )
+    if res.get("error"):
+        err = res["error"]
+        message = (
+            "Chỉ quản lý nhân sự hoặc giám đốc được tạo hồ sơ nhân viên."
+            if err.get("code") == "policy_denied"
+            else f"Không tạo được hồ sơ: {err.get('message')}"
+        )
+        return SubtaskResult(subtask_id=subtask.id, department="hr", status="failed", summary=message)
+    # Hồ sơ chỉ được ghi sau khi giám đốc duyệt phiếu (employee_requests), không ghi ngay.
+    return SubtaskResult(
+        subtask_id=subtask.id,
+        department="hr",
+        status="done",
+        summary=(
+            f"Đã gửi yêu cầu tạo hồ sơ {res['name']} (mã phiếu {res['request_id']}), "
+            f"chờ {res['approver_user_id']} duyệt."
+        ),
+        output=res,
+    )
+
+
 def _default_hr_handler(hr_workflow: Any) -> AgentHandler:
     def handle(subtask: Subtask, identity: Identity) -> SubtaskResult:
         if hr_workflow is None:
@@ -853,6 +912,8 @@ def _default_hr_handler(hr_workflow: Any) -> AgentHandler:
                 summary=f"Phát hiện {len(anomalies)} bất thường chấm công.",
                 output=res.get("output") or {},
             )
+        if subtask.action in ("create_employee", "list_employees"):
+            return _hr_directory(hr_workflow, subtask, identity)
         return SubtaskResult(
             subtask_id=subtask.id,
             department="hr",
@@ -862,6 +923,82 @@ def _default_hr_handler(hr_workflow: Any) -> AgentHandler:
         )
 
     return handle
+
+
+# Việc ghi cần người dùng bấm "Tạo" trên giao diện web trước khi chạy (department, action) → action dùng chung.
+CONFIRM_ACTIONS = {
+    ("ops", "create_stock_request"): "ops.create_stock_request",
+    ("hr", "review_leave"): "hr.review_leave",
+    ("hr", "create_employee"): "hr.create_employee",
+    ("finance", "prepare_payment"): "finance.prepare_payment",
+}
+_DRAFT_TITLES = {
+    "ops.create_stock_request": "Phiếu nhập kho",
+    "hr.review_leave": "Đơn nghỉ phép",
+    "hr.create_employee": "Hồ sơ nhân viên mới",
+    "finance.prepare_payment": "Đề nghị thanh toán",
+}
+_DRAFT_REQUIRED = {
+    "ops.create_stock_request": ("sku", "qty"),
+    "hr.review_leave": ("message",),
+    "hr.create_employee": ("name", "department", "role", "branch", "joined_date"),
+    "finance.prepare_payment": ("supplier_id", "amount"),
+}
+
+
+def _draft_inputs(action: str, subtask: Subtask, identity: Identity, db_dir: Path) -> dict[str, Any]:
+    """Chuẩn hoá tham số model điền thành tham số của action dùng chung; không ghi gì."""
+    raw = {k: v for k, v in (subtask.inputs or {}).items() if v not in (None, "")}
+    if action == "ops.create_stock_request":
+        sku = str(raw.get("sku") or "")
+        return {
+            "sku": _resolve_inventory_sku(db_dir, sku) if sku else "",
+            "qty": raw.get("qty", raw.get("quantity")),
+            "branch": raw.get("branch") or identity.branch,
+        }
+    if action == "hr.review_leave":
+        return {"message": str(raw.get("message") or "")}
+    if action == "hr.create_employee":
+        return {
+            "name": raw.get("name") or raw.get("full_name") or "",
+            "department": raw.get("department") or "",
+            "role": raw.get("role") or "staff",
+            "branch": raw.get("branch") or "",
+            "joined_date": str(raw.get("joined_date") or now_vn().date().isoformat()),
+        }
+    return {
+        "supplier_id": raw.get("supplier_id") or raw.get("supplier_tax_code") or "",
+        "amount": raw.get("amount"),
+        "ref": raw.get("po_no") or raw.get("ref") or "",
+        "reason": raw.get("reason") or "",
+    }
+
+
+def _confirm_writes(agents: dict[str, AgentHandler], db_dir: Path) -> dict[str, AgentHandler]:
+    """Bọc handler: việc ghi trả bản nháp `needs_confirmation`; giao diện gọi /api/actions khi người dùng bấm Tạo."""
+
+    def wrap(dept: str, inner: AgentHandler) -> AgentHandler:
+        def handle(subtask: Subtask, identity: Identity) -> SubtaskResult:
+            action = CONFIRM_ACTIONS.get((dept, subtask.action))
+            # Đề nghị thanh toán kèm tệp hoá đơn là luồng đối chiếu 3 bên: giữ nguyên (đã ra phiếu chờ duyệt).
+            if action is None or (action == "finance.prepare_payment" and (subtask.inputs or {}).get("file")):
+                return inner(subtask, identity)
+            inputs = _draft_inputs(action, subtask, identity, db_dir)
+            missing = [k for k in _DRAFT_REQUIRED[action] if inputs.get(k) in (None, "")]
+            title = _DRAFT_TITLES[action]
+            return SubtaskResult(
+                subtask_id=subtask.id,
+                department=dept,
+                status="needs_confirmation",
+                summary=f"Đã soạn {title.lower()}; kiểm tra rồi bấm Tạo để gửi."
+                if not missing
+                else f"Đã soạn {title.lower()}; còn thiếu vài thông tin, hãy điền rồi bấm Tạo.",
+                output={"draft": {"action": action, "title": title, "inputs": inputs, "missing": missing}},
+            )
+
+        return handle
+
+    return {dept: wrap(dept, handler) for dept, handler in agents.items()}
 
 
 class DemoOpsAgent:
@@ -881,7 +1018,9 @@ class DemoOpsAgent:
         retriever: Any = None,
         audit_path: Path | str | None = None,
         upload_dir: Path | str | None = None,
+        confirm_writes: bool = False,
     ) -> None:
+        """`confirm_writes=True` (web): việc ghi dừng ở bản nháp chờ người dùng bấm Tạo."""
         self.llm = llm or _default_llm()
         self.hr_workflow = hr_workflow
         self.db_dir = Path(db_dir or os.getenv("DB_DIR", ROOT / "var"))
@@ -906,6 +1045,8 @@ class DemoOpsAgent:
             ),
         )
         dept_agents.setdefault("hr", _default_hr_handler(hr_workflow))
+        if confirm_writes:
+            dept_agents = _confirm_writes(dept_agents, self.db_dir)
 
         self.db_dir.mkdir(parents=True, exist_ok=True)
         saver, self._checkpoint_conn = open_checkpointer(self.db_dir / "checkpoints.db")

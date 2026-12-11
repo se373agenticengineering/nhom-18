@@ -12,6 +12,12 @@ rules:
     actions: [read]                   # lọc dòng ở hr.repository: staff chỉ bản thân, manager chỉ cấp dưới
     allow:
       - {roles: [staff, manager, director]}
+  - id: hr-employee-create
+    resource: hr.employee
+    actions: [create]                 # thêm hồ sơ nhân viên mới; hr.repository kiểm lại ở tầng 2
+    allow:
+      - {departments: [hr], roles: [manager]}
+      - {roles: [director]}
   - id: hr-leave-self
     resource: hr.leave
     actions: [read, request, write]   # write chỉ chạy khi approval approved (tool tự kiểm)
@@ -62,6 +68,9 @@ rules:
     actions: [request]                # tạo lệnh chi pending_approval; không có tool chi tiền
     allow:
       - {departments: [finance], roles: [staff, manager, director]}
+      # quản lý quán/kho nhờ kế toán đề nghị thanh toán cho phiếu nhập (UC-01); chỉ tạo phiếu chờ duyệt,
+      # duyệt chi vẫn theo finance-payment-approve
+      - {departments: [ops], roles: [manager, director]}
   - id: finance-payment-approve
     resource: finance.payment
     actions: [approve]
@@ -110,6 +119,11 @@ rules:
     actions: [read]
     allow:
       - {roles: [admin, director]}
+  - id: llm-usage-read
+    resource: llm.usage
+    actions: [read]
+    allow:
+      - {roles: [admin]}
 
 # Tầng 1: action trong Subtask (<department>.<action>) → tài nguyên + hành động.
 # Tên action lấy đúng mục `actions` của agents/<dept>/agent.yaml; tests/policy/test_engine.py kiểm hai bên khớp.
@@ -120,6 +134,8 @@ actions:
   hr.list_approved_leave: {resource: hr.schedule, action: read}
   hr.get_shift_schedule: {resource: hr.schedule, action: read}
   hr.get_payroll: {resource: hr.payroll, action: read}
+  hr.list_employees: {resource: hr.employee, action: read}
+  hr.create_employee: {resource: hr.employee, action: create}
   finance.reconcile_invoice: {resource: finance.invoice, action: read}
   finance.lookup_invoice: {resource: finance.invoice, action: read}
   finance.get_supplier_info: {resource: finance.supplier, action: read}
@@ -138,6 +154,8 @@ tools:
   hr_mcp.get_shift_schedule: {resource: hr.schedule, action: read, agents: [hr]}
   hr_mcp.get_attendance: {resource: hr.schedule, action: read, agents: [hr]}
   hr_mcp.update_leave: {resource: hr.leave, action: write, agents: [hr]}
+  hr_mcp.list_employees: {resource: hr.employee, action: read, agents: [hr]}
+  hr_mcp.create_employee: {resource: hr.employee, action: create, agents: [hr]}
   hr_mcp.get_payroll: {resource: hr.payroll, action: read, agents: [hr, finance]}
   ledger_mcp.get_po: {resource: finance.ledger, action: read, agents: [finance]}
   ledger_mcp.get_receipt: {resource: finance.ledger, action: read, agents: [finance]}

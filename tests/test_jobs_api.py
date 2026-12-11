@@ -70,7 +70,7 @@ def add_run(service, job, status="sent", period="2026-W44"):
 
 def test_page_is_served_and_never_uses_innerhtml(client):
     page = client.get("/jobs")
-    assert page.status_code == 200 and "Báo cáo theo lịch" in page.text
+    assert page.status_code == 200 and "Báo cáo định kỳ" in page.text
     assert "innerHTML" not in page.text
 
 

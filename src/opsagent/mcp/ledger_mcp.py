@@ -33,6 +33,7 @@ SERVER = "ledger_mcp"
 READ_TOOLS = frozenset({"get_po", "get_receipt", "find_invoice", "get_supplier"})
 WRITE_TOOLS = frozenset({"create_entry", "create_payment_request"})
 TOOLS = tuple(sorted(READ_TOOLS | WRITE_TOOLS))
+OPS_TOOLS = frozenset({"get_supplier", "create_payment_request"})
 PAYMENT_APPROVAL_THRESHOLD_VND = 20_000_000
 
 
@@ -82,12 +83,14 @@ class LedgerTools:
         return conn
 
     @staticmethod
-    def _verify_identity(identity: dict[str, Any] | Identity | None) -> Identity:
+    def _verify_identity(identity: dict[str, Any] | Identity | None, tool: str = "") -> Identity:
         try:
             ident = identity if isinstance(identity, Identity) else Identity(**(identity or {}))
         except Exception as exc:  # noqa: BLE001
             raise LedgerFailure("policy_denied", f"Invalid caller identity: {exc}") from exc
-        if ident.department != "finance" and ident.role != "director":
+        # Khớp config/policy.yaml: quản lý/giám đốc ops được xem NCC và lập đề nghị thanh toán.
+        ops_ok = ident.department == "ops" and ident.role in ("manager", "director") and tool in OPS_TOOLS
+        if ident.department != "finance" and ident.role != "director" and not ops_ok:
             raise LedgerFailure(
                 "policy_denied",
                 f"Caller {ident.user_id} ({ident.department}/{ident.role}) may not access ledger_mcp",
@@ -441,7 +444,7 @@ class LedgerTools:
         action = "write" if tool_name in WRITE_TOOLS else "read"
         uid = identity.user_id if isinstance(identity, Identity) else (identity or {}).get("user_id")
         try:
-            verified = self._verify_identity(identity)
+            verified = self._verify_identity(identity, tool_name)
             if tool_name not in READ_TOOLS and tool_name not in WRITE_TOOLS:
                 raise LedgerFailure("policy_denied", f"Tool '{tool_name}' is outside the ledger_mcp allowlist")
             retries = self.max_retries if tool_name in READ_TOOLS else 0

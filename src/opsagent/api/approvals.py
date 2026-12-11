@@ -187,6 +187,13 @@ class ApprovalService:
                 item = dict(raw)
                 if (status is None or item.get("status") == status) and (kind is None or item.get("kind") == kind):
                     seen[item["approval_id"]] = item
+            repo = getattr(self.hr_workflow, "repository", None)
+            if repo is not None and hasattr(repo, "employee_requests") and kind in (None, "employee_request"):
+                try:
+                    for item in repo.employee_requests(identity.model_dump(), status=status):
+                        seen[item["approval_id"]] = item
+                except Exception:  # noqa: BLE001 - lỗi đọc yêu cầu nhân viên không làm sập hàng đợi
+                    pass
 
         db_path = self._db_path()
         if self._has_approvals_table(db_path):
@@ -261,6 +268,15 @@ class ApprovalService:
         """Xác thực `approver_user_id == identity.user_id`, cập nhật trạng thái và kích hoạt resume."""
         if self.hr_workflow is not None:
             repo = getattr(self.hr_workflow, "repository", None)
+            if repo is not None and hasattr(repo, "has_employee_request") and repo.has_employee_request(approval_id):
+                try:
+                    result = repo.decide_employee_request(identity.model_dump(), approval_id, decision, note)
+                except Exception as exc:  # noqa: BLE001 - map lỗi nghiệp vụ HR sang lỗi API
+                    info = getattr(exc, "info", None)
+                    code = getattr(info, "code", "internal")
+                    status = {"policy_denied": 403, "not_found": 404, "validation_failed": 422}.get(code, 409)
+                    raise ApprovalServiceError(code, getattr(info, "message", str(exc)), status) from exc
+                return {"approval": result, "workflow_result": result, "transitioned": True}
             hr_owns = False
             if repo is not None and hasattr(repo, "get_approval"):
                 try:

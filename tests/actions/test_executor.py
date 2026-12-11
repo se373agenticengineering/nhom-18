@@ -1,0 +1,154 @@
+"""Lớp action dùng chung: registry khớp agent.yaml/policy, quyền 2 tầng, phiếu chờ duyệt."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from opsagent.actions import REGISTRY, ActionExecutor
+from opsagent.actions.registry import MISSING
+from opsagent.core.schemas import Identity
+from opsagent.graph.catalog import load_catalog
+from opsagent.mcp.crm_mcp import CrmTools
+from opsagent.mcp.inventory_mcp import InventoryTools
+from opsagent.mcp.ledger_mcp import LedgerTools
+from opsagent.policy.engine import get_engine
+from scripts.seed import seed
+
+
+def _ident(uid: str, dept: str, role: str, branch: str) -> Identity:
+    return Identity(user_id=uid, department=dept, role=role, branch=branch, channel="web", channel_user_id=f"web-{uid}")
+
+
+OPS_MANAGER = _ident("emp_011", "ops", "manager", "q1")
+OPS_STAFF = _ident("emp_010", "ops", "staff", "kho_go_vap")
+SALES_STAFF = _ident("emp_008", "sales", "staff", "hq")
+FINANCE_STAFF = _ident("emp_005", "finance", "staff", "hq")
+
+
+@pytest.fixture
+def env(tmp_path: Path):
+    db = tmp_path / "var"
+    seed(output=db)
+    audit = tmp_path / "audit.jsonl"
+    ex = ActionExecutor(
+        inventory=InventoryTools(db, audit_path=audit),
+        ledger=LedgerTools(db, audit_path=audit),
+        crm=CrmTools(db, audit_path=audit),
+        audit_path=audit,
+    )
+    return ex, audit
+
+
+def _rows(path: Path) -> list[dict]:
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def test_registry_matches_agent_yaml_and_policy():
+    declared = {f"{d}.{a}" for d, acts in load_catalog().items() for a in acts}
+    assert set(REGISTRY) | MISSING == declared
+    assert not set(REGISTRY) & MISSING
+    policy_actions = get_engine().actions
+    assert all(name in policy_actions for name in REGISTRY)
+
+
+def test_create_stock_request_waits_for_approval(env):
+    ex, audit = env
+    res = ex.run(OPS_MANAGER, "ops.create_stock_request", {"sku": "paper_cup_medium", "qty": 100})
+    assert res.status == "waiting_approval" and res.approval_id
+    assert res.output["branch"] == "q1"  # mặc định chi nhánh của người gọi
+    assert res.run_id.startswith("act_") and res.via == "manual"
+    tiers = {(r.get("agent"), r["decision"]) for r in _rows(audit)}
+    assert ("orchestrator", "allow") in tiers  # tầng 1 có ghi audit
+
+
+def test_ops_manager_may_prepare_payment(env):
+    ex, _ = env
+    res = ex.run(OPS_MANAGER, "finance.prepare_payment", {"supplier_id": "0000000001", "amount": 3_000_000})
+    assert res.status == "waiting_approval"
+    assert res.output["approver_user_id"] != OPS_MANAGER.user_id
+
+
+def test_ops_staff_denied_payment_with_audit(env):
+    ex, audit = env
+    res = ex.run(OPS_STAFF, "finance.prepare_payment", {"supplier_id": "0000000001", "amount": 1})
+    assert res.status == "failed" and res.error.code == "policy_denied"
+    assert res.summary == "Bạn không có quyền thực hiện việc này."
+    assert _rows(audit)[-1]["decision"] == "deny"
+
+
+def test_tier2_still_checks_when_tier1_allows(env):
+    """sales.search_customer: sales được, ops bị chặn ngay tầng 1."""
+    ex, _ = env
+    assert ex.run(SALES_STAFF, "sales.search_customer", {"query": "a"}).status == "done"
+    assert ex.run(OPS_STAFF, "sales.search_customer", {"query": "a"}).error.code == "policy_denied"
+
+
+@pytest.mark.parametrize(
+    ("inputs", "field"),
+    [({"qty": 5}, "sku"), ({"sku": "paper_cup_medium"}, "qty")],
+)
+def test_missing_required_input(env, inputs, field):
+    ex, audit = env
+    res = ex.run(OPS_MANAGER, "ops.create_stock_request", inputs)
+    assert res.error.code == "validation_failed" and res.field == field
+    assert not audit.exists()  # chưa tới bước kiểm quyền
+
+
+def test_identity_in_inputs_rejected(env):
+    ex, _ = env
+    res = ex.run(OPS_STAFF, "ops.list_below_min", {"identity": {"role": "director"}})
+    assert res.status == "failed" and res.error.code == "validation_failed"
+
+
+def test_unknown_and_missing_tool_actions(env):
+    ex, _ = env
+    assert ex.run(OPS_MANAGER, "ops.delete_everything", {}).error.code == "validation_failed"
+    assert ex.run(OPS_MANAGER, "hr.get_payroll", {}).error.code == "validation_failed"
+
+
+def test_service_not_configured(env):
+    ex, _ = env
+    res = ex.run(FINANCE_STAFF, "finance.reconcile_invoice", {"file": "x.pdf"})
+    assert res.error.code == "tool_error"
+
+
+def test_policy_error_fails_closed(env):
+    class Broken:
+        actions: dict = {}
+
+        def check(self, *a, **k):
+            raise RuntimeError("boom")
+
+    ex, _ = env
+    ex.policy_engine = Broken()
+    assert ex.run(OPS_MANAGER, "ops.list_below_min", {}).error.code == "policy_denied"
+
+
+def test_allowed_actions_follow_policy(env):
+    ex, _ = env
+    staff = set(ex.allowed_actions(OPS_STAFF))
+    assert "ops.create_stock_request" in staff and "finance.prepare_payment" not in staff
+    assert "finance.prepare_payment" in ex.allowed_actions(OPS_MANAGER)
+
+
+def test_assistant_and_manual_give_same_outcome(env):
+    ex, _ = env
+    manual = ex.run(OPS_MANAGER, "ops.list_below_min", {"branch": "q1"})
+    bot = ex.run(OPS_MANAGER, "ops.list_below_min", {"branch": "q1"}, via="assistant")
+    assert manual.status == bot.status == "done"
+    assert manual.output == bot.output
+    assert bot.run_id.startswith("run_") and bot.via == "assistant"
+
+
+def test_ledger_tier2_matches_policy_for_ops(env):
+    """Gọi thẳng tool (bỏ qua tầng 1): ops manager lập được đề nghị, ops staff và việc ghi sổ vẫn bị chặn."""
+    ex, _ = env
+    ledger = ex.services["ledger"]
+    args = {"supplier_tax_code": "0000000001", "amount": 1_000_000, "reason": "test"}
+    assert ledger.call("create_payment_request", OPS_MANAGER, **args)["status"] == "pending_approval"
+    assert ledger.call("create_payment_request", OPS_STAFF, **args)["error"]["code"] == "policy_denied"
+    entry = [{"debit_account": "152", "credit_account": "331", "amount": 1, "description": "x"}]
+    assert ledger.call("create_entry", OPS_MANAGER, entries=entry)["error"]["code"] == "policy_denied"

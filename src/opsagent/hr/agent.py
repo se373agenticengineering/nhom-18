@@ -163,7 +163,7 @@ class HRAgent:
     @staticmethod
     def matches_skill(message):
         text = _plain(message)
-        return "nghi" in text and ("phep" in text or "khong luong" in text)
+        return "nghi" in text and any(k in text for k in ("phep", "khong luong", "xin nghi"))
 
     def _event(self, run_id, kind, name, identity, output=None, **extra):
         if self.trace is not None:

@@ -22,6 +22,9 @@ DEPARTMENT_NAMES = {
     "cs": "Chăm sóc khách hàng",
 }
 
+# Phòng ban khung chờ, không thuộc UC đã nộp của đồ án: giao diện ghi rõ thay vì báo "chưa cấu hình".
+OUT_OF_SCOPE_DEPARTMENTS = frozenset({"marketing", "cs"})
+
 
 def _names(items: Any) -> list[str]:
     """`actions`, `tools`, `skills` trong agent.yaml là danh sách chuỗi hoặc mapping có `name`.
@@ -59,6 +62,7 @@ def _entry(folder: Path, department: str, **fields: Any) -> dict[str, Any]:
         "approval_tools": [],
         "skills": [],
         "prompt_exists": False,
+        "out_of_scope": False,
         "status": "error",
         "error": None,
         "config_path": f"agents/{folder.name}/agent.yaml",
@@ -102,6 +106,7 @@ def load_agent_team(agents_dir: Path | str = AGENTS_DIR) -> list[dict[str, Any]]
                 skills=_names(config.get("skills")),
                 prompt_exists=prompt_exists,
                 status=agent_status(config, prompt_exists),
+                out_of_scope=department in OUT_OF_SCOPE_DEPARTMENTS,
             )
         )
     # Orchestrator đứng đầu sơ đồ, các phòng ban theo thứ tự tên.

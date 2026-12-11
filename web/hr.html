@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nhân sự · Gỗ Mộc</title>
+<link rel="stylesheet" href="/web/app.css">
+</head>
+<body>
+<script src="/web/app.js"></script>
+<script>
+(async function () {
+  const ws = window.ws;
+  const { el, fmt } = ws;
+  const me = await ws.ready;
+  const id = me.identity;
+  const canAttendance = id.role === "director" || (id.department === "hr" && id.role !== "staff");
+
+  const LEAVE_TYPE = { annual: "Phép năm", unpaid: "Nghỉ không lương" };
+  const SESSION = { full_day: "Cả ngày", morning: "Buổi sáng", afternoon: "Buổi chiều" };
+  const FIELD = { date_from: "Ngày bắt đầu", date_to: "Ngày kết thúc", date: "Ngày nghỉ", leave_type: "Loại phép", session: "Buổi nghỉ", shift_schedule: "Lịch ca", reason: "Lý do" };
+  const REC = { recommend_approve: ["Đủ điều kiện", "t-ok"], recommend_reject: ["Không đủ điều kiện", "t-bad"], needs_info: ["Cần bổ sung thông tin", "t-warn"] };
+  const ANOMALY = { missing_checkout: "Quên chấm ra", missing_check_out: "Quên chấm ra", late: "Đi trễ quá 10 phút", overtime: "Làm thêm quá 120 phút", excess_overtime: "Làm thêm quá 120 phút" };
+  const BRANCHES = [["q1", "Quán Quận 1"], ["q3", "Quán Quận 3"], ["binh_thanh", "Quán Bình Thạnh"], ["phu_nhuan", "Quán Phú Nhuận"], ["thu_duc", "Quán Thủ Đức"], ["kho_go_vap", "Kho Gò Vấp"]];
+
+  const leaveCard = el("section", { class: "ws-card ws-span-7", "aria-labelledby": "t-leave" });
+  const queueCard = el("section", { class: "ws-card ws-span-5", id: "queue", "aria-labelledby": "t-queue" });
+  const attCard = el("section", { class: "ws-card", id: "attendance", "aria-labelledby": "t-att" });
+  const canStaff = ws.can("hr.create_employee");
+  const staffCard = el("section", { class: "ws-card", id: "employees", "aria-labelledby": "t-staff" });
+  const content = el("div", { class: "ws-content" }, el("div", { class: "ws-cols" }, leaveCard, queueCard), canStaff ? staffCard : null, canAttendance ? attCard : null);
+  ws.mount({ title: "Nhân sự", content });
+
+  // ---------------------------------------------------------------- gửi đơn nghỉ phép
+  const msg = el("textarea", { id: "leave-msg", required: true, placeholder: "Ví dụ: Em xin nghỉ phép năm ngày 02/11/2026 vì việc gia đình." });
+  const send = el("input", { type: "checkbox", id: "leave-send" });
+  const submit = el("button", { class: "ws-btn", type: "submit", text: "Kiểm tra đơn" });
+  send.onchange = () => { submit.textContent = send.checked ? "Gửi quản lý duyệt" : "Kiểm tra đơn"; };
+  const result = el("div", { "aria-live": "polite" });
+  const examples = [
+    ["Phép năm 1 ngày", "Em xin nghỉ phép năm ngày 02/11/2026 để giải quyết việc riêng."],
+    ["Nghỉ buổi sáng", "Cho em xin nghỉ không lương buổi sáng ngày 03/11/2026 vì đi khám bệnh."],
+  ];
+  const form = el("form", { class: "ws-form", novalidate: true },
+    el("div", { class: "ws-field" }, el("label", { for: "leave-msg", text: "Nội dung đơn" }), msg),
+    el("div", { class: "ws-chips", "aria-label": "Mẫu nhanh" }, ...examples.map(([t, m]) => el("button", { class: "ws-chip", type: "button", text: t, onclick: () => { msg.value = m; msg.focus(); } }))),
+    el("label", { class: "ws-check", for: "leave-send" }, send, el("span", { text: "Gửi luôn cho quản lý duyệt nếu đơn hợp lệ" })),
+    el("div", { class: "ws-actions" }, submit));
+  leaveCard.append(
+    el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { id: "t-leave", text: "Xin nghỉ phép" }),
+      el("p", { class: "ws-sub", text: "Viết như nhắn tin cho quản lý. Hệ thống đối chiếu quy chế và số ngày phép còn lại trước khi gửi." }))),
+    form, result);
+
+  form.onsubmit = (ev) => {
+    ev.preventDefault();
+    if (!msg.value.trim()) { msg.setAttribute("aria-invalid", "true"); msg.focus(); return; }
+    msg.removeAttribute("aria-invalid");
+    submitLeave(msg.value.trim());
+  };
+
+  async function submitLeave(text) {
+    submit.setAttribute("aria-busy", "true");
+    submit.disabled = true;
+    result.replaceChildren(ws.skeleton(3));
+    try {
+      const data = await ws.api("/api/leave", { body: { message: text, request_approval: send.checked } });
+      renderLeave(data);
+      if (data.status === "pending_approval") { ws.toast("Đã gửi đơn, chờ quản lý duyệt."); loadQueue(); }
+    } catch (e) {
+      result.replaceChildren(ws.errorBox(e, () => submitLeave(text)));
+    } finally {
+      submit.removeAttribute("aria-busy");
+      submit.disabled = false;
+    }
+  }
+
+  function renderLeave(data) {
+    const out = (data && data.output) || data || {};
+    const [label, tone] = REC[out.recommendation] || [out.recommendation || "Đã xử lý", ""];
+    const box = el("div", { class: "ws-item" },
+      el("div", { class: "ws-item-head" }, el("strong", { text: "Kết quả kiểm tra" }), el("span", { class: "ws-badge " + tone, text: label })));
+    if (data.status === "pending_approval") box.append(el("div", { class: "ws-note t-warn", text: "Đơn đã gửi, đang chờ quản lý duyệt." }));
+    else if (data.status === "approved") box.append(el("div", { class: "ws-note t-ok", text: "Đơn đã được duyệt." }));
+    else if (data.status === "rejected") box.append(el("div", { class: "ws-note t-bad", text: "Đơn đã bị từ chối." }));
+    const range = out.date_from ? (out.date_to && out.date_to !== out.date_from ? fmt.date(out.date_from) + " → " + fmt.date(out.date_to) : fmt.date(out.date_from)) : "Chưa rõ";
+    box.append(el("dl", { class: "ws-kv" },
+      ...[["Ngày nghỉ", range], ["Loại phép", LEAVE_TYPE[out.leave_type] || "—"], ["Buổi", SESSION[out.session] || "—"], ["Số ngày", out.requested_days != null ? out.requested_days + " ngày" : "—"]]
+        .map(([k, v]) => el("div", {}, el("dt", { text: k }), el("dd", { text: v })))));
+    if (Array.isArray(out.reasons) && out.reasons.length) box.append(el("ul", { class: "ws-bullets" }, ...out.reasons.map((r) => el("li", { text: r }))));
+    if (out.recommendation === "needs_info") box.append(clarifyForm(out));
+    result.replaceChildren(box);
+  }
+
+  // Bổ sung thông tin còn thiếu ngay dưới kết quả, rồi gửi lại thành một câu hoàn chỉnh.
+  function clarifyForm(out) {
+    const from = el("input", { type: "date", id: "c-from", value: out.date_from || "" });
+    const to = el("input", { type: "date", id: "c-to", value: out.date_to || out.date_from || "" });
+    const type = el("select", { id: "c-type" }, ...Object.entries(LEAVE_TYPE).map(([v, t]) => el("option", { value: v, text: t, selected: out.leave_type === v })));
+    const sess = el("select", { id: "c-sess" }, ...Object.entries(SESSION).map(([v, t]) => el("option", { value: v, text: t, selected: out.session === v })));
+    const missing = (out.missing_info || []).map((f) => FIELD[f] || f);
+    const f = el("form", { class: "ws-form", novalidate: true },
+      el("p", { class: "ws-sub", text: missing.length ? "Còn thiếu: " + missing.join(", ") + "." : "Bổ sung thông tin rồi gửi lại." }),
+      el("div", { class: "ws-form-row" },
+        el("div", { class: "ws-field" }, el("label", { for: "c-from", text: "Từ ngày" }), from),
+        el("div", { class: "ws-field" }, el("label", { for: "c-to", text: "Đến ngày" }), to),
+        el("div", { class: "ws-field" }, el("label", { for: "c-type", text: "Loại phép" }), type),
+        el("div", { class: "ws-field" }, el("label", { for: "c-sess", text: "Buổi" }), sess)),
+      el("div", { class: "ws-actions" }, el("button", { class: "ws-btn", type: "submit", text: "Gửi lại" })));
+    f.onsubmit = (ev) => {
+      ev.preventDefault();
+      if (!from.value) { from.setAttribute("aria-invalid", "true"); from.focus(); return; }
+      const t = LEAVE_TYPE[type.value].toLowerCase();
+      const s = SESSION[sess.value].toLowerCase();
+      const end = to.value || from.value;
+      const text = end !== from.value ? `Em xin nghỉ ${t} ${s} từ ngày ${from.value} đến ngày ${end}.` : `Em xin nghỉ ${t} ${s} ngày ${from.value}.`;
+      msg.value = text + (msg.value.trim() ? " " + msg.value.trim() : "");
+      submitLeave(msg.value);
+    };
+    return f;
+  }
+
+  // ---------------------------------------------------------------- đơn nghỉ phép (của tôi / chờ tôi duyệt)
+  async function loadQueue() {
+    const head = el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { id: "t-queue", text: "Đơn nghỉ phép" }),
+      el("p", { class: "ws-sub", text: "Đơn của bạn và đơn bạn được giao duyệt." })),
+      el("button", { class: "ws-btn is-ghost", type: "button", text: "Làm mới", onclick: loadQueue }));
+    queueCard.replaceChildren(head, ws.skeleton(3));
+    let items;
+    try {
+      const r = await ws.api("/api/approvals");
+      items = Array.isArray(r) ? r : r.approvals || [];
+    } catch (e) {
+      queueCard.replaceChildren(head, ws.errorBox(e, loadQueue));
+      return;
+    }
+    if (!items.length) { queueCard.replaceChildren(head, ws.empty("Chưa có đơn nghỉ phép nào.")); return; }
+    items.sort((a, b) => (ws.isPending(b) - ws.isPending(a)) || String(b.created_at || "").localeCompare(String(a.created_at || "")));
+    const list = el("div");
+    for (const a of items) list.append(queueItem(a));
+    queueCard.replaceChildren(head, list);
+  }
+
+  function queueItem(a) {
+    const p = a.payload || {};
+    const mine = a.requested_by === id.user_id;
+    const range = p.date_from ? fmt.date(p.date_from) + (p.date_to && p.date_to !== p.date_from ? " → " + fmt.date(p.date_to) : "") : "";
+    const item = el("div", { class: "ws-item" },
+      el("div", { class: "ws-item-head" }, el("strong", { text: a.title || "Đơn nghỉ phép" }), ws.badge(a.status)),
+      el("div", { class: "ws-sub", text: [mine ? "Đơn của tôi" : "Từ " + (a.requested_by || "—"), range, LEAVE_TYPE[p.leave_type] || "", a.created_at ? fmt.when(a.created_at) : ""].filter(Boolean).join(" · ") }));
+    if (ws.isPending(a) && a.approver_user_id === id.user_id && !mine) {
+      const note = el("input", { type: "text", "aria-label": "Ghi chú quyết định", placeholder: "Ghi chú (bắt buộc khi từ chối)" });
+      const decide = async (decision, btn) => {
+        if (decision === "rejected" && !note.value.trim()) { note.setAttribute("aria-invalid", "true"); note.focus(); ws.toast("Nhập lý do từ chối."); return; }
+        const ok = await ws.confirm({ title: decision === "approved" ? "Duyệt đơn này?" : "Từ chối đơn này?", lines: [a.title || ""], ok: decision === "approved" ? "Duyệt" : "Từ chối" });
+        if (!ok) return;
+        btn.setAttribute("aria-busy", "true");
+        try {
+          await ws.api("/api/approvals/" + encodeURIComponent(a.approval_id) + "/decision", { body: { decision, note: note.value.trim() } });
+          ws.toast(decision === "approved" ? "Đã duyệt đơn." : "Đã từ chối đơn.");
+          loadQueue();
+          ws.loadCounts && ws.loadCounts();
+        } catch (e) {
+          btn.removeAttribute("aria-busy");
+          ws.toast(e.message);
+        }
+      };
+      const ok = el("button", { class: "ws-btn", type: "button", text: "Duyệt" });
+      const no = el("button", { class: "ws-btn is-ghost", type: "button", text: "Từ chối" });
+      ok.onclick = () => decide("approved", ok);
+      no.onclick = () => decide("rejected", no);
+      item.append(el("div", { class: "ws-field" }, note), el("div", { class: "ws-actions" }, ok, no));
+    }
+    return item;
+  }
+
+  // ---------------------------------------------------------------- rà soát chấm công (HR, giám đốc)
+  if (canAttendance) {
+    const today = new Date();
+    const iso = (d) => d.toISOString().slice(0, 10);
+    const branch = el("select", { id: "a-branch" }, ...BRANCHES.map(([v, t]) => el("option", { value: v, text: t, selected: v === (BRANCHES.some((b) => b[0] === id.branch) ? id.branch : "q1") })));
+    const from = el("input", { type: "date", id: "a-from", value: "2026-11-02", max: iso(today) });
+    const to = el("input", { type: "date", id: "a-to", value: "2026-11-09" });
+    const go = el("button", { class: "ws-btn", type: "submit", text: "Rà soát" });
+    const out = el("div", { "aria-live": "polite" });
+    const f = el("form", { class: "ws-form-row", novalidate: true },
+      el("div", { class: "ws-field" }, el("label", { for: "a-branch", text: "Chi nhánh" }), branch),
+      el("div", { class: "ws-field" }, el("label", { for: "a-from", text: "Từ ngày" }), from),
+      el("div", { class: "ws-field" }, el("label", { for: "a-to", text: "Đến ngày" }), to),
+      el("div", {}, go));
+    attCard.append(el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { id: "t-att", text: "Rà soát chấm công" }),
+      el("p", { class: "ws-sub", text: "Tìm quên chấm ra, đi trễ, làm thêm quá mức. Kết quả là cảnh báo để HR xác minh, không tự trừ công." }))), f, out);
+    f.onsubmit = async (ev) => {
+      ev.preventDefault();
+      if (!from.value || !to.value || from.value > to.value) { ws.toast("Khoảng ngày không hợp lệ."); return; }
+      go.setAttribute("aria-busy", "true");
+      out.replaceChildren(ws.skeleton(4));
+      try {
+        const data = await ws.api("/api/attendance", { body: { branch: branch.value, date_from: from.value, date_to: to.value } });
+        const rep = data.output || data;
+        const rows = rep.anomalies || [];
+        if (!rows.length) { out.replaceChildren(ws.empty("Không có bất thường trong khoảng ngày này.")); return; }
+        const t = el("table", { class: "ws-table" }, el("thead", {}, el("tr", {}, ...["Nhân viên", "Ngày", "Bất thường", "Ca"].map((x) => el("th", { scope: "col", text: x })))));
+        const tb = el("tbody");
+        for (const r of rows) tb.append(el("tr", {},
+          el("td", { "data-label": "Nhân viên", text: r.employee_name || r.employee_id || "—" }),
+          el("td", { "data-label": "Ngày", text: r.work_date ? fmt.date(r.work_date) : "—" }),
+          el("td", { "data-label": "Bất thường" }, el("span", { class: "ws-badge t-warn", text: ANOMALY[r.type] || r.type || "—" })),
+          el("td", { "data-label": "Ca", text: r.shift_id || "—" })));
+        t.append(tb);
+        out.replaceChildren(el("p", { class: "ws-sub", text: rep.summary || rows.length + " bất thường cần xác minh." }), t);
+      } catch (e) {
+        out.replaceChildren(ws.errorBox(e));
+      } finally {
+        go.removeAttribute("aria-busy");
+      }
+    };
+  }
+
+  // ---------------------------------------------------------------- nhân viên (quản lý nhân sự, giám đốc)
+  const DEPTS = [["ops", "Vận hành"], ["sales", "Bán hàng"], ["hr", "Nhân sự"], ["finance", "Kế toán"], ["marketing", "Marketing"], ["cs", "Chăm sóc khách hàng"]];
+  const ROLES = [["staff", "Nhân viên"], ["manager", "Quản lý"]];
+  const ALL_BRANCHES = [["hq", "Văn phòng"], ...BRANCHES];
+  const label = (list, v) => (list.find((x) => x[0] === v) || [v, v || "—"])[1];
+  if (canStaff) {
+    const nm = el("input", { id: "e-name", autocomplete: "off", required: true, maxlength: "80", placeholder: "Họ và tên" });
+    const dp = el("select", { id: "e-dept" }, ...DEPTS.map(([v, t]) => el("option", { value: v, text: t })));
+    const rl = el("select", { id: "e-role" }, ...ROLES.map(([v, t]) => el("option", { value: v, text: t })));
+    const br = el("select", { id: "e-branch" }, ...ALL_BRANCHES.map(([v, t]) => el("option", { value: v, text: t, selected: v === "q1" })));
+    const jd = el("input", { id: "e-date", type: "date", value: new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" }) });
+    const add = el("button", { class: "ws-btn", type: "submit", text: "Thêm nhân viên" });
+    const list = el("div", { "aria-live": "polite" });
+    const f = el("form", { class: "ws-form", novalidate: true },
+      el("div", { class: "ws-form-row" },
+        el("div", { class: "ws-field" }, el("label", { for: "e-name", text: "Họ và tên" }), nm),
+        el("div", { class: "ws-field" }, el("label", { for: "e-dept", text: "Phòng ban" }), dp),
+        el("div", { class: "ws-field" }, el("label", { for: "e-role", text: "Vai trò" }), rl),
+        el("div", { class: "ws-field" }, el("label", { for: "e-branch", text: "Nơi làm việc" }), br),
+        el("div", { class: "ws-field" }, el("label", { for: "e-date", text: "Ngày vào làm" }), jd)),
+      el("div", { class: "ws-actions" }, add, el("span", { class: "ws-sub", text: "Phép năm được tính theo số tháng còn lại của năm vào làm." })));
+    staffCard.append(el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { id: "t-staff", text: "Nhân viên" }),
+      el("p", { class: "ws-sub", text: "Thêm hồ sơ nhân viên mới hoặc nhờ trợ lý: “Thêm nhân viên Lan Mộc, pha chế quán Quận 3, vào làm 15/12/2026”." }))), f, list);
+
+    f.onsubmit = async (ev) => {
+      ev.preventDefault();
+      if (nm.value.trim().length < 2) { nm.setAttribute("aria-invalid", "true"); nm.focus(); ws.toast("Nhập họ và tên."); return; }
+      nm.removeAttribute("aria-invalid");
+      const ok = await ws.confirm({ title: "Thêm nhân viên mới?", lines: [nm.value.trim() + " · " + label(ROLES, rl.value) + " " + label(DEPTS, dp.value) + " · " + label(ALL_BRANCHES, br.value)], ok: "Thêm" });
+      if (!ok) return;
+      add.setAttribute("aria-busy", "true");
+      try {
+        const r = await ws.action("hr.create_employee", { name: nm.value.trim(), department: dp.value, role: rl.value, branch: br.value, joined_date: jd.value });
+        if (r.status !== "done") { ws.toast(r.message || r.summary); return; }
+        ws.toast(r.summary);
+        nm.value = "";
+        loadStaff();
+      } catch (e) {
+        ws.toast(e.message);
+      } finally {
+        add.removeAttribute("aria-busy");
+      }
+    };
+
+    async function loadStaff() {
+      list.replaceChildren(ws.skeleton(4));
+      let r;
+      try { r = await ws.action("hr.list_employees", {}); } catch (e) { list.replaceChildren(ws.errorBox(e, loadStaff)); return; }
+      if (r.status !== "done") { list.replaceChildren(ws.errorBox({ message: r.message || r.summary }, loadStaff)); return; }
+      const people = (r.output && r.output.employees) || [];
+      if (!people.length) { list.replaceChildren(ws.empty("Chưa có nhân viên nào.")); return; }
+      const t = el("table", { class: "ws-table" }, el("thead", {}, el("tr", {}, ...["Mã", "Họ tên", "Phòng ban", "Vai trò", "Nơi làm việc", "Vào làm"].map((x) => el("th", { scope: "col", text: x })))));
+      const tb = el("tbody");
+      for (const e of people) tb.append(el("tr", {},
+        el("td", { "data-label": "Mã", text: e.employee_id }),
+        el("td", { "data-label": "Họ tên", text: e.name }),
+        el("td", { "data-label": "Phòng ban", text: label(DEPTS, e.department) }),
+        el("td", { "data-label": "Vai trò", text: e.role === "director" ? "Giám đốc" : label(ROLES, e.role) }),
+        el("td", { "data-label": "Nơi làm việc", text: label(ALL_BRANCHES, e.branch) }),
+        el("td", { "data-label": "Vào làm", text: e.joined_date ? fmt.date(e.joined_date) : "—" })));
+      t.append(tb);
+      list.replaceChildren(el("p", { class: "ws-sub", text: people.length + " nhân viên" }), t);
+    }
+    loadStaff();
+  }
+
+  loadQueue();
+  if (location.hash === "#new") msg.focus();
+})();
+</script>
+</body>
+</html>

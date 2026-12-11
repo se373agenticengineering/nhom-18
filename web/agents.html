@@ -1,262 +1,71 @@
 <!doctype html>
 <html lang="vi">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Gỗ Mộc · Đội agent</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231d5c46' stroke-width='2'%3E%3Crect x='3' y='3' width='18' height='18' rx='5'/%3E%3Cpath d='M8 14.5c0-3 1.8-5.5 4-5.5s4 2.5 4 5.5M12 7v9.5'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="/web/shared.css">
-  <style>
-    .hub-wrap { max-width: 600px; margin: 16px auto 10px; min-width: 0; }
-    .hub-card {
-      border: 1.5px solid var(--accent);
-      background: var(--card);
-      border-radius: var(--r-lg);
-      padding: 20px 24px;
-      box-shadow: var(--shadow-sm);
-      min-width: 0;
-    }
-    .edges-wire {
-      text-align: center;
-      color: var(--muted);
-      font-size: 13px;
-      padding: 12px 0 18px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 10px;
-      flex-wrap: wrap;
-    }
-    .agent-card {
-      border: 1px solid var(--line);
-      border-radius: var(--r-lg);
-      padding: 20px;
-      background: var(--card);
-      box-shadow: var(--shadow-sm);
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      min-width: 0;
-    }
-    .agent-card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap; }
-    .agent-card dl, .hub-card dl { margin: 4px 0 0; font-size: 13.5px; min-width: 0; }
-    .agent-card dt, .hub-card dt { font-weight: 600; color: var(--muted); font-size: 12px; margin-top: 10px; }
-    .agent-card dd, .hub-card dd { margin: 4px 0 0; display: flex; flex-wrap: wrap; gap: 5px; min-width: 0; max-width: 100%; }
-    .approval-tag {
-      background: var(--warn-bg);
-      color: var(--warn);
-      border: 1px solid var(--warn-line);
-      padding: 2px 8px;
-      border-radius: 5px;
-      font: 500 12px/1.3 var(--font-mono);
-      overflow-wrap: anywhere;
-      max-width: 100%;
-    }
-    .none { color: var(--muted); font-style: italic; font-size: 13px; }
-    .ag-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Đội agent · Gỗ Mộc</title>
+<link rel="stylesheet" href="/web/app.css">
+<style>
+  .agents { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+  .codes { display: flex; flex-wrap: wrap; gap: 6px; }
+  .codes code { background: var(--bg); border-radius: 8px; padding: 2px 8px; font-size: 12px; overflow-wrap: anywhere; }
+  .codes code.need { background: #fbeed3; }
+  .agent dl { margin: 0; display: grid; gap: 8px; }
+  .agent dt { font-size: 12px; color: var(--muted); }
+  .agent dd { margin: 0; }
+  .hub { border: 2px solid var(--accent); }
+</style>
 </head>
 <body>
-<main class="gm-main gm-enter" id="gm-main-content">
-  <div class="gm-page-head">
-    <div>
-      <div class="gm-eyebrow">Quản trị hệ thống · Cấu trúc đội Agent</div>
-      <h1>Đội agent theo phòng ban</h1>
-      <p class="gm-sub">Vai trò, action được giao, tool allowlist và tool cần phê duyệt — đọc trực tiếp từ <code>agents/&lt;phòng ban&gt;/agent.yaml</code>.</p>
-    </div>
-    <div class="gm-head-meta">
-      <span id="account" class="gm-badge is-anon">Chưa đăng nhập</span>
-      <button id="logout" type="button" class="gm-btn secondary sm" hidden>Đăng xuất</button>
-    </div>
-  </div>
-
-  <div class="gm-notice">
-    <strong>Bản demo cục bộ · Dữ liệu hoàn toàn hư cấu.</strong>
-    Orchestrator chỉ điều phối, không gọi tool nghiệp vụ. Mỗi agent phòng ban chỉ nhận action khai trong <code>actions</code> và chỉ gọi tool trong <code>tools</code> (allowlist); tool ghi nằm trong <code>approval_tools</code> bắt buộc qua người duyệt.
-  </div>
-
-  <section id="login-panel" class="gm-card">
-    <h2>Chọn vai trò xem cấu hình đội agent</h2>
-    <p class="small">Chỉ Giám đốc (<code>director</code>) hoặc Quản trị hệ thống (<code>admin</code>) được phép xem cấu hình allowlist nội bộ.</p>
-    <form id="login-form" style="max-width:420px">
-      <label for="code">Mã demo</label>
-      <select id="code">
-        <option value="giamdoc">Giám đốc (emp_001)</option>
-        <option value="quantri">Quản trị hệ thống (admin)</option>
-        <option value="quanly-q1">Quản lý quán Quận 1 (thử bị chặn 403)</option>
-        <option value="nhansu">Quản lý nhân sự (thử bị chặn 403)</option>
-        <option value="nhanvien-012">Nhân viên Quỳnh Mộc (thử bị chặn 403)</option>
-      </select>
-      <div class="gm-btn-row">
-        <button type="submit" class="gm-btn">Đăng nhập demo</button>
-      </div>
-    </form>
-  </section>
-
-  <div id="status" class="gm-status-bar" role="status" aria-live="polite"></div>
-
-  <div id="workspace" hidden>
-    <section class="gm-card">
-      <div class="ag-toolbar">
-        <div>
-          <p id="summary" class="small" style="margin:0; font-weight:600; color:var(--ink)"></p>
-        </div>
-        <div class="gm-btn-row" style="margin:0">
-          <a href="/audit" class="gm-btn secondary sm">Audit &amp; Trace →</a>
-          <a href="/evals" class="gm-btn secondary sm">Dashboard Eval →</a>
-          <button id="refresh" type="button" class="gm-btn sm">Tải lại</button>
-        </div>
-      </div>
-
-      <div id="hub" class="hub-wrap"></div>
-      <div class="edges-wire" id="edges" hidden>
-        <span>giao <code>Subtask</code> + <code>Identity</code> gốc ↓</span>
-        <span>·</span>
-        <span>nhận <code>SubtaskResult</code> ↑</span>
-      </div>
-      <div class="gm-grid-cards" id="team"></div>
-      <p id="empty" class="small" hidden>Không tìm thấy file <code>agent.yaml</code> nào trong thư mục <code>agents/</code>.</p>
-    </section>
-  </div>
-</main>
-
-<script src="/web/shared.js"></script>
+<script src="/web/app.js"></script>
 <script>
-"use strict";
-let csrf = "";
-const $ = (id) => document.getElementById(id);
-const STATUS = { ready: "Sẵn sàng", incomplete: "Chưa cấu hình đủ", error: "Lỗi cấu hình" };
+(async function () {
+  const ws = window.ws;
+  const { el } = ws;
+  await ws.ready;
+  const STATUS = { ready: ["Sẵn sàng", "t-ok"], incomplete: ["Chưa cấu hình đủ", "t-warn"], error: ["Lỗi cấu hình", "t-bad"] };
 
-function status(message) {
-  $("status").textContent = message;
-}
+  const head = el("section", { class: "ws-card", "aria-labelledby": "t-team" });
+  const grid = el("div", { class: "agents", "aria-live": "polite" });
+  ws.mount({ title: "Đội agent", content: el("div", { class: "ws-content" }, head, grid) });
 
-function el(tag, text, cls) {
-  return window.gmUI.el(tag, text, cls);
-}
+  const codes = (list, empty, need) => (list && list.length
+    ? el("dd", { class: "codes" }, ...list.map((x) => el("code", { class: need ? "need" : null, text: x })))
+    : el("dd", { class: "ws-sub", text: empty }));
 
-async function api(path, options = {}) {
-  const headers = { "Content-Type": "application/json", ...options.headers };
-  if (csrf) headers["X-CSRF-Token"] = csrf;
-  const response = await fetch(path, { ...options, headers });
-  const text = await response.text();
-  let data;
-  try {
-    data = JSON.parse(text);
-  } catch (_e) {
-    data = { detail: text };
-  }
-  if (!response.ok) {
-    throw new Error(typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail || data));
-  }
-  return data;
-}
-
-async function run(button, action) {
-  if (button) button.disabled = true;
-  status("Đang tải dữ liệu…");
-  try {
-    await action();
-  } catch (error) {
-    status("Lỗi: " + error.message);
-  } finally {
-    if (button) button.disabled = false;
-  }
-}
-
-function list(items, empty) {
-  if (!items || !items.length) return el("dd", empty, "none");
-  const dd = el("dd");
-  items.forEach((item) => dd.append(el("code", item)));
-  return dd;
-}
-
-function card(agent, hub) {
-  const box = el("div", undefined, hub ? "hub-card" : "agent-card gm-card-hover");
-  const top = el("div", undefined, "agent-card-top");
-  const title = el("h3", `${agent.department_name || agent.department} · ${agent.name}`);
-  title.style.margin = "0";
-  top.append(title, el("span", STATUS[agent.status] || agent.status, "badge " + agent.status));
-  box.append(top);
-  if (agent.status === "error") {
-    box.append(el("p", "Không đọc được cấu hình: " + agent.error, "small"));
+  function card(a, hub) {
+    const [t, c] = a.out_of_scope ? ["Ngoài phạm vi đồ án", ""] : (STATUS[a.status] || [a.status, ""]);
+    const box = el("article", { class: "ws-card agent" + (hub ? " hub" : ""), "aria-label": a.name },
+      el("div", { class: "ws-item-head" }, el("strong", { text: (a.department_name || a.department) + " · " + a.name }), el("span", { class: "ws-badge " + c, text: t })));
+    if (a.status === "error") { box.append(el("div", { class: "ws-note t-bad", text: "Không đọc được cấu hình: " + a.error })); return box; }
+    if (a.out_of_scope) box.append(el("p", { class: "ws-sub", text: "Phòng ban này không nằm trong 6 UC đã nộp của đồ án, nên chưa có action hay tool. Khung giữ lại để mở rộng sau." }));
+    if (a.description) box.append(el("p", { class: "ws-sub", text: a.description }));
+    const dl = el("dl", {},
+      el("dt", { text: "Action được giao" }), codes(a.actions, hub ? "Chỉ điều phối, không nhận action" : "Chưa khai"),
+      el("dt", { text: "Tool được phép" }), codes(a.tools, "Chưa có tool"));
+    if ((a.approval_tools || []).length) dl.append(el("dt", { text: "Tool cần người duyệt" }), codes(a.approval_tools, "", true));
+    if ((a.skills || []).length) dl.append(el("dt", { text: "Skill" }), codes(a.skills, ""));
+    dl.append(el("dt", { text: "Prompt" }), el("dd", { class: a.prompt_exists ? "" : "ws-sub", text: a.prompt_exists ? "prompt.md sẵn sàng" : "Chưa có prompt.md" }),
+      el("dt", { text: "Tệp cấu hình" }), codes([a.config_path], "—"));
+    box.append(dl);
     return box;
   }
-  if (agent.description) box.append(el("p", agent.description, "small"));
-  const dl = el("dl");
-  dl.append(el("dt", "Action được giao"), list(agent.actions, hub ? "chỉ giao việc, không nhận action" : "chưa khai"));
-  dl.append(el("dt", "Tool được phép (allowlist)"), list(agent.tools, "chưa có tool"));
-  if (agent.approval_tools.length) {
-    dl.append(el("dt", "Tool cần người duyệt (approval_tools)"));
-    const dd = el("dd");
-    agent.approval_tools.forEach((t) => dd.append(el("span", t, "approval-tag")));
-    dl.append(dd);
+
+  async function load() {
+    head.replaceChildren(el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { id: "t-team", text: "Đội agent" }),
+      el("p", { class: "ws-sub", id: "sum", text: "Đọc trực tiếp từ agents/<phòng>/agent.yaml." })),
+      el("button", { class: "ws-btn is-ghost", type: "button", text: "Làm mới", onclick: load })));
+    grid.replaceChildren(ws.skeleton(4));
+    let agents;
+    try { agents = (await ws.api("/api/agents")).agents || []; } catch (e) { grid.replaceChildren(ws.errorBox(e, load)); return; }
+    if (!agents.length) { grid.replaceChildren(ws.empty("Không tìm thấy cấu hình agent nào.")); return; }
+    const ready = agents.filter((a) => a.status === "ready").length;
+    head.querySelector("#sum").textContent = agents.length + " agent · " + ready + " sẵn sàng · " + (agents.filter((a) => a.status !== "ready" && !a.out_of_scope).length) + " chưa đủ hoặc lỗi · " + agents.filter((a) => a.out_of_scope).length + " ngoài phạm vi đồ án. Agent phòng ban không gọi nhau; Orchestrator giao việc theo thứ tự phụ thuộc.";
+    const hub = agents.find((a) => a.department === "orchestrator");
+    grid.replaceChildren(...(hub ? [card(hub, true)] : []), ...agents.filter((a) => a !== hub).map((a) => card(a, false)));
   }
-  if (agent.skills.length) dl.append(el("dt", "Skill"), list(agent.skills));
-  dl.append(el("dt", "Prompt hệ thống"), el("dd", agent.prompt_exists ? "prompt.md sẵn sàng" : "chưa có file prompt", agent.prompt_exists ? "" : "none"));
-  const cfg = el("dd");
-  cfg.append(el("code", agent.config_path));
-  dl.append(el("dt", "Tệp cấu hình"), cfg);
-  box.append(dl);
-  return box;
-}
-
-async function load() {
-  const { agents } = await api("/api/agents");
-  const hub = agents.find((a) => a.department === "orchestrator");
-  const rest = agents.filter((a) => a !== hub);
-  $("hub").replaceChildren(...(hub ? [card(hub, true)] : []));
-  $("edges").hidden = !hub || !rest.length;
-  $("team").replaceChildren(...rest.map((a) => card(a, false)));
-  $("empty").hidden = agents.length > 0;
-  const ready = agents.filter((a) => a.status === "ready").length;
-  $("summary").textContent = agents.length
-    ? `${agents.length} agent · ${ready} sẵn sàng · ${agents.length - ready} chưa cấu hình đủ hoặc lỗi`
-    : "";
-}
-
-function signedIn(data) {
-  csrf = data.csrf_token;
-  $("login-panel").hidden = true;
-  $("workspace").hidden = false;
-  $("logout").hidden = false;
-  $("account").classList.remove("is-anon");
-  $("account").textContent = `${data.name} · ${data.identity.user_id} · ${data.identity.role}`;
-  return load();
-}
-
-$("login-form").addEventListener("submit", (event) => {
-  event.preventDefault();
-  run(event.submitter, async () => {
-    await signedIn(await api("/api/login", { method: "POST", body: JSON.stringify({ code: $("code").value }) }));
-    if (window.gmRefreshNav) window.gmRefreshNav();
-    status("Đã đăng nhập phiên demo.");
-  });
-});
-
-$("refresh").onclick = () => run($("refresh"), async () => {
-  await load();
-  status("Đã tải lại cấu hình đội agent.");
-});
-
-$("logout").onclick = () => run($("logout"), async () => {
-  await api("/api/logout", { method: "POST" });
-  csrf = "";
-  $("team").replaceChildren();
-  $("hub").replaceChildren();
-  $("summary").textContent = "";
-  $("edges").hidden = true;
-  $("empty").hidden = true;
-  $("workspace").hidden = true;
-  $("login-panel").hidden = false;
-  $("logout").hidden = true;
-  $("account").classList.add("is-anon");
-  $("account").textContent = "Chưa đăng nhập";
-  if (window.gmRefreshNav) window.gmRefreshNav();
-  status("Đã đăng xuất.");
-});
-
-api("/api/me").then((data) => signedIn(data).catch((error) => status("Lỗi: " + error.message))).catch(() => {});
+  load();
+})();
 </script>
 </body>
 </html>

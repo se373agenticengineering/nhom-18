@@ -1,0 +1,34 @@
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env.production
+    environment:
+      OPSAGENT_DEV: "0"
+      OPSAGENT_LIVE_LLM: "1"
+    volumes:
+      - ./var:/app/var
+      - ./audit:/app/audit
+      - ./traces:/app/traces
+    expose:
+      - "8000"
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - app
+    environment:
+      # Đặt SITE_ADDRESS trong file .env cạnh docker-compose.yml: ":80" (theo IP) hoặc tên miền để có HTTPS.
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:

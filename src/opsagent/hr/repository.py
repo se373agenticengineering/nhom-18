@@ -30,6 +30,13 @@ def identity_dict(identity):
     )
 
 
+def _employee_title(fields):
+    return (
+        f"Hồ sơ nhân viên mới: {fields.get('name', '')} · {fields.get('department', '')} · "
+        f"{fields.get('role', '')} · {fields.get('branch', '')}"
+    )
+
+
 class HRRepository:
     def __init__(self, db_path, fixture_dir):
         self.db_path = Path(db_path)
@@ -62,6 +69,9 @@ class HRRepository:
                 work_date TEXT, payload TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS attendance (attendance_id TEXT PRIMARY KEY, employee_id TEXT,
                 branch TEXT, work_date TEXT, payload TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS employee_requests (request_id TEXT PRIMARY KEY, requested_by TEXT NOT NULL,
+                approver_user_id TEXT NOT NULL, status TEXT NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL,
+                decided_at TEXT, decision_note TEXT);
             CREATE TABLE IF NOT EXISTS approvals (approval_id TEXT PRIMARY KEY, run_id TEXT NOT NULL UNIQUE,
                 requested_by TEXT NOT NULL, approver_user_id TEXT NOT NULL, status TEXT NOT NULL,
                 payload TEXT NOT NULL, payload_hash TEXT NOT NULL, created_at TEXT NOT NULL, decided_at TEXT,
@@ -165,6 +175,197 @@ class HRRepository:
         if who["role"] in get_engine().branch_scoped_roles and who["branch"] == branch:
             return who
         raise HRFailure("policy_denied", "Branch scope denied")
+
+    # ------------------------------------------------------------------ danh bạ nhân viên
+    DEPARTMENTS = ("sales", "marketing", "hr", "finance", "cs", "ops")
+    ROLES = ("staff", "manager")  # tạo giám đốc / admin không đi qua công cụ này
+    BRANCHES = ("hq", "q1", "q3", "binh_thanh", "phu_nhuan", "thu_duc", "kho_go_vap")
+    ANNUAL_DAYS = 14  # hr-03-quy-che-nghi-phep-2026 §1.1 (quy chế 2025 là 12)
+
+    def list_employees(self, identity, branch=None):
+        """HR quản lý / giám đốc thấy mọi người; quản lý thấy chi nhánh mình; nhân viên chỉ thấy bản thân."""
+        who = self.verify_identity(identity)
+        with self.connect() as db:
+            rows = [json.loads(r[0]) for r in db.execute("SELECT payload FROM employees ORDER BY employee_id")]
+        if self.hr_admin(who):
+            visible = rows
+        elif who["role"] == "manager":
+            visible = [e for e in rows if e.get("branch") == who["branch"]]
+        else:
+            visible = [e for e in rows if e["employee_id"] == who["user_id"]]
+        if branch:
+            visible = [e for e in visible if e.get("branch") == branch]
+        keep = ("employee_id", "name", "department", "role", "branch", "manager_id", "email", "status", "joined_date")
+        return {"employees": [{k: e.get(k) for k in keep} for e in visible]}
+
+    def create_employee(self, identity, name, department, role, branch, joined_date=None, manager_id=None):
+        """Thêm hồ sơ nhân viên mới (dữ liệu hư cấu). Chỉ quản lý nhân sự hoặc giám đốc."""
+        who = self.verify_identity(identity)
+        if not self.hr_admin(who):
+            raise HRFailure("policy_denied", "Only HR managers or directors can create employees")
+        name = " ".join(str(name or "").split())
+        if not 2 <= len(name) <= 80:
+            raise HRFailure("validation_failed", "Employee name must be 2-80 characters")
+        if department not in self.DEPARTMENTS:
+            raise HRFailure("validation_failed", "Unknown department")
+        if role not in self.ROLES:
+            raise HRFailure("validation_failed", "Role must be staff or manager")
+        if branch not in self.BRANCHES:
+            raise HRFailure("validation_failed", "Unknown branch")
+        try:
+            joined = date.fromisoformat(joined_date) if joined_date else datetime.now(UTC).date()
+        except (TypeError, ValueError) as exc:
+            raise HRFailure("validation_failed", "joined_date must be YYYY-MM-DD") from exc
+        if manager_id:
+            manager = self.employee(manager_id)
+            if manager.get("role") not in ("manager", "director") or manager.get("status") != "active":
+                raise HRFailure("validation_failed", "manager_id must be an active manager")
+        with self.connect() as db:
+            duplicate = any(
+                json.loads(r[0]).get("name") == name and json.loads(r[0]).get("branch") == branch
+                for r in db.execute("SELECT payload FROM employees")
+            )
+            if duplicate:
+                raise HRFailure("validation_failed", "An employee with this name already exists in that branch")
+            approver = self._hr_approver(db, who["user_id"])
+            request = {
+                "name": name,
+                "department": department,
+                "role": role,
+                "branch": branch,
+                "manager_id": manager_id or None,
+                "joined_date": joined.isoformat(),
+            }
+            request_id = f"empreq_{uuid4().hex[:12]}"
+            db.execute(
+                "INSERT INTO employee_requests VALUES (?,?,?,?,?,?,NULL,NULL)",
+                (
+                    request_id,
+                    who["user_id"],
+                    approver,
+                    "pending_approval",
+                    canonical(request),
+                    datetime.now(UTC).isoformat(),
+                ),
+            )
+        # Chưa ghi hồ sơ: chờ người duyệt (giám đốc) chấp thuận, xem decide_employee_request.
+        return {
+            "status": "pending_approval",
+            "request_id": request_id,
+            "approver_user_id": approver,
+            "name": name,
+            "branch": branch,
+        }
+
+    def _hr_approver(self, db, requester_id):
+        rows = db.execute("SELECT payload FROM employees ORDER BY employee_id").fetchall()
+        for row in rows:
+            emp = json.loads(row[0])
+            if emp.get("role") == "director" and emp.get("status") == "active" and emp["employee_id"] != requester_id:
+                return emp["employee_id"]
+        raise HRFailure("validation_failed", "No active director is available to approve this request")
+
+    def employee_requests(self, identity, status="pending_approval"):
+        """Yêu cầu tạo nhân viên liên quan người gọi (là người duyệt hoặc người gửi)."""
+        who = self.verify_identity(identity)
+        with self.connect() as db:
+            rows = db.execute(
+                "SELECT * FROM employee_requests WHERE (approver_user_id=? OR requested_by=?) ORDER BY created_at",
+                (who["user_id"], who["user_id"]),
+            ).fetchall()
+        items = []
+        for row in rows:
+            if status is not None and row["status"] != status:
+                continue
+            items.append(
+                {
+                    "approval_id": row["request_id"],
+                    "kind": "employee_request",
+                    "status": row["status"],
+                    "requested_by": row["requested_by"],
+                    "approver_user_id": row["approver_user_id"],
+                    "created_at": row["created_at"],
+                    "payload": json.loads(row["payload"]),
+                    "title": _employee_title(json.loads(row["payload"])),
+                }
+            )
+        return items
+
+    def has_employee_request(self, request_id):
+        with self.connect() as db:
+            row = db.execute("SELECT 1 FROM employee_requests WHERE request_id=?", (request_id,)).fetchone()
+        return row is not None
+
+    def decide_employee_request(self, identity, request_id, decision, note=""):
+        """Giám đốc duyệt/từ chối yêu cầu tạo nhân viên. Chỉ khi duyệt mới ghi hồ sơ và số dư phép."""
+        who = self.verify_identity(identity)
+        if decision not in {"approved", "rejected"}:
+            raise HRFailure("validation_failed", "Unsupported decision")
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT * FROM employee_requests WHERE request_id=?", (request_id,)).fetchone()
+            if row is None:
+                raise HRFailure("not_found", "Employee request not found")
+            if row["approver_user_id"] != who["user_id"]:
+                raise HRFailure("policy_denied", "Only the designated director can decide")
+            if row["status"] != "pending_approval":
+                if row["status"] == decision:
+                    return {"request_id": request_id, "status": row["status"]}
+                raise HRFailure("validation_failed", "Request has already been decided")
+            if decision == "rejected":
+                db.execute(
+                    "UPDATE employee_requests SET status='rejected',decided_at=?,decision_note=? WHERE request_id=?",
+                    (datetime.now(UTC).isoformat(), note[:1000], request_id),
+                )
+                return {"request_id": request_id, "status": "rejected"}
+            fields = json.loads(row["payload"])
+            record = self._insert_employee(db, fields, who, row["requested_by"])
+            db.execute(
+                "UPDATE employee_requests SET status='approved',decided_at=?,decision_note=? WHERE request_id=?",
+                (datetime.now(UTC).isoformat(), note[:1000], request_id),
+            )
+        public = {k: v for k, v in record.items() if k not in ("created_by", "status")}
+        return {"request_id": request_id, "status": "approved", "employee_status": record["status"], **public}
+
+    def _insert_employee(self, db, fields, who, created_by):
+        # Kiểm lại trùng trong cùng transaction duyệt: hai phiếu cùng tên/chi nhánh có thể cùng đang chờ.
+        if any(
+            json.loads(r[0]).get("name") == fields["name"] and json.loads(r[0]).get("branch") == fields["branch"]
+            for r in db.execute("SELECT payload FROM employees")
+        ):
+            raise HRFailure("validation_failed", "An employee with this name already exists in that branch")
+        joined = date.fromisoformat(fields["joined_date"])
+        numbers = [
+            int(r[0][4:])
+            for r in db.execute("SELECT employee_id FROM employees WHERE employee_id LIKE 'emp_%'")
+            if r[0][4:].isdigit()
+        ]
+        number = max(numbers, default=0) + 1
+        employee_id = f"emp_{number:03d}"
+        record = {
+            "employee_id": employee_id,
+            "name": fields["name"],
+            "department": fields["department"],
+            "role": fields["role"],
+            "branch": fields["branch"],
+            "manager_id": fields.get("manager_id"),
+            "email": f"emp{number:03d}@gomoc.example",
+            "status": "active",
+            "joined_date": joined.isoformat(),
+            "created_by": created_by,
+            "approved_by": who["user_id"],
+        }
+        try:
+            db.execute("INSERT INTO employees VALUES (?,?)", (employee_id, canonical(record)))
+        except sqlite3.IntegrityError as exc:
+            raise HRFailure("conflict", "Mã nhân viên vừa bị trùng, vui lòng thử lại") from exc
+        # Phép năm tính theo tháng còn lại của năm vào làm (14 ngày/năm).
+        days = max(1, round(self.ANNUAL_DAYS * (13 - joined.month) / 12))
+        db.execute(
+            "INSERT INTO balances(employee_id,year,annual_days) VALUES (?,?,?)",
+            (employee_id, joined.year, str(days)),
+        )
+        return record | {"annual_days": days}
 
     def balances(self, employee_id, year):
         with self.connect() as db:

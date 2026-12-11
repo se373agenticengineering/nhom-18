@@ -1,0 +1,58 @@
+name: Deploy
+
+# Tự deploy lên VM sau khi CI của `main` pass. Có thể bấm chạy tay (workflow_dispatch).
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: deploy VM
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      VM_HOST: ${{ secrets.VM_HOST }}
+      VM_USER: ${{ secrets.VM_USER }}
+    steps:
+      - name: Chuẩn bị khoá SSH
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "${{ secrets.VM_SSH_KEY }}" > ~/.ssh/vm_key
+          chmod 600 ~/.ssh/vm_key
+          ssh-keyscan -H "$VM_HOST" >> ~/.ssh/known_hosts
+
+      - name: Cập nhật code và khởi động lại container
+        run: |
+          ssh -i ~/.ssh/vm_key "$VM_USER@$VM_HOST" bash -s <<'REMOTE'
+          set -euo pipefail
+          cd ~/app
+          git fetch --prune origin main
+          git checkout -B main origin/main
+          git reset --hard origin/main
+          docker compose up -d --build
+          REMOTE
+
+      # Kiểm tra từ bên ngoài (runner GitHub gọi URL công khai), không kiểm trên chính VM.
+      # PUBLIC_URL (biến repo, tuỳ chọn) ví dụ https://ten-mien; mặc định http://<VM_HOST>.
+      - name: Kiểm tra URL công khai sau deploy
+        env:
+          PUBLIC_URL: ${{ vars.PUBLIC_URL }}
+        run: |
+          base="${PUBLIC_URL:-http://$VM_HOST}"
+          for i in $(seq 1 20); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "$base/login" || true)
+            if [ "$code" = "200" ]; then echo "OK: $base/login = 200"; exit 0; fi
+            sleep 6
+          done
+          echo "Deploy lỗi: $base/login không trả 200 (mã: $code)"; exit 1

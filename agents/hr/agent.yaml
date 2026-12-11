@@ -14,11 +14,15 @@ actions:
     inputs: {branch: str, date_from: str, date_to: str}
   - name: get_shift_schedule
     inputs: {branch: str, date_from: str, date_to: str}
+  - name: list_employees
+    inputs: {branch: str | None}
+  - name: create_employee   # chỉ HR manager / director (policy hr-employee-create)
+    inputs: {name: str, department: str, role: str, branch: str, joined_date: str | None}
   - name: get_payroll   # nhạy cảm; policy chỉ cho HR manager/director (UC-09)
     inputs: {month: str | None, scope: str}
-tools: [hr_mcp.get_employee, hr_mcp.get_leave_balance, hr_mcp.get_shift_schedule, hr_mcp.get_attendance, hr_mcp.update_leave]
+tools: [hr_mcp.get_employee, hr_mcp.get_leave_balance, hr_mcp.get_shift_schedule, hr_mcp.get_attendance, hr_mcp.update_leave, hr_mcp.list_employees, hr_mcp.create_employee]
 approval_tools: [hr_mcp.update_leave]
 skills: [leave-request-review]
 scope:
   read: [hr.employees, hr.leave_balances, hr.shifts, hr.attendance]
-  write: [hr.leave_after_approval]
+  write: [hr.leave_after_approval, hr.employees]

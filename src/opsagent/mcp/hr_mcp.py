@@ -24,8 +24,16 @@ from .client import MCPClient, stdio_params
 from .server import build_server
 
 SERVER = "hr_mcp"
-TOOLS = ("get_employee", "get_leave_balance", "get_shift_schedule", "get_attendance", "update_leave")
-WRITE_TOOLS = frozenset({"update_leave"})
+TOOLS = (
+    "get_employee",
+    "get_leave_balance",
+    "get_shift_schedule",
+    "get_attendance",
+    "update_leave",
+    "list_employees",
+    "create_employee",
+)
+WRITE_TOOLS = frozenset({"update_leave", "create_employee"})
 
 
 def build_hr_server(tools: HRTools) -> MCPServer:
@@ -71,9 +79,44 @@ def build_hr_server(tools: HRTools) -> MCPServer:
         """Apply an approved leave request. Only works when the approval status is `approved`."""
         return tools.call("update_leave", identity, run_id=run_id, approval_id=approval_id)
 
+    def list_employees(identity: dict, run_id: str, branch: str | None = None) -> dict:
+        """List employee profiles the caller may see (HR managers/directors: all; managers: own branch)."""
+        return tools.call("list_employees", identity, run_id=run_id, branch=branch)
+
+    def create_employee(
+        identity: dict,
+        run_id: str,
+        full_name: str,
+        department: str,
+        role: str,
+        branch: str,
+        joined_date: str | None = None,
+        manager_id: str | None = None,
+    ) -> dict:
+        """Create a new fictional employee record. Only HR managers or directors may call it."""
+        return tools.call(
+            "create_employee",
+            identity,
+            run_id=run_id,
+            full_name=full_name,
+            department=department,
+            role=role,
+            branch=branch,
+            joined_date=joined_date,
+            manager_id=manager_id,
+        )
+
     return build_server(
         SERVER,
-        [get_employee, get_leave_balance, get_shift_schedule, get_attendance, update_leave],
+        [
+            get_employee,
+            get_leave_balance,
+            get_shift_schedule,
+            get_attendance,
+            update_leave,
+            list_employees,
+            create_employee,
+        ],
         instructions="Fictional HR system of Go Moc Coffee. Every tool checks the caller identity server-side.",
     )
 

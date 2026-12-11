@@ -1,367 +1,153 @@
 <!doctype html>
 <html lang="vi">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Gỗ Mộc · Audit và trace (UC-09)</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231d5c46' stroke-width='2'%3E%3Crect x='3' y='3' width='18' height='18' rx='5'/%3E%3Cpath d='M8 14.5c0-3 1.8-5.5 4-5.5s4 2.5 4 5.5M12 7v9.5'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="/web/shared.css">
-  <style>
-    .filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 10px 14px; align-items: end; }
-    .audit-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-    details.span-io summary { cursor: pointer; color: var(--accent); font-size: 13px; font-weight: 500; }
-    details.span-io pre { max-height: 220px; }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nhật ký &amp; trace · Gỗ Mộc</title>
+<link rel="stylesheet" href="/web/app.css">
+<style>
+  code.hash { cursor: pointer; font-size: 12px; }
+  .ws-link { white-space: nowrap; background: none; border: 0; padding: 0; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; min-height: 32px; overflow-wrap: anywhere; text-align: left; }
+  .span-name { display: inline-block; }
+</style>
 </head>
 <body>
-<main class="gm-main gm-enter" id="gm-main-content">
-  <div class="gm-page-head">
-    <div>
-      <div class="gm-eyebrow">UC-09 · K8 Observability &amp; Audit Hash-Chain</div>
-      <h1>Tra cứu audit log và trace</h1>
-      <p class="gm-sub">Kiểm tra toàn vẹn chuỗi băm SHA-256, lọc nhật ký chặn quyền theo người dùng / khoảng ngày / <code>run_id</code> và xem cây span thực thi.</p>
-    </div>
-    <div class="gm-head-meta">
-      <span id="account" class="gm-badge is-anon">Chưa đăng nhập</span>
-      <button id="logout" type="button" class="gm-btn secondary sm" hidden>Đăng xuất</button>
-    </div>
-  </div>
-
-  <div class="gm-notice">
-    <strong>Bản demo cục bộ · Dữ liệu hoàn toàn hư cấu.</strong>
-    Audit log chỉ Giám đốc hoặc Quản trị xem được; mỗi lần tra cứu cũng được ghi vào audit. Trace: Giám đốc và Quản trị xem mọi run; người dùng khác chỉ thấy run của chính mình. Dữ liệu nhạy cảm đã được che (<code>***</code>) lúc ghi.
-  </div>
-
-  <section id="login-panel" class="gm-card">
-    <h2>Chọn vai trò diễn tập Audit &amp; Trace</h2>
-    <form id="login-form" style="max-width:420px">
-      <label for="code">Mã demo</label>
-      <select id="code">
-        <option value="giamdoc">Giám đốc · xem audit và mọi trace</option>
-        <option value="quantri">Quản trị hệ thống (admin) · xem audit và mọi trace</option>
-        <option value="quanly-q1">Quản lý quán Quận 1</option>
-        <option value="nhanvien-012">Nhân viên Quỳnh Mộc (bị chặn audit 403)</option>
-      </select>
-      <div class="gm-btn-row">
-        <button type="submit" class="gm-btn">Đăng nhập demo</button>
-      </div>
-    </form>
-  </section>
-
-  <div id="workspace" hidden>
-    <section class="gm-card">
-      <h2>Nhật ký Audit Log (chỉ đọc · Hash-chain)</h2>
-      <form id="audit-form" class="filters">
-        <div><label for="a-user">Người dùng</label><input id="a-user" placeholder="emp_012"></div>
-        <div><label for="a-from">Từ ngày</label><input id="a-from" type="date"></div>
-        <div><label for="a-to">Đến ngày</label><input id="a-to" type="date"></div>
-        <div><label for="a-run">run_id</label><input id="a-run" placeholder="run_…"></div>
-        <div>
-          <label for="a-decision">Quyết định</label>
-          <select id="a-decision"><option value="">Tất cả</option><option value="allow">allow</option><option value="deny">deny</option></select>
-        </div>
-        <div><label for="a-limit">Giới hạn (tối đa 1000)</label><input id="a-limit" type="number" min="1" max="1000" value="200"></div>
-        <div class="audit-actions">
-          <button type="submit" class="gm-btn">Tra cứu</button>
-          <button id="a-only-deny" type="button" class="gm-btn secondary">Lọc bị chặn (deny)</button>
-        </div>
-      </form>
-      <div id="audit-msg" class="gm-status-bar" role="status" aria-live="polite"></div>
-      <p id="chain" class="small" hidden></p>
-      <div class="table-wrap" id="audit-wrap" hidden>
-        <table id="audit-table">
-          <thead>
-            <tr><th>Thời điểm</th><th>Người dùng</th><th>Agent · tool</th><th>Tài nguyên · hành động</th><th>Quyết định</th><th>Lý do</th><th>run_id</th><th>Hash</th></tr>
-          </thead>
-          <tbody></tbody>
-        </table>
-      </div>
-    </section>
-
-    <section class="gm-card">
-      <h2>Trace theo ngày</h2>
-      <form id="trace-form" class="filters">
-        <div><label for="t-date">Ngày</label><input id="t-date" type="date" required></div>
-        <div><label for="t-user">Người dùng (tuỳ chọn)</label><input id="t-user" placeholder="emp_012"></div>
-        <div><label for="t-run">Hoặc mở run_id</label><input id="t-run" placeholder="run_…"></div>
-        <div><button type="submit" class="gm-btn">Xem trace</button></div>
-      </form>
-      <div id="trace-msg" class="gm-status-bar" role="status" aria-live="polite"></div>
-      <div class="table-wrap" id="runs-wrap" hidden>
-        <table id="runs-table">
-          <thead>
-            <tr><th>Bắt đầu</th><th>run_id</th><th>Người dùng</th><th>Agent</th><th>Span</th><th>Lỗi</th><th>Thời gian</th><th>Token</th></tr>
-          </thead>
-          <tbody></tbody>
-        </table>
-      </div>
-    </section>
-
-    <section id="detail" class="gm-card" hidden>
-      <h2 id="detail-title">Chi tiết run</h2>
-      <p id="detail-summary" class="small" style="font-family:var(--font-mono)"></p>
-      <div class="table-wrap">
-        <table id="spans-table">
-          <thead>
-            <tr><th>Thời điểm</th><th>Loại</th><th>Bước</th><th>Agent</th><th>Thời gian</th><th>Vào · ra (redacted)</th></tr>
-          </thead>
-          <tbody></tbody>
-        </table>
-      </div>
-    </section>
-  </div>
-</main>
-
-<script src="/web/shared.js"></script>
+<script src="/web/app.js"></script>
 <script>
-// API lọc theo khoảng nửa mở [from, to): "đến ngày X" nghĩa là trước 00:00 của ngày X+1.
-function nextDay(day) {
-  const d = new Date(day + "T00:00:00Z");
-  d.setUTCDate(d.getUTCDate() + 1);
-  return d.toISOString().slice(0, 10);
-}
-"use strict";
-let csrf = "";
-const $ = (id) => document.getElementById(id);
+(async function () {
+  const ws = window.ws;
+  const { el, fmt } = ws;
+  await ws.ready;
+  const today = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" });
+  const nextDay = (d) => { const x = new Date(d + "T00:00:00Z"); x.setUTCDate(x.getUTCDate() + 1); return x.toISOString().slice(0, 10); };
+  const field = (id, label, input) => el("div", { class: "ws-field" }, el("label", { for: id, text: label }), input);
 
-function el(tag, text, cls) {
-  return window.gmUI.el(tag, text, cls);
-}
+  const tabs = el("div", { class: "ws-tabs", role: "tablist" });
+  const auditPanel = el("section", { class: "ws-card", role: "tabpanel", id: "p-audit", "aria-labelledby": "tab-audit" });
+  const tracePanel = el("section", { class: "ws-card", role: "tabpanel", id: "p-trace", "aria-labelledby": "tab-trace", hidden: true });
+  const detail = el("section", { class: "ws-card", id: "detail", hidden: true, "aria-labelledby": "t-detail", tabindex: "-1" });
+  ws.mount({ title: "Nhật ký & trace", content: el("div", { class: "ws-content" }, tabs, auditPanel, tracePanel, detail) });
 
-function cell(...children) {
-  const td = el("td");
-  children.forEach((c) => td.append(c));
-  return td;
-}
-
-function when(iso) {
-  return window.gmUI.when(iso, true);
-}
-
-async function api(path, options = {}) {
-  const headers = { "Content-Type": "application/json", ...options.headers };
-  if (csrf) headers["X-CSRF-Token"] = csrf;
-  const response = await fetch(path, { ...options, headers });
-  const text = await response.text();
-  let data;
-  try {
-    data = JSON.parse(text);
-  } catch (_e) {
-    data = { detail: text };
+  for (const [key, label, panel] of [["audit", "Audit log (quyết định quyền)", auditPanel], ["trace", "Trace theo run", tracePanel]]) {
+    const b = el("button", { type: "button", role: "tab", id: "tab-" + key, "aria-controls": "p-" + key, "aria-selected": String(key === "audit"), text: label });
+    b.onclick = () => {
+      for (const t of tabs.children) t.setAttribute("aria-selected", String(t === b));
+      auditPanel.hidden = panel !== auditPanel;
+      tracePanel.hidden = panel !== tracePanel;
+    };
+    tabs.append(b);
   }
-  if (!response.ok) {
-    const err = new Error(typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail || data));
-    err.status = response.status;
-    throw err;
-  }
-  return data;
-}
 
-function today() {
-  return new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" });
-}
+  // ---------------------------------------------------------------- audit
+  const aUser = el("input", { id: "a-user", placeholder: "emp_011", autocomplete: "off" });
+  const aRun = el("input", { id: "a-run", placeholder: "run_…", autocomplete: "off" });
+  const aFrom = el("input", { id: "a-from", type: "date", value: today() });
+  const aTo = el("input", { id: "a-to", type: "date", value: today() });
+  const aDec = el("select", { id: "a-dec" }, el("option", { value: "", text: "Tất cả" }), el("option", { value: "allow", text: "allow" }), el("option", { value: "deny", text: "deny" }));
+  const aOut = el("div", { "aria-live": "polite" });
+  const aForm = el("form", { class: "ws-form", novalidate: true },
+    el("div", { class: "ws-form-row" }, field("a-user", "user_id", aUser), field("a-run", "run_id", aRun), field("a-from", "Từ ngày", aFrom), field("a-to", "Đến ngày", aTo), field("a-dec", "Quyết định", aDec)),
+    el("div", { class: "ws-actions" }, el("button", { class: "ws-btn", type: "submit", text: "Tra cứu" }),
+      el("button", { class: "ws-btn is-ghost", type: "button", text: "Chỉ xem bị chặn", onclick: () => { aDec.value = "deny"; searchAudit(); } })));
+  auditPanel.append(el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { text: "Audit log" }),
+    el("p", { class: "ws-sub", text: "Mỗi lần kiểm quyền (tầng 1 và tầng 2) ghi một dòng append-only, nối chuỗi hash sha256." }))), aForm, aOut);
+  aForm.onsubmit = (e) => { e.preventDefault(); searchAudit(); };
 
-async function searchAudit() {
-  const params = new URLSearchParams();
-  const user = $("a-user").value.trim();
-  const run = $("a-run").value.trim();
-  const from = $("a-from").value;
-  const to = $("a-to").value;
-  if (user) params.set("user_id", user);
-  if (run) params.set("run_id", run);
-  if (from && to) {
-    params.set("from", from + "T00:00:00+07:00");
-    params.set("to", nextDay(to) + "T00:00:00+07:00");
-  } else if (from || to) {
-    params.set("date", from || to);
-  } else if (!user && !run) {
-    const d = today();
-    $("a-from").value = d;
-    $("a-to").value = d;
-    params.set("date", d);
+  async function searchAudit() {
+    const p = new URLSearchParams();
+    if (aUser.value.trim()) p.set("user_id", aUser.value.trim());
+    if (aRun.value.trim()) p.set("run_id", aRun.value.trim());
+    if (aFrom.value && aTo.value) { p.set("from", aFrom.value + "T00:00:00+07:00"); p.set("to", nextDay(aTo.value) + "T00:00:00+07:00"); }
+    else if (aFrom.value || aTo.value) p.set("date", aFrom.value || aTo.value);
+    if (aDec.value) p.set("decision", aDec.value);
+    p.set("limit", "300");
+    aOut.replaceChildren(ws.skeleton(5));
+    let d;
+    try { d = await ws.api("/api/audit?" + p); } catch (e) { aOut.replaceChildren(ws.errorBox(e, searchAudit)); return; }
+    const chain = d.chain || {};
+    const parts = [el("div", { class: "ws-note " + (chain.ok ? "t-ok" : "t-bad"), text: (chain.ok ? "Chuỗi hash nguyên vẹn" : "Chuỗi hash bị sửa ở dòng " + chain.bad_line) + " · " + (chain.lines ?? "?") + " dòng audit" })];
+    if (!d.records.length) { aOut.replaceChildren(...parts, ws.empty("Không có bản ghi khớp bộ lọc.")); return; }
+    const t = el("table", { class: "ws-table" }, el("thead", {}, el("tr", {}, ...["Thời điểm", "Người dùng", "Agent · tool", "Tài nguyên · hành động", "Quyết định", "Lý do", "Run", "Hash"].map((x) => el("th", { scope: "col", text: x })))));
+    const tb = el("tbody");
+    for (const r of d.records) {
+      const run = r.run_id ? el("button", { class: "ws-link", type: "button", title: r.run_id, "aria-label": "Mở run " + r.run_id, text: r.run_id.length > 18 ? r.run_id.slice(0, 16) + "…" : r.run_id, onclick: () => openRun(r.run_id) }) : el("span", { text: "—" });
+      const hash = r.hash ? el("code", { class: "hash", title: r.hash + " (bấm để sao chép)", text: String(r.hash).slice(0, 12), onclick: () => navigator.clipboard && navigator.clipboard.writeText(r.hash).then(() => ws.toast("Đã sao chép hash.")) }) : el("span", { text: "—" });
+      tb.append(el("tr", {},
+        el("td", { "data-label": "Thời điểm", text: fmt.when(r.ts) }),
+        el("td", { "data-label": "Người dùng", text: r.user_id || "—" }),
+        el("td", { "data-label": "Agent · tool", text: (r.agent || "—") + " · " + (r.tool || "—") }),
+        el("td", { "data-label": "Tài nguyên · hành động", text: (r.resource || "—") + " · " + (r.action || "—") }),
+        el("td", { "data-label": "Quyết định" }, el("span", { class: "ws-badge " + (r.decision === "deny" ? "t-bad" : "t-ok"), text: r.decision })),
+        el("td", { "data-label": "Lý do", text: r.reason || "—" }),
+        el("td", { "data-label": "Run" }, run),
+        el("td", { "data-label": "Hash" }, hash)));
+    }
+    t.append(tb);
+    parts.push(el("p", { class: "ws-sub", text: d.count + " bản ghi" + (d.truncated ? " (đã cắt bớt, hãy thu hẹp bộ lọc)" : "") }), t);
+    aOut.replaceChildren(...parts);
   }
-  if ($("a-decision").value) params.set("decision", $("a-decision").value);
-  const lim = parseInt($("a-limit").value, 10);
-  if (Number.isFinite(lim) && lim >= 1) params.set("limit", String(Math.min(lim, 1000)));
-  const body = $("audit-table").querySelector("tbody");
-  body.replaceChildren();
-  $("audit-wrap").hidden = true;
-  $("chain").hidden = true;
-  $("audit-msg").textContent = "Đang tra cứu…";
-  try {
-    const data = await api("/api/audit?" + params);
-    data.records.forEach((r) => {
-      const runCell = r.run_id
-        ? (() => {
-            const b = el("button", r.run_id, "link");
-            b.type = "button";
-            b.onclick = () => openRun(r.run_id);
-            return b;
-          })()
-        : el("span", "—");
-      const hashText = r.hash ? String(r.hash) : "";
-      const hashEl = hashText ? el("code", hashText.slice(0, 12)) : el("span", "—");
-      if (hashText) {
-        hashEl.title = hashText + " (nhấp để sao chép)";
-        hashEl.style.cursor = "pointer";
-        hashEl.onclick = () => window.gmUI.copyText(hashText);
-      }
-      const tr = el("tr");
-      tr.append(
-        cell(when(r.ts)),
-        cell(r.user_id || "—"),
-        cell(`${r.agent || "—"} · ${r.tool || "—"}`),
-        cell(`${r.resource || "—"} · ${r.action || "—"}`),
-        cell(el("span", r.decision, "badge " + r.decision)),
-        cell(r.reason || "—"),
-        cell(runCell),
-        cell(hashEl)
-      );
-      body.append(tr);
-    });
-    $("audit-wrap").hidden = !data.records.length;
-    const chain = data.chain || {};
-    $("chain").hidden = false;
-    $("chain").replaceChildren(
-      el("span", chain.ok ? "Chuỗi hash nguyên vẹn" : "Chuỗi hash bị sửa", "badge " + (chain.ok ? "ok" : "bad")),
-      ` ${chain.lines ?? "?"} dòng audit` + (chain.ok ? "" : `, lỗi ở dòng ${chain.bad_line}`)
-    );
-    $("audit-msg").textContent = data.records.length
-      ? `${data.count} bản ghi${data.truncated ? " (đã cắt bớt ở giới hạn lọc, hãy thu hẹp bộ lọc để xem đủ)" : ""}.`
-      : "Không có bản ghi nào khớp bộ lọc.";
-  } catch (error) {
-    $("audit-msg").textContent =
-      error.status === 404
-        ? "API tra cứu audit chưa được bật trên máy chủ này."
-        : error.status === 403
-        ? "Chỉ giám đốc hoặc quản trị được xem audit log."
-        : error.message;
-  }
-}
 
-async function listRuns() {
-  const run = $("t-run").value.trim();
-  if (run) return openRun(run);
-  const params = new URLSearchParams({ date: $("t-date").value || today() });
-  if ($("t-user").value.trim()) params.set("user_id", $("t-user").value.trim());
-  const body = $("runs-table").querySelector("tbody");
-  body.replaceChildren();
-  $("runs-wrap").hidden = true;
-  $("trace-msg").textContent = "Đang tải…";
-  try {
-    const data = await api("/api/traces?" + params);
-    data.runs.forEach((r) => {
-      const b = el("button", r.run_id, "link");
-      b.type = "button";
-      b.onclick = () => openRun(r.run_id);
-      const tr = el("tr");
-      tr.append(
-        cell(when(r.started_at)),
-        cell(b),
-        cell(r.user_id || "—"),
-        cell(r.agents.join(", ") || "—"),
-        cell(String(r.spans)),
-        cell(r.errors ? el("span", String(r.errors), "badge bad") : "0"),
-        cell(`${r.duration_ms} ms`),
-        cell(`${r.tokens_in} / ${r.tokens_out}`)
-      );
-      body.append(tr);
-    });
-    $("runs-wrap").hidden = !data.runs.length;
-    $("trace-msg").textContent = data.runs.length
-      ? `${data.count} run ngày ${data.date}.`
-      : `Không có run nào bạn được xem trong ngày ${data.date}.`;
-  } catch (error) {
-    $("trace-msg").textContent = error.message;
-  }
-}
+  // ---------------------------------------------------------------- trace
+  const tDate = el("input", { id: "t-date", type: "date", value: today() });
+  const tUser = el("input", { id: "t-user", placeholder: "emp_011", autocomplete: "off" });
+  const tOut = el("div", { "aria-live": "polite" });
+  const tForm = el("form", { class: "ws-form-row", novalidate: true }, field("t-date", "Ngày", tDate), field("t-user", "user_id (tuỳ chọn)", tUser),
+    el("div", {}, el("button", { class: "ws-btn", type: "submit", text: "Liệt kê run" })));
+  tracePanel.append(el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { text: "Trace theo run" }),
+    el("p", { class: "ws-sub", text: "Từng bước của một lần chạy: định tuyến, kiểm quyền, agent, tool. Payload đã che dữ liệu nhạy cảm." }))), tForm, tOut);
+  tForm.onsubmit = (e) => { e.preventDefault(); listRuns(); };
 
-async function openRun(runId) {
-  $("detail").hidden = false;
-  $("detail-title").textContent = "Chi tiết run " + runId;
-  $("detail-summary").textContent = "Đang tải…";
-  const body = $("spans-table").querySelector("tbody");
-  body.replaceChildren();
-  try {
-    const { summary, spans } = await api("/api/traces/" + encodeURIComponent(runId));
+  async function listRuns() {
+    const p = new URLSearchParams({ date: tDate.value || today() });
+    if (tUser.value.trim()) p.set("user_id", tUser.value.trim());
+    tOut.replaceChildren(ws.skeleton(4));
+    let d;
+    try { d = await ws.api("/api/traces?" + p); } catch (e) { tOut.replaceChildren(ws.errorBox(e, listRuns)); return; }
+    if (!d.runs.length) { tOut.replaceChildren(ws.empty("Không có run nào trong ngày này.")); return; }
+    const t = el("table", { class: "ws-table" }, el("thead", {}, el("tr", {}, ...["Bắt đầu", "Run", "Người dùng", "Agent", "Span / lỗi", "Thời gian", "Token vào/ra"].map((x) => el("th", { scope: "col", text: x })))));
+    const tb = el("tbody");
+    for (const r of d.runs) tb.append(el("tr", {},
+      el("td", { "data-label": "Bắt đầu", text: fmt.when(r.started_at) }),
+      el("td", { "data-label": "Run" }, el("button", { class: "ws-link", type: "button", text: r.run_id, onclick: () => openRun(r.run_id) })),
+      el("td", { "data-label": "Người dùng", text: r.user_id || "—" }),
+      el("td", { "data-label": "Agent", text: (r.agents || []).join(", ") || "—" }),
+      el("td", { "data-label": "Span / lỗi" }, el("span", { text: r.spans + " / " }), el("span", { class: "ws-badge " + (r.errors ? "t-bad" : ""), text: String(r.errors) })),
+      el("td", { "data-label": "Thời gian", text: fmt.num(r.duration_ms) + " ms" }),
+      el("td", { "data-label": "Token vào/ra", text: fmt.num(r.tokens_in) + " / " + fmt.num(r.tokens_out) })));
+    t.append(tb);
+    tOut.replaceChildren(el("p", { class: "ws-sub", text: d.count + " run" + (d.truncated ? " (đã cắt bớt)" : "") }), t);
+  }
+
+  async function openRun(runId) {
+    detail.hidden = false;
+    detail.replaceChildren(el("div", { class: "ws-card-head" }, el("h2", { id: "t-detail", text: "Run " + runId }),
+      el("button", { class: "ws-btn is-ghost", type: "button", text: "Đóng", onclick: () => { detail.hidden = true; } })), ws.skeleton(5));
+    detail.scrollIntoView({ behavior: "smooth", block: "start" });
+    detail.focus({ preventScroll: true });
+    let d;
+    try { d = await ws.api("/api/traces/" + encodeURIComponent(runId)); } catch (e) { detail.replaceChildren(detail.firstChild, ws.errorBox(e)); return; }
+    const s = d.summary || {};
     const depth = {};
-    spans.forEach((s) => {
-      depth[s.span_id] = s.parent_span_id ? (depth[s.parent_span_id] || 0) + 1 : 0;
-    });
-    spans.forEach((s) => {
-      const step = el("span", s.name || "—");
-      step.style.paddingLeft = depth[s.span_id] * 18 + "px";
-      step.style.fontFamily = "var(--font-mono)";
-      const io = el("details", undefined, "span-io");
-      io.append(el("summary", "xem payload"), el("pre", JSON.stringify({ input: s.input, output: s.output }, null, 2)));
-      const tr = el("tr");
-      tr.append(
-        cell(when(s.ts)),
-        cell(el("span", s.kind || "—", "badge kind")),
-        cell(step),
-        cell(s.agent || "—"),
-        cell(s.duration_ms != null ? `${s.duration_ms} ms` : "—"),
-        cell(io)
-      );
-      body.append(tr);
-    });
-    $("detail-summary").textContent = `${summary.user_id || "—"} · ${summary.spans} span · ${summary.errors} lỗi · ${summary.duration_ms} ms · token ${summary.tokens_in}/${summary.tokens_out} · $${summary.cost_usd}`;
-    $("detail").scrollIntoView({ behavior: "smooth" });
-  } catch (error) {
-    $("detail-summary").textContent = error.message;
+    for (const sp of d.spans) depth[sp.span_id] = sp.parent_span_id ? (depth[sp.parent_span_id] || 0) + 1 : 0;
+    const t = el("table", { class: "ws-table" }, el("thead", {}, el("tr", {}, ...["Thời điểm", "Loại", "Bước", "Agent", "Thời gian", "Payload"].map((x) => el("th", { scope: "col", text: x })))));
+    const tb = el("tbody");
+    for (const sp of d.spans) tb.append(el("tr", {},
+      el("td", { "data-label": "Thời điểm", text: fmt.when(sp.ts) }),
+      el("td", { "data-label": "Loại" }, el("span", { class: "ws-badge " + (sp.error ? "t-bad" : "t-info"), text: sp.kind || "—" })),
+      el("td", { "data-label": "Bước" }, el("span", { class: "span-name", style: "padding-left:" + (depth[sp.span_id] || 0) * 14 + "px", text: sp.name || "—" })),
+      el("td", { "data-label": "Agent", text: sp.agent || "—" }),
+      el("td", { "data-label": "Thời gian", text: sp.duration_ms != null ? sp.duration_ms + " ms" : "—" }),
+      el("td", { "data-label": "Payload" }, el("details", { class: "ws-tech" }, el("summary", { text: "Xem" }), el("pre", { text: JSON.stringify({ input: sp.input, output: sp.output, error: sp.error }, null, 2) })))));
+    t.append(tb);
+    detail.replaceChildren(detail.firstChild,
+      el("dl", { class: "ws-kv" }, ...[["Người dùng", s.user_id || "—"], ["Span", fmt.num(s.spans)], ["Lỗi", fmt.num(s.errors)], ["Thời gian", fmt.num(s.duration_ms) + " ms"], ["Token vào/ra", fmt.num(s.tokens_in) + " / " + fmt.num(s.tokens_out)]]
+        .map(([k, v]) => el("div", {}, el("dt", { text: k }), el("dd", { text: v })))), t);
   }
-}
 
-function signedIn(data) {
-  csrf = data.csrf_token;
-  $("login-panel").hidden = true;
-  $("workspace").hidden = false;
-  $("logout").hidden = false;
-  $("account").classList.remove("is-anon");
-  $("account").textContent = `${data.name} · ${data.identity.user_id} · ${data.identity.role}`;
-  const d = today();
-  if (!$("a-from").value) $("a-from").value = d;
-  if (!$("a-to").value) $("a-to").value = d;
-  $("t-date").value = d;
-  if (window.gmRefreshNav) window.gmRefreshNav();
-}
-
-$("login-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  try {
-    signedIn(await api("/api/login", { method: "POST", body: JSON.stringify({ code: $("code").value }) }));
-  } catch (error) {
-    $("account").textContent = error.message;
-  }
-});
-
-$("audit-form").addEventListener("submit", (event) => {
-  event.preventDefault();
-  searchAudit();
-});
-
-$("a-only-deny").addEventListener("click", () => {
-  $("a-decision").value = "deny";
-  searchAudit();
-});
-
-$("trace-form").addEventListener("submit", (event) => {
-  event.preventDefault();
-  listRuns();
-});
-
-$("logout").onclick = async () => {
-  await api("/api/logout", { method: "POST" }).catch(() => {});
-  csrf = "";
-  $("workspace").hidden = true;
-  $("login-panel").hidden = false;
-  $("logout").hidden = true;
-  $("account").classList.add("is-anon");
-  $("account").textContent = "Chưa đăng nhập";
-  if (window.gmRefreshNav) window.gmRefreshNav();
-};
-
-api("/api/me").then(signedIn).catch(() => {});
+  const qRun = new URLSearchParams(location.search).get("run_id");
+  if (qRun) { aRun.value = qRun; aFrom.value = ""; aTo.value = ""; openRun(qRun); searchAudit(); }
+  else searchAudit();
+})();
 </script>
 </body>
 </html>

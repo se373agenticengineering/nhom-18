@@ -21,11 +21,12 @@ RULES = [
     ("hr-leave-approve", "hr.leave", "approve", Ident("sales", "manager"), Ident("hr", "staff")),
     ("hr-schedule-read", "hr.schedule", "read", Ident("sales", "staff"), Ident("hr", "admin")),
     ("hr-payroll-read", "hr.payroll", "read", Ident("hr", "manager"), Ident("sales", "manager")),
+    ("hr-employee-create", "hr.employee", "create", Ident("hr", "manager"), Ident("ops", "manager")),
     ("finance-ledger-read", "finance.ledger", "read", Ident("finance", "staff"), Ident("ops", "manager")),
     ("finance-ledger-write", "finance.ledger", "write", Ident("finance", "staff"), Ident("hr", "director")),
     ("finance-invoice-read", "finance.invoice", "read", Ident("hr", "director"), Ident("hr", "manager")),
     ("finance-supplier-read", "finance.supplier", "read", Ident("ops", "manager"), Ident("ops", "staff")),
-    ("finance-payment-request", "finance.payment", "request", Ident("finance", "staff"), Ident("ops", "manager")),
+    ("finance-payment-request", "finance.payment", "request", Ident("finance", "staff"), Ident("ops", "staff")),
     ("finance-payment-approve", "finance.payment", "approve", Ident("hr", "director"), Ident("finance", "manager")),
     ("ops-inventory-read", "ops.inventory", "read", Ident("sales", "staff"), Ident("ops", "admin")),
     ("ops-inventory-request", "ops.inventory", "request", Ident("ops", "staff"), Ident("sales", "manager")),
@@ -35,6 +36,7 @@ RULES = [
     ("chat-message-send", "chat.message", "send", Ident("ops", "staff"), None),
     ("scheduler-job-create", "scheduler.job", "create", Ident("ops", "manager"), Ident("sales", "staff")),
     ("audit-log-read", "audit.log", "read", Ident("ops", "admin"), Ident("hr", "manager")),
+    ("llm-usage-read", "llm.usage", "read", Ident("ops", "admin"), Ident("hr", "manager")),
 ]
 
 
@@ -77,7 +79,7 @@ def test_admin_khong_co_quyen_du_lieu_nghiep_vu():
 
 # Spec §4.1: admin chỉ được audit và các dòng "mọi người dùng hợp lệ".
 ADMIN_ALLOWED = {("hr.leave", "read"), ("hr.leave", "request"), ("hr.leave", "write")}
-ADMIN_ALLOWED |= {("kb.document", "read"), ("chat.message", "send"), ("audit.log", "read")}
+ADMIN_ALLOWED |= {("kb.document", "read"), ("chat.message", "send"), ("audit.log", "read"), ("llm.usage", "read")}
 
 
 @pytest.mark.parametrize("department", sorted(DEPARTMENTS))

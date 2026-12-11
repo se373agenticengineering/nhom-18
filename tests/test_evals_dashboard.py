@@ -115,7 +115,7 @@ def login(client, code):
 
 def test_page_is_served_and_never_uses_innerhtml(client):
     page = client.get("/evals")
-    assert page.status_code == 200 and "Dashboard eval" in page.text and "innerHTML" not in page.text
+    assert page.status_code == 200 and "Các lần chạy eval" in page.text and "innerHTML" not in page.text
 
 
 def test_login_is_required(client):

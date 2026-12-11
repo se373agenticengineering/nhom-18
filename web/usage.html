@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sử dụng LLM · Gỗ Mộc</title>
+<link rel="stylesheet" href="/web/app.css">
+<style>
+  .usage-sum { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 12px 0; }
+  .usage-sum div { background: var(--surface, #fff); border: 1px solid var(--line, #e5e5e5); border-radius: 8px; padding: 12px; }
+  .usage-sum strong { display: block; font-size: 20px; }
+  .usage-table { width: 100%; border-collapse: collapse; }
+  .usage-table th, .usage-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line, #e5e5e5); font-size: 14px; }
+  .usage-table td.num, .usage-table th.num { text-align: right; font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<script src="/web/app.js"></script>
+<script>
+(async function () {
+  const ws = window.ws;
+  const { el, fmt } = ws;
+  await ws.ready;
+  const todayVN = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" });
+  const daysAgo = (d, n) => { const x = new Date(d + "T00:00:00Z"); x.setUTCDate(x.getUTCDate() - n); return x.toISOString().slice(0, 10); };
+  const num = (n) => Number(n || 0).toLocaleString("vi-VN");
+  const usd = (n) => "$" + Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 4, maximumFractionDigits: 6 });
+
+  const from = el("input", { type: "date", id: "from", value: daysAgo(todayVN(), 6) });
+  const to = el("input", { type: "date", id: "to", value: todayVN() });
+  const model = el("input", { type: "text", id: "model", placeholder: "Tất cả model", maxlength: "64" });
+  const btn = el("button", { class: "ws-btn", type: "button", text: "Xem" });
+  const sum = el("section", { class: "usage-sum", "aria-live": "polite" });
+  const table = el("div", { class: "ws-card" });
+  const note = el("p", { class: "ws-sub" });
+  const field = (label, input) => el("div", { class: "ws-field" }, el("label", { for: input.id, text: label }), input);
+
+  ws.mount({
+    title: "Sử dụng LLM",
+    content: el("div", { class: "ws-content" },
+      el("section", { class: "ws-card" },
+        el("div", { class: "ws-toolbar" }, field("Từ ngày", from), field("Đến ngày", to), field("Model", model), btn),
+        note),
+      sum, table),
+  });
+
+  async function load() {
+    const qs = new URLSearchParams({ from: from.value, to: to.value });
+    if (model.value.trim()) qs.set("model", model.value.trim());
+    let data;
+    try { data = await ws.api("/api/usage?" + qs.toString()); } catch (e) { table.replaceChildren(ws.errorBox(e, load)); return; }
+    const t = data.totals;
+    sum.replaceChildren(
+      el("div", {}, el("span", { class: "ws-sub", text: "Lần gọi" }), el("strong", { text: num(t.calls) })),
+      el("div", {}, el("span", { class: "ws-sub", text: "Token input" }), el("strong", { text: num(t.tokens_in) })),
+      el("div", {}, el("span", { class: "ws-sub", text: "Trong đó cache" }), el("strong", { text: num(t.cached_tokens) + " (" + Math.round(t.cache_hit_ratio * 100) + "%)" })),
+      el("div", {}, el("span", { class: "ws-sub", text: "Token output" }), el("strong", { text: num(t.tokens_out) })),
+      el("div", {}, el("span", { class: "ws-sub", text: "Chi phí ước tính" }), el("strong", { text: usd(t.cost_usd) })),
+    );
+    note.textContent = "Chi phí tính theo bảng giá trong mã nguồn, chưa khớp hoá đơn thật. Đối chiếu với mục Usage & Cost trên console. " +
+      (data.skipped_spans ? "Bỏ qua " + data.skipped_spans + " span cũ không có số liệu token." : "");
+    if (!data.items.length) { table.replaceChildren(ws.empty("Không có lần gọi LLM nào trong khoảng này.")); return; }
+    const head = el("tr", {}, ...["Ngày", "Model", "Agent", "Lần gọi", "Input", "Cache", "Output", "Chi phí"].map((h, i) => el("th", { class: i >= 3 ? "num" : null, text: h })));
+    const body = data.items.map((r) => el("tr", {},
+      el("td", { text: r.day }), el("td", { text: r.model }), el("td", { text: r.agent }),
+      el("td", { class: "num", text: num(r.calls) }), el("td", { class: "num", text: num(r.tokens_in) }),
+      el("td", { class: "num", text: num(r.cached_tokens) }), el("td", { class: "num", text: num(r.tokens_out) }),
+      el("td", { class: "num", text: usd(r.cost_usd) })));
+    table.replaceChildren(el("table", { class: "usage-table" }, el("thead", {}, head), el("tbody", {}, ...body)));
+  }
+  btn.addEventListener("click", load);
+  load();
+})();
+</script>
+</body>
+</html>

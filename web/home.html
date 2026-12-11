@@ -63,7 +63,7 @@
   ]);
   const all = apr.status === "fulfilled" ? apr.value : [];
   const mine = all.filter((a) => a.requested_by === id.user_id);
-  const toMe = all.filter((a) => a.approver_user_id === id.user_id && a.status === "pending");
+  const toMe = all.filter((a) => a.approver_user_id === id.user_id && ws.isPending(a));
 
   // ---------- thẻ số liệu
   stats.append(stat("check", "t-warn", "Phiếu chờ tôi duyệt", String(toMe.length), "phiếu", "#approvals"));
@@ -91,7 +91,10 @@
     );
   } else {
     const counts = { pending: 0, approved: 0, rejected: 0 };
-    for (const a of all) counts[a.status] = (counts[a.status] || 0) + 1;
+    for (const a of all) {
+      const k = ws.isPending(a) ? "pending" : a.status;
+      counts[k] = (counts[k] || 0) + 1;
+    }
     chartCard.append(all.length && (counts.pending || counts.approved || counts.rejected)
       ? ws.barChart([{ label: "Chờ duyệt", value: counts.pending }, { label: "Đã duyệt", value: counts.approved }, { label: "Từ chối", value: counts.rejected }], { title: "Phiếu theo trạng thái" })
       : ws.empty("Chưa có phiếu nào liên quan tới bạn."));
@@ -126,7 +129,7 @@
       const err = el("p", { class: "ws-err", hidden: true });
       const ok = el("button", { class: "ws-btn", type: "button", text: "Duyệt" });
       const no = el("button", { class: "ws-btn is-ghost", type: "button", text: "Từ chối" });
-      const actions = a.status === "pending"
+      const actions = ws.isPending(a)
         ? el("div", { class: "ws-toolbar", style: "margin-top:10px" }, el("div", { class: "ws-field" }, note), ok, no)
         : null;
       const decide = async (decision) => {
@@ -187,7 +190,7 @@
 
   function renderWait(items) {
     waitCard.replaceChildren(el("div", { class: "ws-card-head" }, el("h2", { id: "c-wait", text: "Chờ tôi duyệt" }), el("a", { href: "#approvals", text: "Xem tất cả" })));
-    const pend = items.filter((a) => a.approver_user_id === id.user_id && a.status === "pending").slice(0, 4);
+    const pend = items.filter((a) => a.approver_user_id === id.user_id && ws.isPending(a)).slice(0, 4);
     if (!pend.length) {
       waitCard.append(ws.empty("Không có phiếu chờ."));
       return;

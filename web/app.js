@@ -420,6 +420,8 @@
   }
 
   // ---------------------------------------------------------------- phiếu duyệt (qua trợ lý API, cùng phiên)
+  const PENDING = new Set(["pending", "pending_approval", "waiting_approval"]);
+  const isPending = (a) => PENDING.has(a && a.status);
   async function listApprovals(params) {
     const q = new URLSearchParams(params || {}).toString();
     const data = await api("/api/assistant/approvals" + (q ? "?" + q : ""));
@@ -429,9 +431,9 @@
   async function loadCounts() {
     if (!state.me) return;
     try {
-      const items = await listApprovals({ status: "pending" });
+      const items = await listApprovals();
       const uid = state.me.identity.user_id;
-      const n = items.filter((a) => a.approver_user_id === uid).length;
+      const n = items.filter((a) => a.approver_user_id === uid && isPending(a)).length;
       state.counts.approvals = n;
       for (const node of document.querySelectorAll('[data-count="approvals"]')) {
         node.textContent = String(n);
@@ -800,7 +802,7 @@
 
   window.ws = {
     el, icon, fmt, api, action, toast, confirm: confirmDialog, empty, errorBox, skeleton, badge,
-    mount, ready, state, can, roleKey, ROLE_LABEL, DEPT_LABEL, listApprovals, loadCounts, assistant,
+    mount, ready, state, can, roleKey, ROLE_LABEL, DEPT_LABEL, listApprovals, isPending, loadCounts, assistant,
     miniCalendar, barChart, ApiError, messageFor,
   };
 })();

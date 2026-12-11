@@ -166,6 +166,85 @@ class HRRepository:
             return who
         raise HRFailure("policy_denied", "Branch scope denied")
 
+    # ------------------------------------------------------------------ danh bạ nhân viên
+    DEPARTMENTS = ("sales", "marketing", "hr", "finance", "cs", "ops")
+    ROLES = ("staff", "manager")  # tạo giám đốc / admin không đi qua công cụ này
+    BRANCHES = ("hq", "q1", "q3", "binh_thanh", "phu_nhuan", "thu_duc", "kho_go_vap")
+    ANNUAL_DAYS = 12
+
+    def list_employees(self, identity, branch=None):
+        """HR quản lý / giám đốc thấy mọi người; quản lý thấy chi nhánh mình; nhân viên chỉ thấy bản thân."""
+        who = self.verify_identity(identity)
+        with self.connect() as db:
+            rows = [json.loads(r[0]) for r in db.execute("SELECT payload FROM employees ORDER BY employee_id")]
+        if self.hr_admin(who):
+            visible = rows
+        elif who["role"] == "manager":
+            visible = [e for e in rows if e.get("branch") == who["branch"]]
+        else:
+            visible = [e for e in rows if e["employee_id"] == who["user_id"]]
+        if branch:
+            visible = [e for e in visible if e.get("branch") == branch]
+        keep = ("employee_id", "name", "department", "role", "branch", "manager_id", "email", "status", "joined_date")
+        return {"employees": [{k: e.get(k) for k in keep} for e in visible]}
+
+    def create_employee(self, identity, name, department, role, branch, joined_date=None, manager_id=None):
+        """Thêm hồ sơ nhân viên mới (dữ liệu hư cấu). Chỉ quản lý nhân sự hoặc giám đốc."""
+        who = self.verify_identity(identity)
+        if not self.hr_admin(who):
+            raise HRFailure("policy_denied", "Only HR managers or directors can create employees")
+        name = " ".join(str(name or "").split())
+        if not 2 <= len(name) <= 80:
+            raise HRFailure("validation_failed", "Employee name must be 2-80 characters")
+        if department not in self.DEPARTMENTS:
+            raise HRFailure("validation_failed", "Unknown department")
+        if role not in self.ROLES:
+            raise HRFailure("validation_failed", "Role must be staff or manager")
+        if branch not in self.BRANCHES:
+            raise HRFailure("validation_failed", "Unknown branch")
+        try:
+            joined = date.fromisoformat(joined_date) if joined_date else datetime.now(UTC).date()
+        except (TypeError, ValueError) as exc:
+            raise HRFailure("validation_failed", "joined_date must be YYYY-MM-DD") from exc
+        if manager_id:
+            manager = self.employee(manager_id)
+            if manager.get("role") not in ("manager", "director") or manager.get("status") != "active":
+                raise HRFailure("validation_failed", "manager_id must be an active manager")
+        with self.connect() as db:
+            numbers = [
+                int(r[0][4:])
+                for r in db.execute("SELECT employee_id FROM employees WHERE employee_id LIKE 'emp_%'")
+                if r[0][4:].isdigit()
+            ]
+            duplicate = any(
+                json.loads(r[0]).get("name") == name and json.loads(r[0]).get("branch") == branch
+                for r in db.execute("SELECT payload FROM employees")
+            )
+            if duplicate:
+                raise HRFailure("validation_failed", "An employee with this name already exists in that branch")
+            number = max(numbers, default=0) + 1
+            employee_id = f"emp_{number:03d}"
+            record = {
+                "employee_id": employee_id,
+                "name": name,
+                "department": department,
+                "role": role,
+                "branch": branch,
+                "manager_id": manager_id or None,
+                "email": f"emp{number:03d}@gomoc.example",
+                "status": "active",
+                "joined_date": joined.isoformat(),
+                "created_by": who["user_id"],
+            }
+            db.execute("INSERT INTO employees VALUES (?,?)", (employee_id, canonical(record)))
+            # Phép năm tính theo tháng còn lại của năm vào làm (12 ngày/năm).
+            days = max(1, round(self.ANNUAL_DAYS * (13 - joined.month) / 12))
+            db.execute(
+                "INSERT INTO balances(employee_id,year,annual_days) VALUES (?,?,?)",
+                (employee_id, joined.year, str(days)),
+            )
+        return {k: v for k, v in record.items() if k != "created_by"} | {"annual_days": days}
+
     def balances(self, employee_id, year):
         with self.connect() as db:
             row = db.execute(

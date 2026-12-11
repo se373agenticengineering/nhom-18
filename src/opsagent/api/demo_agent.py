@@ -800,6 +800,64 @@ def _default_finance_handler(
     return handle
 
 
+_EMPLOYEE_FIELDS = {"name": "họ tên", "department": "phòng ban", "role": "vai trò", "branch": "chi nhánh"}
+
+
+def _hr_directory(hr_workflow: Any, subtask: Subtask, identity: Identity) -> SubtaskResult:
+    """Tạo / liệt kê nhân viên qua hr_mcp; tầng 2 (hr.repository) tự kiểm quyền quản lý nhân sự."""
+    inputs = {k: v for k, v in (subtask.inputs or {}).items() if v not in (None, "")}
+    if subtask.action == "list_employees":
+        res = hr_workflow.tools.call("list_employees", identity.model_dump(), branch=inputs.get("branch"))
+        if res.get("error"):
+            return SubtaskResult(
+                subtask_id=subtask.id, department="hr", status="failed", summary=res["error"]["message"]
+            )
+        people = res.get("employees") or []
+        names = ", ".join(f"{e['name']} ({e['employee_id']})" for e in people[:10])
+        return SubtaskResult(
+            subtask_id=subtask.id,
+            department="hr",
+            status="done",
+            summary=f"{len(people)} nhân viên: {names}" if people else "Không có nhân viên nào trong phạm vi được xem.",
+            output=res,
+        )
+    missing = [label for key, label in _EMPLOYEE_FIELDS.items() if not inputs.get(key)]
+    if missing:
+        return SubtaskResult(
+            subtask_id=subtask.id,
+            department="hr",
+            status="failed",
+            summary="Cần thêm " + ", ".join(missing) + " để tạo hồ sơ nhân viên.",
+        )
+    res = hr_workflow.tools.call(
+        "create_employee",
+        identity.model_dump(),
+        full_name=str(inputs["name"]),
+        department=str(inputs["department"]),
+        role=str(inputs["role"]),
+        branch=str(inputs["branch"]),
+        joined_date=inputs.get("joined_date"),
+    )
+    if res.get("error"):
+        err = res["error"]
+        message = (
+            "Chỉ quản lý nhân sự hoặc giám đốc được tạo hồ sơ nhân viên."
+            if err.get("code") == "policy_denied"
+            else f"Không tạo được hồ sơ: {err.get('message')}"
+        )
+        return SubtaskResult(subtask_id=subtask.id, department="hr", status="failed", summary=message)
+    return SubtaskResult(
+        subtask_id=subtask.id,
+        department="hr",
+        status="done",
+        summary=(
+            f"Đã tạo hồ sơ {res['name']} ({res['employee_id']}), "
+            f"{res['annual_days']} ngày phép năm {res['joined_date'][:4]}."
+        ),
+        output=res,
+    )
+
+
 def _default_hr_handler(hr_workflow: Any) -> AgentHandler:
     def handle(subtask: Subtask, identity: Identity) -> SubtaskResult:
         if hr_workflow is None:
@@ -853,6 +911,8 @@ def _default_hr_handler(hr_workflow: Any) -> AgentHandler:
                 summary=f"Phát hiện {len(anomalies)} bất thường chấm công.",
                 output=res.get("output") or {},
             )
+        if subtask.action in ("create_employee", "list_employees"):
+            return _hr_directory(hr_workflow, subtask, identity)
         return SubtaskResult(
             subtask_id=subtask.id,
             department="hr",

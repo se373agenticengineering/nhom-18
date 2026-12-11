@@ -21,6 +21,7 @@ RULES = [
     ("hr-leave-approve", "hr.leave", "approve", Ident("sales", "manager"), Ident("hr", "staff")),
     ("hr-schedule-read", "hr.schedule", "read", Ident("sales", "staff"), Ident("hr", "admin")),
     ("hr-payroll-read", "hr.payroll", "read", Ident("hr", "manager"), Ident("sales", "manager")),
+    ("hr-employee-create", "hr.employee", "create", Ident("hr", "manager"), Ident("ops", "manager")),
     ("finance-ledger-read", "finance.ledger", "read", Ident("finance", "staff"), Ident("ops", "manager")),
     ("finance-ledger-write", "finance.ledger", "write", Ident("finance", "staff"), Ident("hr", "director")),
     ("finance-invoice-read", "finance.invoice", "read", Ident("hr", "director"), Ident("hr", "manager")),

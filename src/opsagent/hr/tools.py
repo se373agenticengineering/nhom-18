@@ -24,6 +24,8 @@ class HRTools:
                 "get_shift_schedule",
                 "get_attendance",
                 "update_leave",
+                "list_employees",
+                "create_employee",
             ]
         }
 
@@ -35,9 +37,10 @@ class HRTools:
             self.repository.verify_identity(identity)
             if name not in self.handlers:
                 raise HRFailure("policy_denied", "Tool is outside the HR allowlist")
-            for attempt in range((self.max_retries if name != "update_leave" else 0) + 1):
+            writes = ("update_leave", "create_employee")
+            for attempt in range((self.max_retries if name not in writes else 0) + 1):
                 try:
-                    if name == "update_leave":
+                    if name in writes:
                         # SQLite's bounded transaction runs synchronously: a timed-out
                         # background writer must never commit after reporting failure.
                         result = self.handlers[name](identity, **kwargs)
@@ -134,3 +137,9 @@ class HRTools:
 
     def update_leave(self, identity, approval_id):
         return self.repository.apply_leave(approval_id, identity)
+
+    def list_employees(self, identity, branch=None):
+        return self.repository.list_employees(identity, branch)
+
+    def create_employee(self, identity, full_name, department, role, branch, joined_date=None, manager_id=None):
+        return self.repository.create_employee(identity, full_name, department, role, branch, joined_date, manager_id)

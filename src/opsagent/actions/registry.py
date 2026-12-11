@@ -162,6 +162,24 @@ _SPECS = [
         map_inputs=lambda d: _pick(d, branch="branch", date_from="date_from", date_to="date_to"),
         summarize=lambda out: "Đã lấy lịch ca.",
     ),
+    ActionSpec(
+        "hr.list_employees",
+        "hr",
+        "list_employees",
+        map_inputs=lambda d: _pick(d, branch="branch"),
+        summarize=lambda out: f"{len(out.get('employees') or [])} nhân viên.",
+    ),
+    ActionSpec(
+        "hr.create_employee",
+        "hr",
+        "create_employee",
+        required=("name", "department", "role", "branch"),
+        # Ghi thẳng (không qua phiếu duyệt): chỉ quản lý nhân sự / giám đốc, không liên quan tiền.
+        map_inputs=lambda d: _pick(
+            d, name="full_name", department="department", role="role", branch="branch", joined_date="joined_date"
+        ),
+        summarize=lambda out: f"Đã tạo hồ sơ {out.get('name', '')} ({out.get('employee_id', '')}).",
+    ),
 ]
 
 REGISTRY: dict[str, ActionSpec] = {s.name: s for s in _SPECS}

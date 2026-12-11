@@ -34,10 +34,11 @@
     : el("dd", { class: "ws-sub", text: empty }));
 
   function card(a, hub) {
-    const [t, c] = STATUS[a.status] || [a.status, ""];
+    const [t, c] = a.out_of_scope ? ["Ngoài phạm vi đồ án", ""] : (STATUS[a.status] || [a.status, ""]);
     const box = el("article", { class: "ws-card agent" + (hub ? " hub" : ""), "aria-label": a.name },
       el("div", { class: "ws-item-head" }, el("strong", { text: (a.department_name || a.department) + " · " + a.name }), el("span", { class: "ws-badge " + c, text: t })));
     if (a.status === "error") { box.append(el("div", { class: "ws-note t-bad", text: "Không đọc được cấu hình: " + a.error })); return box; }
+    if (a.out_of_scope) box.append(el("p", { class: "ws-sub", text: "Phòng ban này không nằm trong 6 UC đã nộp của đồ án, nên chưa có action hay tool. Khung giữ lại để mở rộng sau." }));
     if (a.description) box.append(el("p", { class: "ws-sub", text: a.description }));
     const dl = el("dl", {},
       el("dt", { text: "Action được giao" }), codes(a.actions, hub ? "Chỉ điều phối, không nhận action" : "Chưa khai"),
@@ -59,7 +60,7 @@
     try { agents = (await ws.api("/api/agents")).agents || []; } catch (e) { grid.replaceChildren(ws.errorBox(e, load)); return; }
     if (!agents.length) { grid.replaceChildren(ws.empty("Không tìm thấy cấu hình agent nào.")); return; }
     const ready = agents.filter((a) => a.status === "ready").length;
-    head.querySelector("#sum").textContent = agents.length + " agent · " + ready + " sẵn sàng · " + (agents.length - ready) + " chưa đủ hoặc lỗi. Agent phòng ban không gọi nhau; Orchestrator giao việc theo thứ tự phụ thuộc.";
+    head.querySelector("#sum").textContent = agents.length + " agent · " + ready + " sẵn sàng · " + (agents.filter((a) => a.status !== "ready" && !a.out_of_scope).length) + " chưa đủ hoặc lỗi · " + agents.filter((a) => a.out_of_scope).length + " ngoài phạm vi đồ án. Agent phòng ban không gọi nhau; Orchestrator giao việc theo thứ tự phụ thuộc.";
     const hub = agents.find((a) => a.department === "orchestrator");
     grid.replaceChildren(...(hub ? [card(hub, true)] : []), ...agents.filter((a) => a !== hub).map((a) => card(a, false)));
   }

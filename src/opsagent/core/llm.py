@@ -43,6 +43,10 @@ DEFAULT_PRICING: dict[str, tuple[float, float, float]] = {
     "openai/gpt-oss-120b": (0.15, 0.60, 0.075),
     "openai/gpt-oss-20b": (0.075, 0.30, 0.0375),
     "qwen/qwen3.8-27b": (0.29, 0.59, 0.145),
+    # DashScope Singapore (trang giá Model Studio, cập nhật 11/12/2026). Giá cache chưa có trong trang:
+    # dùng bằng giá input (cận trên). decision-model chỉ tính theo input token.
+    "qwen3.8-flash": (0.15, 0.47, 0.15),
+    "decision-model": (0.042, 0.0, 0.042),
 }
 
 
@@ -214,7 +218,7 @@ class OpenAILLMClient(BaseLLMClient):
         self.api_key = api_key or env_key
 
         # Báo lỗi rõ nếu provider bắt buộc API key mà không có
-        if self.provider in ("openai", "gemini", "groq") and not self.api_key:
+        if self.provider in ("openai", "gemini", "groq", "dashscope") and not self.api_key:
             raise ValueError(
                 f"Provider '{self.provider}' bắt buộc phải cấu hình API key "
                 "(qua tham số api_key hoặc biến môi trường LLM_API_KEY)."
@@ -306,6 +310,9 @@ class OpenAILLMClient(BaseLLMClient):
             kwargs["reasoning_effort"] = reasoning_effort
         if response_format:
             kwargs["response_format"] = response_format
+        if self.provider == "dashscope" and os.getenv("LLM_ENABLE_THINKING", "0") != "1":
+            # qwen3.x trên DashScope mặc định bật thinking (tốn token); tắt cho luồng xử lý thường
+            kwargs["extra_body"] = {"enable_thinking": False}
         tool_name_map: dict[str, str] = {}
         if tools:
             normalized_tools: list[dict[str, Any]] = []
@@ -430,6 +437,13 @@ def get_llm(
             api_key=k,
             base_url=b or "https://api.groq.com/openai/v1",
             provider="groq",
+        )
+    elif p == "dashscope":
+        return OpenAILLMClient(
+            model=m or "qwen3.8-flash",
+            api_key=k,
+            base_url=b or "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+            provider="dashscope",
         )
     elif p == "local":
         return OpenAILLMClient(

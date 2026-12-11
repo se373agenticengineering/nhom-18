@@ -1,2 +1,4 @@
 # gitleaks báo nhầm `key == "latency_p50_s"` (tên cột, không phải khoá bí mật) ở commit cũ của PR #132; code hiện tại đã đổi tên biến.
 00e2983f87a10f3f6fc88b624f5a9ed186a6b8e2:evals/uc02_compare.py:generic-api-key:205
+# gitleaks báo nhầm chuỗi giả trong unit test redaction ở commit cũ của PR #186; code hiện tại đã đổi sang chuỗi giả entropy thấp.
+a8673a0553992ec27e7726fb157a252485937c91:tests/api/test_demo_chat.py:generic-api-key:594

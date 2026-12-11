@@ -586,12 +586,13 @@ def test_chat_thread_store_redacts_secrets_and_purges_expired(tmp_path):
     from opsagent.api.chat_threads import ChatThreadStore
 
     store = ChatThreadStore(tmp_path)
+    fake_api_key = "demo_000000"
     try:
         store.record_turn(
             thread_id="thr_secret",
             user_id="emp_001",
             run_id="r_sec",
-            user_message="Dùng api_key=sk_live_abc123 và postgresql://admin:superpass@ep-demo.neon.tech/db",
+            user_message=f"Dùng api_key={fake_api_key} và postgresql://admin:superpass@ep-demo.neon.tech/db",
             assistant_answer="Đã nhận Bearer tok_1234567890 và password=matkhau",
             route="single",
             intent="get_payroll",
@@ -600,7 +601,8 @@ def test_chat_thread_store_redacts_secrets_and_purges_expired(tmp_path):
         thread = store.get_thread("emp_001", "thr_secret")
         assert thread is not None
         turn = thread["turns"][0]
-        assert "sk_live_abc123" not in turn["user_message"]
+        assert fake_api_key not in turn["user_message"]
+        assert "api_key=***" in turn["user_message"]
         assert "superpass" not in turn["user_message"]
         assert "tok_1234567890" not in turn["assistant_answer"]
         assert "matkhau" not in turn["assistant_answer"]

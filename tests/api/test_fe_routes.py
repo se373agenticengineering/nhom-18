@@ -162,3 +162,19 @@ def test_workspace_actions_api_uses_session_identity(tmp_path: Path) -> None:
         assert r.status_code == 200
         assert r.json()["status"] == "failed" and r.json()["field"] == "sku"
         assert client.get("/api/workspace").json().keys() >= {"assistant", "mode"}
+
+
+def test_login_form_checks_password(tmp_path: Path) -> None:
+    """Khung đăng nhập thường kiểm mật khẩu demo; thẻ chọn nhanh (không gửi mật khẩu) vẫn chạy."""
+    app = create_app(
+        tmp_path / "uc03",
+        ROOT / "data/hr",
+        workflow_factory=_FakeWorkflow,
+        schedule_factory=lambda _d: _FakeSchedule(),
+        trace_dir=tmp_path / "traces",
+    )
+    with TestClient(app) as client:
+        assert client.post("/api/login", json={"code": "quanly-q1", "password": "sai"}).status_code == 401
+        assert client.post("/api/login", json={"code": "khong-co", "password": "gomoc"}).status_code == 401
+        assert client.post("/api/login", json={"code": "QuanLy-Q1", "password": "gomoc"}).status_code == 200
+        assert client.post("/api/login", json={"code": "quanly-q1"}).status_code == 200

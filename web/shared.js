@@ -302,6 +302,8 @@
   };
 
   function loadOnce(tag, attrs) {
+    const key = attrs.href || attrs.src;
+    if (document.querySelector(`${tag}[href="${key}"], ${tag}[src="${key}"]`)) return Promise.resolve();
     return new Promise((resolve, reject) => {
       const node = document.createElement(tag);
       for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
@@ -324,6 +326,7 @@
       window.ws.mount({ legacy: true, title: LEGACY_TITLES[location.pathname] || document.title.split(/[·—(]/)[0].trim() });
       window.dispatchEvent(new CustomEvent("gm-auth-ready", { detail: data }));
     } catch (_e) {
+      document.documentElement.classList.add("ws-ready");
       renderNav(null);
       window.dispatchEvent(new CustomEvent("gm-auth-ready", { detail: null }));
     }

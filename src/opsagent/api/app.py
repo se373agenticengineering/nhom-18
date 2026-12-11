@@ -124,6 +124,12 @@ class Payload(BaseModel):
 
 class Login(Payload):
     code: str = Field(min_length=1, max_length=64)
+    # Khung đăng nhập thường gửi kèm mật khẩu; thẻ chọn nhanh tài khoản demo thì không.
+    password: str | None = Field(default=None, max_length=128)
+
+
+# Mật khẩu chung của bản demo (dữ liệu hư cấu); đặt OPSAGENT_DEMO_PASSWORD để đổi.
+DEMO_PASSWORD_DEFAULT = "gomoc"
 
 
 class Leave(Payload):
@@ -496,10 +502,14 @@ def create_app(
 
     @application.post("/api/login")
     def login(payload: Login, request: Request, response: Response):
-        employee_id = DEMO_CODES.get(payload.code)
+        employee_id = DEMO_CODES.get(payload.code.strip().lower())
         employee = employees.get(employee_id)
         if employee is None or employee.get("status") != "active":
-            raise HTTPException(401, "Mã demo không hợp lệ.")
+            raise HTTPException(401, "Tên đăng nhập hoặc mật khẩu không đúng.")
+        if payload.password is not None:
+            expected = os.environ.get("OPSAGENT_DEMO_PASSWORD") or DEMO_PASSWORD_DEFAULT
+            if not secrets.compare_digest(payload.password.encode(), expected.encode()):
+                raise HTTPException(401, "Tên đăng nhập hoặc mật khẩu không đúng.")
         old = request.cookies.get(COOKIE)
         application.state.sessions.pop(old, None)
         token = secrets.token_urlsafe(32)

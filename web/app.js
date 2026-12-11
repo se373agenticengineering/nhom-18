@@ -393,6 +393,8 @@
         else a.removeAttribute("aria-current");
       }
     });
+    // Trang cũ ẩn thân trang tới lúc này để không nháy bố cục cũ trước khi khung mới gắn.
+    document.documentElement.classList.add("ws-ready");
     return { content, main, page };
   }
 

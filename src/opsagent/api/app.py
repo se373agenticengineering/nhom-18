@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
-from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from opsagent.api.audit_routes import audit_router
@@ -25,6 +25,7 @@ from opsagent.api.invoices_routes import invoices_router
 from opsagent.api.sop_routes import _UNSET as _SOP_UNSET
 from opsagent.api.sop_routes import sop_router
 from opsagent.api.trace_routes import trace_router
+from opsagent.api.workspace_routes import build_executor, mount_assistant, workspace_router
 from opsagent.core.schemas import Identity
 from opsagent.hr.schemas import HRFailure
 from opsagent.policy import hooks
@@ -149,6 +150,17 @@ class JobPropose(Payload):
 class JobConfirm(Payload):
     confirmation_id: str = Field(min_length=1, max_length=128)
     accept: bool = True
+
+
+class _LazyState:
+    """Trỏ tới `application.state.<name>` lúc dùng: workflow chỉ được tạo trong lifespan."""
+
+    def __init__(self, application, name):
+        self._application = application
+        self._name = name
+
+    def __getattr__(self, attr):
+        return getattr(getattr(self._application.state, self._name), attr)
 
 
 def create_app(
@@ -300,6 +312,30 @@ def create_app(
         trace_router(lambda request: session(request)["identity"], trace_dir if trace_dir is not None else trace_root)
     )
 
+    application.include_router(
+        workspace_router(
+            session,
+            root=ROOT,
+            executor_factory=lambda: build_executor(resolved_db_dir, application.state.workflow),
+        )
+    )
+    try:
+        mount_assistant(
+            application,
+            session,
+            llm=active_llm,
+            db_dir=resolved_db_dir,
+            kb_dir=Path(kb_dir or ROOT / "data/kb"),
+            hr_workflow=_LazyState(application, "workflow"),
+        )
+    except Exception:  # trợ lý lỗi khởi tạo không được làm hỏng phần nghiệp vụ
+        logging.getLogger(__name__).exception("Không gắn được trợ lý vào /api/assistant")
+        application.state.assistant_enabled = False
+
+    @application.get("/api/workspace")
+    def workspace_info():
+        return {"assistant": bool(getattr(application.state, "assistant_enabled", False)), "mode": app_mode}
+
     def result(value):
         if isinstance(value, dict) and value.get("error"):
             error = value["error"]
@@ -314,8 +350,12 @@ def create_app(
             raise HTTPException(status, detail=value)
         return value
 
-    @application.get("/", response_class=HTMLResponse)
+    @application.get("/")
     def index():
+        return RedirectResponse("/home", status_code=302)
+
+    @application.get("/hr", response_class=HTMLResponse)
+    def hr_page():
         return (ROOT / "web/uc03.html").read_text(encoding="utf-8")
 
     @application.get("/web/shared.css")

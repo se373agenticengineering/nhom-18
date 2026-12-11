@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tổng quan · Gỗ Mộc</title>
+<link rel="stylesheet" href="/web/app.css">
+</head>
+<body>
+<script src="/web/app.js"></script>
+<script>
+(async function () {
+  const ws = window.ws;
+  const { el, icon, fmt } = ws;
+  const me = await ws.ready;
+  const id = me.identity;
+  const rk = ws.roleKey(id);
+  const isLead = ws.can("ops.list_below_min");
+  const canSales = ws.can("sales.get_sales_summary");
+  void rk;
+
+  // ---------- khung
+  const h = new Date().getHours();
+  const greet = (h < 11 ? "Chào buổi sáng" : h < 18 ? "Chào buổi chiều" : "Chào buổi tối") + ", " + me.name.replace(/^Nhân vật\s+/, "");
+  const stats = el("div", { class: "ws-stats", "aria-label": "Số liệu nhanh" });
+  const chartCard = el("section", { class: "ws-card ws-span-7", "aria-labelledby": "c-chart" });
+  const todayCard = el("section", { class: "ws-card ws-span-5", "aria-labelledby": "c-today" });
+  const mineCard = el("section", { class: "ws-card", "aria-labelledby": "c-mine" });
+  const approvals = el("section", { class: "ws-card", id: "approvals", "aria-labelledby": "c-apr", tabindex: "-1" });
+  const content = el("div", { class: "ws-content" }, stats, el("div", { class: "ws-cols" }, chartCard, todayCard), approvals, mineCard);
+
+  const askCard = el("section", { class: "ws-card ws-dark", "aria-labelledby": "c-ask" },
+    el("h2", { class: "ws-h2", id: "c-ask", text: "Nhờ trợ lý" }),
+    el("p", { class: "ws-sub", style: "margin:6px 0 14px", text: "Trợ lý làm thay việc nằm trong quyền của bạn. Việc ghi luôn tạo phiếu chờ duyệt." }));
+  const askChips = el("div", { class: "ws-chips" });
+  for (const s of isLead
+    ? ["Lập phiếu nhập cho hàng dưới mức", "Có gì cần tôi duyệt không?", "Doanh thu các quán tuần này"]
+    : ["Em xin nghỉ phép thứ 6 tuần này", "Tôi còn bao nhiêu ngày phép?", "Quy định đi trễ thế nào?"]) {
+    askChips.append(el("button", { class: "ws-chip", type: "button", onclick: () => ws.assistant.open(s), text: s }));
+  }
+  askCard.append(askChips, el("button", { class: "ws-btn is-pill", type: "button", style: "margin-top:16px", onclick: () => ws.assistant.open(), text: "Mở trợ lý" }));
+  const calCard = el("section", { class: "ws-card", "aria-label": "Lịch" });
+  const waitCard = el("section", { class: "ws-card", "aria-labelledby": "c-wait" });
+  const rail = el("aside", { class: "ws-rail", "aria-label": "Thông tin bên" }, askCard, calCard, waitCard);
+  ws.mount({ greeting: greet, title: "Tổng quan", content, rail });
+
+  function stat(ic, tone, label, value, note, href) {
+    const card = el(href ? "a" : "div", { class: "ws-card ws-stat", href, style: href ? "text-decoration:none;color:inherit" : null },
+      el("span", { class: "ws-ico " + tone }, icon(ic)),
+      el("span", { class: "ws-sub", text: label }),
+      el("span", {}, el("span", { class: "ws-num", text: value }), note ? el("span", { class: "ws-sub", text: " " + note }) : null));
+    return card;
+  }
+
+  // ---------- dữ liệu
+  const today = new Date();
+  const iso = (d) => d.toISOString().slice(0, 10);
+  const [apr, leave, below, sales] = await Promise.allSettled([
+    ws.listApprovals(),
+    ws.action("hr.get_leave_balance", {}),
+    isLead ? ws.action("ops.list_below_min", {}) : Promise.resolve(null),
+    canSales ? ws.action("sales.get_sales_summary", { date_from: today.getFullYear() + "-01-01", date_to: iso(today) }) : Promise.resolve(null),
+  ]);
+  const all = apr.status === "fulfilled" ? apr.value : [];
+  const mine = all.filter((a) => a.requested_by === id.user_id);
+  const toMe = all.filter((a) => a.approver_user_id === id.user_id && a.status === "pending");
+
+  // ---------- thẻ số liệu
+  stats.append(stat("check", "t-warn", "Phiếu chờ tôi duyệt", String(toMe.length), "phiếu", "#approvals"));
+  if (leave.status === "fulfilled" && leave.value && leave.value.status === "done") {
+    stats.append(stat("users", "t-ok", "Ngày phép còn lại", String(leave.value.output.annual_days ?? "—"), "ngày · " + leave.value.output.year, "/hr"));
+  }
+  if (below.status === "fulfilled" && below.value && below.value.status === "done") {
+    stats.append(stat("box", "t-bad", "Mặt hàng dưới mức", String(below.value.output.count), "· " + (below.value.output.branch || id.branch), "/inventory"));
+  } else {
+    stats.append(stat("clock", "t-info", "Phiếu tôi đã gửi", String(mine.length), "phiếu", "#mine"));
+  }
+
+  // ---------- biểu đồ
+  const salesOk = canSales && sales.status === "fulfilled" && sales.value && sales.value.status === "done";
+  chartCard.append(el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { id: "c-chart", text: salesOk ? "Doanh thu theo quán" : "Phiếu theo trạng thái" }),
+    el("p", { class: "ws-sub", text: salesOk ? "Từ đầu năm tới hôm nay" : "Các phiếu liên quan tới bạn" }))));
+  if (salesOk) {
+    const s = sales.value.output;
+    const BR = { q1: "Q1", q3: "Q3", binh_thanh: "B.Thạnh", phu_nhuan: "P.Nhuận", thu_duc: "T.Đức" };
+    chartCard.append(
+      el("p", { style: "margin:0 0 8px" }, el("strong", { class: "ws-num", style: "font-size:22px", text: fmt.money(s.total_revenue) }), el("span", { class: "ws-sub", text: " · " + fmt.num(s.order_count) + " đơn" })),
+      ws.barChart((s.by_branch || []).map((b) => ({ label: BR[b.branch] || b.branch, value: b.revenue })), {
+        title: "Doanh thu theo quán", fmt: fmt.money, axis: (v) => (v / 1e6).toFixed(0) + "tr",
+      })
+    );
+  } else {
+    const counts = { pending: 0, approved: 0, rejected: 0 };
+    for (const a of all) counts[a.status] = (counts[a.status] || 0) + 1;
+    chartCard.append(all.length && (counts.pending || counts.approved || counts.rejected)
+      ? ws.barChart([{ label: "Chờ duyệt", value: counts.pending }, { label: "Đã duyệt", value: counts.approved }, { label: "Từ chối", value: counts.rejected }], { title: "Phiếu theo trạng thái" })
+      : ws.empty("Chưa có phiếu nào liên quan tới bạn."));
+  }
+
+  // ---------- việc hôm nay
+  todayCard.append(el("div", { class: "ws-card-head" }, el("h2", { id: "c-today", text: "Việc hôm nay" })));
+  const todo = el("ul", { class: "ws-list" });
+  const row = (ic, title, sub, href) => el("li", {}, el("a", { class: "ws-row", href },
+    el("span", { class: "ws-ico" }, icon(ic)), el("span", {}, el("strong", { text: title }), el("span", { class: "ws-sub", text: sub })), icon("arrow")));
+  if (toMe.length) todo.append(row("check", "Duyệt " + toMe.length + " phiếu", "Đang chờ bạn quyết định", "#approvals"));
+  if (below.status === "fulfilled" && below.value && below.value.status === "done" && below.value.output.count) {
+    todo.append(row("box", "Bổ sung " + below.value.output.count + " mặt hàng", "Dưới mức tồn tối thiểu", "/inventory"));
+  }
+  todo.append(row("users", "Nghỉ phép & lịch ca", "Gửi đơn, xem ca làm", "/hr"));
+  todo.append(row("book", "Tra quy định nội bộ", "Hỏi đáp có trích dẫn", "/sop"));
+  todayCard.append(todo);
+
+  // ---------- hàng đợi duyệt
+  const KIND = { leave_request: "Nghỉ phép", payment_request: "Đề nghị thanh toán", stock_request: "Phiếu nhập kho", scheduled_job: "Báo cáo định kỳ", supplier_bank_change: "Đổi tài khoản NCC" };
+  function renderApprovals(items) {
+    approvals.replaceChildren(el("div", { class: "ws-card-head" },
+      el("div", {}, el("h2", { id: "c-apr", text: "Phê duyệt" }), el("p", { class: "ws-sub", text: "Phiếu bạn được giao duyệt" }))));
+    const pend = items.filter((a) => a.approver_user_id === id.user_id);
+    if (!pend.length) {
+      approvals.append(ws.empty("Không có phiếu nào cần bạn duyệt."));
+      return;
+    }
+    const ul = el("ul", { class: "ws-list" });
+    for (const a of pend) {
+      const note = el("input", { type: "text", "aria-label": "Ghi chú cho phiếu " + a.approval_id, placeholder: "Ghi chú (bắt buộc khi từ chối)" });
+      const err = el("p", { class: "ws-err", hidden: true });
+      const ok = el("button", { class: "ws-btn", type: "button", text: "Duyệt" });
+      const no = el("button", { class: "ws-btn is-ghost", type: "button", text: "Từ chối" });
+      const actions = a.status === "pending"
+        ? el("div", { class: "ws-toolbar", style: "margin-top:10px" }, el("div", { class: "ws-field" }, note), ok, no)
+        : null;
+      const decide = async (decision) => {
+        err.hidden = true;
+        if (decision === "rejected" && !note.value.trim()) {
+          err.textContent = "Hãy ghi lý do từ chối.";
+          err.hidden = false;
+          note.setAttribute("aria-invalid", "true");
+          note.focus();
+          return;
+        }
+        const yes = await ws.confirm({ title: decision === "approved" ? "Duyệt phiếu này?" : "Từ chối phiếu này?", lines: [(a.title || a.approval_id), "Người đề xuất: " + a.requested_by], ok: decision === "approved" ? "Duyệt" : "Từ chối" });
+        if (!yes) return;
+        ok.disabled = no.disabled = true;
+        try {
+          await ws.api("/api/assistant/approvals/" + encodeURIComponent(a.approval_id) + "/decision", { body: { decision, note: note.value.trim() } });
+          ws.toast(decision === "approved" ? "Đã duyệt phiếu." : "Đã từ chối phiếu.");
+          refresh();
+        } catch (e) {
+          err.textContent = e.message;
+          err.hidden = false;
+          ok.disabled = no.disabled = false;
+        }
+      };
+      ok.onclick = () => decide("approved");
+      no.onclick = () => decide("rejected");
+      ul.append(el("li", { class: "ws-card", style: "box-shadow:none;border:1px solid var(--line);padding:14px", "data-approval": a.approval_id },
+        el("div", { class: "ws-row", style: "padding:0;min-height:0" },
+          el("span", { class: "ws-ico t-warn" }, icon("check")),
+          el("span", {}, el("strong", { text: a.title || KIND[a.kind] || a.approval_id }),
+            el("span", { class: "ws-sub", text: (KIND[a.kind] || a.kind) + " · từ " + a.requested_by + " · " + fmt.when(a.created_at) })),
+          ws.badge(a.status)),
+        actions, err));
+    }
+    approvals.append(ul);
+  }
+
+  function renderMine(items) {
+    mineCard.replaceChildren(el("div", { class: "ws-card-head", id: "mine" }, el("h2", { id: "c-mine", text: "Đang xử lý" }), el("span", { class: "ws-sub", text: "Phiếu do bạn tạo" })));
+    const m = items.filter((a) => a.requested_by === id.user_id);
+    if (!m.length) {
+      mineCard.append(ws.empty("Bạn chưa gửi phiếu nào.", el("a", { class: "ws-btn is-ghost", href: "/hr", text: "Gửi đơn nghỉ phép" })));
+      return;
+    }
+    const t = el("table", { class: "ws-table" }, el("thead", {}, el("tr", {}, ...["Phiếu", "Loại", "Người duyệt", "Ngày tạo", "Trạng thái"].map((x) => el("th", { scope: "col", text: x })))));
+    const tb = el("tbody");
+    for (const a of m) {
+      tb.append(el("tr", {},
+        el("td", { "data-label": "Phiếu", text: a.title || a.approval_id }),
+        el("td", { "data-label": "Loại", text: KIND[a.kind] || a.kind }),
+        el("td", { "data-label": "Người duyệt", text: a.approver_user_id || "—" }),
+        el("td", { "data-label": "Ngày tạo", text: fmt.when(a.created_at) }),
+        el("td", { "data-label": "Trạng thái" }, ws.badge(a.status))));
+    }
+    t.append(tb);
+    mineCard.append(t);
+  }
+
+  function renderWait(items) {
+    waitCard.replaceChildren(el("div", { class: "ws-card-head" }, el("h2", { id: "c-wait", text: "Chờ tôi duyệt" }), el("a", { href: "#approvals", text: "Xem tất cả" })));
+    const pend = items.filter((a) => a.approver_user_id === id.user_id && a.status === "pending").slice(0, 4);
+    if (!pend.length) {
+      waitCard.append(ws.empty("Không có phiếu chờ."));
+      return;
+    }
+    waitCard.append(el("ul", { class: "ws-list" }, ...pend.map((a) => el("li", {}, el("a", { class: "ws-row", href: "#approvals" },
+      el("span", { class: "ws-ico t-warn" }, icon("check")),
+      el("span", {}, el("strong", { text: KIND[a.kind] || a.kind }), el("span", { class: "ws-sub", text: a.title || a.approval_id })),
+      ws.badge(a.status))))));
+  }
+
+  async function refresh() {
+    try {
+      const items = await ws.listApprovals();
+      renderApprovals(items);
+      renderMine(items);
+      renderWait(items);
+      ws.loadCounts();
+    } catch (e) {
+      approvals.replaceChildren(ws.errorBox(e, refresh));
+    }
+  }
+
+  calCard.append(ws.miniCalendar());
+  if (apr.status === "fulfilled") {
+    renderApprovals(all);
+    renderMine(all);
+    renderWait(all);
+  } else {
+    approvals.append(ws.errorBox(apr.reason, refresh));
+  }
+  if (location.hash === "#approvals") approvals.focus();
+  window.addEventListener("hashchange", () => location.hash === "#approvals" && approvals.focus());
+})();
+</script>
+</body>
+</html>

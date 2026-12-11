@@ -62,6 +62,9 @@ rules:
     actions: [request]                # tạo lệnh chi pending_approval; không có tool chi tiền
     allow:
       - {departments: [finance], roles: [staff, manager, director]}
+      # quản lý quán/kho nhờ kế toán đề nghị thanh toán cho phiếu nhập (UC-01); chỉ tạo phiếu chờ duyệt,
+      # duyệt chi vẫn theo finance-payment-approve
+      - {departments: [ops], roles: [manager, director]}
   - id: finance-payment-approve
     resource: finance.payment
     actions: [approve]

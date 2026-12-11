@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Đăng nhập · Gỗ Mộc</title>
+<link rel="stylesheet" href="/web/app.css">
+<style>
+  .login { min-height: 100vh; display: grid; place-items: center; padding: 24px 16px; }
+  .login .ws-card { width: min(720px, 100%); padding: 28px; }
+  .login-head { display: flex; align-items: center; gap: 12px; margin-bottom: 4px; }
+  .login-head svg { width: 40px; height: 40px; color: #c99a4a; }
+  .login h1 { margin: 0; font-size: 24px; }
+  .acc-group { margin: 20px 0 8px; font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  .accs { display: grid; gap: 10px; grid-template-columns: 1fr; }
+  @media (min-width: 640px) { .accs { grid-template-columns: repeat(2, 1fr); } }
+  .acc { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; align-items: center; padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: 14px; background: var(--card); cursor: pointer; text-align: left; font: inherit; color: var(--ink); min-height: 64px; }
+  .acc:hover { background: var(--bg); }
+  .acc[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--accent-soft); }
+  .acc .ws-avatar { grid-row: span 2; width: 40px; height: 40px; }
+  .foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 24px; }
+</style>
+</head>
+<body class="ws" data-public data-no-assistant>
+<a class="ws-skip" href="#main">Bỏ qua đến nội dung</a>
+<main class="login" id="main">
+  <section class="ws-card" aria-labelledby="t">
+    <div class="login-head" id="brand"></div>
+    <p class="ws-sub">Chọn một tài khoản demo để vào làm việc. Dữ liệu hoàn toàn hư cấu.</p>
+    <div id="list" aria-label="Tài khoản demo"></div>
+    <p class="ws-err" id="err" role="alert" hidden></p>
+    <div class="foot">
+      <span class="ws-badge">Bản demo · dữ liệu hư cấu</span>
+      <button class="ws-btn" id="go" type="button" disabled>Đăng nhập</button>
+    </div>
+  </section>
+</main>
+<script src="/web/app.js"></script>
+<script>
+(async function () {
+  const { el, icon } = window.ws;
+  const ACCOUNTS = [
+    ["Cửa hàng", [
+      ["nhanvien-012", "Nhân viên quán Q1", "Còn 5 ngày phép"],
+      ["nhanvien-014", "Nhân viên quán Q1", "Còn 1 ngày phép"],
+      ["nhanvien-015", "Nhân viên quán Q1", "Đã hết phép"],
+      ["quanly-q1", "Quản lý quán Q1", "Duyệt đơn, đặt hàng"],
+      ["quanly-kho", "Quản lý kho Gò Vấp", "Tồn kho, phiếu nhập"],
+    ]],
+    ["Văn phòng", [
+      ["nhansu", "Nhân sự", "Chấm công, nghỉ phép"],
+      ["ketoan", "Kế toán", "Hoá đơn, đề nghị thanh toán"],
+      ["ketoantruong", "Kế toán trưởng", "Duyệt chứng từ"],
+      ["giamdoc", "Giám đốc", "Toàn quyền duyệt chi"],
+      ["quantri", "Quản trị hệ thống", "Nhật ký, agent, eval"],
+    ]],
+  ];
+  const brand = document.getElementById("brand");
+  brand.append(icon("cup"), el("h1", { id: "t", text: "Đăng nhập Gỗ Mộc Workspace" }));
+  const list = document.getElementById("list");
+  const go = document.getElementById("go");
+  const err = document.getElementById("err");
+  let chosen = null;
+  for (const [group, accs] of ACCOUNTS) {
+    list.append(el("div", { class: "acc-group", text: group }));
+    const grid = el("div", { class: "accs" });
+    for (const [code, title, note] of accs) {
+      const b = el("button", { class: "acc", type: "button", "aria-pressed": "false" },
+        el("span", { class: "ws-avatar", "aria-hidden": "true", text: title[0] }),
+        el("strong", { text: title }), el("span", { class: "ws-sub", text: note + " · " + code }));
+      b.onclick = () => {
+        for (const x of list.querySelectorAll(".acc")) x.setAttribute("aria-pressed", "false");
+        b.setAttribute("aria-pressed", "true");
+        chosen = code;
+        go.disabled = false;
+      };
+      b.ondblclick = () => { b.onclick(); go.click(); };
+      grid.append(b);
+    }
+    list.append(grid);
+  }
+  go.onclick = async () => {
+    if (!chosen) return;
+    go.setAttribute("aria-busy", "true");
+    go.disabled = true;
+    err.hidden = true;
+    try {
+      await window.ws.api("/api/login", { body: { code: chosen }, allow401: true });
+      const next = new URLSearchParams(location.search).get("next");
+      location.href = next && next.startsWith("/") && !next.startsWith("//") ? next : "/home";
+    } catch (e) {
+      err.textContent = "Không đăng nhập được: " + e.message;
+      err.hidden = false;
+      go.disabled = false;
+      go.removeAttribute("aria-busy");
+    }
+  };
+})();
+</script>
+</body>
+</html>

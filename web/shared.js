@@ -290,25 +290,47 @@
     ensureFooter(userInfo);
   }
 
-  async function initSharedNav() {
-    try {
-      const res = await fetch("/api/me");
-      if (res.ok) {
-        const data = await res.json();
-        window.gmAuth = { csrfToken: data.csrf_token || "", user: data };
-        renderNav(data);
-        window.dispatchEvent(new CustomEvent("gm-auth-ready", { detail: data }));
-        return;
-      }
-    } catch (_e) {
-      /* ignore */
-    }
-    renderNav(null);
-    window.dispatchEvent(new CustomEvent("gm-auth-ready", { detail: null }));
+  // Gỗ Mộc Workspace: trang cũ được bọc vào khung mới (web/app.js) thay cho thanh menu ngang.
+  const LEGACY_TITLES = {
+    "/hr": "Nhân sự",
+    "/invoices": "Hoá đơn & thanh toán",
+    "/jobs": "Báo cáo định kỳ",
+    "/sop": "Quy định nội bộ",
+    "/audit": "Nhật ký & trace",
+    "/agents": "Đội agent",
+    "/evals": "Chất lượng",
+  };
+
+  function loadOnce(tag, attrs) {
+    return new Promise((resolve, reject) => {
+      const node = document.createElement(tag);
+      for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+      node.onload = resolve;
+      node.onerror = reject;
+      document.head.appendChild(node);
+    });
   }
 
-  window.gmRefreshNav = initSharedNav;
-  window.addEventListener("gm-auth-refresh", initSharedNav);
+  async function initSharedNav() {
+    try {
+      await Promise.all([
+        loadOnce("link", { rel: "stylesheet", href: "/web/app.css" }),
+        window.ws ? Promise.resolve() : loadOnce("script", { src: "/web/app.js" }),
+      ]);
+      const data = await window.ws.ready;
+      window.gmAuth = { csrfToken: (data && data.csrf_token) || "", user: data };
+      const admin = ["/audit", "/agents", "/evals"].includes(location.pathname);
+      document.body.classList.toggle("ws-legacy-admin", admin);
+      window.ws.mount({ legacy: true, title: LEGACY_TITLES[location.pathname] || document.title.split(/[·—(]/)[0].trim() });
+      window.dispatchEvent(new CustomEvent("gm-auth-ready", { detail: data }));
+    } catch (_e) {
+      renderNav(null);
+      window.dispatchEvent(new CustomEvent("gm-auth-ready", { detail: null }));
+    }
+  }
+
+  window.gmRefreshNav = () => {};
+  window.addEventListener("gm-auth-refresh", () => location.reload());
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", initSharedNav);

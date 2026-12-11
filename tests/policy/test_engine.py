@@ -25,7 +25,7 @@ RULES = [
     ("finance-ledger-write", "finance.ledger", "write", Ident("finance", "staff"), Ident("hr", "director")),
     ("finance-invoice-read", "finance.invoice", "read", Ident("hr", "director"), Ident("hr", "manager")),
     ("finance-supplier-read", "finance.supplier", "read", Ident("ops", "manager"), Ident("ops", "staff")),
-    ("finance-payment-request", "finance.payment", "request", Ident("finance", "staff"), Ident("ops", "manager")),
+    ("finance-payment-request", "finance.payment", "request", Ident("finance", "staff"), Ident("ops", "staff")),
     ("finance-payment-approve", "finance.payment", "approve", Ident("hr", "director"), Ident("finance", "manager")),
     ("ops-inventory-read", "ops.inventory", "read", Ident("sales", "staff"), Ident("ops", "admin")),
     ("ops-inventory-request", "ops.inventory", "request", Ident("ops", "staff"), Ident("sales", "manager")),

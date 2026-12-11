@@ -34,11 +34,19 @@ def test_fe_pages_served_without_innerhtml(tmp_path: Path) -> None:
         trace_dir=tmp_path / "traces",
     )
     with TestClient(app) as client:
-        for route in ("/", "/invoices", "/sop", "/jobs", "/agents", "/evals", "/audit"):
+        for route in ("/hr", "/invoices", "/sop", "/jobs", "/agents", "/evals", "/audit"):
             resp = client.get(route)
             assert resp.status_code == 200, route
             assert "innerHTML" not in resp.text, route
             assert "/web/shared.js" in resp.text, route
+        # Gỗ Mộc Workspace: "/" chuyển sang Tổng quan; trang mới dùng khung web/app.js
+        for route in ("/", "/home", "/login", "/inventory", "/assistant"):
+            resp = client.get(route)
+            assert resp.status_code == 200, route
+            assert "innerHTML" not in resp.text, route
+            assert "/web/app.js" in resp.text, route
+        assert client.get("/web/app.css").status_code == 200
+        assert client.get("/web/app.js").status_code == 200
         assert client.get("/web/shared.css").status_code == 200
         shared_js = client.get("/web/shared.js")
         assert shared_js.status_code == 200

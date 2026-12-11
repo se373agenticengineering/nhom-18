@@ -68,7 +68,7 @@ def login(client, code="nhanvien-012"):
 
 
 def test_demo_home_explains_auth_and_offline_mode(client):
-    response = client.get("/")
+    response = client.get("/hr")
     assert response.status_code == 200
     assert "offline" in response.text
     assert "production" in response.text

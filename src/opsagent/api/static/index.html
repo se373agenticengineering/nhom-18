@@ -404,6 +404,7 @@
             <option value="phu_nhuan">phu_nhuan</option><option value="thu_duc">thu_duc</option><option value="kho_go_vap">kho_go_vap</option><option value="hq">hq</option>
           </select>
         </div>
+        <input id="file" type="file" accept=".pdf,.png,.jpg,.jpeg" aria-label="Tệp hoá đơn">
         <button id="go" type="submit">Gửi yêu cầu tới Orchestrator</button>
       </form>
       <div id="meta"></div>
@@ -822,6 +823,18 @@ async function loadApprovals() {
   }
 }
 
+async function uploadFile() {
+  const f = $("file").files[0];
+  if (!f) return {};
+  const ext = f.name.slice(f.name.lastIndexOf("."));
+  const res = await fetch("/uploads?ext=" + encodeURIComponent(ext), {
+    method: "POST", headers: { ...devHeaders(), "Content-Type": "application/octet-stream" }, body: f,
+  });
+  if (!res.ok) throw new Error((await res.json()).detail || "Không gửi được tệp.");
+  $("file").value = "";
+  return await res.json();
+}
+
 async function startRun(message, extraInputs = {}) {
   if (es) es.close();
   $("log").replaceChildren();
@@ -861,7 +874,14 @@ async function startRun(message, extraInputs = {}) {
 
 $("f").addEventListener("submit", async (e) => {
   e.preventDefault();
-  await startRun($("msg").value);
+  let inputs;
+  try {
+    inputs = await uploadFile();
+  } catch (err) {
+    card("Lỗi gửi tệp", "", "bad", err.message);
+    return;
+  }
+  await startRun($("msg").value, inputs);
 });
 
 $("msg").addEventListener("keydown", (e) => {

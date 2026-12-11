@@ -81,6 +81,8 @@ OPSAGENT_DEV=1 uvicorn opsagent.api.runs_app:app --reload --app-dir src --port 8
 $env:OPSAGENT_DEV="1"
 python -m uvicorn opsagent.api.runs_app:app --app-dir src --port 8001
 ```
+Lệnh trên dùng echo agent. Để chat với agent thật trên cùng cổng, chạy `python scripts/seed.py` rồi đặt thêm `OPSAGENT_LIVE_LLM=1` trước lệnh uvicorn. Gửi hoá đơn bằng ô chọn tệp (mẫu trong `data/invoices/`).
+
 Mở `http://127.0.0.1:8001` để gửi run, theo dõi event loop qua SSE và thao tác trên **Hàng đợi phê duyệt hợp nhất** (lọc theo trạng thái và 4 loại: `leave_request`, `payment_request`, `scheduled_job`, `supplier_bank_change`), hoặc mở `http://127.0.0.1:8001/monitor` để theo dõi trực tiếp run.
 
 | Endpoint chính | Mô tả |

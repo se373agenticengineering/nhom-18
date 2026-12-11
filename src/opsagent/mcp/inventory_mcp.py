@@ -168,7 +168,7 @@ class InventoryTools:
 
     @staticmethod
     def _parse_positive_int(value: Any, field_name: str) -> int:
-        if isinstance(value, bool):
+        if isinstance(value, bool) or (isinstance(value, float) and not value.is_integer()):
             raise InventoryFailure("validation_failed", f"{field_name} must be a positive integer")
         try:
             parsed = int(value)

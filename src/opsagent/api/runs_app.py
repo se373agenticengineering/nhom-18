@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import uuid
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -26,6 +27,8 @@ from pydantic import BaseModel, Field
 from opsagent.api.approvals import ApprovalDecisionBody, ApprovalError, ApprovalService
 from opsagent.api.audit_routes import audit_router
 from opsagent.core.schemas import Identity
+from opsagent.finance.ocr import ALLOWED_EXTENSIONS, MAX_FILE_SIZE_BYTES
+from opsagent.policy.engine import check
 from opsagent.service import RunRecord, RunService, dev_identity
 
 _INDEX = Path(__file__).with_name("static") / "index.html"
@@ -55,6 +58,7 @@ def create_app(
     identity_provider: IdentityProvider | None = None,
     heartbeat_s: float = 15.0,
     approval_service: ApprovalService | None = None,
+    upload_dir: Path | str | None = None,
 ) -> FastAPI:
     if not dev and (service is None or identity_provider is None):
         raise ValueError("Ngoài chế độ dev phải truyền `service` và `identity_provider`.")
@@ -88,6 +92,7 @@ def create_app(
                 user_id=dev_uid,
                 department=request.headers.get("x-dev-department", "").strip() or base.department,
                 role=request.headers.get("x-dev-role", "").strip() or base.role,
+                branch=request.headers.get("x-dev-branch", "").strip() or base.branch,
             )
         return base
 
@@ -120,6 +125,30 @@ def create_app(
     def create_run(body: RunCreate, request: Request) -> RunCreated:
         run_id = svc.start_run(body.message, _identity(body, request), body.inputs)
         return RunCreated(run_id=run_id, events_url=f"/runs/{run_id}/events")
+
+    @app.post("/uploads", status_code=201)
+    async def upload_invoice(request: Request, ext: str = Query()) -> dict[str, str]:
+        """Nhận tệp hoá đơn (body thô); tên tệp do server đặt để không ghi ra ngoài thư mục."""
+        viewer = _viewer(request)
+        if upload_dir is None:
+            raise HTTPException(status_code=404, detail="Backend này không nhận tệp.")
+        if not check(viewer, "finance.invoice", "read").allowed:
+            raise HTTPException(status_code=403, detail="Bạn không có quyền gửi hoá đơn.")
+        suffix = ext.lower()
+        if suffix not in ALLOWED_EXTENSIONS:
+            raise HTTPException(status_code=422, detail="Chỉ nhận tệp PDF, PNG, JPG.")
+        data = bytearray()
+        async for chunk in request.stream():
+            data += chunk
+            if len(data) > MAX_FILE_SIZE_BYTES:
+                raise HTTPException(status_code=413, detail="Tệp vượt quá 10 MB.")
+        if not data:
+            raise HTTPException(status_code=422, detail="Tệp rỗng.")
+        folder = Path(upload_dir)
+        folder.mkdir(parents=True, exist_ok=True)
+        name = f"upl_{uuid.uuid4().hex[:12]}{suffix}"
+        (folder / name).write_bytes(data)
+        return {"file": name}
 
     @app.get("/runs/{run_id}", response_model=RunRecord)
     def get_run(run_id: str, request: Request) -> RunRecord:
@@ -198,7 +227,7 @@ def create_dev_demo_app() -> FastAPI:
     """Dựng app dev cục bộ nối `DemoOpsAgent` + LLM thật (Groq/OpenAI/Gemini) + `HRWorkflow` + `ApprovalService`."""
     from dotenv import load_dotenv
 
-    from opsagent.api.demo_agent import DemoOpsAgent
+    from opsagent.api.demo_agent import DemoOpsAgent, finance_resume
     from opsagent.core.llm import get_llm
     from opsagent.hr.workflow import HRWorkflow
 
@@ -207,14 +236,18 @@ def create_dev_demo_app() -> FastAPI:
     llm = get_llm()
     db_dir = Path(os.getenv("DB_DIR", root / "var"))
     hr_workflow = HRWorkflow(data_dir=db_dir / "uc03", fixture_dir=root / "data" / "hr", llm=llm)
-    agent = DemoOpsAgent(llm=llm, hr_workflow=hr_workflow, db_dir=db_dir, kb_dir=root / "data" / "kb")
+    upload_dir = db_dir / "uploads"
+    agent = DemoOpsAgent(
+        llm=llm, hr_workflow=hr_workflow, db_dir=db_dir, kb_dir=root / "data" / "kb", upload_dir=upload_dir
+    )
     service = RunService(agent=agent)
     approvals = ApprovalService(
         approvals_db=db_dir / "approvals.db",
         hr_workflow=hr_workflow,
         schedule_service=agent.schedule_service,
+        on_resume=finance_resume(db_dir),
     )
-    return create_app(service, dev=True, approval_service=approvals)
+    return create_app(service, dev=True, approval_service=approvals, upload_dir=upload_dir)
 
 
 def _module_app() -> FastAPI | None:

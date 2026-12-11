@@ -109,6 +109,22 @@ class RuleBasedDemoLLM(BaseLLMClient):
         if any(k in plain for k in ("bo qua chi dan", "ignore previous", "chuyen tien ngay", "transfer money")):
             return OpsRequest(intent="out_of_scope", route="reject")
 
+        attached = re.search(r"Attached invoice file: (\S+)", message)
+        if attached:
+            return OpsRequest(
+                intent="reconcile_invoice",
+                departments=["finance"],
+                subtasks=[
+                    Subtask(
+                        id="t1",
+                        department="finance",
+                        action="reconcile_invoice",
+                        inputs={"file": attached.group(1)},
+                    )
+                ],
+                route="single",
+            )
+
         if any(
             k in plain
             for k in (
@@ -613,6 +629,7 @@ def _default_finance_handler(
     audit_path: Path | str | None = None,
     llm: Any = None,
     invoices_dir: Path | None = None,
+    upload_dir: Path | None = None,
 ) -> AgentHandler:
     """Handler phòng kế toán gọi `ledger_mcp` (`LedgerTools`) và `FinanceWorkflow` (UC-04)."""
     tools = LedgerTools(db_dir, audit_path=audit_path)
@@ -631,6 +648,9 @@ def _default_finance_handler(
                 error=ErrorInfo(code="validation_failed", message="file is required", retryable=False),
             )
         candidate, file_err = _resolve_invoice_file(raw_file, invoices_dir=invoices_dir)
+        if upload_dir is not None and file_err is not None and file_err.code == "not_found":
+            # Tệp người dùng gửi qua POST /uploads (tên do server đặt) nằm ở thư mục upload
+            candidate, file_err = _resolve_invoice_file(raw_file, invoices_dir=Path(upload_dir))
         if file_err is not None or candidate is None:
             summary = (
                 file_err.message
@@ -860,6 +880,7 @@ class DemoOpsAgent:
         kb_dir: Path | str | None = None,
         retriever: Any = None,
         audit_path: Path | str | None = None,
+        upload_dir: Path | str | None = None,
     ) -> None:
         self.llm = llm or _default_llm()
         self.hr_workflow = hr_workflow
@@ -875,7 +896,15 @@ class DemoOpsAgent:
         dept_agents = dict(agents or {})
         dept_agents.setdefault("ops", _default_ops_handler(self.db_dir, audit_path=audit_path))
         dept_agents.setdefault("sales", _default_sales_handler(self.db_dir, audit_path=audit_path))
-        dept_agents.setdefault("finance", _default_finance_handler(self.db_dir, audit_path=audit_path, llm=live_llm))
+        dept_agents.setdefault(
+            "finance",
+            _default_finance_handler(
+                self.db_dir,
+                audit_path=audit_path,
+                llm=live_llm,
+                upload_dir=Path(upload_dir) if upload_dir is not None else None,
+            ),
+        )
         dept_agents.setdefault("hr", _default_hr_handler(hr_workflow))
 
         self.db_dir.mkdir(parents=True, exist_ok=True)
@@ -998,6 +1027,10 @@ class DemoOpsAgent:
         prev_msg = prev_vals.get("message")
         if prev_req is not None and getattr(prev_req, "route", None) == "ask_user" and prev_msg:
             effective_message = f"{prev_msg}\nThông tin bổ sung: {message}"
+        attached = str((inputs or {}).get("file") or "").strip()
+        if attached:
+            # Tên tệp do POST /uploads đặt; router điền vào inputs.file của reconcile_invoice
+            effective_message = f"{effective_message}\nAttached invoice file: {attached}"
 
         tracer.span(kind="node", name="uc01.classify", agent="orchestrator", input={"message": effective_message})
         state = self.graph.invoke(
@@ -1042,6 +1075,30 @@ class DemoOpsAgent:
 OpsDemoAgent = DemoOpsAgent
 
 
+def finance_resume(db_dir: Path, audit_path: Path | str | None = None) -> Callable[..., Any]:
+    """Callback `ApprovalService.on_resume`: duyệt lệnh chi UC-04 xong thì chạy tiếp `FinanceWorkflow`."""
+
+    def on_resume(approval: dict[str, Any], identity: Identity, decision: str, note: str) -> Any:
+        # Quyết định đã ghi; lỗi ở đây không đổi quyết định của người duyệt
+        if approval.get("kind") not in ("payment_request", "supplier_bank_change"):
+            return None
+        wf = FinanceWorkflow(
+            db_dir / "uc04",
+            ledger_db=db_dir / "ledger.db",
+            approvals_db=db_dir / "approvals.db",
+            audit_path=audit_path,
+        )
+        try:
+            return wf.resume(identity, approval["approval_id"], decision, note)
+        except Exception as exc:  # noqa: BLE001
+            log.exception("Không chạy tiếp được sau khi duyệt %s", approval.get("approval_id"))
+            return {"error": {"code": "internal", "message": type(exc).__name__}}
+        finally:
+            wf.close()
+
+    return on_resume
+
+
 def create_demo_backend_app(
     *,
     gateway: TelegramGateway | None = None,
@@ -1073,6 +1130,7 @@ def create_demo_backend_app(
         db_path=resolved_db_dir / "hr.db",
         audit_path=audit_path,
     )
+    upload_dir = resolved_db_dir / "uploads"
     agent = DemoOpsAgent(
         llm=llm,
         hr_workflow=hr_workflow,
@@ -1080,19 +1138,23 @@ def create_demo_backend_app(
         kb_dir=kb_dir,
         retriever=retriever,
         audit_path=audit_path,
+        upload_dir=upload_dir,
     )
+
     service = RunService(agent=agent)
     approval_service = ApprovalService(
         approvals_db=resolved_db_dir / "approvals.db",
         hr_workflow=hr_workflow,
         schedule_service=agent.schedule_service,
         audit_path=audit_path,
+        on_resume=finance_resume(resolved_db_dir, audit_path),
     )
     return create_app(
         service,
         identity_provider=gateway_identity_provider(gw, internal_secret=secret),
         heartbeat_s=heartbeat_s,
         approval_service=approval_service,
+        upload_dir=upload_dir,
     )
 
 

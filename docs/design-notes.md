@@ -141,6 +141,16 @@ Chủ: CallMeeTiiu · UC-01
 - **Giới hạn:** prompt được chỉnh trên chính 55 case này nên điểm có thể cao hơn thực tế. UC01-030 vẫn hỏi lại thừa; 041, 043 không ổn định. Model chép tên hàng/nhà cung cấp vào trường mã, agent phải tự tra.
 - **AI:** Claude Code sửa prompt và viết mục này; kiểm bằng pytest và eval UC-01.
 
+### Tải hoá đơn lên từ chat
+Chủ: CallMeeTiiu · UC-04
+
+- **Vấn đề:** `DemoOpsAgent` (#182) chỉ đối chiếu được tệp có sẵn trong `data/invoices/`; người dùng không gửi hoá đơn của mình từ trang chat, và duyệt lệnh chi trên trang chat không chạy tiếp `FinanceWorkflow`.
+- **Cách làm:** `POST /uploads` nhận tệp PDF/PNG/JPG (tối đa 10 MB, cần quyền `finance.invoice` read), lưu vào `var/uploads/` với tên do server đặt. Handler kế toán tìm tệp ở `data/invoices/` rồi tới thư mục upload, cùng luật chặn đường dẫn `_resolve_invoice_file`. Duyệt `payment_request`/`supplier_bank_change` xong, `ApprovalService.on_resume` gọi `FinanceWorkflow.resume`.
+- **Lý do chọn:** tên tệp do server sinh nên người dùng không ghi ra ngoài thư mục; lỗi ở bước chạy tiếp không đổi quyết định đã ghi của người duyệt.
+- **Kiểm chứng:** `tests/api/test_demo_chat.py`.
+- **Giới hạn:** tệp tải lên không tự xoá.
+- **AI:** Claude Code viết code và mục này; kiểm bằng pytest.
+
 ### Điều phối subtask theo DAG
 Chủ: CallMeeTiiu · UC-01
 

@@ -38,17 +38,23 @@ class ActionBody(BaseModel):
     inputs: dict[str, Any] = Field(default_factory=dict)
 
 
-def build_executor(db_dir: Path, hr_workflow: Any = None) -> ActionExecutor:
+def build_executor(db_dir: Path, hr_workflow: Any = None, approvals: Any = None) -> ActionExecutor:
     """Executor nối các tool nghiệp vụ đọc cùng CSDL demo với phần còn lại của app."""
+    from opsagent.api.approvals import ApprovalService
     from opsagent.mcp.crm_mcp import CrmTools
     from opsagent.mcp.inventory_mcp import InventoryTools
     from opsagent.mcp.ledger_mcp import LedgerTools
 
+    approval_svc = approvals or ApprovalService(
+        approvals_db=db_dir / "approvals.db",
+        hr_workflow=hr_workflow,
+    )
     return ActionExecutor(
         inventory=InventoryTools(db_dir),
         ledger=LedgerTools(db_dir),
         crm=CrmTools(db_dir),
         hr=hr_workflow,
+        approvals=approval_svc,
     )
 
 
@@ -108,6 +114,8 @@ def mount_assistant(
     db_dir: Path,
     kb_dir: Path,
     hr_workflow: Any,
+    schedule_service: Any = None,
+    trace_dir: Path | str | None = None,
 ) -> None:
     """Gắn API run của trợ lý vào `/api/assistant`, danh tính lấy từ phiên web (kèm kiểm CSRF)."""
     from opsagent.api.approvals import ApprovalService
@@ -123,24 +131,25 @@ def mount_assistant(
             raise HTTPException(401, "Hãy đăng nhập bằng mã demo.") from exc
 
     upload_dir = db_dir / "uploads"
-    schedule = None
+    schedule = schedule_service
     if llm is not None:
         from opsagent.api.demo_agent import DemoOpsAgent, finance_resume
 
         agent = DemoOpsAgent(
             llm=llm,
             hr_workflow=hr_workflow,
+            schedule_service=schedule_service,
             db_dir=db_dir,
             kb_dir=kb_dir,
             upload_dir=upload_dir,
             confirm_writes=True,
         )
-        service = RunService(agent=agent)
+        service = RunService(agent=agent, trace_dir=trace_dir)
         schedule = agent.schedule_service
         on_resume = finance_resume(db_dir)
     else:
         # Không có LLM: trợ lý chỉ phản hồi lại, giao diện báo rõ chế độ này.
-        service = RunService(allow_echo=True)
+        service = RunService(allow_echo=True, trace_dir=trace_dir)
         on_resume = None
     approvals = ApprovalService(
         approvals_db=db_dir / "approvals.db",

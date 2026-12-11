@@ -30,6 +30,7 @@ RULES = [
     ("finance-payment-approve", "finance.payment", "approve", Ident("hr", "director"), Ident("finance", "manager")),
     ("ops-inventory-read", "ops.inventory", "read", Ident("sales", "staff"), Ident("ops", "admin")),
     ("ops-inventory-request", "ops.inventory", "request", Ident("ops", "staff"), Ident("sales", "manager")),
+    ("approval-queue-read", "approval.queue", "read", Ident("ops", "staff"), Ident("ops", "admin")),
     ("sales-crm-read", "sales.crm", "read", Ident("cs", "staff"), Ident("finance", "manager")),
     ("sales-report-read", "sales.report", "read", Ident("finance", "manager"), Ident("finance", "staff")),
     ("kb-document-read", "kb.document", "read", Ident("ops", "staff"), None),

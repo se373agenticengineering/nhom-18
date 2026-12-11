@@ -154,6 +154,30 @@ def create_app(
     def get_run(run_id: str, request: Request) -> RunRecord:
         return _get(run_id, request)
 
+    @app.get("/threads")
+    def list_threads(request: Request, limit: int = Query(default=30, ge=1, le=100)) -> dict[str, Any]:
+        viewer = _viewer(request)
+        list_fn = getattr(svc.agent, "list_threads", None)
+        return {"threads": list_fn(viewer, limit=limit) if callable(list_fn) else []}
+
+    @app.get("/threads/{thread_id}")
+    def get_thread(thread_id: str, request: Request) -> dict[str, Any]:
+        viewer = _viewer(request)
+        get_fn = getattr(svc.agent, "get_thread", None)
+        thread = get_fn(viewer, thread_id) if callable(get_fn) else None
+        if thread is None:
+            raise HTTPException(status_code=404, detail=f"Không có phiên hội thoại {thread_id}")
+        return thread
+
+    @app.delete("/threads/{thread_id}")
+    def delete_thread(thread_id: str, request: Request) -> dict[str, Any]:
+        viewer = _viewer(request)
+        del_fn = getattr(svc.agent, "delete_thread", None)
+        ok = bool(del_fn(viewer, thread_id)) if callable(del_fn) else False
+        if not ok:
+            raise HTTPException(status_code=404, detail=f"Không có phiên hội thoại {thread_id}")
+        return {"deleted": True, "thread_id": thread_id}
+
     @app.get("/runs/{run_id}/events")
     async def run_events(run_id: str, request: Request) -> StreamingResponse:
         _get(run_id, request)

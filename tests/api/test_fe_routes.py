@@ -55,7 +55,10 @@ def test_fe_pages_served_without_innerhtml(tmp_path: Path) -> None:
             assert "innerHTML" not in resp.text, route
             assert "/web/app.js" in resp.text and "/web/shared.js" not in resp.text, route
         assert client.get("/web/app.css").status_code == 200
-        assert client.get("/web/app.js").status_code == 200
+        app_js = client.get("/web/app.js")
+        assert app_js.status_code == 200
+        assert "innerHTML" not in app_js.text
+        assert "resetChat" in app_js.text and "/api/assistant/threads" in app_js.text
         login_html = client.get("/login").text
         for code in DEMO_CODES:
             assert f'"{code}"' in login_html, f"trang đăng nhập thiếu mã demo {code}"
@@ -67,7 +70,10 @@ def test_fe_pages_served_without_innerhtml(tmp_path: Path) -> None:
         assert "/api/audit?" in audit_html and "/api/traces/" in audit_html
         sop_html = client.get("/sop").text
         assert "cite-ref" in sop_html and "superseded" in sop_html
-        assert "/api/attendance" in client.get("/hr").text
+        hr_html = client.get("/hr").text
+        assert "/api/attendance" in hr_html
+        assert "Phép còn lại" in hr_html and "Mã đơn" in hr_html and "Ghi chú duyệt" in hr_html
+        assert "personLabel" in hr_html and "personLabel" in client.get("/home").text
 
         # Cổng 8001 index.html cũng không dùng innerHTML và có bảng DAG subtask
         portal_html = (ROOT / "src/opsagent/api/static/index.html").read_text(encoding="utf-8")
@@ -168,6 +174,13 @@ def test_workspace_actions_api_uses_session_identity(tmp_path: Path) -> None:
         assert r.status_code == 200
         assert r.json()["status"] == "failed" and r.json()["field"] == "sku"
         assert client.get("/api/workspace").json().keys() >= {"assistant", "mode"}
+        threads_res = client.get("/api/assistant/threads")
+        assert threads_res.status_code == 200 and threads_res.json() == {"threads": []}
+        assert client.delete("/api/assistant/threads/thr_missing").status_code == 403
+        assert (
+            client.delete("/api/assistant/threads/thr_missing", headers={"X-CSRF-Token": me["csrf_token"]}).status_code
+            == 404
+        )
 
 
 def test_login_form_checks_password(tmp_path: Path) -> None:

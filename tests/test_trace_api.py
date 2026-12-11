@@ -96,3 +96,43 @@ def test_span_without_user_id_does_not_hide_own_run(client, tmp_path):
 def test_audit_page_range_includes_whole_last_day(client):
     page = client.get("/audit").text
     assert "T23:59:59" not in page and "nextDay(aTo.value)" in page
+
+
+def test_assistant_run_writes_trace_readable_by_trace_api(tmp_path):
+    from opsagent.api.demo_agent import RuleBasedDemoLLM
+    from scripts.seed import seed
+
+    db_dir = tmp_path / "var"
+    seed(output=db_dir)
+    trace_dir = tmp_path / "traces"
+    app = create_app(
+        tmp_path / "uc03",
+        FIXTURES,
+        workflow_factory=DemoWorkflow,
+        schedule_factory=lambda _dir: None,
+        db_dir=db_dir,
+        trace_dir=trace_dir,
+        llm=RuleBasedDemoLLM(),
+    )
+    with TestClient(app) as tc:
+        r_login = tc.post("/api/login", json={"code": "giamdoc"})
+        assert r_login.status_code == 200
+        csrf = r_login.json()["csrf_token"]
+        r_start = tc.post(
+            "/api/assistant/runs",
+            json={"message": "tôi có đơn nào cần duyệt k"},
+            headers={"X-CSRF-Token": csrf},
+        )
+        assert r_start.status_code == 202
+        run_id = r_start.json()["run_id"]
+        # Đợi stream SSE hoàn tất run
+        assert tc.get(f"/api/assistant/runs/{run_id}/events").status_code == 200
+
+        # Bấm xem chi tiết trace ngay trên /api/traces/{run_id} phải trả 200 kèm đủ span
+        r_trace = tc.get(f"/api/traces/{run_id}")
+        assert r_trace.status_code == 200
+        body = r_trace.json()
+        names = [s["name"] for s in body["spans"]]
+        assert "uc01.classify" in names
+        assert any(n.startswith("agent:ops.list_approvals") for n in names)
+        assert "uc01.route:single" in names

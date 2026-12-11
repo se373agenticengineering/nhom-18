@@ -53,6 +53,11 @@ def _below_summary(out: dict[str, Any]) -> str:
     return f"{len(items)} mặt hàng dưới mức tối thiểu." if items else "Không có mặt hàng nào dưới mức tối thiểu."
 
 
+def _approvals_summary(out: dict[str, Any]) -> str:
+    items = out.get("items") or []
+    return f"Có {len(items)} đơn/phiếu trong hàng đợi phê duyệt." if items else "Hiện không có đơn/phiếu nào cần duyệt."
+
+
 def _leave_summary(out: dict[str, Any]) -> str:
     rec = out.get("recommendation")
     reasons = " ".join(out.get("reasons") or [])
@@ -87,6 +92,13 @@ _SPECS = [
         write=True,
         map_inputs=lambda d: _pick(d, sku="sku", branch="branch", qty="quantity"),
         summarize=lambda out: f"Đã tạo phiếu nhập {out.get('request_id', '')}, chờ duyệt.",
+    ),
+    ActionSpec(
+        "ops.list_approvals",
+        "approvals",
+        "list_approvals",
+        map_inputs=lambda d: _pick(d, status="status", kind="kind"),
+        summarize=_approvals_summary,
     ),
     ActionSpec(
         "finance.lookup_invoice",

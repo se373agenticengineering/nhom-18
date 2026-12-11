@@ -335,6 +335,8 @@ def create_app(
             db_dir=resolved_db_dir,
             kb_dir=Path(kb_dir or ROOT / "data/kb"),
             hr_workflow=_LazyState(application, "workflow"),
+            schedule_service=_LazyState(application, "schedule"),
+            trace_dir=trace_dir if trace_dir is not None else trace_root,
         )
     except Exception:  # trợ lý lỗi khởi tạo không được làm hỏng phần nghiệp vụ
         logging.getLogger(__name__).exception("Không gắn được trợ lý vào /api/assistant")
@@ -551,7 +553,17 @@ def create_app(
 
     @application.get("/api/approvals")
     def approvals(current: Annotated[dict, Depends(session)]):
-        return result(application.state.workflow.approvals(current["identity"]))
+        out = result(application.state.workflow.approvals(current["identity"]))
+        if isinstance(out, list):
+            for item in out:
+                if isinstance(item, dict):
+                    apr_uid = str(item.get("approver_user_id") or "")
+                    req_uid = str(item.get("requested_by") or "")
+                    if apr_uid and apr_uid in employees:
+                        item.setdefault("approver_name", employees[apr_uid].get("name", ""))
+                    if req_uid and req_uid in employees:
+                        item.setdefault("requested_by_name", employees[req_uid].get("name", ""))
+        return out
 
     @application.post("/api/approvals/{approval_id}/decision")
     def decide(approval_id: str, payload: Decision, current: Annotated[dict, Depends(session)]):

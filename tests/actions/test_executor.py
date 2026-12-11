@@ -9,6 +9,7 @@ import pytest
 
 from opsagent.actions import REGISTRY, ActionExecutor
 from opsagent.actions.registry import MISSING
+from opsagent.api.approvals import ApprovalService
 from opsagent.core.schemas import Identity
 from opsagent.graph.catalog import load_catalog
 from opsagent.mcp.crm_mcp import CrmTools
@@ -37,6 +38,7 @@ def env(tmp_path: Path):
         inventory=InventoryTools(db, audit_path=audit),
         ledger=LedgerTools(db, audit_path=audit),
         crm=CrmTools(db, audit_path=audit),
+        approvals=ApprovalService(approvals_db=db / "approvals.db", audit_path=audit),
         audit_path=audit,
     )
     return ex, audit
@@ -152,3 +154,18 @@ def test_ledger_tier2_matches_policy_for_ops(env):
     assert ledger.call("create_payment_request", OPS_STAFF, **args)["error"]["code"] == "policy_denied"
     entry = [{"debit_account": "152", "credit_account": "331", "amount": 1, "description": "x"}]
     assert ledger.call("create_entry", OPS_MANAGER, entries=entry)["error"]["code"] == "policy_denied"
+
+
+def test_ops_list_approvals_reads_only_own_queue_and_denies_admin(env):
+    ex, _ = env
+    # Tạo 1 phiếu nhập kho để kiểm hàng đợi có dữ liệu thật
+    created = ex.run(OPS_MANAGER, "ops.create_stock_request", {"sku": "paper_cup_medium", "qty": 20})
+    assert created.status == "waiting_approval" and created.approval_id
+
+    mine = ex.run(OPS_MANAGER, "ops.list_approvals", {})
+    assert mine.status == "done"
+    assert any(it["approval_id"] == created.approval_id for it in mine.output["items"])
+
+    admin = _ident("emp_099", "ops", "admin", "hq")
+    denied = ex.run(admin, "ops.list_approvals", {})
+    assert denied.status == "failed" and denied.error.code == "policy_denied"

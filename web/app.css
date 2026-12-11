@@ -960,21 +960,121 @@ button.ws-row {
   display: none;
 }
 
+.asst {
+  position: relative;
+}
+
 .ws-drawer-head {
   display: flex;
-  align-items: flex-start;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
   gap: 12px;
-  padding: 16px;
+  padding: 14px 16px;
   border-bottom: 1px solid var(--line);
 }
 
-.ws-drawer-head > div {
-  flex: 1;
+.ws-drawer-head > div:first-child {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .ws-drawer-head h2 {
   margin: 0;
   font-size: 17px;
+}
+
+.ws-drawer-head > .ws-drawer-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+
+.ws-asst-act {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  font-size: 13px;
+}
+
+.ws-history-panel {
+  flex-shrink: 0;
+  max-height: 280px;
+  overflow: auto;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line-strong);
+  padding: 10px 14px;
+  display: grid;
+  gap: 8px;
+}
+
+.ws-history-panel[hidden] {
+  display: none;
+}
+
+.ws-history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 4px;
+  font-size: 13px;
+}
+
+.ws-history-list {
+  display: grid;
+  gap: 4px;
+}
+
+.ws-history-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 10px;
+  padding: 4px;
+  border: 1px solid transparent;
+}
+
+.ws-history-item:hover {
+  background: var(--surface);
+}
+
+.ws-history-item.is-active {
+  background: var(--surface);
+  border-color: var(--line-strong);
+}
+
+.ws-history-open {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+  border: 0;
+  background: none;
+  padding: 6px 8px;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+
+.ws-history-open strong {
+  font-size: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ws-history-del {
+  flex-shrink: 0;
+  opacity: 0.7;
+}
+
+.ws-history-del:hover {
+  opacity: 1;
+  color: var(--bad);
 }
 
 .ws-chat {
@@ -2056,14 +2156,16 @@ button.ws-row {
 
 .ws-drawer-head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
+  justify-content: space-between;
   gap: 12px;
-  padding: 16px;
+  padding: 14px 16px;
   border-bottom: 1px solid var(--line);
 }
 
-.ws-drawer-head > div {
-  flex: 1;
+.ws-drawer-head > div:first-child {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .ws-drawer-head h2 {

@@ -21,8 +21,9 @@
   .login .ws-card { width: min(560px, 100%); }
   .form { display: grid; gap: 14px; margin-top: 20px; }
   .pw { position: relative; }
-  .pw input { padding-right: 84px; width: 100%; }
-  .pw button { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); }
+  .pw input { padding-right: 48px; width: 100%; }
+  .pw button { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 34px; height: 34px; padding: 0; border: 0; background: transparent; color: var(--muted); border-radius: 999px; display: inline-grid; place-items: center; cursor: pointer; }
+  .pw button:hover { color: var(--ink); background: var(--bg); }
   .or { display: flex; align-items: center; gap: 12px; margin: 26px 0 4px; color: var(--muted); font-size: 13px; }
   .or::before, .or::after { content: ""; flex: 1; border-top: 1px solid var(--line-strong); }
   .acc[aria-busy="true"] { opacity: .6; pointer-events: none; }
@@ -44,7 +45,7 @@
         <label for="pass">Mật khẩu</label>
         <div class="pw">
           <input id="pass" name="password" type="password" autocomplete="current-password" required>
-          <button class="ws-btn is-ghost" id="toggle" type="button" aria-pressed="false">Hiện</button>
+          <button id="toggle" type="button" aria-label="Hiện mật khẩu" title="Hiện mật khẩu" aria-pressed="false"></button>
         </div>
       </div>
       <p class="ws-err" id="err" role="alert" hidden></p>
@@ -102,11 +103,18 @@
       busyEl.removeAttribute("aria-busy");
     }
   }
+  const syncToggle = (show) => {
+    toggle.replaceChildren(icon(show ? "eye" : "eyeOff"));
+    const label = show ? "Ẩn mật khẩu" : "Hiện mật khẩu";
+    toggle.setAttribute("aria-label", label);
+    toggle.setAttribute("title", label);
+    toggle.setAttribute("aria-pressed", String(show));
+  };
+  syncToggle(false);
   toggle.onclick = () => {
     const show = pass.type === "password";
     pass.type = show ? "text" : "password";
-    toggle.textContent = show ? "Ẩn" : "Hiện";
-    toggle.setAttribute("aria-pressed", String(show));
+    syncToggle(show);
   };
   form.onsubmit = (ev) => {
     ev.preventDefault();

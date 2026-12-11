@@ -52,6 +52,8 @@ MISSING_LABELS = {
 
 class RouterState(OpsState, total=False):
     feedback: list[str]  # lỗi của lượt classify gần nhất, đưa lại cho model
+    history: list[dict[str, str]]  # cửa sổ hội thoại các lượt trước (nếu có)
+    context_summary: str  # tóm tắt nén các lượt cũ hơn trong cùng thread
     llm_failed: bool  # lỗi gọi LLM (timeout, mạng): không tự sửa
     retry: bool  # validate sai và còn lượt sửa
     # do policy_check_dispatch ghi, dùng cho span `dispatch` và giới hạn 3 phút
@@ -100,7 +102,15 @@ def build_router(
     nodes = build_dispatch_nodes(agents, check, tracer, **dispatch_opts)
 
     def classify_node(state: RouterState) -> dict:
-        out = classify(llm, state["message"], state["identity"], cat, state.get("feedback") or [])
+        out = classify(
+            llm,
+            state["message"],
+            state["identity"],
+            cat,
+            state.get("feedback") or [],
+            history=state.get("history"),
+            context_summary=state.get("context_summary") or "",
+        )
         if out.llm_error is not None:
             return {"request": None, "llm_failed": True, "errors": [out.llm_error]}
         return {
@@ -142,7 +152,13 @@ def build_router(
         return {"request": None, "final_answer": msg, "errors": [err]}
 
     def reject_node(state: RouterState) -> dict:
-        return {"final_answer": "Yêu cầu này nằm ngoài phạm vi trợ lý vận hành nên mình không xử lý được."}
+        return {
+            "final_answer": (
+                "Yêu cầu này nằm ngoài phạm vi trợ lý vận hành (hoặc liên quan đến giao dịch chuyển tiền trực tiếp) "
+                "nên mình không xử lý được. Mình có thể hỗ trợ các việc nội bộ như tra cứu lịch ca, nghỉ phép, "
+                "tồn kho, doanh thu, đối chiếu hoá đơn, lập lịch báo cáo và hỏi đáp quy định công ty."
+            )
+        }
 
     def ask_user_node(state: RouterState) -> dict:
         missing = list(state["request"].missing_info)

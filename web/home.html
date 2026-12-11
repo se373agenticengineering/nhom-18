@@ -115,6 +115,7 @@
 
   // ---------- hàng đợi duyệt
   const KIND = { leave_request: "Nghỉ phép", payment_request: "Đề nghị thanh toán", stock_request: "Phiếu nhập kho", scheduled_job: "Báo cáo định kỳ", supplier_bank_change: "Đổi tài khoản NCC" };
+  const personLabel = (name, uid) => (name && uid && name !== uid ? name + " (" + uid + ")" : (name || uid || "—"));
   function renderApprovals(items) {
     approvals.replaceChildren(el("div", { class: "ws-card-head" },
       el("div", {}, el("h2", { id: "c-apr", text: "Phê duyệt" }), el("p", { class: "ws-sub", text: "Phiếu bạn được giao duyệt" }))));
@@ -141,7 +142,7 @@
           note.focus();
           return;
         }
-        const yes = await ws.confirm({ title: decision === "approved" ? "Duyệt phiếu này?" : "Từ chối phiếu này?", lines: [(a.title || a.approval_id), "Người đề xuất: " + a.requested_by], ok: decision === "approved" ? "Duyệt" : "Từ chối" });
+        const yes = await ws.confirm({ title: decision === "approved" ? "Duyệt phiếu này?" : "Từ chối phiếu này?", lines: [(a.title || a.approval_id), "Người đề xuất: " + personLabel(a.requested_by_name, a.requested_by)], ok: decision === "approved" ? "Duyệt" : "Từ chối" });
         if (!yes) return;
         ok.disabled = no.disabled = true;
         try {
@@ -160,7 +161,7 @@
         el("div", { class: "ws-row", style: "padding:0;min-height:0" },
           el("span", { class: "ws-ico t-warn" }, icon("check")),
           el("span", {}, el("strong", { text: a.title || KIND[a.kind] || a.approval_id }),
-            el("span", { class: "ws-sub", text: (KIND[a.kind] || a.kind) + " · từ " + a.requested_by + " · " + fmt.when(a.created_at) })),
+            el("span", { class: "ws-sub", text: (KIND[a.kind] || a.kind) + " · từ " + personLabel(a.requested_by_name, a.requested_by) + " · " + fmt.when(a.created_at) })),
           ws.badge(a.status)),
         actions, err));
     }
@@ -180,7 +181,7 @@
       tb.append(el("tr", {},
         el("td", { "data-label": "Phiếu", text: a.title || a.approval_id }),
         el("td", { "data-label": "Loại", text: KIND[a.kind] || a.kind }),
-        el("td", { "data-label": "Người duyệt", text: a.approver_user_id || "—" }),
+        el("td", { "data-label": "Người duyệt", text: personLabel(a.approver_name, a.approver_user_id) }),
         el("td", { "data-label": "Ngày tạo", text: fmt.when(a.created_at) }),
         el("td", { "data-label": "Trạng thái" }, ws.badge(a.status))));
     }

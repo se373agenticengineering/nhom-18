@@ -39,6 +39,10 @@
     menu: "M4 6h16M4 12h16M4 18h16",
     close: "M18 6 6 18M6 6l12 12",
     send: "M22 2 11 13M22 2l-7 20-4-9-9-4z",
+    plus: "M12 5v14M5 12h14",
+    trash: "M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14",
+    eye: "M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z",
+    eyeOff: "M9.88 9.88a3 3 0 1 0 4.24 4.24M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61M3 3l18 18",
     arrow: "M9 18l6-6-6-6",
     lock: "M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4",
     cup: "M17 8h1a4 4 0 0 1 0 8h-1M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4zM6 2v2M10 2v2M14 2v2",
@@ -457,7 +461,115 @@
     drawer: null,
     chat: null,
     input: null,
+    historyBox: null,
+    historyBtn: null,
+    historyOpen: false,
     busy: false,
+    threadId: null,
+    storageKey() {
+      const uid = (state.me && state.me.identity && state.me.identity.user_id) || "anon";
+      return "gm_asst_thread_" + uid;
+    },
+    saveThread(id) {
+      this.threadId = id || null;
+      try {
+        if (this.threadId) sessionStorage.setItem(this.storageKey(), this.threadId);
+        else sessionStorage.removeItem(this.storageKey());
+      } catch (_) {}
+    },
+    welcomeNode() {
+      if (state.info && !state.info.assistant) {
+        return el("div", { class: "ws-msg bot", text: "Trợ lý đang chạy ở chế độ không có mô hình ngôn ngữ nên chỉ nhắc lại yêu cầu. Bạn vẫn tự làm được mọi việc trên các trang." });
+      }
+      return el("div", { class: "ws-msg bot", text: "Chào " + ((state.me && state.me.name) || "bạn") + ". Tôi làm thay các việc nằm trong quyền của bạn; việc ghi luôn tạo phiếu chờ duyệt." });
+    },
+    resetChat() {
+      if (this.busy) return;
+      this.saveThread(null);
+      this.toggleHistory(false);
+      if (this.chat) this.chat.replaceChildren(this.welcomeNode());
+      if (this.input) this.input.focus();
+    },
+    toggleHistory(force) {
+      if (!this.historyBox || !this.historyBtn) return;
+      this.historyOpen = typeof force === "boolean" ? force : !this.historyOpen;
+      this.historyBox.hidden = !this.historyOpen;
+      this.historyBtn.setAttribute("aria-expanded", String(this.historyOpen));
+      if (this.historyOpen) this.loadHistoryList();
+    },
+    async loadHistoryList() {
+      if (!this.historyBox) return;
+      this.historyBox.replaceChildren(el("p", { class: "ws-sub", style: "margin:4px 6px", text: "Đang tải lịch sử hội thoại…" }));
+      try {
+        const res = await api("/api/assistant/threads");
+        const items = (res && res.threads) || [];
+        if (!items.length) {
+          this.historyBox.replaceChildren(el("p", { class: "ws-sub", style: "margin:4px 6px", text: "Chưa có đoạn chat nào được lưu." }));
+          return;
+        }
+        const list = el("div", { class: "ws-history-list" });
+        for (const t of items) {
+          const openBtn = el(
+            "button",
+            {
+              class: "ws-history-open",
+              type: "button",
+              onclick: () => this.openThread(t.thread_id),
+            },
+            el("strong", { text: t.title || "Đoạn chat" }),
+            el("span", { class: "ws-sub", text: (t.turn_count || 0) + " lượt · " + fmt.when(t.updated_at) })
+          );
+          const delBtn = el(
+            "button",
+            {
+              class: "ws-iconbtn ws-history-del",
+              type: "button",
+              title: "Xoá đoạn chat này",
+              "aria-label": "Xoá đoạn chat " + (t.title || t.thread_id),
+              onclick: async (e) => {
+                e.stopPropagation();
+                try {
+                  await api("/api/assistant/threads/" + encodeURIComponent(t.thread_id), { method: "DELETE" });
+                  if (this.threadId === t.thread_id) this.resetChat();
+                  else this.loadHistoryList();
+                } catch (err) {
+                  toast(err.message, "bad");
+                }
+              },
+            },
+            icon("trash")
+          );
+          list.append(el("div", { class: "ws-history-item" + (this.threadId === t.thread_id ? " is-active" : "") }, openBtn, delBtn));
+        }
+        this.historyBox.replaceChildren(
+          el("div", { class: "ws-history-head" }, el("strong", { text: "Các đoạn chat gần đây" }), el("button", { class: "ws-iconbtn", type: "button", "aria-label": "Đóng lịch sử", onclick: () => this.toggleHistory(false) }, icon("close"))),
+          list
+        );
+      } catch (err) {
+        this.historyBox.replaceChildren(el("p", { class: "ws-sub", style: "margin:4px 6px;color:var(--bad)", text: err.message }));
+      }
+    },
+    async openThread(threadId) {
+      if (this.busy) return;
+      const data = await api("/api/assistant/threads/" + encodeURIComponent(threadId));
+      this.toggleHistory(false);
+      this.saveThread(data.thread_id || threadId);
+      const nodes = [this.welcomeNode()];
+      for (const turn of data.turns || []) {
+        nodes.push(el("div", { class: "ws-msg me", text: turn.user_message }));
+        const bot = el("div", { class: "ws-msg bot" });
+        this.render(
+          bot,
+          { ...(turn.meta || {}), answer: turn.assistant_answer, route: turn.route, thread_id: data.thread_id || threadId },
+          turn.run_id,
+          { skipSaveThread: true }
+        );
+        nodes.push(bot);
+      }
+      this.chat.replaceChildren(...nodes);
+      this.chat.scrollTop = this.chat.scrollHeight;
+      if (this.input) this.input.focus();
+    },
     attach() {
       if (document.body.dataset.noAssistant !== undefined) return;
       if (document.body.dataset.assistantPage === undefined) {
@@ -475,7 +587,7 @@
         }
       });
     },
-    build(container) {
+    build(container, opts) {
       const id = state.me && state.me.identity;
       const who = state.me ? state.me.name + " · " + (ROLE_LABEL[id.role] || id.role) : "";
       this.chat = el("div", { class: "ws-chat", "aria-live": "polite" });
@@ -495,19 +607,49 @@
       for (const s of SUGGEST[location.pathname] || SUGGEST["/home"]) {
         chips.append(el("button", { class: "ws-chip", type: "button", onclick: () => { this.input.value = s; this.input.focus(); }, text: s }));
       }
+      const newBtn = el(
+        "button",
+        { class: "ws-btn is-ghost ws-asst-act", type: "button", title: "Tạo đoạn chat mới", "aria-label": "Tạo đoạn chat mới", onclick: () => this.resetChat() },
+        icon("plus"),
+        el("span", { text: "Mới" })
+      );
+      this.historyBtn = el(
+        "button",
+        { class: "ws-btn is-ghost ws-asst-act", type: "button", title: "Lịch sử đoạn chat", "aria-expanded": "false", onclick: () => this.toggleHistory() },
+        icon("clock"),
+        el("span", { text: "Lịch sử" })
+      );
+      const headActions = el(
+        "div",
+        { class: "ws-drawer-actions" },
+        newBtn,
+        this.historyBtn,
+        container ? null : el("button", { class: "ws-iconbtn", type: "button", "aria-label": "Đóng trợ lý", onclick: () => this.close() }, icon("close"))
+      );
       const head = el(
         "div",
         { class: "ws-drawer-head" },
         el("div", {}, el("h2", { id: "ws-asst-t", text: "Trợ lý Gỗ Mộc" }), el("p", { class: "ws-sub", text: "Làm việc với quyền của " + who })),
-        container ? null : el("button", { class: "ws-iconbtn", type: "button", "aria-label": "Đóng trợ lý", onclick: () => this.close() }, icon("close"))
+        headActions
       );
-      if (state.info && !state.info.assistant) {
-        this.chat.append(el("div", { class: "ws-msg bot", text: "Trợ lý đang chạy ở chế độ không có mô hình ngôn ngữ nên chỉ nhắc lại yêu cầu. Bạn vẫn tự làm được mọi việc trên các trang." }));
-      } else {
-        this.chat.append(el("div", { class: "ws-msg bot", text: "Chào " + ((state.me && state.me.name) || "bạn") + ". Tôi làm thay các việc nằm trong quyền của bạn; việc ghi luôn tạo phiếu chờ duyệt." }));
-      }
+      this.historyOpen = false;
+      this.historyBox = el("div", { class: "ws-history-panel", hidden: true, role: "region", "aria-label": "Lịch sử đoạn chat" });
+      this.chat.append(this.welcomeNode());
       const wrap = container || el("section", { class: "ws-drawer", hidden: true, role: "dialog", "aria-modal": "false", "aria-labelledby": "ws-asst-t" });
-      wrap.append(head, this.chat, el("div", { class: "ws-compose" }, chips, form));
+      wrap.append(head, this.historyBox, this.chat, el("div", { class: "ws-compose" }, chips, form));
+      const params = new URLSearchParams(location.search);
+      const requestedThread = params.get("thread");
+      let savedThread = requestedThread;
+      if (!savedThread && !(opts && opts.fresh) && !params.get("q")) {
+        try {
+          savedThread = sessionStorage.getItem(this.storageKey());
+        } catch (_) {
+          savedThread = null;
+        }
+      }
+      if (savedThread) {
+        this.openThread(savedThread).catch(() => this.saveThread(null));
+      }
       return wrap;
     },
     open(text) {
@@ -516,7 +658,7 @@
         return;
       }
       if (!this.drawer) {
-        this.drawer = this.build();
+        this.drawer = this.build(null, { fresh: Boolean(text) });
         document.body.append(this.drawer);
         this.drawer.addEventListener("keydown", (e) => e.key === "Escape" && this.close());
       }
@@ -541,7 +683,8 @@
       this.chat.append(bot);
       this.chat.scrollTop = this.chat.scrollHeight;
       try {
-        const created = await api("/api/assistant/runs", { body: { message: msg } });
+        const payload = this.threadId ? { message: msg, inputs: { thread_id: this.threadId } } : { message: msg };
+        const created = await api("/api/assistant/runs", { body: payload });
         await this.stream(created.run_id, bot, steps);
       } catch (err) {
         bot.className = "ws-msg bot t-bad";
@@ -580,7 +723,7 @@
         };
       });
     },
-    render(bot, r, runId) {
+    render(bot, r, runId, opts) {
       const answer = r.answer || (r.handoff && r.handoff.question) || "Đã xử lý xong.";
       const results = r.results && typeof r.results === "object" ? Object.values(r.results) : [];
       const denied = results.some((s) => s && s.error && s.error.code === "policy_denied") || (r.error && r.error.code === "policy_denied");
@@ -598,6 +741,45 @@
       }
       const ids = new Set([r.approval_id, ...results.map((s) => s && s.approval_id), ...(r.pending_approvals || []).map((p) => (typeof p === "string" ? p : p && p.approval_id))].filter(Boolean));
       const acts = el("div", { class: "ws-acts" });
+      const sr = r.schedule_result && typeof r.schedule_result === "object" ? r.schedule_result : null;
+      if (sr && sr.outcome === "needs_confirmation" && sr.confirmation_id) {
+        const cid = sr.confirmation_id;
+        const okBtn = el("button", { class: "ws-btn", type: "button", text: "Xác nhận lưu lịch" });
+        const noBtn = el("button", { class: "ws-btn is-ghost", type: "button", text: "Huỷ" });
+        const handleConfirm = async (accept) => {
+          okBtn.disabled = true;
+          noBtn.disabled = true;
+          const reply = el("div", { class: "ws-msg bot" }, el("span", { text: accept ? "Đang lưu lịch…" : "Đang huỷ…" }));
+          this.chat.append(reply);
+          this.chat.scrollTop = this.chat.scrollHeight;
+          try {
+            const res = await api("/api/jobs/confirm", { body: { confirmation_id: cid, accept } });
+            reply.replaceChildren(el("span", { text: (res && res.message) || (accept ? "Đã lưu lịch báo cáo." : "Đã huỷ, không lưu lịch này.") }));
+            const nextActs = el("div", { class: "ws-acts" });
+            if (accept && res && (res.outcome === "saved" || res.outcome === "pending_approval")) {
+              nextActs.append(el("a", { class: "ws-btn is-ghost", href: "/jobs", text: "Mở Báo cáo định kỳ" }));
+            }
+            if (res && res.approval_id) {
+              nextActs.append(el("a", { class: "ws-btn is-ghost", href: "/home#approvals", "data-approval": res.approval_id, text: "Xem phiếu duyệt " + res.approval_id }));
+            }
+            if (nextActs.childNodes.length) reply.append(nextActs);
+            loadCounts();
+          } catch (err) {
+            reply.className = "ws-msg bot t-bad";
+            reply.replaceChildren(el("span", { text: err.message }));
+            okBtn.disabled = false;
+            noBtn.disabled = false;
+          }
+          this.chat.scrollTop = this.chat.scrollHeight;
+        };
+        okBtn.onclick = () => handleConfirm(true);
+        noBtn.onclick = () => handleConfirm(false);
+        acts.append(okBtn, noBtn);
+      }
+      if (!(opts && opts.skipSaveThread)) {
+        const nextThread = r.thread_id || this.threadId || runId || null;
+        this.saveThread(nextThread);
+      }
       for (const aid of ids) acts.append(el("a", { class: "ws-btn is-ghost", href: "/home#approvals", "data-approval": aid, text: "Xem phiếu duyệt " + aid }));
       const rk = roleKey(state.me && state.me.identity);
       if (runId && (rk === "director" || rk === "admin")) acts.append(el("a", { class: "ws-btn is-ghost", href: "/audit?run_id=" + encodeURIComponent(runId), text: "Xem trace" }));

@@ -30,10 +30,18 @@ class ActionExecutor:
         crm: Any = None,
         hr: Any = None,
         finance: Any = None,
+        approvals: Any = None,
         policy_engine: Any = None,
         audit_path: Path | str | None = None,
     ) -> None:
-        self.services = {"inventory": inventory, "ledger": ledger, "crm": crm, "hr": hr, "finance": finance}
+        self.services = {
+            "inventory": inventory,
+            "ledger": ledger,
+            "crm": crm,
+            "hr": hr,
+            "finance": finance,
+            "approvals": approvals,
+        }
         self.policy_engine = policy_engine
         self.audit_path = audit_path
 
@@ -119,6 +127,16 @@ class ActionExecutor:
             return service.tools.call(spec.tool, identity.model_dump(), run_id=rid, **kwargs)
         if spec.service == "finance":
             return service.run(identity, kwargs.pop("file_path"), run_id=rid, **kwargs)
+        if spec.service == "approvals":
+            raw_status = str(kwargs.get("status") or "").strip().lower()
+            status_val: str | None = (
+                None if raw_status in {"all", "tat_ca", "tất cả"} else (raw_status or "pending_approval")
+            )
+            if status_val in {"pending", "cho_duyet", "chờ duyệt"}:
+                status_val = "pending_approval"
+            kind_val = str(kwargs.get("kind") or "").strip() or None
+            items = service.list_approvals(identity, status=status_val, kind=kind_val)
+            return {"items": items, "count": len(items), "status": status_val or "all", "kind": kind_val}
         if spec.service == "inventory" and "branch" not in kwargs and spec.tool != "list_below_min":
             kwargs["branch"] = identity.branch
         return service.call(spec.tool, identity, run_id=rid, **kwargs)

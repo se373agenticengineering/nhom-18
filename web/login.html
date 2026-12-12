@@ -91,9 +91,14 @@
     return n && n.startsWith("/") && !n.startsWith("//") ? n : "/home";
   };
   const fail = (msg) => { err.textContent = msg; err.hidden = false; };
-  // Ngoài localhost: chọn tài khoản chỉ điền tên đăng nhập, người dùng phải nhập mật khẩu.
-  const LOCAL_HOST = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
-  const pick = (code) => { user.value = code; pass.value = ""; pass.focus(); };
+  const pick = (code, demoPassword = "") => {
+    err.hidden = true;
+    user.value = code;
+    pass.value = demoPassword;
+    pass.type = "password";
+    syncToggle(false);
+    (demoPassword ? go : pass).focus();
+  };
   async function login(body, busyEl) {
     busyEl.setAttribute("aria-busy", "true");
     err.hidden = true;
@@ -124,19 +129,36 @@
     if (!pass.value) { fail("Nhập mật khẩu."); pass.focus(); return; }
     login({ code: user.value.trim(), password: pass.value }, go);
   };
-  for (const [group, accs] of ACCOUNTS) {
+  user.focus();
+  let accounts;
+  try {
+    accounts = await ws.api("/api/login/accounts", { allow401: true });
+  } catch (_error) {
+    list.append(el("p", { class: "ws-sub", text: "Danh sách trực tiếp chưa tải được. Bạn vẫn có thể chọn tên tài khoản mẫu." }));
+    accounts = ACCOUNTS.flatMap(([, presets]) => presets.map(([code]) => ({ code, legacy: true })));
+  }
+  const profiles = new Map(accounts.map((account) => [account.code, account]));
+  const groups = ACCOUNTS.map(([group, presets]) => [
+    group,
+    presets.filter(([code]) => profiles.get(code)?.legacy)
+      .map(([code, title, note]) => ({ ...profiles.get(code), name: title, note })),
+  ]);
+  for (const account of accounts.filter((entry) => !entry.legacy)) {
+    groups[account.branch === "hq" ? 1 : 0][1].push(account);
+  }
+  for (const [group, entries] of groups) {
+    if (!entries.length) continue;
     list.append(el("div", { class: "acc-group", text: group }));
     const grid = el("div", { class: "accs" });
-    for (const [code, title, note] of accs) {
-      const b = el("button", { class: "acc", type: "button", title: "Đăng nhập ngay bằng " + code },
-        el("span", { class: "ws-avatar", "aria-hidden": "true", text: title[0] }),
-        el("strong", { text: title }), el("span", { class: "ws-sub", text: note + " · " + code }));
-      b.onclick = () => (LOCAL_HOST ? login({ code }, b) : pick(code));
+    for (const { code, name, note, demo_password: demoPassword } of entries) {
+      const b = el("button", { class: "acc", type: "button", title: "Chọn " + code },
+        el("span", { class: "ws-avatar", "aria-hidden": "true", text: name[0] }),
+        el("strong", { text: name }), el("span", { class: "ws-sub", text: note ? note + " · " + code : code }));
+      b.onclick = () => pick(code, demoPassword);
       grid.append(b);
     }
     list.append(grid);
   }
-  user.focus();
 })();
 </script>
 </body>

@@ -34,6 +34,7 @@ def audit_router(identity_provider: Callable[[Request], IdentityLike | dict[str,
         start: Annotated[datetime | None, Query(alias="from")] = None,
         end: Annotated[datetime | None, Query(alias="to")] = None,
         decision: Annotated[str | None, Query(pattern="^(allow|deny)$")] = None,
+        via: Annotated[str | None, Query(pattern="^(manual|assistant|schedule)$")] = None,
         limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = 200,
     ) -> dict[str, Any]:
         viewer = _as_identity(identity_provider(request))
@@ -52,9 +53,11 @@ def audit_router(identity_provider: Callable[[Request], IdentityLike | dict[str,
         verdict = hooks.check_resource(viewer, "audit.log", "read", run_id=query_run, tool="api:audit_query")
         if not verdict.allowed:
             raise HTTPException(403, denial_message(verdict.reason, "audit.log"))
-        records = audit.query(user_id=user_id, run_id=run_id, start=start, end=end, decision=decision, limit=limit + 1)
+        records = audit.query(
+            user_id=user_id, run_id=run_id, start=start, end=end, decision=decision, via=via, limit=limit + 1
+        )
         truncated = len(records) > limit
-        records = records[:limit]
+        records = [{**r, "via": audit.record_via(r)} for r in records[:limit]]
         check = audit.verify()
         return {
             "query_run_id": query_run,
@@ -64,6 +67,7 @@ def audit_router(identity_provider: Callable[[Request], IdentityLike | dict[str,
                 "from": start.isoformat() if start else None,
                 "to": end.isoformat() if end else None,
                 "decision": decision,
+                "via": via,
             },
             "count": len(records),
             "truncated": truncated,

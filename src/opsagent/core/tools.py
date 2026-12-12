@@ -16,6 +16,7 @@ Tuân thủ yêu cầu Issue #17 và contracts.md §6:
 from __future__ import annotations
 
 import concurrent.futures
+import contextvars
 import inspect
 import time
 from collections.abc import Callable
@@ -364,7 +365,7 @@ class Tool:
         for attempt in range(self.max_retries + 1):
             retry_count = attempt
             try:
-                future = _TOOL_EXECUTOR.submit(self.func, **call_kwargs)
+                future = _TOOL_EXECUTOR.submit(contextvars.copy_context().run, self.func, **call_kwargs)
                 output = future.result(timeout=self.timeout)
 
                 # Thành công!

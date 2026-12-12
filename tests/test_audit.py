@@ -174,3 +174,50 @@ def test_dong_cuoi_ghi_do_bao_loi_de_hieu(tmp_path):
         audit.append(
             path=p, run_id="r", user_id="u", agent="a", tool="t", resource="x", action="read", decision="allow"
         )
+
+
+def _one(path, **kw):
+    return audit.append(
+        run_id="r1",
+        user_id="emp_011",
+        agent=None,
+        tool="t",
+        resource="ops.inventory",
+        action="read",
+        decision="allow",
+        path=path,
+        **kw,
+    )
+
+
+def test_via_duoc_ghi_va_van_verify_ok(tmp_path):
+    p = tmp_path / "audit.jsonl"
+    _one(p)  # dòng cũ, không có via
+    _one(p, via="manual")
+    with audit.via_context("schedule"):
+        _one(p)
+    rows = [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines()]
+    assert "via" not in rows[0]
+    assert rows[1]["via"] == "manual" and rows[2]["via"] == "schedule"
+    assert audit.verify(p).ok
+
+
+def test_sua_via_bi_phat_hien(tmp_path):
+    p = tmp_path / "audit.jsonl"
+    _one(p, via="manual")
+    p.write_text(p.read_text(encoding="utf-8").replace('"via": "manual"', '"via": "assistant"'), encoding="utf-8")
+    assert not audit.verify(p).ok
+
+
+def test_loc_theo_via_dong_cu_tinh_la_assistant(tmp_path):
+    p = tmp_path / "audit.jsonl"
+    _one(p)
+    _one(p, via="manual")
+    assert len(audit.query(via="assistant", path=p)) == 1
+    assert len(audit.query(via="manual", path=p)) == 1
+    assert audit.record_via(audit.query(path=p)[0]) == "assistant"
+
+
+def test_via_khong_hop_le(tmp_path):
+    with pytest.raises(ValueError):
+        _one(tmp_path / "a.jsonl", via="robot")

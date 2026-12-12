@@ -155,21 +155,21 @@ class RuleBasedDemoLLM(BaseLLMClient):
         ):
             return OpsRequest(intent="sop_lookup", route="sop")
 
-        if any(
-            k in plain
-            for k in (
-                "can duyet",
-                "cho duyet",
-                "can toi duyet",
-                "duyet khong",
-                "hang doi duyet",
-                "approvals",
-            )
-        ) and not any(k in plain for k in ("xin nghi", "nghi phep", "tao phieu", "nhap kho")):
+        submitted = any(k in plain for k in ("toi da gui", "toi gui", "minh da gui", "minh gui", "da nop"))
+        assigned = any(k in plain for k in ("can toi duyet", "can minh duyet", "toi can duyet", "minh can duyet"))
+        approval_query = any(
+            k in plain for k in ("can duyet", "cho duyet", "duyet khong", "hang doi duyet", "approvals")
+        )
+        if (
+            assigned
+            or (submitted and approval_query)
+            or (approval_query and not any(k in plain for k in ("xin nghi", "nghi phep", "tao phieu", "nhap kho")))
+        ):
+            scope = "both" if submitted and assigned else ("submitted" if submitted else "assigned")
             return OpsRequest(
                 intent="list_approvals",
                 departments=["ops"],
-                subtasks=[Subtask(id="t1", department="ops", action="list_approvals", inputs={})],
+                subtasks=[Subtask(id="t1", department="ops", action="list_approvals", inputs={"scope": scope})],
                 route="single",
             )
 
@@ -828,13 +828,18 @@ def _default_ops_handler(
             svc = approval_service or ApprovalService(approvals_db=db_dir / "approvals.db", audit_path=audit_path)
             status_val = _normalize_approval_status(subtask.inputs.get("status"))
             kind_val = _normalize_approval_kind(subtask.inputs.get("kind"))
+            scope = subtask.inputs.get("scope")
             items = svc.list_approvals(identity, status=status_val, kind=kind_val)
-            to_approve = [it for it in items if str(it.get("approver_user_id") or "") == identity.user_id]
+            if scope == "submitted":
+                items = [it for it in items if it.get("requested_by") == identity.user_id]
+            elif scope != "both":
+                items = [it for it in items if it.get("approver_user_id") == identity.user_id]
+            to_approve = [it for it in items if scope != "submitted" and it.get("approver_user_id") == identity.user_id]
             requested = [
                 it
                 for it in items
                 if str(it.get("requested_by") or "") == identity.user_id
-                and str(it.get("approver_user_id") or "") != identity.user_id
+                and (scope == "submitted" or str(it.get("approver_user_id") or "") != identity.user_id)
             ]
             if status_val == "pending_approval":
                 status_desc = "đang chờ duyệt"
@@ -843,7 +848,14 @@ def _default_ops_handler(
             else:
                 status_desc = "thuộc mọi trạng thái"
             if not items:
-                summary = f"Hiện tại bạn không có đơn/phiếu nào {status_desc}."
+                if scope == "submitted":
+                    summary = f"Bạn chưa gửi đơn/phiếu nào {status_desc}."
+                elif scope == "both":
+                    summary = f"Hiện tại bạn không có đơn/phiếu nào {status_desc}."
+                elif status_val == "pending_approval":
+                    summary = "Hiện tại không có đơn/phiếu nào cần bạn duyệt."
+                else:
+                    summary = f"Hiện tại không có đơn/phiếu nào được giao cho bạn {status_desc}."
             else:
                 sections: list[str] = []
                 if to_approve:

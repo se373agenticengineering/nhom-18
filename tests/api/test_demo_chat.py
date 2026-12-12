@@ -540,11 +540,17 @@ def test_list_approvals_natural_query_routes_to_approval_service(env):
     approver_id = created["approver_user_id"]
     assert apr_id and approver_id
 
-    # Người gửi (emp_011) hỏi lại thấy phiếu mình đã gửi kèm tên + mã người duyệt
-    sender_res, _ = ask(client, "emp_011", "Có gì cần tôi duyệt không?")
-    assert sender_res["route"] == "single"
-    assert apr_id in sender_res["answer"]
-    assert "Phiếu bạn đã gửi" in sender_res["answer"]
+    # Câu hỏi về việc được giao duyệt không lẫn với phiếu người hỏi đã gửi.
+    for question in ("Có gì cần tôi duyệt không?", "những đơn cần tôi duyệt"):
+        sender_res, _ = ask(client, "emp_011", question)
+        assert sender_res["route"] == "single"
+        assert "không có đơn/phiếu nào cần bạn duyệt" in sender_res["answer"]
+        assert apr_id not in sender_res["answer"]
+        assert "Phiếu bạn đã gửi" not in sender_res["answer"]
+
+    submitted_res, _ = ask(client, "emp_011", "Phiếu tôi đã gửi đang chờ duyệt?")
+    assert apr_id in submitted_res["answer"]
+    assert "Phiếu bạn đã gửi" in submitted_res["answer"]
 
     # Người duyệt hỏi thấy mục "Cần bạn duyệt" kèm tên + mã người gửi
     approver_identity = dict(

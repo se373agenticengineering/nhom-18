@@ -130,6 +130,7 @@ Chủ: CallMeeTiiu · UC-01
 
 - **Vấn đề:** model trả sai schema, bịa action, đoán bừa khi thiếu thông tin, hoặc ngược lại hỏi lại những điều hệ thống đã biết.
 - **Cách làm:** `classify` (LLM) sinh `OpsRequest` → `validate` (code) đối chiếu catalog → rẽ nhánh `single`/`multi`/`sop`/`ask_user`/`reject`. Prompt có mã nhân viên, vai trò, chi nhánh của người gửi và ngày hiện tại (`current_date`, theo `OPSAGENT_TODAY` nếu đặt). `missing_info` dùng bộ khoá cố định `MISSING_KEYS` để câu hỏi luôn có nhãn tiếng Việt.
+  - `ops.list_approvals` mặc định lọc theo người được giao duyệt. Yêu cầu xem phiếu đã gửi dùng phạm vi riêng. Trợ lý đối chiếu mã người duyệt hoặc người gửi với `Identity` gốc trước khi đưa phiếu vào câu trả lời và dữ liệu kết quả.
 - **Lý do chọn:**
   - Graph cố định, LLM chỉ điền nội dung: quy trình giao việc biết trước nên không cần agent tự chọn bước.
   - Prompt và `validate` đọc chung catalog từ `agent.yaml` để không lệch nhau. Pydantic kiểm cấu trúc, `validate` chỉ kiểm phần cần catalog.

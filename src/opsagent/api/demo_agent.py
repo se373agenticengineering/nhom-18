@@ -1557,44 +1557,64 @@ def _explain_missing_shifts(
             f"dù chi nhánh {target_branch} vẫn có {branch_on_missing} ca vào {missing_desc}.{pending_note}"
         )
 
-    ranges = [f"{s['min_date']} → {s['max_date']}" for s in db_stats if s["min_date"] and s["max_date"]]
+    ranges = [_pretty_range(s["min_date"], s["max_date"]) for s in db_stats if s["min_date"] and s["max_date"]]
     if not ranges:
         return f"Hiện chưa có dữ liệu lịch ca nào cho {scope_label} trong cơ sở dữ liệu.{pending_note}"
 
-    coverage_str = " và ".join(ranges)
+    coverage_str = " · ".join(dict.fromkeys(ranges))
     min_all = min(s["min_date"] for s in db_stats if s["min_date"])
     max_all = max(s["max_date"] for s in db_stats if s["max_date"])
     outside_coverage = m_to < min_all or m_from > max_all
 
+    this_day = "ngày này" if len(missing_dates) == 1 else "những ngày này"
     if all_sunday and sunday_shifts == 0:
-        if outside_coverage:
-            return (
-                f"{missing_desc[0].upper()}{missing_desc[1:]} nằm ngoài phạm vi dữ liệu lịch ca hiện có của "
-                f"{scope_label} (dữ liệu hiện chỉ xếp ca Thứ Hai–Thứ Bảy trong khoảng {coverage_str}, "
-                f"không có bản ghi ca ngày Chủ Nhật).{pending_note}"
-            )
+        outside_note = (
+            f" {this_day.capitalize()} nằm ngoài dữ liệu hiện có ({coverage_str})." if outside_coverage else ""
+        )
         return (
-            f"{missing_desc[0].upper()}{missing_desc[1:]} không có bản ghi phân ca nào trong cơ sở dữ liệu "
-            f"(lịch ca {scope_label} hiện chỉ xếp cho các ngày Thứ Hai–Thứ Bảy: {coverage_str}).{pending_note}"
+            f"Lịch ca {scope_label} chỉ xếp Thứ Hai – Thứ Bảy, không có ca Chủ Nhật."
+            + (outside_note or f" Dữ liệu hiện có: {coverage_str}.")
+            + pending_note
         )
 
     if outside_coverage:
         return (
-            f"{missing_desc[0].upper()}{missing_desc[1:]} nằm ngoài phạm vi dữ liệu lịch ca hiện có của "
-            f"{scope_label} (dữ liệu hiện chỉ có {coverage_str}).{pending_note}"
+            f"{this_day.capitalize()} nằm ngoài dữ liệu lịch ca hiện có của {scope_label}. "
+            f"Dữ liệu hiện có: {coverage_str}.{pending_note}"
         )
 
     if scoped_branch and system_on_missing > 0:
         return (
-            f"Chi nhánh {scoped_branch} chưa có dữ liệu phân ca cho {missing_desc} "
-            f"(dữ liệu của {scoped_branch} hiện có {coverage_str}), dù hệ thống có {system_on_missing} ca "
-            f"ở chi nhánh khác.{pending_note}"
+            f"Chi nhánh {scoped_branch} chưa có dữ liệu phân ca cho {this_day} "
+            f"(hệ thống có {system_on_missing} ca ở chi nhánh khác). "
+            f"Dữ liệu của chi nhánh: {coverage_str}.{pending_note}"
         )
 
     return (
-        f"Hệ thống chưa có bản ghi phân ca nào cho {scope_label} vào {missing_desc} "
-        f"(dữ liệu hiện có nằm trong {coverage_str} nhưng bỏ trống ngày này).{pending_note}"
+        f"Chưa có bản ghi phân ca nào cho {scope_label} vào {this_day}. Dữ liệu hiện có: {coverage_str}.{pending_note}"
     )
+
+
+def _pretty_range(start: str, end: str) -> str:
+    """`2026-10-26`, `2026-10-31` -> `26/10 – 31/10/2026` (bỏ năm ở đầu nếu cùng năm)."""
+    try:
+        d1, d2 = date.fromisoformat(start), date.fromisoformat(end)
+    except ValueError:
+        return f"{start} → {end}"
+    first = f"{d1.day:02d}/{d1.month:02d}" + ("" if d1.year == d2.year else f"/{d1.year}")
+    return f"{first} – {d2.day:02d}/{d2.month:02d}/{d2.year}"
+
+
+def _missing_shifts_block(missing_dates: list[date], reason: str) -> str:
+    """Khối "ngày chưa có ca" cho tóm tắt: tiêu đề kèm ngày, mỗi câu lý do là một mục (quy ước `# ` và `• `)."""
+    if len(missing_dates) == 1:
+        title = f"Ngày chưa có ca ({missing_dates[0].isoformat()})"
+    elif len(missing_dates) <= 7:
+        title = f"Các ngày chưa có ca ({', '.join(d.isoformat() for d in missing_dates)})"
+    else:
+        title = f"Lưu ý: {len(missing_dates)} ngày chưa có ca"
+    sentences = [x for x in re.split(r"(?<=[.)])\s+(?=[A-ZĐÀ-Ỹ])", reason.strip()) if x]
+    return "\n\n# " + title + "".join(f"\n• {x}" for x in sentences)
 
 
 def _format_shift_time(shift: dict[str, Any]) -> tuple[str, str, str, str]:
@@ -1945,7 +1965,12 @@ def _default_hr_handler(
                 subtask_id=subtask.id,
                 department="hr",
                 status="done",
-                summary=f"Không có ca làm việc nào ({scope_label}, từ {date_from} đến {date_to}). Lý do: {reason}",
+                summary=(
+                    f"Không có ca làm việc nào cho {scope_label} "
+                    + (f"ngày {date_from}." if date_from == date_to else f"từ {date_from} đến {date_to}.")
+                    + "\n\n# Lý do:"
+                    + "".join(f"\n• {x}" for x in re.split(r"(?<=[.)])\s+(?=[A-ZĐÀ-Ỹ])", reason.strip()) if x)
+                ),
                 output={
                     "branch": branch,
                     "date_from": date_from,
@@ -1970,13 +1995,7 @@ def _default_hr_handler(
                 date_from=date_from,
                 date_to=date_to,
             )
-            if len(missing_dates) == 1:
-                missing_note = f"\nNgày chưa có ca ({missing_dates[0].isoformat()}): {missing_reason}"
-            elif len(missing_dates) <= 7:
-                days_txt = ", ".join(d.isoformat() for d in missing_dates)
-                missing_note = f"\nCác ngày chưa có ca ({days_txt}): {missing_reason}"
-            else:
-                missing_note = f"\nLưu ý ({len(missing_dates)} ngày chưa có ca): {missing_reason}"
+            missing_note = _missing_shifts_block(missing_dates, missing_reason)
         output_payload: dict[str, Any] = {
             "branch": branch,
             "date_from": date_from,

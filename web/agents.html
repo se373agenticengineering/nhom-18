@@ -57,10 +57,10 @@
       el("button", { class: "ws-btn is-ghost", type: "button", text: "Làm mới", onclick: load })));
     grid.replaceChildren(ws.skeleton(4));
     let agents;
-    try { agents = (await ws.api("/api/agents")).agents || []; } catch (e) { grid.replaceChildren(ws.errorBox(e, load)); return; }
+    try { agents = ((await ws.api("/api/agents")).agents || []).filter((a) => !a.out_of_scope); } catch (e) { grid.replaceChildren(ws.errorBox(e, load)); return; }
     if (!agents.length) { grid.replaceChildren(ws.empty("Không tìm thấy cấu hình agent nào.")); return; }
     const ready = agents.filter((a) => a.status === "ready").length;
-    head.querySelector("#sum").textContent = agents.length + " agent · " + ready + " sẵn sàng · " + (agents.filter((a) => a.status !== "ready" && !a.out_of_scope).length) + " chưa đủ hoặc lỗi · " + agents.filter((a) => a.out_of_scope).length + " ngoài phạm vi đồ án. Agent phòng ban không gọi nhau; Orchestrator giao việc theo thứ tự phụ thuộc.";
+    head.querySelector("#sum").textContent = agents.length + " agent · " + ready + " sẵn sàng · " + (agents.filter((a) => a.status !== "ready" && !a.out_of_scope).length) + " chưa đủ hoặc lỗi. Agent phòng ban không gọi nhau; Orchestrator giao việc theo thứ tự phụ thuộc.";
     const hub = agents.find((a) => a.department === "orchestrator");
     grid.replaceChildren(...(hub ? [card(hub, true)] : []), ...agents.filter((a) => a !== hub).map((a) => card(a, false)));
   }

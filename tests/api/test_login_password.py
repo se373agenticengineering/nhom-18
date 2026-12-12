@@ -58,3 +58,23 @@ def test_spoofed_localhost_host_through_proxy_needs_password(monkeypatch):
     with TestClient(create_app(), base_url="http://localhost") as c:
         r = c.post("/api/login", json={"code": "giamdoc"}, headers={"X-Forwarded-For": "203.0.113.5"})
         assert r.status_code == 401
+
+
+def test_demo_autofill_is_only_available_with_default_password_on_direct_localhost(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPSAGENT_DEMO_PASSWORD", "gomoc")
+    app = create_app(tmp_path / "workflow", db_dir=tmp_path, schedule_factory=lambda _: None, enable_scheduler=False)
+    with TestClient(app, base_url="http://localhost") as client:
+        local = client.get("/api/login/accounts")
+        assert local.status_code == 200
+        assert local.headers["cache-control"] == "no-store"
+        assert next(card for card in local.json() if card["code"] == "nhansu")["demo_password"] == "gomoc"
+
+        proxied = client.get("/api/login/accounts", headers={"X-Forwarded-For": "203.0.113.5"})
+        assert proxied.status_code == 200
+        assert all("demo_password" not in card for card in proxied.json())
+
+        monkeypatch.setenv("OPSAGENT_DEMO_PASSWORD", "custom-demo-password")
+        custom = client.get("/api/login/accounts")
+        assert custom.status_code == 200
+        assert all("demo_password" not in card for card in custom.json())
+        assert "custom-demo-password" not in custom.text

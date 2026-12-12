@@ -32,7 +32,7 @@ RULES = [
     ("ops-inventory-request", "ops.inventory", "request", Ident("ops", "staff"), Ident("sales", "manager")),
     ("approval-queue-read", "approval.queue", "read", Ident("ops", "staff"), Ident("ops", "admin")),
     ("sales-crm-read", "sales.crm", "read", Ident("cs", "staff"), Ident("finance", "manager")),
-    ("sales-report-read", "sales.report", "read", Ident("finance", "manager"), Ident("finance", "staff")),
+    ("sales-report-read", "sales.report", "read", Ident("sales", "manager"), Ident("finance", "manager")),
     ("kb-document-read", "kb.document", "read", Ident("ops", "staff"), None),
     ("chat-message-send", "chat.message", "send", Ident("ops", "staff"), None),
     ("scheduler-job-create", "scheduler.job", "create", Ident("ops", "manager"), Ident("sales", "staff")),

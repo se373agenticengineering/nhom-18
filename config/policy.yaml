@@ -103,7 +103,7 @@ rules:
     actions: [read]
     allow:
       - {departments: [sales], roles: [staff, manager, director]}
-      - {roles: [manager, director]}
+      - {roles: [director]}
   - id: kb-document-read
     resource: kb.document
     actions: [read]                   # kb_search tự lọc access_level theo identity

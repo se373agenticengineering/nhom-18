@@ -102,6 +102,7 @@ class ScheduleService:
         access: ReportAccess | None = None,
     ):
         data_dir = Path(data_dir)
+        self.data_dir = data_dir
         self.store = JobStore(data_dir / "scheduler.db")
         self.runs = RunStore(data_dir / "scheduler.db")
         self.approvals = ApprovalStore(data_dir / "approvals.db")

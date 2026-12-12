@@ -318,8 +318,6 @@
       b.setAttribute("aria-expanded", String(open));
       b.setAttribute("aria-label", open ? "Thu gọn menu" : "Mở rộng menu");
       b.title = open ? "Thu gọn menu" : "Mở rộng menu";
-      const t = b.querySelector(".ws-label");
-      if (t) t.textContent = open ? "Thu gọn" : "Mở rộng";
     }
   }
   function sidebarToggle() {
@@ -335,7 +333,7 @@
         }
         syncSidebar();
       },
-    }, icon("panel"), el("span", { class: "ws-label", text: "Thu gọn" }));
+    }, icon("arrow"));
   }
   window.addEventListener("resize", syncSidebar);
 

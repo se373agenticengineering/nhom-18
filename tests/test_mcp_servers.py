@@ -231,6 +231,48 @@ def test_crm_mcp_tools_and_rbac(tmp_path: Path, transport: str) -> None:
         client.close()
 
 
+def _ident(user_id: str, department: str, role: str) -> dict:
+    return {
+        "user_id": user_id,
+        "department": department,
+        "role": role,
+        "branch": "hq",
+        "channel": "eval",
+        "channel_user_id": f"eval-{user_id}",
+    }
+
+
+# (danh tính, được đọc doanh thu, được tìm khách): tầng 1 (`policy.yaml`) và tầng 2 (`crm_mcp`) phải cùng kết luận
+SALES_REPORT_MATRIX = {
+    "admin": (_ident("emp_900", "ops", "admin"), False, True),
+    "quan_ly_ngoai_sales": (_ident("emp_011", "ops", "manager"), False, False),
+    "admin_phong_sales": (_ident("emp_901", "sales", "admin"), False, True),
+    "nhan_vien_sales": (_ident("emp_008", "sales", "staff"), True, True),
+    "quan_ly_sales": (_ident("emp_902", "sales", "manager"), True, True),
+    "giam_doc": (_ident("emp_001", "ops", "director"), True, True),
+}
+
+
+@pytest.mark.parametrize("who", SALES_REPORT_MATRIX)
+def test_sales_report_cung_ket_luan_o_hai_tang(tmp_path: Path, who: str) -> None:
+    from opsagent.core.schemas import Identity
+    from opsagent.policy.engine import PolicyEngine
+
+    ident, may_read_report, may_search = SALES_REPORT_MATRIX[who]
+    assert PolicyEngine().check(Identity(**ident), "sales.report", "read").allowed is may_read_report  # tầng 1
+
+    crm = CrmMCPClient(_seed_env(tmp_path), transport="inproc")
+    try:
+        summary = crm.call("get_sales_summary", ident, date_from="2026-01-01", date_to="2026-12-31")  # tầng 2
+        assert ("error" not in summary) is may_read_report
+        if not may_read_report:
+            assert summary["error"]["code"] == "policy_denied"
+        search = crm.call("search_customer", ident, query="cus_")
+        assert ("error" not in search) is may_search  # quyền tìm khách của admin được giữ nguyên
+    finally:
+        crm.close()
+
+
 def test_mcp_idempotency_validation_and_atomic_approvals(tmp_path: Path) -> None:
     db_dir = _seed_env(tmp_path)
     audit_path = tmp_path / "audit.jsonl"

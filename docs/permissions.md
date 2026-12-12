@@ -55,7 +55,7 @@ Không agent nào có tool chi tiền: `create_payment_request` chỉ tạo lệ
 | `ops.inventory` read | ✓ | ✓ | ✓ | | `ops-inventory-read` |
 | `ops.inventory` request | phòng (ops) | phòng (ops) | ✓ | | `ops-inventory-request` |
 | `sales.crm` read | phòng (sales, marketing, cs) | phòng (sales, marketing, cs) | ✓ | | `sales-crm-read` |
-| `sales.report` read | phòng (sales) | ✓ | ✓ | | `sales-report-read` |
+| `sales.report` read | phòng (sales) | phòng (sales) | ✓ | | `sales-report-read` |
 | `kb.document` read | ✓ | ✓ | ✓ | ✓ | `kb-document-read` (lọc `access_level` trong truy vấn) |
 | `chat.message` send | ✓ | ✓ | ✓ | ✓ | `chat-message-send` |
 | `scheduler.job` create | | ✓ | ✓ | | `scheduler-job-create` |
@@ -129,7 +129,7 @@ Checklist an toàn buổi 11 yêu cầu ghi rõ quyền, phạm vi và approval 
 | `inventory_mcp.get_stock`, `list_below_min` | đọc | `ops.inventory` read | ops (orchestrator chỉ `get_stock`) | `policy.yaml`: mọi phòng trừ `admin`. `inventory_mcp` hiện chỉ cho Ops, director, admin; ngoài director, admin và chi nhánh `hq`, `kho_go_vap` chỉ xem chi nhánh mình | Không |
 | `inventory_mcp.create_stock_request` | ghi | `ops.inventory` request | ops | Một phiếu nhập/xuất | Chỉ tạo `pending_approval` |
 | `crm_mcp.search_customer` | đọc | `sales.crm` read | sales | `policy.yaml`: Sales, Marketing, CS, director. `crm_mcp` hiện chỉ cho Sales, director, admin | Không |
-| `crm_mcp.get_sales_summary` | đọc | `sales.report` read | sales | `policy.yaml`: phòng Sales (staff, manager, director) và manager mọi phòng, director. `crm_mcp` hiện chỉ cho Sales, director, admin (cùng `_verify_identity` với `search_customer`); lọc theo chi nhánh như `inventory_mcp` | Không |
+| `crm_mcp.get_sales_summary` | đọc | `sales.report` read | sales | `policy.yaml`: phòng Sales (staff, manager, director) và director, khớp với `crm_mcp.call` (phòng Sales với vai trò staff, manager, director, và director; admin không đọc doanh thu, kể cả admin thuộc phòng Sales, dù `search_customer` vẫn cho admin); lọc theo chi nhánh như `inventory_mcp` | Không |
 | `kb_search` | đọc | `kb.document` read | mọi agent | Lọc `access_level` trước khi truy xuất | Không |
 | `send_chat_message` | gửi | `chat.message` send | orchestrator (gateway gọi sau `aggregate`) | Chỉ nhân viên nội bộ đang hoạt động, đã liên kết Telegram; tối đa 20 tin/phút; audit không ghi nội dung | Không. Hàm có tham số `user_id` nhưng model không có tool này; `ChatMessenger.send()` chỉ nhận `caller_agent` là orchestrator, scheduler, bot, nên người nhận do code truyền |
 | `schedule_job` | ghi | `scheduler.job` create | orchestrator | Tối đa 5 job/người; job không được tạo job | Lịch dưới 5 phút bị từ chối; từ 5 tới dưới 60 phút phải có người duyệt |

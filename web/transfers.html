@@ -45,7 +45,7 @@
           controls.append(select);
           button("Giao cho tài xế", "handover", ()=>({driver_user_id:select.value}));
         }
-        if (id.role === "driver" && t.status === "handed_over") button("Đã nhận hàng từ kho", "pickup", ()=>({}));
+        if (id.role === "driver" && t.status === "handed_over") button("Đã nhận hàng từ kho", "pickup", ()=>({assignment_id:t.assignment_id}));
         if ((warehouse || id.role === "driver") && t.status === "handed_over") {
           controls.append(reason); button(warehouse ? "Huỷ giao / đổi tài xế" : "Hàng sai / thiếu", "reset", ()=>({reason:reason.value,assignment_id:t.assignment_id}));
         }

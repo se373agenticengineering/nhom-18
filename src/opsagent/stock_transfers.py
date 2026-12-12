@@ -52,6 +52,15 @@ def migrate(conn, schema="main"):
     for name, ddl in COLUMNS.items():
         if name not in columns:
             conn.execute(f"ALTER TABLE {schema}.stock_requests ADD COLUMN {name} {ddl}")
+    rows = conn.execute(
+        f"SELECT request_id FROM {schema}.stock_requests "
+        "WHERE status='handed_over' AND (assignment_id IS NULL OR assignment_id='')"
+    ).fetchall()
+    for (request_id,) in rows:
+        conn.execute(
+            f"UPDATE {schema}.stock_requests SET assignment_id=? WHERE request_id=?",
+            (uuid.uuid4().hex, request_id),
+        )
     conn.execute(
         f"CREATE TABLE IF NOT EXISTS {schema}.stock_transfer_events "
         "(event_id TEXT PRIMARY KEY, request_id TEXT NOT NULL, action TEXT NOT NULL, "
@@ -325,7 +334,7 @@ class StockTransfers:
                 return {**row, "idempotent": True}
             if action == "handover" and row["status"] == target and row["driver_user_id"] == driver_user_id:
                 return {**row, "idempotent": True}
-            if action == "reset" and (not assignment_id or assignment_id != row["assignment_id"]):
+            if action in {"pickup", "reset"} and (not assignment_id or assignment_id != row["assignment_id"]):
                 raise TransferError("Lần phân công đã thay đổi; hãy tải lại chuyến.")
             if row["status"] != expected:
                 raise TransferError(f"Không thể thực hiện bước này khi chuyến ở trạng thái {row['status']}.")

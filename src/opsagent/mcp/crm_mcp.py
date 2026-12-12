@@ -194,6 +194,12 @@ class CrmTools:
             verified = self._verify_identity(identity)
             if tool_name not in READ_TOOLS:
                 raise CrmFailure("policy_denied", f"Tool '{tool_name}' is outside the crm_mcp allowlist")
+            if tool_name == "get_sales_summary" and verified.department != "sales" and verified.role != "director":
+                # Cùng điều kiện với luật `sales-report-read` (tầng 1): doanh thu không mở cho admin hay phòng khác.
+                raise CrmFailure(
+                    "policy_denied",
+                    f"Caller {verified.user_id} ({verified.department}/{verified.role}) may not read sales reports",
+                )
             last_failure: CrmFailure | None = None
             for _attempt in range(self.max_retries + 1):
                 try:

@@ -116,7 +116,7 @@ def _parse_interval(match: re.Match[str]) -> str | None:
 def _parse_interval_hours(n: int) -> str | None:
     if n == 24:
         return f"{DEFAULT_MINUTE} {DEFAULT_HOUR} * * *"
-    if n < 1 or n > 23:
+    if n < 1 or n > 23 or 24 % n:  # `*/5` giờ chạy 0,5,10,15,20 rồi 0 giờ: có một khoảng 4 tiếng, nên không nhận
         return None
     return "0 * * * *" if n == 1 else f"0 */{n} * * *"
 
@@ -127,6 +127,8 @@ def _parse_time(text: str, assumed: list[str]) -> tuple[int, int] | None:
     if not m:
         assumed.append("time")
         return DEFAULT_HOUR, DEFAULT_MINUTE
+    if len(_TIME.findall(text)) > 1:  # "6h sáng và 6h chiều": cron một dòng không biểu diễn được, hỏi lại
+        return None
     hour, minute = int(m.group(1)), int(m.group(2) or 0)
     # Sau khi bỏ dấu, "tôi" và "tối" cùng thành "toi": chỉ coi là buổi tối khi đứng ngay sau giờ ("8h toi").
     evening = "chieu" in text or re.match(r"\s*toi\b", text[m.end() :]) or _EVENING.search(text)

@@ -200,3 +200,20 @@ def test_khoang_phut_khong_chia_het_cho_60_phai_hoi_lai():
     """`*/90 * * * *` thực tế chạy mỗi giờ, nên "mỗi 90 phút" không được lưu thành cron đó."""
     draft = parse("Gửi tôi doanh thu mỗi 90 phút")
     assert draft.cron is None and "schedule" in draft.missing_info
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Mỗi ngày lúc 6h sáng và 6h chiều gửi tôi doanh thu",  # hai mốc giờ trong một câu
+        "Gửi tôi doanh thu mỗi 5 tiếng",  # 24 không chia hết cho 5: có một khoảng ngắn hơn quanh nửa đêm
+    ],
+)
+def test_lich_khong_bieu_dien_dung_bang_mot_cron_thi_hoi_lai(message):
+    draft = parse(message)
+    assert draft.cron is None and "schedule" in draft.missing_info
+
+
+@pytest.mark.parametrize(("message", "cron"), [("Gửi tôi doanh thu mỗi 4 tiếng", "0 */4 * * *")])
+def test_khoang_gio_chia_het_24_van_nhan(message, cron):
+    assert parse(message).cron == cron

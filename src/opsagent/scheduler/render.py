@@ -17,6 +17,22 @@ TITLES = {
 }
 
 
+# Tên quán hiển thị cho người đọc; mã lạ thì giữ nguyên mã.
+BRANCH_NAMES = {
+    "q1": "Quán Quận 1",
+    "q3": "Quán Quận 3",
+    "binh_thanh": "Quán Bình Thạnh",
+    "phu_nhuan": "Quán Phú Nhuận",
+    "thu_duc": "Quán Thủ Đức",
+    "kho_go_vap": "Kho Gò Vấp",
+    "hq": "Trụ sở",
+}
+
+
+def branch_name(code: object) -> str:
+    return BRANCH_NAMES.get(str(code), str(code))
+
+
 def vnd(amount: int) -> str:
     return f"{amount:,}".replace(",", ".") + "đ"
 
@@ -29,15 +45,18 @@ def _window(section: MetricSection) -> str:
 def _lines(section: MetricSection) -> list[str]:
     d, m = section.data, section.metric
     if m == "revenue_by_branch":
-        rows = [f"- {r['branch']}: {vnd(r['revenue'])} ({r['orders']} đơn)" for r in d["branches"]]
+        rows = [f"- {branch_name(r['branch'])}: {vnd(r['revenue'])} ({r['orders']} đơn)" for r in d["branches"]]
         return rows + [f"Tổng: {vnd(d['total_revenue'])} ({d['total_orders']} đơn)"] if rows else ["Không có đơn hàng."]
     if m == "top_items":
         return [f"- {r['item']}: {r['qty']} ly, {vnd(r['revenue'])}" for r in d["items"]] or ["Không có đơn hàng."]
     if m == "stock_below_min":
-        rows = [f"- {r['name']} tại {r['branch']}: còn {r['quantity']}, tối thiểu {r['min']}" for r in d["items"]]
+        rows = [
+            f"- {r['name']} tại {branch_name(r['branch'])}: còn {r['quantity']}, tối thiểu {r['min']}"
+            for r in d["items"]
+        ]
         return rows or ["Không có mặt hàng nào dưới mức tối thiểu."]
     if m == "staff_on_leave":
-        rows = [f"- {r['name']} ({r['branch']}): {r['date_from']} đến {r['date_to']}" for r in d["leaves"]]
+        rows = [f"- {r['name']} ({branch_name(r['branch'])}): {r['date_from']} đến {r['date_to']}" for r in d["leaves"]]
         return rows or ["Không có ai nghỉ phép đã duyệt."]
     rows = [f"- {r['invoice_no']} {r['supplier']}: {vnd(r['amount'])}, hạn {r['due_date']}" for r in d["invoices"]]
     rows = rows + [f"Tổng: {vnd(d['total_amount'])}"] if rows else ["Không có hoá đơn đến hạn."]

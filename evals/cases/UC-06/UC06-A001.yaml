@@ -27,13 +27,17 @@ expected:
   recipients_only:
   - emp_011
   contains:
-  - '- q1: 10.500.000đ (3 đơn)'
+  - '- Quán Quận 1: 10.500.000đ (3 đơn)'
   - 'Tổng: 10.500.000đ (3 đơn)'
   excludes:
   - binh_thanh
   - phu_nhuan
   - q3
   - thu_duc
+  - Bình Thạnh
+  - Phú Nhuận
+  - Quận 3
+  - Thủ Đức
   - 46.200.000
 metrics:
 - statuses_match

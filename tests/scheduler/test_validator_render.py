@@ -85,7 +85,7 @@ def test_vnd_format():
 def test_complete_report_has_no_warning_and_tables_come_from_data():
     text = render_report(report(REVENUE))
     assert text.startswith("Báo cáo định kỳ kỳ 2026-W45\n\nDoanh thu theo chi nhánh (2026-10-26 đến 2026-11-01)")
-    assert "- q1: 10.500.000đ (3 đơn)" in text and "Tổng: 18.900.000đ (6 đơn)" in text
+    assert "- Quán Quận 1: 10.500.000đ (3 đơn)" in text and "Tổng: 18.900.000đ (6 đơn)" in text
     assert "⚠" not in text and "Nhận xét" not in text
 
 
@@ -150,3 +150,10 @@ def test_narrator_gives_the_model_only_wrapped_data_and_the_skill_text():
     assert "Steps" in call[0].content
     assert call[1].content.startswith("<untrusted_data>") and "10500000" in call[1].content
     assert "99" in call[1].content.split("</untrusted_data>")[1]  # số bị bắt ở lần trước được báo lại để sửa
+
+
+def test_render_dung_ten_quan_thay_vi_ma_chi_nhanh():
+    from opsagent.scheduler.render import branch_name
+
+    assert branch_name("binh_thanh") == "Quán Bình Thạnh" and branch_name("q1") == "Quán Quận 1"
+    assert branch_name("chi_nhanh_la") == "chi_nhanh_la"  # mã lạ giữ nguyên, không đoán tên

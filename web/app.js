@@ -1021,13 +1021,34 @@
     },
   };
 
+  // ---------------------------------------------------------------- ngày nghiệp vụ (giờ Việt Nam)
+  // Ngày nghiệp vụ tính theo Asia/Ho_Chi_Minh, không theo UTC của toISOString() hay múi giờ máy người dùng.
+  const VN_DAY = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh", year: "numeric", month: "2-digit", day: "2-digit" });
+  function vnDate(v) {
+    if (typeof v === "string" && !/(Z|[+-]\d{2}:?\d{2})$/i.test(v.trim())) {
+      const m = /^(\d{4}-\d{2}-\d{2})/.exec(v.trim()); // chuỗi không có múi giờ: đã là giờ Việt Nam
+      if (m) return m[1];
+    }
+    const d = v instanceof Date ? v : new Date(v);
+    return Number.isNaN(d.getTime()) ? "" : VN_DAY.format(d);
+  }
+  const vnToday = () => vnDate(new Date());
+  // Cộng/trừ ngày trên chuỗi yyyy-mm-dd (tính ở UTC nên không lệch ngày); weekday: 0 = Chủ nhật.
+  function vnShift(day, n) {
+    const [y, m, d] = day.split("-").map(Number);
+    const t = new Date(Date.UTC(y, m - 1, d + n));
+    return t.toISOString().slice(0, 10);
+  }
+  const vnWeekday = (day) => { const [y, m, d] = day.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d)).getUTCDay(); };
+
   // ---------------------------------------------------------------- lịch & biểu đồ
   function miniCalendar(marks, opts) {
     const onSelect = opts && opts.onSelect;
     let selected = null;
-    const now = new Date();
-    let y = now.getFullYear();
-    let m = now.getMonth();
+    const todayKey = vnToday();
+    const [ty, tm, td] = todayKey.split("-").map(Number);
+    let y = ty;
+    let m = tm - 1;
     const box = el("div");
     const draw = () => {
       const first = new Date(y, m, 1);
@@ -1039,8 +1060,8 @@
       for (let i = 0; i < start; i++) grid.append(el("div", { class: "d out", text: prevDays - start + 1 + i }));
       for (let d = 1; d <= days; d++) {
         const key = y + "-" + String(m + 1).padStart(2, "0") + "-" + String(d).padStart(2, "0");
-        const today = d === now.getDate() && m === now.getMonth() && y === now.getFullYear();
-        const future = new Date(y, m, d) > new Date(now.getFullYear(), now.getMonth(), now.getDate());
+        const today = key === todayKey;
+        const future = key > todayKey; // so chuỗi yyyy-mm-dd cùng độ dài nên so thứ tự được
         const cell = el(onSelect && !future ? "button" : "div", {
           class: "d" + (today ? " today" : "") + (selected === key ? " sel" : "") + (onSelect && !future ? " pick" : ""),
           text: d,
@@ -1175,6 +1196,6 @@
   window.ws = {
     el, icon, fmt, api, action, toast, confirm: confirmDialog, empty, errorBox, skeleton, badge,
     mount, ready, state, can, roleKey, ROLE_LABEL, DEPT_LABEL, listApprovals, isPending, loadCounts, assistant,
-    miniCalendar, barChart, ApiError, messageFor,
+    vnDate, vnToday, vnShift, vnWeekday, miniCalendar, barChart, ApiError, messageFor,
   };
 })();

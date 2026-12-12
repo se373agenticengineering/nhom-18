@@ -17,8 +17,7 @@
   const branchName = (b) => (BRANCHES.find((x) => x[0] === b) || [b, b])[1];
   const canSummary = ws.can("sales.get_sales_summary");
   const canCustomer = ws.can("sales.search_customer");
-  const iso = (d) => d.toISOString().slice(0, 10);
-  const today = new Date();
+  const today = ws.vnToday(); // ngày theo giờ Việt Nam, cùng hệ quy chiếu với nút lọc nhanh
 
   const filterCard = el("section", { class: "ws-card", "aria-labelledby": "s-filter" });
   const statsBox = el("div", { class: "ws-stats", "aria-label": "Số liệu doanh thu", "aria-live": "polite" });
@@ -33,14 +32,13 @@
   }
 
   // ---------- doanh thu
-  const from = el("input", { id: "s-from", type: "date", value: today.getFullYear() + "-01-01" });
-  const to = el("input", { id: "s-to", type: "date", value: iso(today) });
+  const from = el("input", { id: "s-from", type: "date", value: today.slice(0, 4) + "-01-01" });
+  const to = el("input", { id: "s-to", type: "date", value: today });
   const branchSel = el("select", { id: "s-branch" }, el("option", { value: "", text: "Tất cả chi nhánh được xem" }), ...BRANCHES.map(([v, t]) => el("option", { value: v, text: t })));
   const err = el("p", { class: "ws-err", role: "alert", hidden: true });
   const setRange = (a, b) => { from.value = a; to.value = b; load(); };
-  const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
-  const weekStart = new Date(today); weekStart.setDate(today.getDate() - ((today.getDay() + 6) % 7));
-  const localIso = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  const monthStart = today.slice(0, 8) + "01";
+  const weekStart = ws.vnShift(today, -((ws.vnWeekday(today) + 6) % 7)); // thứ Hai của tuần này
   const form = el("form", { class: "ws-form", novalidate: true },
     el("div", { class: "ws-toolbar" },
       el("div", { class: "ws-field" }, el("label", { for: "s-from", text: "Từ ngày" }), from),
@@ -48,9 +46,9 @@
       el("div", { class: "ws-field" }, el("label", { for: "s-branch", text: "Chi nhánh" }), branchSel),
       el("button", { class: "ws-btn", type: "submit", text: "Xem" })),
     el("div", { class: "ws-chips" },
-      el("button", { class: "ws-chip", type: "button", onclick: () => setRange(localIso(weekStart), localIso(today)), text: "Tuần này" }),
-      el("button", { class: "ws-chip", type: "button", onclick: () => setRange(localIso(monthStart), localIso(today)), text: "Tháng này" }),
-      el("button", { class: "ws-chip", type: "button", onclick: () => setRange(today.getFullYear() + "-01-01", localIso(today)), text: "Từ đầu năm" })),
+      el("button", { class: "ws-chip", type: "button", onclick: () => setRange(weekStart, today), text: "Tuần này" }),
+      el("button", { class: "ws-chip", type: "button", onclick: () => setRange(monthStart, today), text: "Tháng này" }),
+      el("button", { class: "ws-chip", type: "button", onclick: () => setRange(today.slice(0, 4) + "-01-01", today), text: "Từ đầu năm" })),
     err);
   filterCard.append(el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { id: "s-filter", text: "Doanh thu" }),
     el("p", { class: "ws-sub", text: "Số liệu lấy từ hệ thống bán hàng; bạn chỉ thấy phạm vi mình được cấp quyền." }))), form);

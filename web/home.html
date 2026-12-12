@@ -53,13 +53,12 @@
   }
 
   // ---------- dữ liệu
-  const today = new Date();
-  const iso = (d) => d.toISOString().slice(0, 10);
+  const today = ws.vnToday(); // ngày theo giờ Việt Nam
   const [apr, leave, below, sales] = await Promise.allSettled([
     ws.listApprovals(),
     ws.action("hr.get_leave_balance", {}),
     isLead ? ws.action("ops.list_below_min", {}) : Promise.resolve(null),
-    canSales ? ws.action("sales.get_sales_summary", { date_from: today.getFullYear() + "-01-01", date_to: iso(today) }) : Promise.resolve(null),
+    canSales ? ws.action("sales.get_sales_summary", { date_from: today.slice(0, 4) + "-01-01", date_to: today }) : Promise.resolve(null),
   ]);
   const all = apr.status === "fulfilled" ? apr.value : [];
   const mine = all.filter((a) => a.requested_by === id.user_id);
@@ -90,7 +89,7 @@
   }
 
   function statusChart(day) {
-    const list = day ? all.filter((a) => String(a.created_at || "").slice(0, 10) === day) : all;
+    const list = day ? all.filter((a) => ws.vnDate(a.created_at || "") === day) : all;
     const counts = { pending: 0, approved: 0, rejected: 0 };
     for (const a of list) {
       const k = ws.isPending(a) ? "pending" : a.status;
@@ -102,7 +101,7 @@
   }
 
   function salesChart(s, day) {
-    if (!s.order_count) return ws.empty("Không có đơn hàng trong ngày " + dayLabel(day) + ".");
+    if (!s.order_count) return ws.empty(day ? "Không có đơn hàng trong ngày " + dayLabel(day) + "." : "Chưa có đơn hàng nào từ đầu năm tới hôm nay.");
     return el("div", {},
       el("p", { style: "margin:0 0 8px" }, el("strong", { class: "ws-num", style: "font-size:22px", text: fmt.money(s.total_revenue) }), el("span", { class: "ws-sub", text: " · " + fmt.num(s.order_count) + " đơn" })),
       ws.barChart((s.by_branch || []).map((b) => ({ label: BR[b.branch] || b.branch, value: b.revenue })), {

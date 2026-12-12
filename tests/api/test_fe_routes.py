@@ -61,6 +61,11 @@ def test_fe_pages_served_without_innerhtml(tmp_path: Path) -> None:
         assert app_js.status_code == 200
         assert "innerHTML" not in app_js.text
         assert "ws-collapse" in app_js.text and "ws.sidebar" in app_js.text
+        assert "Asia/Ho_Chi_Minh" in app_js.text and "vnToday" in app_js.text  # ngày nghiệp vụ theo giờ Việt Nam
+        for page in ("/sales", "/"):
+            html = client.get(page).text
+            assert "toISOString().slice(0, 10)" not in html, page  # cắt theo UTC làm lệch ngày quanh nửa đêm
+            assert "ws.vnToday()" in html, page
         assert "resetChat" in app_js.text and "/api/assistant/threads" in app_js.text
         login_html = client.get("/login").text
         for code in DEMO_CODES:

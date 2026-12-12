@@ -41,6 +41,7 @@ def test_fe_pages_served_without_innerhtml(tmp_path: Path) -> None:
             "/login",
             "/inventory",
             "/sales",
+            "/approvals",
             "/assistant",
             "/hr",
             "/invoices",
@@ -72,6 +73,8 @@ def test_fe_pages_served_without_innerhtml(tmp_path: Path) -> None:
         assert "a-via" in audit_html
         sales_html = client.get("/sales").text
         assert "sales.get_sales_summary" in sales_html and "sales.search_customer" in sales_html
+        approvals_html = client.get("/approvals").text
+        assert "/api/assistant/approvals/" in approvals_html and "Chờ tôi duyệt" in approvals_html
         sop_html = client.get("/sop").text
         assert "cite-ref" in sop_html and "superseded" in sop_html
         hr_html = client.get("/hr").text

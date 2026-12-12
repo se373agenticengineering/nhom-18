@@ -2892,3 +2892,23 @@ button.ws-row:hover {
   padding: 8px 16px;
   font-size: 13px;
 }
+
+.ws-dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 16px;
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--bg);
+}
+
+.ws-dl dt {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.ws-dl dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}

@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phê duyệt · Gỗ Mộc</title>
+<link rel="stylesheet" href="/web/app.css">
+</head>
+<body>
+<script src="/web/app.js"></script>
+<script>
+(async function () {
+  const ws = window.ws;
+  const { el, icon, fmt } = ws;
+  const me = await ws.ready;
+  const id = me.identity;
+  const KIND = { leave_request: "Nghỉ phép", payment_request: "Đề nghị thanh toán", stock_request: "Phiếu nhập kho", scheduled_job: "Báo cáo định kỳ", supplier_bank_change: "Đổi tài khoản NCC", employee_request: "Hồ sơ nhân viên mới" };
+  const FIELD = { date_from: "Từ ngày", date_to: "Đến ngày", leave_type: "Loại phép", requested_days: "Số ngày", reason: "Lý do", amount: "Số tiền", supplier_id: "Nhà cung cấp", sku: "Mặt hàng", quantity: "Số lượng", branch: "Chi nhánh", cron: "Lịch chạy", recipient: "Người nhận", invoice_no: "Số hoá đơn", total: "Tổng tiền", note: "Ghi chú" };
+  const personLabel = (name, uid) => (name && uid && name !== uid ? name + " (" + uid + ")" : (name || uid || "—"));
+  const MONEY = new Set(["amount", "total"]);
+
+  const tabs = el("div", { class: "ws-tabs", role: "tablist", "aria-label": "Nhóm phiếu" });
+  const kindSel = el("select", { id: "f-kind", "aria-label": "Lọc theo loại phiếu" }, el("option", { value: "", text: "Mọi loại phiếu" }), ...Object.entries(KIND).map(([k, v]) => el("option", { value: k, text: v })));
+  const toolbar = el("div", { class: "ws-toolbar" }, el("div", { class: "ws-field" }, el("label", { for: "f-kind", text: "Loại phiếu" }), kindSel),
+    el("button", { class: "ws-btn is-ghost", type: "button", text: "Làm mới", onclick: () => refresh() }));
+  const body = el("div", { "aria-live": "polite" });
+  const card = el("section", { class: "ws-card", "aria-labelledby": "ap-title" },
+    el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { id: "ap-title", text: "Phê duyệt" }), el("p", { class: "ws-sub", text: "Chỉ người được chỉ định mới duyệt được; không ai tự duyệt phiếu do mình tạo." }))),
+    tabs, toolbar, body);
+  ws.mount({ title: "Phê duyệt", content: el("div", { class: "ws-content" }, card) });
+
+  const TAB = { toMe: "Chờ tôi duyệt", mine: "Tôi đã gửi", done: "Đã xử lý" };
+  let current = location.hash === "#mine" ? "mine" : "toMe";
+  let items = [];
+  const counts = {};
+  const groups = () => ({
+    toMe: items.filter((a) => a.approver_user_id === id.user_id && ws.isPending(a)),
+    mine: items.filter((a) => a.requested_by === id.user_id),
+    done: items.filter((a) => !ws.isPending(a) && (a.approver_user_id === id.user_id || a.requested_by === id.user_id)),
+  });
+
+  function renderTabs() {
+    const g = groups();
+    tabs.replaceChildren(...Object.entries(TAB).map(([k, label]) => {
+      counts[k] = g[k].length;
+      const b = el("button", { type: "button", role: "tab", "aria-selected": String(k === current), text: label + " (" + g[k].length + ")" });
+      b.onclick = () => { current = k; render(); };
+      return b;
+    }));
+  }
+
+  function detailRows(a) {
+    const p = a.payload || {};
+    const rows = Object.entries(p).filter(([, v]) => v != null && v !== "" && typeof v !== "object");
+    if (!rows.length) return el("p", { class: "ws-sub", text: "Phiếu không có thêm chi tiết." });
+    const dl = el("dl", { class: "ws-dl" });
+    for (const [k, v] of rows) {
+      dl.append(el("dt", { text: FIELD[k] || k }), el("dd", { text: MONEY.has(k) && !isNaN(Number(v)) ? fmt.money(v) : String(v) }));
+    }
+    return dl;
+  }
+
+  function row(a) {
+    const detail = el("div", { hidden: true, style: "margin-top:10px" }, detailRows(a));
+    const more = el("button", { class: "ws-btn is-ghost", type: "button", "aria-expanded": "false", text: "Chi tiết" });
+    more.onclick = () => { detail.hidden = !detail.hidden; more.setAttribute("aria-expanded", String(!detail.hidden)); };
+    const err = el("p", { class: "ws-err", role: "alert", hidden: true });
+    const actions = el("div", { class: "ws-toolbar", style: "margin-top:10px" }, more);
+    const canDecide = ws.isPending(a) && a.approver_user_id === id.user_id && a.requested_by !== id.user_id;
+    if (canDecide) {
+      const note = el("input", { type: "text", "aria-label": "Ghi chú cho phiếu " + a.approval_id, placeholder: "Ghi chú (bắt buộc khi từ chối)" });
+      const ok = el("button", { class: "ws-btn", type: "button", text: "Duyệt" });
+      const no = el("button", { class: "ws-btn is-ghost", type: "button", text: "Từ chối" });
+      const decide = async (decision) => {
+        err.hidden = true;
+        note.removeAttribute("aria-invalid");
+        if (decision === "rejected" && !note.value.trim()) {
+          err.textContent = "Hãy ghi lý do từ chối.";
+          err.hidden = false;
+          note.setAttribute("aria-invalid", "true");
+          note.focus();
+          return;
+        }
+        const yes = await ws.confirm({ title: decision === "approved" ? "Duyệt phiếu này?" : "Từ chối phiếu này?", lines: [a.title || a.approval_id, "Người đề xuất: " + personLabel(a.requested_by_name, a.requested_by)], ok: decision === "approved" ? "Duyệt" : "Từ chối" });
+        if (!yes) return;
+        ok.disabled = no.disabled = true;
+        try {
+          await ws.api("/api/assistant/approvals/" + encodeURIComponent(a.approval_id) + "/decision", { body: { decision, note: note.value.trim() } });
+          ws.toast(decision === "approved" ? "Đã duyệt phiếu." : "Đã từ chối phiếu.");
+          refresh();
+        } catch (e) {
+          err.textContent = e.message;
+          err.hidden = false;
+          ok.disabled = no.disabled = false;
+        }
+      };
+      ok.onclick = () => decide("approved");
+      no.onclick = () => decide("rejected");
+      actions.prepend(el("div", { class: "ws-field" }, note), ok, no);
+    }
+    const who = a.requested_by === id.user_id ? "Phiếu của tôi · người duyệt " + personLabel(a.approver_name, a.approver_user_id) : "Từ " + personLabel(a.requested_by_name, a.requested_by);
+    return el("li", { class: "ws-card", style: "box-shadow:none;border:1px solid var(--line);padding:14px", "data-approval": a.approval_id },
+      el("div", { class: "ws-row", style: "padding:0;min-height:0" },
+        el("span", { class: "ws-ico " + (ws.isPending(a) ? "t-warn" : a.status === "approved" ? "t-ok" : "t-bad") }, icon("check")),
+        el("span", {}, el("strong", { text: a.title || KIND[a.kind] || a.approval_id }), el("span", { class: "ws-sub", text: (KIND[a.kind] || a.kind) + " · " + who + " · " + fmt.when(a.created_at) })),
+        ws.badge(a.status)),
+      a.decision_note ? el("p", { class: "ws-sub", style: "margin:8px 0 0", text: "Ghi chú: " + a.decision_note }) : null,
+      detail, actions, err);
+  }
+
+  function render() {
+    renderTabs();
+    const list = groups()[current].filter((a) => !kindSel.value || a.kind === kindSel.value);
+    if (!list.length) {
+      body.replaceChildren(ws.empty(current === "toMe" ? "Không có phiếu nào cần bạn duyệt." : current === "mine" ? "Bạn chưa gửi phiếu nào." : "Chưa có phiếu nào đã xử lý."));
+      return;
+    }
+    body.replaceChildren(el("ul", { class: "ws-list" }, ...list.map(row)));
+  }
+
+  async function refresh() {
+    body.replaceChildren(ws.skeleton(4));
+    try {
+      items = await ws.listApprovals();
+    } catch (e) {
+      body.replaceChildren(ws.errorBox(e, refresh));
+      return;
+    }
+    render();
+    ws.loadCounts();
+  }
+
+  kindSel.onchange = render;
+  refresh();
+})();
+</script>
+</body>
+</html>

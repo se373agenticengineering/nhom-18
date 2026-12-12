@@ -85,3 +85,29 @@ Hệ thống Business Ops Agent (Cà phê Gỗ Mộc) tách biệt dữ liệu t
 |---|---|---|---|
 | `search_customer` | Đọc | `query: str` | `customers: list[dict]`, `count: int` |
 | `get_sales_summary` | Đọc | `date_from: str, date_to: str, branch?: str` | `order_count`, `total_revenue`, `by_branch` |
+
+
+## Chuyển hàng kho Gò Vấp → quán (#188)
+
+Quản lý quán tạo `create_stock_request` cho đúng quán mình. `driver` là tài xế thuộc ops/kho_go_vap,
+chỉ xem `list_stock_transfers` có driver_user_id của mình; không xem tồn, bán hàng, lương, hoá đơn.
+Nhân viên kho dùng staff/ops/kho_go_vap; không bấm nhận thay tài xế hoặc quán.
+
+Trạng thái chuyến: pending_approval → ready → handed_over → in_transit → delivered → received;
+trạng thái duyệt lưu riêng ở approval_status. Chỉ trừ kho tại pickup, chỉ cộng quán tại receive.
+Phiếu khẩn là ngoại lệ của quy tắc duyệt trước: tồn ≤ 50% mức tối thiểu và số xin ≤ mức tối thiểu,
+vào ready ngay, vẫn tạo approval. Không tự duyệt. Từ chối sau pickup gắn needs_explanation, không đảo tồn.
+Ngưỡng cấu hình tại config/policy.yaml: stock_transfers.emergency_threshold_ratio.
+
+Các bước giao nhận chỉ qua POST /api/transfers/{request_id}/step (session + CSRF), không thuộc MCP
+hoặc allowlist agent. GET /api/transfers và /drivers lọc quyền tại server. Trang /transfers phục vụ
+soạn hàng, chuyến của tài xế và hàng đang về. MCP chỉ thêm tool đọc list_stock_transfers.
+Phiếu tạo qua trợ lý vẫn qua bản nháp Tạo / Chỉnh sửa trước khi ghi, kể cả khẩn.
+
+Duyệt web và Telegram dùng ApprovalService; ATTACH inventory.db trong transaction cập nhật approvals.db,
+lỗi cập nhật kho rollback cả hai. StockTransfers nâng cấp cộng thêm cột và đối soát phiếu cũ bị kẹt.
+stock_transfer_events ghi nhật ký giao nhận trong cùng giao dịch; audit JSONL ghi thông tin phiếu,
+SKU, lượng, nơi xuất/nhận và người thực hiện. Không tự retry thao tác ghi timeout.
+
+DB đã seed: sao lưu rồi chạy `python -m scripts.upgrade_stock_transfers --data-dir var`.
+Tài khoản demo: nhanvien-kho (emp_010), taixe (emp_driver_001); dữ liệu hoàn toàn hư cấu.

@@ -45,7 +45,7 @@ def merge_dict(a: dict[str, Any], b: dict[str, Any]) -> dict[str, Any]:
 # -----------------------------------------------------------------------------
 AccessLevel = Literal["public", "internal", "confidential"]
 Department = Literal["sales", "marketing", "hr", "finance", "cs", "ops"]
-Role = Literal["staff", "manager", "director", "admin"]
+Role = Literal["staff", "manager", "director", "admin", "driver"]
 Branch = Literal["q1", "q3", "binh_thanh", "phu_nhuan", "thu_duc", "kho_go_vap", "hq"]
 ApprovalStatus = Literal["pending_approval", "approved", "rejected", "expired"]
 # needs_confirmation: việc ghi mới ở dạng bản nháp, chờ người dùng bấm "Tạo" trên giao diện (chưa ghi gì).

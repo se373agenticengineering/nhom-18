@@ -80,11 +80,13 @@
   };
 
   // ---------------------------------------------------------------- vai trò & menu
-  const ROLE_LABEL = { staff: "Nhân viên", manager: "Quản lý", director: "Giám đốc", admin: "Quản trị" };
+  const ROLE_LABEL = { driver: "Tài xế", staff: "Nhân viên", manager: "Quản lý", director: "Giám đốc", admin: "Quản trị" };
   const DEPT_LABEL = { ops: "Vận hành", hr: "Nhân sự", finance: "Kế toán", sales: "Bán hàng", marketing: "Marketing", cs: "CSKH" };
 
   function roleKey(id) {
     if (!id) return "anon";
+    if (id.role === "driver") return "driver";
+    if (id.department === "ops" && id.branch === "kho_go_vap" && id.role === "staff") return "warehouse";
     if (id.role === "admin") return "admin";
     if (id.role === "director") return "director";
     if (id.department === "hr") return "hr";
@@ -93,19 +95,20 @@
     return "staff";
   }
 
-  const ALL = ["staff", "store_lead", "store_lead_wh", "hr", "finance", "finance_lead", "director", "admin"];
+  const ALL = ["driver", "warehouse", "staff", "store_lead", "store_lead_wh", "hr", "finance", "finance_lead", "director", "admin"];
   const NAV_RULES = [
     { group: null, items: [
       { href: "/home", label: "Tổng quan", icon: "home", roles: ALL },
       { href: "/assistant", label: "Trợ lý", icon: "spark", roles: ALL },
     ] },
     { group: "Công việc", items: [
-      { href: "/hr", label: "Nhân sự", icon: "users", roles: ALL.filter((r) => r !== "admin") },
+      { href: "/hr", label: "Nhân sự", icon: "users", roles: ALL.filter((r) => !["admin", "driver"].includes(r)) },
+      { href: "/transfers", label: "Chuyến chuyển hàng", icon: "box", roles: ["driver", "warehouse", "store_lead", "store_lead_wh", "director"] },
       { href: "/inventory", label: "Kho", icon: "box", action: "ops.list_below_min", roles: ["store_lead", "store_lead_wh", "director"] },
       { href: "/sales", label: "Bán hàng", icon: "chart", action: "sales.get_sales_summary", roles: ALL, when: (id) => id.department === "sales" || id.role === "director" },
       { href: "/invoices", label: "Hoá đơn & thanh toán", icon: "receipt", roles: ["store_lead", "store_lead_wh", "finance", "finance_lead", "director"] },
       { href: "/approvals", label: "Phê duyệt", icon: "check", count: "approvals", roles: ["store_lead", "store_lead_wh", "hr", "finance_lead", "director"] },
-      { href: "/jobs", label: "Báo cáo định kỳ", icon: "clock", roles: ALL.filter((r) => r !== "staff") },
+      { href: "/jobs", label: "Báo cáo định kỳ", icon: "clock", roles: ALL.filter((r) => !["staff", "driver", "warehouse"].includes(r)) },
     ] },
     { group: "Tra cứu", items: [{ href: "/sop", label: "Quy định nội bộ", icon: "book", roles: ALL }] },
     { group: "Quản trị", items: [
@@ -451,6 +454,7 @@
 
   function firstWork(id) {
     const rk = roleKey(id);
+    if (["driver", "warehouse"].includes(rk)) return "/transfers";
     if (["store_lead", "store_lead_wh"].includes(rk)) return "/inventory";
     if (["finance", "finance_lead"].includes(rk)) return "/invoices";
     return "/hr";
@@ -494,7 +498,7 @@
   const SUGGEST = {
     "/home": ["Tóm tắt việc của tôi tuần này", "Có gì cần tôi duyệt không?"],
     "/hr": ["Em xin nghỉ phép thứ 6 tuần này", "Tôi còn bao nhiêu ngày phép?"],
-    "/inventory": ["Lập phiếu nhập cho hàng dưới mức", "Đặt thêm ly giấy rồi báo kế toán chuẩn bị thanh toán"],
+    "/inventory": ["Lập yêu cầu chuyển hàng cho hàng dưới mức", "Đặt thêm ly giấy rồi báo kế toán chuẩn bị thanh toán"],
     "/invoices": ["Đối chiếu hoá đơn vừa tải lên", "Tra hoá đơn của nhà cung cấp gần nhất"],
     "/sales": ["Doanh thu các quán tuần này", "So sánh doanh thu tháng này với tháng trước"],
     "/approvals": ["Có gì cần tôi duyệt không?"],
@@ -879,6 +883,7 @@
     const values = { ...(draft.inputs || {}) };
     const missing = new Set(draft.missing || []);
     const box = el("div", { class: "ws-draft", role: "group", "aria-label": draft.title });
+    if (draft.action === "ops.create_stock_request") box.append(el("p", {text:"Từ: Kho Gò Vấp → Đến: " + ((BRANCH_OPTS.find(x=>x[0]===values.branch)||[])[1]||values.branch)}));
     const view = el("dl", { class: "ws-kv" });
     const form = el("form", { class: "ws-form", novalidate: true, hidden: true });
     const status = el("p", { class: "ws-sub", "aria-live": "polite" });
@@ -967,7 +972,7 @@
       for (const g of navFor(id)) for (const i of g.items) entries.push({ label: "Mở: " + i.label, go: () => (location.href = i.href) });
       const quick = [
         { label: "Gửi đơn nghỉ phép", href: "/hr" },
-        { label: "Tạo phiếu nhập kho", href: "/inventory#new", need: "/inventory" },
+        { label: "Tạo yêu cầu chuyển hàng", href: "/inventory#new", need: "/inventory" },
         { label: "Đối chiếu hoá đơn", href: "/invoices", need: "/invoices" },
       ];
       const allowed = new Set(entries.map((e) => e.label.slice(5)));

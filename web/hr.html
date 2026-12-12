@@ -293,7 +293,7 @@
 
   // ---------------------------------------------------------------- nhân viên (quản lý nhân sự, giám đốc)
   const DEPTS = [["ops", "Vận hành"], ["sales", "Bán hàng"], ["hr", "Nhân sự"], ["finance", "Kế toán"], ["marketing", "Marketing"], ["cs", "Chăm sóc khách hàng"]];
-  const ROLES = [["staff", "Nhân viên"], ["manager", "Quản lý"]];
+  const ROLES = [["staff", "Nhân viên"], ["manager", "Quản lý"], ["driver", "Tài xế"]];
   const ALL_BRANCHES = [["hq", "Văn phòng"], ...BRANCHES];
   const label = (list, v) => (list.find((x) => x[0] === v) || [v, v || "—"])[1];
   if (canStaff) {

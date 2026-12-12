@@ -153,7 +153,12 @@ def test_inventory_mcp_tools_and_branch_scope(tmp_path: Path, transport: str) ->
     trace = Tracer("run_inv_mcp", root=tmp_path / "traces")
     client = InventoryMCPClient(db_dir, trace=trace, transport=transport)
     try:
-        assert set(client.client.list_tools()) == {"get_stock", "list_below_min", "create_stock_request"}
+        assert set(client.client.list_tools()) == {
+            "get_stock",
+            "list_below_min",
+            "list_stock_transfers",
+            "create_stock_request",
+        }
 
         # Quản lý chi nhánh Q1 chỉ xem được chi nhánh q1
         stock_q1 = client.call("get_stock", OPS_Q1, run_id="run_inv_mcp", sku="milk_dongxanh_1l")

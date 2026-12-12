@@ -34,7 +34,7 @@
     el("p", { class: "ws-sub", style: "margin:6px 0 14px", text: "Trợ lý làm thay việc nằm trong quyền của bạn. Việc ghi luôn tạo phiếu chờ duyệt." }));
   const askChips = el("div", { class: "ws-chips" });
   for (const s of isLead
-    ? ["Lập phiếu nhập cho hàng dưới mức", "Có gì cần tôi duyệt không?", "Doanh thu các quán tuần này"]
+    ? ["Lập yêu cầu chuyển hàng cho hàng dưới mức", "Có gì cần tôi duyệt không?", "Doanh thu các quán tuần này"]
     : ["Em xin nghỉ phép thứ 6 tuần này", "Tôi còn bao nhiêu ngày phép?", "Quy định đi trễ thế nào?"]) {
     askChips.append(el("button", { class: "ws-chip", type: "button", onclick: () => ws.assistant.open(s), text: s }));
   }
@@ -156,7 +156,7 @@
   todayCard.append(todo);
 
   // ---------- hàng đợi duyệt
-  const KIND = { leave_request: "Nghỉ phép", payment_request: "Đề nghị thanh toán", stock_request: "Phiếu nhập kho", scheduled_job: "Báo cáo định kỳ", supplier_bank_change: "Đổi tài khoản NCC", employee_request: "Hồ sơ nhân viên mới" };
+  const KIND = { leave_request: "Nghỉ phép", payment_request: "Đề nghị thanh toán", stock_request: "Yêu cầu chuyển hàng", scheduled_job: "Báo cáo định kỳ", supplier_bank_change: "Đổi tài khoản NCC", employee_request: "Hồ sơ nhân viên mới" };
   const personLabel = (name, uid) => (name && uid && name !== uid ? name + " (" + uid + ")" : (name || uid || "—"));
   function renderApprovals(items) {
     approvals.replaceChildren(el("div", { class: "ws-card-head" },

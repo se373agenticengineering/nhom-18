@@ -265,7 +265,7 @@ class ApprovalService:
                         continue
                     seen.setdefault(item["approval_id"], item)
 
-        items = sorted(seen.values(), key=lambda x: str(x.get("created_at", "")))
+        items = sorted((self._with_transfer(x) for x in seen.values()), key=lambda x: str(x.get("created_at", "")))
         return self._enrich_people(items)
 
     def get_approval(self, identity: Identity, approval_id: str) -> dict[str, Any]:
@@ -276,7 +276,20 @@ class ApprovalService:
         allowed_users = {found.get("approver_user_id"), found.get("requested_by")}
         if identity.user_id not in allowed_users and identity.role not in {"director", "admin"}:
             raise ApprovalServiceError("policy_denied", "Bạn không có quyền xem yêu cầu duyệt này.", 403)
-        return self._enrich_people([found])[0]
+        return self._enrich_people([self._with_transfer(found)])[0]
+
+    def _with_transfer(self, item):
+        if item.get("kind") == "stock_request":
+            db = self._db_path().parent / "inventory.db"
+            if db.is_file():
+                with closing(sqlite3.connect(db)) as conn:
+                    conn.row_factory = sqlite3.Row
+                    row = conn.execute(
+                        "SELECT * FROM stock_requests WHERE approval_id=?", (item["approval_id"],)
+                    ).fetchone()
+                    if row:
+                        item = {**item, "payload": {**item.get("payload", {}), **dict(row)}}
+        return item
 
     def _find_raw(self, identity: Identity, approval_id: str) -> dict[str, Any] | None:
         if self.hr_workflow is not None:
@@ -375,6 +388,12 @@ class ApprovalService:
 
         with closing(sqlite3.connect(db_path, timeout=10)) as conn:
             conn.row_factory = sqlite3.Row
+            inventory_db = db_path.parent / "inventory.db"
+            if inventory_db.is_file():
+                conn.execute("ATTACH DATABASE ? AS inv_db", (str(inventory_db),))
+                for schema in ("main", "inv_db"):
+                    if conn.execute(f"PRAGMA {schema}.journal_mode=DELETE").fetchone()[0] != "delete":
+                        raise ApprovalServiceError("tool_error", "Không thể mở giao dịch duyệt nguyên tử.", 503)
             conn.execute("BEGIN IMMEDIATE")
             cols = self._table_columns(conn)
             row = conn.execute("SELECT * FROM approvals WHERE approval_id = ?", (approval_id,)).fetchone()
@@ -385,7 +404,10 @@ class ApprovalService:
             kind = approval.get("kind", "unknown")
             run_id = approval.get("run_id", "")
 
-            if kind in {"payment_request", "scheduled_job"} and approval.get("requested_by") == identity.user_id:
+            if (
+                kind in {"payment_request", "scheduled_job", "stock_request"}
+                and approval.get("requested_by") == identity.user_id
+            ):
                 conn.rollback()
                 self._audit(
                     run_id=run_id,
@@ -449,6 +471,16 @@ class ApprovalService:
                     "UPDATE approvals SET status = ? WHERE approval_id = ?",
                     (decision, approval_id),
                 )
+            if kind == "stock_request":
+                from opsagent.stock_transfers import TransferError, apply_decision, migrate
+
+                if not inventory_db.is_file():
+                    raise ApprovalServiceError("tool_error", "Không tìm thấy kho dữ liệu chuyển hàng.", 503)
+                try:
+                    migrate(conn, "inv_db")
+                    apply_decision(conn, approval_id, decision, identity.user_id, "inv_db")
+                except TransferError as exc:
+                    raise ApprovalServiceError(exc.code, str(exc)) from exc
             updated = conn.execute("SELECT * FROM approvals WHERE approval_id = ?", (approval_id,)).fetchone()
             conn.commit()
 

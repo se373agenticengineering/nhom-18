@@ -1610,6 +1610,53 @@ def _format_shift_time(shift: dict[str, Any]) -> tuple[str, str, str, str]:
     return work_date, emp_id, starts, ends
 
 
+_WEEKDAYS_VI = ("Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy", "Chủ nhật")
+_SHIFT_SUMMARY_MAX_LINES = 14
+
+
+def _short_date(iso: str) -> str:
+    try:
+        d = date.fromisoformat(iso)
+    except ValueError:
+        return iso
+    return f"{d.day:02d}/{d.month:02d}"
+
+
+def _format_shift_summary(scope_label: str, date_from: str, date_to: str, shifts: list[dict[str, Any]]) -> str:
+    """Tóm tắt lịch ca dễ đọc: gom theo ngày, rồi theo khung giờ (quy ước dòng: `# ` tiêu đề, `• ` mục)."""
+    by_day: dict[str, dict[tuple[str, str], list[str]]] = {}
+    people: set[str] = set()
+    for s in shifts:
+        wdate, eid, st, en = _format_shift_time(s)
+        people.add(eid)
+        by_day.setdefault(wdate, {}).setdefault((st, en), []).append(eid)
+    show_ids = len(people) > 1
+    header = f"Lịch ca {scope_label}, {_short_date(date_from)} – {_short_date(date_to)}: {len(shifts)} ca"
+    if show_ids:
+        header += f" của {len(people)} nhân viên"
+    out = [header + "."]
+    used = 0
+    shown_shifts = 0
+    for wdate in sorted(by_day):
+        slots = sorted(by_day[wdate])
+        if used + len(slots) > _SHIFT_SUMMARY_MAX_LINES and used:
+            break
+        try:
+            title = f"{_WEEKDAYS_VI[date.fromisoformat(wdate).weekday()]} · {wdate}"
+        except ValueError:
+            title = wdate
+        out += ["", f"# {title}"]
+        for st, en in slots:
+            ids = by_day[wdate][(st, en)]
+            shown_shifts += len(ids)
+            out.append(f"• {st}–{en}" + (f" · {', '.join(sorted(ids))}" if show_ids else ""))
+        used += len(slots)
+    rest = len(shifts) - shown_shifts
+    if rest > 0:
+        out += ["", f"Còn {rest} ca ở các ngày sau, xem đầy đủ ở màn Nhân sự."]
+    return "\n".join(out)
+
+
 def _default_hr_handler(
     hr_workflow: Any,
     *,
@@ -1909,11 +1956,6 @@ def _default_hr_handler(
                 },
             )
 
-        lines = []
-        for s in shifts[:8]:
-            wdate, eid, st, en = _format_shift_time(s)
-            lines.append(f"• {wdate} · {eid}: {st}–{en}")
-        extra = f"\n… và {len(shifts) - 8} ca khác." if len(shifts) > 8 else ""
         missing_note = ""
         missing_reason: str | None = None
         if missing_dates and range_days <= 14:
@@ -1948,12 +1990,7 @@ def _default_hr_handler(
             subtask_id=subtask.id,
             department="hr",
             status="done",
-            summary=(
-                f"Lịch ca {scope_label} ({date_from} → {date_to}) gồm {len(shifts)} ca:\n"
-                + "\n".join(lines)
-                + extra
-                + missing_note
-            ),
+            summary=_format_shift_summary(scope_label, date_from, date_to, shifts) + missing_note,
             output=output_payload,
         )
 

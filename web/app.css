@@ -3052,3 +3052,54 @@ button.ws-row:hover {
 .ws-cal .d.sel:hover {
   background: var(--sidebar);
 }
+
+/* Câu trả lời của trợ lý: tiêu đề, đoạn, danh sách */
+.ws-msg .ws-rich {
+  white-space: normal;
+}
+
+.ws-rich p {
+  margin: 0 0 6px;
+}
+
+.ws-rich p:last-child,
+.ws-rich-list:last-child {
+  margin-bottom: 0;
+}
+
+.ws-rich .ws-rich-h {
+  margin: 12px 0 4px;
+  font-weight: 700;
+}
+
+.ws-rich .ws-rich-h:first-child {
+  margin-top: 0;
+}
+
+.ws-rich-list {
+  margin: 0 0 6px;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+}
+
+.ws-rich-list li {
+  position: relative;
+  padding: 6px 10px 6px 26px;
+  border-radius: 10px;
+  background: rgba(31, 29, 54, 0.05);
+  font-variant-numeric: tabular-nums;
+}
+
+.ws-rich-list li::before {
+  content: "";
+  position: absolute;
+  left: 11px;
+  top: 14px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--lime);
+  box-shadow: 0 0 0 1px var(--sidebar);
+}

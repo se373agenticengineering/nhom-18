@@ -504,6 +504,29 @@
 
   const DEPT_STEP = { ops: "Vận hành", hr: "Nhân sự", finance: "Kế toán", sales: "Bán hàng" };
 
+  /** Dựng câu trả lời của trợ lý thành tiêu đề, đoạn và danh sách; chỉ dùng textContent. */
+  function richText(text) {
+    const box = el("div", { class: "ws-rich" });
+    let list = null;
+    for (const raw of String(text).split("\n")) {
+      const line = raw.trimEnd();
+      const bullet = /^\s*(?:[•\-*])\s+(.*)$/.exec(line);
+      if (bullet) {
+        if (!list) {
+          list = el("ul", { class: "ws-rich-list" });
+          box.append(list);
+        }
+        list.append(el("li", { text: bullet[1] }));
+        continue;
+      }
+      list = null;
+      if (!line.trim()) continue;
+      if (line.startsWith("# ")) box.append(el("p", { class: "ws-rich-h", text: line.slice(2) }));
+      else box.append(el("p", { text: line }));
+    }
+    return box;
+  }
+
   const assistant = {
     drawer: null,
     chat: null,
@@ -776,7 +799,7 @@
       const denied = results.some((s) => s && s.error && s.error.code === "policy_denied") || (r.error && r.error.code === "policy_denied");
       bot.replaceChildren();
       if (denied) bot.append(el("p", { style: "margin:0 0 8px;font-weight:600", text: "Có việc vượt quyền của bạn nên trợ lý không làm." }));
-      bot.append(el("span", { text: answer }));
+      bot.append(richText(answer));
       if (results.length) {
         const ul = el("ul", { class: "ws-steps" });
         for (const s of results) {

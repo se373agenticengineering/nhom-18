@@ -45,6 +45,7 @@
     eyeOff: "M9.88 9.88a3 3 0 1 0 4.24 4.24M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61M3 3l18 18",
     arrow: "M9 18l6-6-6-6",
     lock: "M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4",
+    panel: "M3 5h18v14H3zM9 5v14",
     cup: "M17 8h1a4 4 0 0 1 0 8h-1M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4zM6 2v2M10 2v2M14 2v2",
   };
 
@@ -293,8 +294,54 @@
     return el("a", { class: "ws-brand", href: "/home", "aria-label": "Gỗ Mộc Workspace — Tổng quan" }, icon("cup"), el("span", { text: "Gỗ Mộc" }));
   }
 
+  // Đóng/mở thanh menu bên trái; lưu lựa chọn của người dùng, chưa chọn thì theo độ rộng màn hình.
+  const SIDEBAR_KEY = "ws.sidebar";
+  const sidebarPref = () => {
+    try {
+      return localStorage.getItem(SIDEBAR_KEY);
+    } catch (_e) {
+      return null;
+    }
+  };
+  function sidebarOpen() {
+    const pref = sidebarPref();
+    return pref ? pref === "open" : window.matchMedia("(min-width: 1024px)").matches;
+  }
+  function syncSidebar() {
+    const open = sidebarOpen();
+    const app = document.querySelector(".ws-app");
+    if (app) {
+      app.classList.toggle("is-open", open);
+      app.classList.toggle("is-closed", !open);
+    }
+    for (const b of document.querySelectorAll(".ws-collapse")) {
+      b.setAttribute("aria-expanded", String(open));
+      b.setAttribute("aria-label", open ? "Thu gọn menu" : "Mở rộng menu");
+      b.title = open ? "Thu gọn menu" : "Mở rộng menu";
+      const t = b.querySelector(".ws-label");
+      if (t) t.textContent = open ? "Thu gọn" : "Mở rộng";
+    }
+  }
+  function sidebarToggle() {
+    return el("button", {
+      class: "ws-collapse",
+      type: "button",
+      "aria-controls": "ws-main",
+      onclick: () => {
+        try {
+          localStorage.setItem(SIDEBAR_KEY, sidebarOpen() ? "closed" : "open");
+        } catch (_e) {
+          /* không lưu được thì chỉ áp dụng cho lần này */
+        }
+        syncSidebar();
+      },
+    }, icon("panel"), el("span", { class: "ws-label", text: "Thu gọn" }));
+  }
+  window.addEventListener("resize", syncSidebar);
+
   function navTree(id, inSheet) {
     const nav = el("nav", { class: "ws-nav", "aria-label": "Điều hướng chính" }, brand());
+    if (!inSheet) nav.append(sidebarToggle());
     for (const g of navFor(id)) {
       if (g.group) nav.append(el("div", { class: "ws-group", text: g.group }));
       for (const item of g.items) {
@@ -384,6 +431,7 @@
     const app = el("div", { class: "ws-app" }, el("aside", { class: "ws-sidebar" }, navTree(id)), main);
     document.body.replaceChildren(el("a", { class: "ws-skip", href: "#ws-main", text: "Bỏ qua đến nội dung" }), app, tabs, sheet);
     assistant.attach();
+    syncSidebar();
     loadCounts();
     window.addEventListener("hashchange", () => {
       for (const a of document.querySelectorAll(".ws-item, .ws-tabbar a")) {

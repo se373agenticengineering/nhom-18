@@ -2912,3 +2912,95 @@ button.ws-row:hover {
   margin: 0;
   overflow-wrap: anywhere;
 }
+
+/* ---------- Đóng/mở thanh menu ---------- */
+.ws-collapse {
+  display: none;
+}
+
+@media (min-width: 640px) {
+  .ws-app {
+    transition: grid-template-columns 0.2s var(--ease);
+  }
+
+  .ws-sidebar .ws-collapse {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 40px;
+    margin: 0 0 6px;
+    padding: 8px 14px;
+    border: 1px dashed rgba(244, 243, 250, 0.22);
+    border-radius: var(--radius-pill);
+    background: none;
+    color: var(--sidebar-muted);
+    font: 600 13px/1 var(--font);
+    cursor: pointer;
+  }
+
+  .ws-sidebar .ws-collapse:hover {
+    color: var(--sidebar-ink);
+    background: rgba(244, 243, 250, 0.08);
+  }
+
+  /* Mở: đủ nhãn, nhóm và thẻ trợ lý */
+  .ws-app.is-open {
+    grid-template-columns: 252px 1fr;
+  }
+
+  .ws-app.is-open .ws-sidebar .ws-label,
+  .ws-app.is-open .ws-sidebar .ws-group,
+  .ws-app.is-open .ws-sidebar .ws-brand span,
+  .ws-app.is-open .ws-sidebar .ws-count {
+    display: initial;
+  }
+
+  .ws-app.is-open .ws-sidebar .ws-cta {
+    display: block;
+  }
+
+  .ws-app.is-open .ws-sidebar a.ws-item {
+    justify-content: flex-start;
+    padding: 10px 14px;
+  }
+
+  .ws-app.is-open .ws-sidebar a.ws-item .ws-count {
+    display: inline-block;
+  }
+
+  .ws-app.is-open .ws-sidebar .ws-brand {
+    justify-content: flex-start;
+    padding: 4px 8px 20px;
+  }
+
+  /* Đóng: chỉ còn biểu tượng */
+  .ws-app.is-closed {
+    grid-template-columns: 88px 1fr;
+  }
+
+  .ws-app.is-closed .ws-sidebar .ws-label,
+  .ws-app.is-closed .ws-sidebar .ws-group,
+  .ws-app.is-closed .ws-sidebar .ws-cta,
+  .ws-app.is-closed .ws-sidebar .ws-brand span,
+  .ws-app.is-closed .ws-sidebar .ws-count {
+    display: none;
+  }
+
+  .ws-app.is-closed .ws-sidebar a.ws-item,
+  .ws-app.is-closed .ws-sidebar .ws-collapse {
+    justify-content: center;
+    padding: 12px;
+  }
+
+  .ws-app.is-closed .ws-sidebar .ws-brand {
+    justify-content: center;
+    padding: 4px 0 16px;
+  }
+}
+
+@media (min-width: 1280px) {
+  .ws-app.is-open {
+    grid-template-columns: 276px 1fr;
+  }
+}

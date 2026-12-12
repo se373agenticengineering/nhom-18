@@ -60,6 +60,7 @@ def test_fe_pages_served_without_innerhtml(tmp_path: Path) -> None:
         app_js = client.get("/web/app.js")
         assert app_js.status_code == 200
         assert "innerHTML" not in app_js.text
+        assert "ws-collapse" in app_js.text and "ws.sidebar" in app_js.text
         assert "resetChat" in app_js.text and "/api/assistant/threads" in app_js.text
         login_html = client.get("/login").text
         for code in DEMO_CODES:

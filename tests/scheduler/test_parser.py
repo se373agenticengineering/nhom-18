@@ -207,6 +207,8 @@ def test_khoang_phut_khong_chia_het_cho_60_phai_hoi_lai():
     [
         "Mỗi ngày lúc 6h sáng và 6h chiều gửi tôi doanh thu",  # hai mốc giờ trong một câu
         "Gửi tôi doanh thu mỗi 5 tiếng",  # 24 không chia hết cho 5: có một khoảng ngắn hơn quanh nửa đêm
+        "Gửi tôi doanh thu mỗi 45 phút",  # 60 không chia hết cho 45: khoảng cách luân phiên 45 và 15 phút
+        "Gửi tôi doanh thu mỗi 7 phút",
     ],
 )
 def test_lich_khong_bieu_dien_dung_bang_mot_cron_thi_hoi_lai(message):
@@ -216,4 +218,12 @@ def test_lich_khong_bieu_dien_dung_bang_mot_cron_thi_hoi_lai(message):
 
 @pytest.mark.parametrize(("message", "cron"), [("Gửi tôi doanh thu mỗi 4 tiếng", "0 */4 * * *")])
 def test_khoang_gio_chia_het_24_van_nhan(message, cron):
+    assert parse(message).cron == cron
+
+
+@pytest.mark.parametrize(
+    ("message", "cron"),
+    [("Gửi tôi doanh thu mỗi 30 phút", "*/30 * * * *"), ("Gửi tôi doanh thu mỗi 15 phút", "*/15 * * * *")],
+)
+def test_khoang_phut_chia_het_60_van_nhan(message, cron):
     assert parse(message).cron == cron

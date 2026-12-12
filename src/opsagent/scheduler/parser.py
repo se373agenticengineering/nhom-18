@@ -109,6 +109,8 @@ def _parse_interval(match: re.Match[str]) -> str | None:
     if unit == "phut":
         if n >= 60:  # `*/90` trong cron chỉ chạy ở phút 0 mỗi giờ, nên không đọc là "mỗi 90 phút" được
             return _parse_interval_hours(n // 60) if n % 60 == 0 else None
+        if 60 % n:  # `*/45` chạy ở phút 0 và 45: khoảng cách luân phiên 45 và 15 phút, không đều như người dùng nói
+            return None
         return "* * * * *" if n == 1 else f"*/{n} * * * *"
     return _parse_interval_hours(n)
 

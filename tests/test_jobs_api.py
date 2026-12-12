@@ -252,3 +252,36 @@ def test_jobs_page_has_run_now_and_inbox_without_innerhtml(run_client):
     page = run_client.get("/jobs").text
     assert "Chạy ngay" in page and "Báo cáo đã nhận" in page and "/api/reports/inbox" in page
     assert "innerHTML" not in page
+
+
+def test_run_now_after_a_failed_delivery_sends_only_to_who_has_not_received(run_client, service, monkeypatch):
+    """Lần gửi lỗi giữa chừng: bấm "Chạy ngay" lại thì gửi nốt người chưa nhận, người đã nhận không bị gửi trùng."""
+    import sqlite3
+
+    from opsagent.scheduler.inbox import ReportInbox
+
+    proposal = service.request(MANAGER, "Mỗi sáng thứ Hai 8 giờ gửi tồn kho cho tôi và giám đốc")
+    assert proposal.outcome == "needs_confirmation", proposal.message
+    job = service.confirm(MANAGER, proposal.confirmation_id).job
+    assert job.recipients == ["emp_011", "emp_001"]
+    headers = login(run_client, "quanly-q1")
+
+    real_add = ReportInbox.add
+    broken = {"on": True}
+
+    def flaky_add(self, user_id, text):
+        if broken["on"] and user_id == "emp_001":
+            raise sqlite3.OperationalError("disk I/O error")
+        real_add(self, user_id, text)
+
+    monkeypatch.setattr(ReportInbox, "add", flaky_add)
+    first = run_client.post(f"/api/jobs/{job.job_id}/run", headers=headers).json()
+    assert first["status"] == "failed"
+    assert len(run_client.get("/api/reports/inbox").json()["reports"]) == 1  # emp_011 đã nhận
+
+    broken["on"] = False
+    second = run_client.post(f"/api/jobs/{job.job_id}/run", headers=headers).json()
+    assert second["status"] == "sent"
+    assert len(run_client.get("/api/reports/inbox").json()["reports"]) == 1  # emp_011 không bị gửi trùng
+    login(run_client, "giamdoc")
+    assert len(run_client.get("/api/reports/inbox").json()["reports"]) == 1  # emp_001 nhận nốt

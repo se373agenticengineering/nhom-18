@@ -2534,6 +2534,7 @@ body:not(.ws-legacy-admin) .ws-legacy .gm-page-head {
   line-height: 1.55;
   background: rgba(0, 0, 0, 0.03);
   border-radius: 12px;
+}
 
 /* ================= Giao diện mới: navy + lime + lavender (theo template Eduplex) ================= */
 body.ws {

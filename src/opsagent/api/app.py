@@ -577,7 +577,8 @@ def create_app(
             raise HTTPException(409, "Chỉ chạy được job đang hoạt động (không phải tạm dừng hoặc chờ duyệt).")
         now = datetime.now(cronlib.TZ)
         period = cronlib.period_for(job.cron, now)
-        outcome = get_report_workflow().trigger(job_id, period, now)
+        # Thao tác tay: kỳ đã `failed` được chạy lại để gửi nốt người chưa nhận; người đã nhận không bị gửi lại.
+        outcome = get_report_workflow().trigger(job_id, period, now, retry_failed=True)
         message = {
             "sent": "Đã gửi báo cáo kỳ " + period + ". Xem ở mục Báo cáo đã nhận.",
             "skipped_duplicate": "Kỳ " + period + " đã gửi rồi nên không gửi lại.",

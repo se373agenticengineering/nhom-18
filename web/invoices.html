@@ -47,8 +47,7 @@
       el("div", { class: "ws-field" }, el("label", { for: "inv-sample", text: "Hoặc dùng hoá đơn mẫu" }), sample),
       el("div", { class: "ws-field" }, el("label", { for: "inv-po", text: "Số PO (nếu có)" }), po),
       el("div", {}, go)));
-  formCard.append(el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { id: "t-form", text: "Đối chiếu hoá đơn nhà cung cấp" }),
-    el("p", { class: "ws-sub", text: "Đọc hoá đơn, so với đơn đặt hàng (PO) và phiếu nhập kho, rồi lập đề nghị thanh toán chờ duyệt. Không có lệnh chi nào được thực hiện tự động." }))), form);
+  formCard.append(el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { id: "t-form", text: "Đối chiếu hoá đơn nhà cung cấp" }))), form);
 
   const showFile = () => {
     const f = file.files && file.files[0];

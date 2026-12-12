@@ -40,8 +40,7 @@
       el("div", { class: "ws-field" }, el("label", { for: "job-msg", text: "Muốn nhận báo cáo gì, khi nào?" }), msg),
       el("div", { class: "ws-chips", "aria-label": "Mẫu nhanh" }, ...examples.map(([t, m]) => el("button", { class: "ws-chip", type: "button", text: t, onclick: () => { msg.value = m; msg.focus(); } }))),
       el("div", { class: "ws-actions" }, go));
-    createCard.append(el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { id: "t-new", text: "Đặt lịch báo cáo" }),
-      el("p", { class: "ws-sub", text: "Hệ thống đọc lại lịch để bạn kiểm tra trước khi lưu. Lịch dưới 1 giờ cần giám đốc duyệt; dưới 5 phút bị chặn." }))), form, preview);
+    createCard.append(el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { id: "t-new", text: "Đặt lịch báo cáo" }))), form, preview);
 
     form.onsubmit = async (ev) => {
       ev.preventDefault();
@@ -102,8 +101,7 @@
 
   // ---------------------------------------------------------------- danh sách lịch
   async function load() {
-    const head = el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { id: "t-list", text: "Lịch báo cáo" }),
-      el("p", { class: "ws-sub", text: id.role === "director" ? "Mọi lịch trong công ty." : "Lịch do bạn tạo." })),
+    const head = el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { id: "t-list", text: "Lịch báo cáo" })),
       el("button", { class: "ws-btn is-ghost", type: "button", text: "Làm mới", onclick: load }));
     listCard.replaceChildren(head, ws.skeleton(3));
     let jobs;

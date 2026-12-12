@@ -30,8 +30,7 @@
   const content = el("div", { class: "ws-content" }, stats, el("div", { class: "ws-cols" }, chartCard, todayCard), approvals, mineCard);
 
   const askCard = el("section", { class: "ws-card ws-dark", "aria-labelledby": "c-ask" },
-    el("h2", { class: "ws-h2", id: "c-ask", text: "Nhờ trợ lý" }),
-    el("p", { class: "ws-sub", style: "margin:6px 0 14px", text: "Trợ lý làm thay việc nằm trong quyền của bạn. Việc ghi luôn tạo phiếu chờ duyệt." }));
+    el("h2", { class: "ws-h2", id: "c-ask", style: "margin-bottom:14px", text: "Nhờ trợ lý" }));
   const askChips = el("div", { class: "ws-chips" });
   for (const s of isLead
     ? ["Lập phiếu nhập cho hàng dưới mức", "Có gì cần tôi duyệt không?", "Doanh thu các quán tuần này"]
@@ -83,7 +82,7 @@
   const dayLabel = (d) => d.split("-").reverse().join("/");
 
   function chartHead(title, sub) {
-    const head = el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { id: "c-chart", text: title }), el("p", { class: "ws-sub", text: sub })));
+    const head = el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { id: "c-chart", text: title }), sub ? el("p", { class: "ws-sub", text: sub }) : null));
     if (pickedDay) head.append(el("button", { class: "ws-btn is-ghost", type: "button", text: "Bỏ chọn ngày", onclick: () => { cal.clearSelection(); pickDay(null); } }));
     return head;
   }
@@ -113,7 +112,7 @@
     const seq = ++chartSeq;
     const day = pickedDay;
     const title = salesOk ? "Doanh thu theo quán" : "Phiếu theo trạng thái";
-    const sub = (day ? "Ngày " + dayLabel(day) : salesOk ? "Từ đầu năm tới hôm nay" : "Các phiếu liên quan tới bạn");
+    const sub = day ? "Ngày " + dayLabel(day) : "";
     chartCard.replaceChildren(chartHead(title, sub));
     if (!salesOk) {
       chartCard.append(statusChart(day));
@@ -160,7 +159,7 @@
   const personLabel = (name, uid) => (name && uid && name !== uid ? name + " (" + uid + ")" : (name || uid || "—"));
   function renderApprovals(items) {
     approvals.replaceChildren(el("div", { class: "ws-card-head" },
-      el("div", {}, el("h2", { id: "c-apr", text: "Phê duyệt" }), el("p", { class: "ws-sub", text: "Phiếu bạn được giao duyệt" }))));
+      el("div", {}, el("h2", { id: "c-apr", text: "Phê duyệt" }))));
     const pend = items.filter((a) => a.approver_user_id === id.user_id);
     if (!pend.length) {
       approvals.append(ws.empty("Không có phiếu nào cần bạn duyệt."));

@@ -25,7 +25,7 @@
     el("button", { class: "ws-btn is-ghost", type: "button", text: "Làm mới", onclick: () => refresh() }));
   const body = el("div", { "aria-live": "polite" });
   const card = el("section", { class: "ws-card", "aria-labelledby": "ap-title" },
-    el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { id: "ap-title", text: "Phê duyệt" }), el("p", { class: "ws-sub", text: "Chỉ người được chỉ định mới duyệt được; không ai tự duyệt phiếu do mình tạo." }))),
+    el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { id: "ap-title", text: "Phê duyệt" }))),
     tabs, toolbar, body);
   ws.mount({ title: "Phê duyệt", content: el("div", { class: "ws-content" }, card) });
 

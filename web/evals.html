@@ -42,8 +42,7 @@
   ws.mount({ title: "Chất lượng", content: el("div", { class: "ws-content" }, runsCard, cmpCard, detail) });
 
   async function load() {
-    const head = el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { id: "t-runs", text: "Các lần chạy eval" }),
-      el("p", { class: "ws-sub", text: "Kết quả bộ eval theo từng UC: tỉ lệ đạt, lỗi scorer, chi phí và độ trễ." })),
+    const head = el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { id: "t-runs", text: "Các lần chạy eval" })),
       el("button", { class: "ws-btn is-ghost", type: "button", text: "Làm mới", onclick: load }));
     runsCard.replaceChildren(head, ws.skeleton(4));
     let runs;

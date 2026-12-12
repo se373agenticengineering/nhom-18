@@ -22,8 +22,8 @@
 
   const filterCard = el("section", { class: "ws-card", "aria-labelledby": "s-filter" });
   const statsBox = el("div", { class: "ws-stats", "aria-label": "Số liệu doanh thu", "aria-live": "polite" });
-  const chartCard = el("section", { class: "ws-card", "aria-labelledby": "s-chart" });
-  const tableCard = el("section", { class: "ws-card", "aria-labelledby": "s-table" });
+  const chartCard = el("section", { class: "ws-card ws-span-7", "aria-labelledby": "s-chart" });
+  const tableCard = el("section", { class: "ws-card ws-span-5", "aria-labelledby": "s-table" });
   const customerCard = el("section", { class: "ws-card", "aria-labelledby": "s-cust" });
   ws.mount({ title: "Bán hàng", content: el("div", { class: "ws-content" }, canSummary ? filterCard : null, canSummary ? statsBox : null, canSummary ? el("div", { class: "ws-cols" }, chartCard, tableCard) : null, canCustomer ? customerCard : null) });
 
@@ -67,6 +67,7 @@
       err.hidden = false;
       return;
     }
+    tableCard.hidden = false;
     statsBox.replaceChildren(ws.skeleton(1));
     chartCard.replaceChildren(el("div", { class: "ws-card-head" }, el("h2", { id: "s-chart", text: "Doanh thu theo quán" })), ws.skeleton(3));
     tableCard.replaceChildren(el("div", { class: "ws-card-head" }, el("h2", { id: "s-table", text: "Chi tiết theo quán" })), ws.skeleton(3));
@@ -76,13 +77,15 @@
     } catch (e) {
       statsBox.replaceChildren();
       chartCard.replaceChildren(ws.errorBox(e, load));
-      tableCard.replaceChildren();
+      tableCard.hidden = true;
       return;
     }
     if (r.status !== "done") {
       statsBox.replaceChildren();
-      chartCard.replaceChildren(ws.errorBox({ message: r.message || r.summary }, load));
-      tableCard.replaceChildren();
+      tableCard.hidden = true;
+      chartCard.replaceChildren(r.error && r.error.code === "policy_denied"
+        ? ws.empty("Tài khoản của bạn chưa được cấp quyền xem số liệu bán hàng.")
+        : ws.errorBox({ message: r.message || r.summary }, load));
       return;
     }
     const s = r.output;

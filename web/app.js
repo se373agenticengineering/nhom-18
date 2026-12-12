@@ -102,7 +102,7 @@
     { group: "Công việc", items: [
       { href: "/hr", label: "Nhân sự", icon: "users", roles: ALL.filter((r) => r !== "admin") },
       { href: "/inventory", label: "Kho", icon: "box", action: "ops.list_below_min", roles: ["store_lead", "store_lead_wh", "director"] },
-      { href: "/sales", label: "Bán hàng", icon: "chart", action: "sales.get_sales_summary", roles: ALL },
+      { href: "/sales", label: "Bán hàng", icon: "chart", action: "sales.get_sales_summary", roles: ALL, when: (id) => id.department === "sales" || id.role === "director" },
       { href: "/invoices", label: "Hoá đơn & thanh toán", icon: "receipt", roles: ["store_lead", "store_lead_wh", "finance", "finance_lead", "director"] },
       { href: "/approvals", label: "Phê duyệt", icon: "check", count: "approvals", roles: ["store_lead", "store_lead_wh", "hr", "finance_lead", "director"] },
       { href: "/jobs", label: "Báo cáo định kỳ", icon: "clock", roles: ALL.filter((r) => r !== "staff") },
@@ -120,7 +120,7 @@
     const rk = roleKey(id);
     return NAV_RULES.map((g) => ({
       group: g.group,
-      items: g.items.filter((i) => i.roles.includes(rk) && (!i.action || can(i.action))),
+      items: g.items.filter((i) => i.roles.includes(rk) && (!i.action || can(i.action)) && (!i.when || i.when(id))),
     })).filter(
       (g) => g.items.length
     );

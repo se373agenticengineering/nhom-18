@@ -129,10 +129,13 @@ _SPECS = [
         "create_payment_request",
         required=("supplier_id", "amount"),
         write=True,
-        map_inputs=lambda d: {
-            **_pick(d, supplier_id="supplier_tax_code", amount="amount", ref="po_no"),
-            "reason": str(d.get("reason") or d.get("ref") or "Đề nghị thanh toán"),
-        },
+        map_inputs=lambda d: _pick(
+            d,
+            supplier_id="supplier_tax_code",
+            amount="amount",
+            ref="po_no",
+            reason="reason",
+        ),
         summarize=lambda out: f"Đã lập đề nghị thanh toán {out.get('request_id', '')}, chờ duyệt.",
     ),
     ActionSpec(
@@ -165,7 +168,15 @@ _SPECS = [
         "review",
         required=("message",),
         write=True,
-        map_inputs=lambda d: _pick(d, message="message"),
+        map_inputs=lambda d: _pick(
+            d,
+            message="message",
+            date_from="date_from",
+            date_to="date_to",
+            leave_type="leave_type",
+            session="session",
+            reason="reason",
+        ),
         summarize=_leave_summary,
     ),
     ActionSpec(

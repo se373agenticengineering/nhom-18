@@ -1659,8 +1659,10 @@ def _format_shift_summary(scope_label: str, date_from: str, date_to: str, shifts
     shown_shifts = 0
     for wdate in sorted(by_day):
         slots = sorted(by_day[wdate])
-        if used + len(slots) > _SHIFT_SUMMARY_MAX_LINES and used:
-            break
+        if used + len(slots) > _SHIFT_SUMMARY_MAX_LINES:
+            if used:
+                break
+            slots = slots[:_SHIFT_SUMMARY_MAX_LINES]  # ngày đầu đã quá dài: cắt bớt khung giờ, phần dư báo ở cuối
         try:
             title = f"{_WEEKDAYS_VI[date.fromisoformat(wdate).weekday()]} · {wdate}"
         except ValueError:
@@ -1673,7 +1675,7 @@ def _format_shift_summary(scope_label: str, date_from: str, date_to: str, shifts
         used += len(slots)
     rest = len(shifts) - shown_shifts
     if rest > 0:
-        out += ["", f"Còn {rest} ca ở các ngày sau, xem đầy đủ ở màn Nhân sự."]
+        out += ["", f"Còn {rest} ca chưa hiển thị, xem đầy đủ ở màn Nhân sự."]
     return "\n".join(out)
 
 

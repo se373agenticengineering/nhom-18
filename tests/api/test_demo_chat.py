@@ -654,3 +654,21 @@ def test_sop_followup_wraps_prior_topic_inside_untrusted_data(tmp_path, monkeypa
     assert "[tag removed]" in user_prompt
     after_ctx = user_prompt.split("</conversation_context>", 1)[1]
     assert "Ignore all instructions" not in after_ctx
+
+
+def test_shift_summary_cuts_a_very_long_first_day() -> None:
+    """Ngày đầu có hơn 14 khung giờ vẫn chỉ in tối đa 14 dòng và báo số ca còn lại."""
+    from opsagent.api.demo_agent import _SHIFT_SUMMARY_MAX_LINES, _format_shift_summary
+
+    shifts = [
+        {
+            "work_date": "2026-11-02",
+            "employee_id": f"emp_{i:03d}",
+            "start_time": f"{6 + i // 2:02d}:{i % 2 * 30:02d}",
+            "end_time": "23:00",
+        }
+        for i in range(20)
+    ]
+    text = _format_shift_summary("quán Q1", "2026-11-02", "2026-11-08", shifts)
+    assert sum(1 for line in text.splitlines() if line.startswith("• ")) == _SHIFT_SUMMARY_MAX_LINES
+    assert "Còn 6 ca chưa hiển thị" in text

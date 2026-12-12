@@ -999,7 +999,9 @@
   };
 
   // ---------------------------------------------------------------- lịch & biểu đồ
-  function miniCalendar(marks) {
+  function miniCalendar(marks, opts) {
+    const onSelect = opts && opts.onSelect;
+    let selected = null;
     const now = new Date();
     let y = now.getFullYear();
     let m = now.getMonth();
@@ -1015,7 +1017,22 @@
       for (let d = 1; d <= days; d++) {
         const key = y + "-" + String(m + 1).padStart(2, "0") + "-" + String(d).padStart(2, "0");
         const today = d === now.getDate() && m === now.getMonth() && y === now.getFullYear();
-        const cell = el("div", { class: "d" + (today ? " today" : ""), text: d, "aria-current": today ? "date" : null });
+        const future = new Date(y, m, d) > new Date(now.getFullYear(), now.getMonth(), now.getDate());
+        const cell = el(onSelect && !future ? "button" : "div", {
+          class: "d" + (today ? " today" : "") + (selected === key ? " sel" : "") + (onSelect && !future ? " pick" : ""),
+          text: d,
+          "aria-current": today ? "date" : null,
+        });
+        if (onSelect && !future) {
+          cell.type = "button";
+          cell.setAttribute("aria-pressed", String(selected === key));
+          cell.setAttribute("aria-label", "Xem số liệu ngày " + d + "/" + (m + 1) + "/" + y);
+          cell.onclick = () => {
+            selected = selected === key ? null : key; // bấm lại ngày đang chọn để bỏ chọn
+            draw();
+            onSelect(selected);
+          };
+        }
         if (marks && marks[key]) {
           cell.title = marks[key];
           cell.style.boxShadow = "inset 0 -3px 0 #c99a4a";
@@ -1032,6 +1049,10 @@
       box.replaceChildren(head, grid);
     };
     draw();
+    box.clearSelection = () => {
+      selected = null;
+      draw();
+    };
     return box;
   }
 

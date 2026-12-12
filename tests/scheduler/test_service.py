@@ -365,3 +365,10 @@ def test_audit_chain_stays_valid(service):
     service.request(MANAGER, "Cứ 1 phút báo một lần tồn kho cho tôi")
     assert [r["decision"] for r in audit_rows(service)] == ["allow", "deny"]
     assert audit.verify(service.audit_path).ok
+
+
+def test_ask_user_cho_biet_nguoi_nhan_ngoai_cong_ty_da_bi_bo(service):
+    """Chỉ nêu email lạ thì vẫn hỏi lại người nhận, nhưng phải nói rõ email đó đã bị loại."""
+    res = service.request(MANAGER, "Mỗi sáng thứ Hai 8 giờ gửi tồn kho cho abc@gmail.com")
+    assert res.outcome == "ask_user" and "recipients" in res.missing_info
+    assert "abc@gmail.com" in res.message and "trong công ty" in res.message

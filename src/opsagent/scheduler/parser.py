@@ -51,7 +51,14 @@ _UNSUPPORTED = re.compile(
 _INTERVAL = re.compile(r"\b(?:moi|cu|cach)\s+(\d+)\s*(phut|tieng|gio)\b|\b(?:moi|hang)\s+(phut|tieng|gio)\b")
 _TIME = re.compile(r"\b(\d{1,2})\s*(?::|h(?![a-z])|gio\b)\s*(\d{2})?(?!\d)")
 _DAY_OF_MONTH = re.compile(r"\bmung\s+(\d{1,2})\b|\bngay\s+(\d{1,2})\b(?!\s*(?::|h(?![a-z])|gio\b))")
-_DAILY = re.compile(r"\b(?:hang ngay|moi ngay|ngay nao cung|moi sang|moi toi|hang sang)\b")
+_DAILY = re.compile(
+    r"\b(?:hang ngay|moi ngay|ngay nao cung|moi sang|moi trua|moi chieu|moi toi|moi dem"
+    r"|hang sang|hang chieu|hang toi)\b"
+)
+# "tối" chỉ là buổi tối khi đứng sau "mỗi/hằng/vào/buổi" hoặc trước thứ trong tuần; còn lại là đại từ "tôi".
+_EVENING = re.compile(
+    r"\b(?:moi|hang|vao|buoi)\s+toi\b|\btoi\s+(?:thu\s*(?:hai|ba|tu|nam|sau|bay|[2-7])|chu\s*nhat|cn)\b"
+)
 _WEEKLY_NO_DAY = re.compile(r"\b(?:hang|moi)\s+tuan\b")
 _MONTHLY = re.compile(r"\b(?:hang|moi)\s+thang\b")
 
@@ -100,10 +107,16 @@ def _parse_interval(match: re.Match[str]) -> str | None:
     if n < 1:
         return None
     if unit == "phut":
+        if n >= 60:  # `*/90` trong cron chỉ chạy ở phút 0 mỗi giờ, nên không đọc là "mỗi 90 phút" được
+            return _parse_interval_hours(n // 60) if n % 60 == 0 else None
         return "* * * * *" if n == 1 else f"*/{n} * * * *"
+    return _parse_interval_hours(n)
+
+
+def _parse_interval_hours(n: int) -> str | None:
     if n == 24:
         return f"{DEFAULT_MINUTE} {DEFAULT_HOUR} * * *"
-    if n > 23:
+    if n < 1 or n > 23:
         return None
     return "0 * * * *" if n == 1 else f"0 */{n} * * *"
 
@@ -116,8 +129,12 @@ def _parse_time(text: str, assumed: list[str]) -> tuple[int, int] | None:
         return DEFAULT_HOUR, DEFAULT_MINUTE
     hour, minute = int(m.group(1)), int(m.group(2) or 0)
     # Sau khi bỏ dấu, "tôi" và "tối" cùng thành "toi": chỉ coi là buổi tối khi đứng ngay sau giờ ("8h toi").
-    evening = "chieu" in text or re.match(r"\s*toi\b", text[m.end() :])
-    if evening and 1 <= hour < 12:
+    evening = "chieu" in text or re.match(r"\s*toi\b", text[m.end() :]) or _EVENING.search(text)
+    if "dem" in text.split():  # "12h đêm" là nửa đêm (0h); "11h đêm" là 23h
+        hour = 0 if hour == 12 else hour + 12 if 6 <= hour < 12 else hour
+    elif evening and 1 <= hour < 12:
+        hour += 12
+    elif "trua" in text.split() and 1 <= hour <= 4:  # "1h trưa" là 13h; "12h trưa" giữ nguyên
         hour += 12
     return (hour, minute) if hour < 24 and minute < 60 else None
 
@@ -126,6 +143,7 @@ def parse_schedule(text: str) -> tuple[str | None, list[str]]:
     """Tần suất và giờ → (cron, assumed); không hiểu được thì (None, [])."""
     if _UNSUPPORTED.search(text):
         return None, []
+    text = re.sub(r"\bdoanh\s+thu\b", "doanh_thu", text)  # "thu" của "doanh thu" không phải thứ trong tuần
     interval = _INTERVAL.search(text)
     if interval:
         return _parse_interval(interval), []

@@ -294,6 +294,11 @@ class ScheduleService:
             return self._reject(identity, run_id, "job_creates_job")
         if draft.missing_info:
             text = " ".join(ASK_TEXT[m] for m in draft.missing_info)
+            if draft.rejected_recipients:  # người nhận ngoài công ty bị bỏ thì phải nói rõ, đừng chỉ hỏi lại "cho ai"
+                text = (
+                    f"Mình đã bỏ {', '.join(draft.rejected_recipients)} vì chỉ gửi được cho nhân viên trong công ty. "
+                    + text
+                )
             return ScheduleResult(
                 outcome="ask_user",
                 message=text,

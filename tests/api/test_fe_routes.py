@@ -130,6 +130,8 @@ def test_sop_citations_include_full_metadata(tmp_path: Path) -> None:
 
 def test_demo_codes_and_invoice_rbac(tmp_path: Path, monkeypatch) -> None:
     assert {"ketoan", "ketoantruong", "quantri"} <= set(DEMO_CODES)
+    # .env của máy dev có thể đặt COMPANY_DATA_DIR tương đối; chdir xong sẽ không còn tìm thấy dữ liệu gốc.
+    monkeypatch.setenv("COMPANY_DATA_DIR", str(ROOT / "data/company"))
     monkeypatch.chdir(tmp_path)
     seed(output=tmp_path / "var")
 

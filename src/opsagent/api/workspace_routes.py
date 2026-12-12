@@ -25,6 +25,7 @@ PAGES = {
     "/login": "login.html",
     "/home": "home.html",
     "/inventory": "inventory.html",
+    "/sales": "sales.html",
     "/assistant": "assistant.html",
 }
 ASSETS = {

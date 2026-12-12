@@ -101,6 +101,7 @@
     { group: "Công việc", items: [
       { href: "/hr", label: "Nhân sự", icon: "users", roles: ALL.filter((r) => r !== "admin") },
       { href: "/inventory", label: "Kho", icon: "box", action: "ops.list_below_min", roles: ["store_lead", "store_lead_wh", "director"] },
+      { href: "/sales", label: "Bán hàng", icon: "chart", action: "sales.get_sales_summary", roles: ALL },
       { href: "/invoices", label: "Hoá đơn & thanh toán", icon: "receipt", roles: ["store_lead", "store_lead_wh", "finance", "finance_lead", "director"] },
       { href: "/home#approvals", match: "#approvals", label: "Phê duyệt", icon: "check", count: "approvals", roles: ["store_lead", "store_lead_wh", "hr", "finance_lead", "director"] },
       { href: "/jobs", label: "Báo cáo định kỳ", icon: "clock", roles: ALL.filter((r) => r !== "staff") },
@@ -451,6 +452,7 @@
     "/hr": ["Em xin nghỉ phép thứ 6 tuần này", "Tôi còn bao nhiêu ngày phép?"],
     "/inventory": ["Lập phiếu nhập cho hàng dưới mức", "Đặt thêm ly giấy rồi báo kế toán chuẩn bị thanh toán"],
     "/invoices": ["Đối chiếu hoá đơn vừa tải lên", "Tra hoá đơn của nhà cung cấp gần nhất"],
+    "/sales": ["Doanh thu các quán tuần này", "So sánh doanh thu tháng này với tháng trước"],
     "/jobs": ["Gửi báo cáo tồn kho mỗi sáng thứ Hai"],
     "/sop": ["Quy định đi trễ thế nào?"],
   };

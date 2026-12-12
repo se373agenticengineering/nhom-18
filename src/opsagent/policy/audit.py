@@ -31,7 +31,7 @@ GENESIS_HASH = "0" * 64
 DECISIONS = ("allow", "deny")
 # Kênh phát sinh việc: người bấm nút (`manual`), trợ lý/orchestrator (`assistant`), lịch chạy (`schedule`).
 VIAS = ("manual", "assistant", "schedule")
-DEFAULT_VIA = "assistant"  # dòng cũ không có trường `via` đọc như do trợ lý làm
+UNKNOWN_VIA = "unknown"  # dòng cũ không có `via`: không biết do ai, không được gán cho trợ lý
 
 _current_via: ContextVar[str | None] = ContextVar("opsagent_audit_via", default=None)
 
@@ -55,7 +55,7 @@ def current_via() -> str | None:
 
 
 def record_via(record: dict[str, Any]) -> str:
-    return record.get("via") or DEFAULT_VIA
+    return record.get("via") or UNKNOWN_VIA
 
 
 def audit_path() -> Path:
@@ -290,7 +290,7 @@ def query(
     """
     if decision is not None and decision not in DECISIONS:
         raise ValueError(f"decision không hợp lệ: {decision!r}")
-    if via is not None and via not in VIAS:
+    if via is not None and via not in (*VIAS, UNKNOWN_VIA):
         raise ValueError(f"via không hợp lệ: {via!r}")
     target = Path(path) if path is not None else audit_path()
     if not target.exists():

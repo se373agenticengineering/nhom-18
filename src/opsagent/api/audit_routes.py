@@ -34,7 +34,7 @@ def audit_router(identity_provider: Callable[[Request], IdentityLike | dict[str,
         start: Annotated[datetime | None, Query(alias="from")] = None,
         end: Annotated[datetime | None, Query(alias="to")] = None,
         decision: Annotated[str | None, Query(pattern="^(allow|deny)$")] = None,
-        via: Annotated[str | None, Query(pattern="^(manual|assistant|schedule)$")] = None,
+        via: Annotated[str | None, Query(pattern="^(manual|assistant|schedule|unknown)$")] = None,
         limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = 200,
     ) -> dict[str, Any]:
         viewer = _as_identity(identity_provider(request))

@@ -24,6 +24,7 @@ from apscheduler.jobstores.sqlalchemy import SQLAlchemyJobStore
 from apscheduler.schedulers.background import BackgroundScheduler
 
 from opsagent.core.schemas import ScheduledJob
+from opsagent.policy import audit
 from opsagent.scheduler import cron as cronlib
 
 log = logging.getLogger("opsagent.scheduler")
@@ -41,7 +42,8 @@ def dispatch(job_id: str, cron: str, scheduled_for: datetime) -> None:
     """Tính `period` từ thời điểm lịch rồi giao cho workflow; không làm gì khác."""
     if _handler is None:
         raise RuntimeError("scheduler chưa có handler; gọi JobScheduler.start() trước")
-    _handler(job_id, cronlib.period_for(cron, scheduled_for), scheduled_for)
+    with audit.via_context("schedule"):  # lượt chạy theo lịch: audit ghi `schedule`, không phải người hay trợ lý
+        _handler(job_id, cronlib.period_for(cron, scheduled_for), scheduled_for)
 
 
 def fire(job_id: str, cron: str) -> None:

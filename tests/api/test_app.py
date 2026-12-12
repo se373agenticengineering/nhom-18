@@ -81,6 +81,22 @@ def test_identity_from_body_reaches_agent():
     assert client.get(f"/runs/{run_id}").json()["status"] == "finished"
 
 
+def test_agent_run_is_audited_as_assistant():
+    """Lượt chạy của trợ lý đặt via=assistant tường minh quanh agent; ngoài lượt chạy thì không có."""
+    from opsagent.policy import audit
+
+    seen: list[str | None] = []
+
+    class SpyAgent:
+        def run(self, message: str, *, identity: Identity, run_id: str, tracer: Tracer, inputs: dict) -> LoopResult:
+            seen.append(audit.current_via())
+            return LoopResult(run_id=run_id, stop_reason=StopReason.DONE, answer="ok", steps=1, usage=Usage())
+
+    client = TestClient(create_app(RunService(SpyAgent(), background=False), dev=True))
+    client.post("/runs", json={"message": "x"})
+    assert seen == ["assistant"] and audit.current_via() is None
+
+
 def test_agent_crash_is_reported_not_hung():
     class Broken:
         def run(self, *a: Any, **kw: Any) -> LoopResult:

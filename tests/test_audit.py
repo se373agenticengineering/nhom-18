@@ -209,13 +209,15 @@ def test_sua_via_bi_phat_hien(tmp_path):
     assert not audit.verify(p).ok
 
 
-def test_loc_theo_via_dong_cu_tinh_la_assistant(tmp_path):
+def test_dong_cu_thieu_via_la_khong_ro(tmp_path):
     p = tmp_path / "audit.jsonl"
     _one(p)
     _one(p, via="manual")
+    _one(p, via="assistant")
+    assert len(audit.query(via="unknown", path=p)) == 1
     assert len(audit.query(via="assistant", path=p)) == 1
     assert len(audit.query(via="manual", path=p)) == 1
-    assert audit.record_via(audit.query(path=p)[0]) == "assistant"
+    assert audit.record_via(audit.query(path=p)[0]) == "unknown"
 
 
 def test_via_khong_hop_le(tmp_path):

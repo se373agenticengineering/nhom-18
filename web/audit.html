@@ -44,7 +44,7 @@
   const aFrom = el("input", { id: "a-from", type: "date", value: today() });
   const aTo = el("input", { id: "a-to", type: "date", value: today() });
   const aDec = el("select", { id: "a-dec" }, el("option", { value: "", text: "Tất cả" }), el("option", { value: "allow", text: "allow" }), el("option", { value: "deny", text: "deny" }));
-  const VIA = { manual: "Thủ công", assistant: "Trợ lý", schedule: "Lịch chạy" };
+  const VIA = { manual: "Thủ công", assistant: "Trợ lý", schedule: "Lịch chạy", unknown: "Không rõ" };
   const aVia = el("select", { id: "a-via" }, el("option", { value: "", text: "Tất cả" }), ...Object.entries(VIA).map(([k, v]) => el("option", { value: k, text: v })));
   const aOut = el("div", { "aria-live": "polite" });
   const aForm = el("form", { class: "ws-form", novalidate: true },

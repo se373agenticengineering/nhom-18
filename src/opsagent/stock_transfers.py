@@ -22,6 +22,7 @@ COLUMNS = {
     "needs_explanation": "INTEGER NOT NULL DEFAULT 0",
     "warehouse_user_id": "TEXT",
     "driver_user_id": "TEXT",
+    "assignment_id": "TEXT",
     "received_quantity": "INTEGER",
     "discrepancy_reason": "TEXT",
     "handed_over_at": "TEXT",
@@ -56,6 +57,9 @@ def migrate(conn, schema="main"):
         "(event_id TEXT PRIMARY KEY, request_id TEXT NOT NULL, action TEXT NOT NULL, "
         "user_id TEXT NOT NULL, created_at TEXT NOT NULL, payload_json TEXT NOT NULL)"
     )
+    event_columns = {r[1] for r in conn.execute(f"PRAGMA {schema}.table_info(stock_transfer_events)")}
+    if "audit_synced" not in event_columns:
+        conn.execute(f"ALTER TABLE {schema}.stock_transfer_events ADD COLUMN audit_synced INTEGER NOT NULL DEFAULT 0")
 
 
 def apply_decision(conn, approval_id, decision, user_id, schema="main"):
@@ -87,7 +91,8 @@ def record_event(conn, row, action, user_id, *, schema="main", **details):
     payload = {k: row.get(k) for k in ("request_id", "sku", "quantity", "source_branch", "branch", "status")}
     payload.update(details)
     conn.execute(
-        f"INSERT INTO {schema}.stock_transfer_events VALUES (?,?,?,?,?,?)",
+        f"INSERT INTO {schema}.stock_transfer_events "
+        "(event_id,request_id,action,user_id,created_at,payload_json) VALUES (?,?,?,?,?,?)",
         (uuid.uuid4().hex, row["request_id"], action, user_id, now_vn().isoformat(), json.dumps(payload)),
     )
     return payload
@@ -125,6 +130,7 @@ class StockTransfers:
                     apply_decision(conn, row["approval_id"], row["status"], "migration")
                 yield conn
                 conn.commit()
+                self.flush_audit(conn)
             except Exception:
                 conn.rollback()
                 raise
@@ -164,18 +170,28 @@ class StockTransfers:
                 )
             ]
 
-    def _audit(self, payload, action, ident):
-        audit.append(
-            run_id=payload["request_id"],
-            user_id=ident.user_id,
-            agent=None,
-            tool="stock_transfer",
-            resource="ops.transfer",
-            action=action,
-            decision="allow",
-            reason=json.dumps(payload, ensure_ascii=False),
-            path=self.audit_path,
-        )
+    def flush_audit(self, conn):
+        """Đồng bộ outbox; event_id chống ghi trùng sau khi tiến trình dừng giữa hai bước."""
+        try:
+            rows = conn.execute("SELECT * FROM stock_transfer_events WHERE audit_synced=0 ORDER BY rowid").fetchall()
+            for row in rows:
+                payload = json.loads(row["payload_json"])
+                audit.append(
+                    run_id=row["request_id"],
+                    user_id=row["user_id"],
+                    agent=None,
+                    tool="stock_transfer",
+                    resource="ops.transfer",
+                    action=row["action"],
+                    decision="allow",
+                    reason=json.dumps(payload, ensure_ascii=False),
+                    path=self.audit_path,
+                    event_id=row["event_id"],
+                )
+                conn.execute("UPDATE stock_transfer_events SET audit_synced=1 WHERE event_id=?", (row["event_id"],))
+                conn.commit()
+        except (audit.AuditCorrupt, OSError, sqlite3.Error, ValueError):
+            conn.rollback()
 
     def create(self, ident: Identity, run_id, sku, branch, quantity):
         if not self.manager(ident, branch):
@@ -256,8 +272,7 @@ class StockTransfers:
                     row["created_at"],
                 ),
             )
-            payload = record_event(conn, row, "create", ident.user_id)
-        self._audit(payload, "create", ident)
+            record_event(conn, row, "create", ident.user_id)
         return {**row, "approver_user_id": approver[0]}
 
     def list(self, ident):
@@ -277,7 +292,9 @@ class StockTransfers:
                 )
             ]
 
-    def transition(self, ident, request_id, action, *, driver_user_id=None, quantity=None, reason=""):
+    def transition(
+        self, ident, request_id, action, *, driver_user_id=None, quantity=None, reason="", assignment_id=None
+    ):
         if action not in {"handover", "pickup", "deliver", "receive", "reset"}:
             raise TransferError("Thao tác không hợp lệ.")
         with self.connect() as conn:
@@ -308,6 +325,8 @@ class StockTransfers:
                 return {**row, "idempotent": True}
             if action == "handover" and row["status"] == target and row["driver_user_id"] == driver_user_id:
                 return {**row, "idempotent": True}
+            if action == "reset" and (not assignment_id or assignment_id != row["assignment_id"]):
+                raise TransferError("Lần phân công đã thay đổi; hãy tải lại chuyến.")
             if row["status"] != expected:
                 raise TransferError(f"Không thể thực hiện bước này khi chuyến ở trạng thái {row['status']}.")
             now = now_vn().isoformat()
@@ -331,7 +350,12 @@ class StockTransfers:
                 ).fetchone()
                 if not available or available[0] - reserved < row["quantity"]:
                     raise TransferError("Kho không đủ hàng sau khi giữ hàng cho các chuyến khác.")
-                updates.update(driver_user_id=driver_user_id, warehouse_user_id=ident.user_id, handed_over_at=now)
+                updates.update(
+                    driver_user_id=driver_user_id,
+                    warehouse_user_id=ident.user_id,
+                    handed_over_at=now,
+                    assignment_id=uuid.uuid4().hex,
+                )
             elif action == "pickup":
                 changed = conn.execute(
                     "UPDATE stocks SET quantity=quantity-?,updated_at=? WHERE sku=? AND branch=? AND quantity>=?",
@@ -360,6 +384,7 @@ class StockTransfers:
                     raise TransferError("Cần ghi lý do hàng sai/thiếu hoặc đổi tài xế.")
                 updates.update(
                     driver_user_id=None,
+                    assignment_id=None,
                     warehouse_user_id=None,
                     handed_over_at=None,
                     reset_by=ident.user_id,
@@ -371,6 +396,5 @@ class StockTransfers:
                 [*updates.values(), request_id],
             )
             row.update(updates)
-            payload = record_event(conn, row, action, ident.user_id, reason=reason, received_quantity=quantity)
-        self._audit(payload, action, ident)
+            record_event(conn, row, action, ident.user_id, reason=reason, received_quantity=quantity)
         return row

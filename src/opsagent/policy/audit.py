@@ -166,6 +166,7 @@ def append(
     reason: str = "",
     via: str | None = None,
     path: Path | str | None = None,
+    event_id: str | None = None,
 ) -> dict[str, Any]:
     """Ghi thêm 1 dòng audit, trả về bản ghi đã ghi (kèm `prev_hash`, `hash`).
 
@@ -188,6 +189,13 @@ def append(
                 f"{_head_path(target).name} không khớp dòng cuối của {target.name} "
                 "(tiến trình chết giữa chừng hoặc file bị sửa); dừng ghi audit, cần kiểm tra thủ công"
             )
+        if event_id and target.exists():
+            with target.open(encoding="utf-8") as existing:
+                for line in existing:
+                    if line.strip():
+                        record = json.loads(line)
+                        if record.get("event_id") == event_id:
+                            return record
         count = head["lines"] if head and head["lines"] >= 0 else _count_lines(target)
         record: dict[str, Any] = {
             "ts": datetime.now(UTC).isoformat(),
@@ -201,6 +209,8 @@ def append(
             "reason": reason,
             "prev_hash": prev_hash,
         }
+        if event_id is not None:
+            record["event_id"] = event_id
         if via is not None:
             record["via"] = via
         record["hash"] = compute_hash(record)

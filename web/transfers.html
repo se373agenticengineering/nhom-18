@@ -47,7 +47,7 @@
         }
         if (id.role === "driver" && t.status === "handed_over") button("Đã nhận hàng từ kho", "pickup", ()=>({}));
         if ((warehouse || id.role === "driver") && t.status === "handed_over") {
-          controls.append(reason); button(warehouse ? "Huỷ giao / đổi tài xế" : "Hàng sai / thiếu", "reset", ()=>({reason:reason.value}));
+          controls.append(reason); button(warehouse ? "Huỷ giao / đổi tài xế" : "Hàng sai / thiếu", "reset", ()=>({reason:reason.value,assignment_id:t.assignment_id}));
         }
         if (id.role === "driver" && t.status === "in_transit") button("Đã giao", "deliver", ()=>({}));
         if (id.role === "manager" && id.branch === t.branch && t.status === "delivered") {

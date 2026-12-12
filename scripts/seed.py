@@ -44,6 +44,7 @@ def populate(conn, data, tables):
                         needs_explanation=0,
                         warehouse_user_id=None,
                         driver_user_id=None,
+                        assignment_id=None,
                         received_quantity=None,
                         discrepancy_reason=None,
                         handed_over_at=None,

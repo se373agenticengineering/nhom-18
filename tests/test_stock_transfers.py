@@ -121,8 +121,8 @@ def test_emergency_reject_after_pickup_continues_without_reversing(system, when)
 def test_short_delivery_and_reset(system):
     row = system.create(MANAGER, "run", SKU, "q1", 20)
     decide(system, row)
-    handover(system, row)
-    system.transition(DRIVER, row["request_id"], "reset", reason="Thiếu hàng")
+    assigned = handover(system, row)
+    system.transition(DRIVER, row["request_id"], "reset", reason="Thiếu hàng", assignment_id=assigned["assignment_id"])
     assert stock(system, "kho_go_vap") == 200
     handover(system, row)
     system.transition(DRIVER, row["request_id"], "pickup")
@@ -319,3 +319,61 @@ def test_migration_preserves_legacy_rows_and_reconciles_decisions(system):
     assert result["request_id"] == row["request_id"] and result["status"] == "ready"
     assert stock(system, "kho_go_vap") == 200
     assert system.drivers(WAREHOUSE)[0]["employee_id"] == DRIVER.user_id
+
+
+def test_stale_reset_cannot_cancel_reassignment(system):
+    row = system.create(MANAGER, "r", SKU, "q1", 20)
+    decide(system, row)
+    first = handover(system, row)
+    system.transition(WAREHOUSE, row["request_id"], "reset", reason="đổi xe", assignment_id=first["assignment_id"])
+    second = handover(system, row)
+    assert second["assignment_id"] != first["assignment_id"]
+    with pytest.raises(TransferError):
+        system.transition(WAREHOUSE, row["request_id"], "reset", reason="cũ", assignment_id=first["assignment_id"])
+    assert system.list(MANAGER)[0]["assignment_id"] == second["assignment_id"]
+
+
+def test_audit_failure_does_not_report_failed_pickup(system, monkeypatch):
+    row = system.create(MANAGER, "r", SKU, "q1", 20)
+    decide(system, row)
+    handover(system, row)
+
+    def broken(*args, **kwargs):
+        raise OSError("audit unavailable")
+
+    monkeypatch.setattr("opsagent.stock_transfers.audit.append", broken)
+    assert system.transition(DRIVER, row["request_id"], "pickup")["status"] == "in_transit"
+    assert system.transition(DRIVER, row["request_id"], "pickup")["idempotent"]
+    assert stock(system, "kho_go_vap") == 180
+    with closing(sqlite3.connect(system.data_dir / "inventory.db")) as conn:
+        assert conn.execute("SELECT count(*) FROM stock_transfer_events WHERE action='pickup'").fetchone()[0] == 1
+
+
+def test_audit_outbox_retries_without_duplicates(system, monkeypatch):
+    import json
+    from opsagent.policy import audit
+
+    row = system.create(MANAGER, "r", SKU, "q1", 20)
+    decide(system, row)
+    handover(system, row)
+    original = audit.append
+
+    def broken(*args, **kwargs):
+        raise OSError("audit unavailable")
+
+    monkeypatch.setattr(audit, "append", broken)
+    system.transition(DRIVER, row["request_id"], "pickup")
+    with closing(sqlite3.connect(system.data_dir / "inventory.db")) as conn:
+        assert conn.execute("SELECT audit_synced FROM stock_transfer_events WHERE action='pickup'").fetchone()[0] == 0
+    monkeypatch.setattr(audit, "append", original)
+    system.transition(DRIVER, row["request_id"], "pickup")
+    with closing(sqlite3.connect(system.data_dir / "inventory.db")) as conn:
+        event_id, synced = conn.execute(
+            "SELECT event_id,audit_synced FROM stock_transfer_events WHERE action='pickup'"
+        ).fetchone()
+        assert synced == 1
+        conn.execute("UPDATE stock_transfer_events SET audit_synced=0 WHERE event_id=?", (event_id,))
+        conn.commit()
+    system.list(MANAGER)
+    records = [json.loads(line) for line in system.audit_path.read_text(encoding="utf-8").splitlines()]
+    assert sum(record.get("event_id") == event_id for record in records) == 1

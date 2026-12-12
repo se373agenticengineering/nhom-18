@@ -123,6 +123,7 @@ SCHEMA = {
             needs_explanation INTEGER NOT NULL DEFAULT 0,
             warehouse_user_id TEXT,
             driver_user_id TEXT,
+            assignment_id TEXT,
             received_quantity INTEGER,
             discrepancy_reason TEXT,
             handed_over_at TEXT,

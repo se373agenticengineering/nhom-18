@@ -50,8 +50,7 @@
       el("button", { class: "ws-chip", type: "button", onclick: () => setRange(monthStart, today), text: "Tháng này" }),
       el("button", { class: "ws-chip", type: "button", onclick: () => setRange(today.slice(0, 4) + "-01-01", today), text: "Từ đầu năm" })),
     err);
-  filterCard.append(el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { id: "s-filter", text: "Doanh thu" }),
-    el("p", { class: "ws-sub", text: "Số liệu lấy từ hệ thống bán hàng; bạn chỉ thấy phạm vi mình được cấp quyền." }))), form);
+  filterCard.append(el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { id: "s-filter", text: "Doanh thu" }))), form);
   form.onsubmit = (e) => { e.preventDefault(); load(); };
 
   const stat = (label, value, note) => el("div", { class: "ws-card ws-stat" },
@@ -118,8 +117,7 @@
     const cform = el("form", { class: "ws-toolbar", novalidate: true },
       el("div", { class: "ws-field" }, el("label", { for: "c-q", text: "Tìm khách hàng" }), q),
       el("button", { class: "ws-btn", type: "submit", text: "Tìm" }));
-    customerCard.append(el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { id: "s-cust", text: "Khách hàng" }),
-      el("p", { class: "ws-sub", text: "Chỉ đọc. Dữ liệu khách hàng là dữ liệu hư cấu." }))), cform, out);
+    customerCard.append(el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { id: "s-cust", text: "Khách hàng" }))), cform, out);
     cform.onsubmit = async (e) => {
       e.preventDefault();
       const term = q.value.trim();

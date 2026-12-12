@@ -47,8 +47,7 @@
     el("label", { class: "ws-check", for: "leave-send" }, send, el("span", { text: "Gửi luôn cho quản lý duyệt nếu đơn hợp lệ" })),
     el("div", { class: "ws-actions" }, submit));
   leaveCard.append(
-    el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { id: "t-leave", text: "Xin nghỉ phép" }),
-      el("p", { class: "ws-sub", text: "Viết như nhắn tin cho quản lý. Hệ thống đối chiếu quy chế và số ngày phép còn lại trước khi gửi." }))),
+    el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { id: "t-leave", text: "Xin nghỉ phép" }))),
     form, result);
 
   form.onsubmit = (ev) => {
@@ -168,8 +167,7 @@
 
   // ---------------------------------------------------------------- đơn nghỉ phép (của tôi / chờ tôi duyệt)
   async function loadQueue() {
-    const head = el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { id: "t-queue", text: "Đơn nghỉ phép" }),
-      el("p", { class: "ws-sub", text: "Đơn của bạn và đơn bạn được giao duyệt." })),
+    const head = el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { id: "t-queue", text: "Đơn nghỉ phép" })),
       el("button", { class: "ws-btn is-ghost", type: "button", text: "Làm mới", onclick: loadQueue }));
     queueCard.replaceChildren(head, ws.skeleton(3));
     let items;
@@ -262,8 +260,7 @@
       el("div", { class: "ws-field" }, el("label", { for: "a-from", text: "Từ ngày" }), from),
       el("div", { class: "ws-field" }, el("label", { for: "a-to", text: "Đến ngày" }), to),
       el("div", {}, go));
-    attCard.append(el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { id: "t-att", text: "Rà soát chấm công" }),
-      el("p", { class: "ws-sub", text: "Tìm quên chấm ra, đi trễ, làm thêm quá mức. Kết quả là cảnh báo để HR xác minh, không tự trừ công." }))), f, out);
+    attCard.append(el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { id: "t-att", text: "Rà soát chấm công" }))), f, out);
     f.onsubmit = async (ev) => {
       ev.preventDefault();
       if (!from.value || !to.value || from.value > to.value) { ws.toast("Khoảng ngày không hợp lệ."); return; }
@@ -312,8 +309,7 @@
         el("div", { class: "ws-field" }, el("label", { for: "e-branch", text: "Nơi làm việc" }), br),
         el("div", { class: "ws-field" }, el("label", { for: "e-date", text: "Ngày vào làm" }), jd)),
       el("div", { class: "ws-actions" }, add, el("span", { class: "ws-sub", text: "Phép năm được tính theo số tháng còn lại của năm vào làm." })));
-    staffCard.append(el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { id: "t-staff", text: "Nhân viên" }),
-      el("p", { class: "ws-sub", text: "Thêm hồ sơ nhân viên mới hoặc nhờ trợ lý: “Thêm nhân viên Lan Mộc, pha chế quán Quận 3, vào làm 15/12/2026”." }))), f, list);
+    staffCard.append(el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { id: "t-staff", text: "Nhân viên" }))), f, list);
 
     f.onsubmit = async (ev) => {
       ev.preventDefault();

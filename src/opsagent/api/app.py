@@ -245,6 +245,43 @@ def create_app(
         bool(enable_scheduler) if enable_scheduler is not None else os.getenv("OPSAGENT_ENABLE_SCHEDULER") == "1"
     )
 
+    def _schedule_data_dir() -> Path:
+        return Path(getattr(application.state.schedule, "data_dir", resolved_schedule_dir))
+
+    def get_report_inbox():
+        from opsagent.scheduler.inbox import ReportInbox
+
+        return ReportInbox(_schedule_data_dir() / "scheduler.db")
+
+    def _telegram_sender():
+        """Kênh Telegram chỉ bật khi có `TELEGRAM_BOT_TOKEN`; thiếu hoặc lỗi cấu hình thì chỉ dùng hộp thư web."""
+        token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
+        if not token:
+            return None
+        try:
+            from opsagent.bot.notify import ChatMessenger, httpx_telegram_transport
+            from opsagent.gateway.telegram import TelegramGateway
+
+            return ChatMessenger(TelegramGateway(), transport=httpx_telegram_transport(token)).as_chat_sender()
+        except Exception:  # noqa: BLE001 - cấu hình Telegram hỏng không được làm hỏng báo cáo trên web
+            log.exception("Không dựng được kênh Telegram cho báo cáo định kỳ; chỉ gửi vào hộp thư web")
+            return None
+
+    def get_report_workflow():
+        """`ReportWorkflow` dùng chung cho scheduler và nút "Chạy ngay"; dựng một lần, đóng khi tắt server."""
+        if application.state.report_wf is None:
+            from opsagent.graph.report import ReportWorkflow
+            from opsagent.scheduler.inbox import build_report_sender
+            from opsagent.scheduler.narrator import LLMNarrator
+
+            application.state.report_wf = ReportWorkflow(
+                data_dir=_schedule_data_dir(),
+                db_dir=resolved_db_dir,
+                narrator=LLMNarrator(active_llm) if active_llm is not None else None,
+                sender=build_report_sender(get_report_inbox(), _telegram_sender()),
+            )
+        return application.state.report_wf
+
     @asynccontextmanager
     async def lifespan(application):
         if workflow_factory is not None:
@@ -259,18 +296,12 @@ def create_app(
             application.state.schedule = _default_schedule(resolved_schedule_dir, llm=active_llm)
 
         application.state.job_scheduler = None
+        application.state.report_wf = None
         report_wf = None
         if run_scheduler and application.state.schedule is not None:
-            from opsagent.graph.report import ReportWorkflow
-            from opsagent.scheduler.narrator import LLMNarrator
             from opsagent.scheduler.runner import JobScheduler
 
-            report_wf = ReportWorkflow(
-                data_dir=resolved_schedule_dir,
-                db_dir=resolved_db_dir,
-                narrator=LLMNarrator(active_llm) if active_llm is not None else None,
-                sender=lambda _owner, _user_id, _text: None,
-            )
+            report_wf = get_report_workflow()
 
             def _trigger(job_id: str, period: str, scheduled_for: datetime) -> None:
                 try:
@@ -297,8 +328,9 @@ def create_app(
             if application.state.job_scheduler is not None:
                 application.state.job_scheduler.shutdown(wait=False)
                 application.state.job_scheduler = None
-            if report_wf is not None:
-                report_wf.close()
+            if application.state.report_wf is not None:
+                application.state.report_wf.close()
+                application.state.report_wf = None
             application.state.workflow.close()
 
     application = FastAPI(title="Cà phê Gỗ Mộc · UC-03 demo", lifespan=lifespan)
@@ -530,6 +562,36 @@ def create_app(
         if runs is None:
             raise HTTPException(404, "Không tìm thấy job hoặc bạn không có quyền xem.")
         return {"runs": runs}
+
+    @application.post("/api/jobs/{job_id}/run")
+    def run_job_now(job_id: str, current: Annotated[dict, Depends(session)]):
+        """Chạy ngay kỳ hiện tại của một job đang hoạt động; kỳ đã gửi thì bỏ qua, không gửi lại."""
+        from opsagent.scheduler import cron as cronlib
+
+        ident = Identity(**current["identity"])
+        store = getattr(application.state.schedule, "store", None)
+        job = store.get(job_id) if store is not None else None
+        if job is None or (ident.user_id != job.owner.user_id and ident.role != "director"):
+            raise HTTPException(404, "Không tìm thấy job hoặc bạn không có quyền chạy.")
+        if job.status != "active":
+            raise HTTPException(409, "Chỉ chạy được job đang hoạt động (không phải tạm dừng hoặc chờ duyệt).")
+        now = datetime.now(cronlib.TZ)
+        period = cronlib.period_for(job.cron, now)
+        # Thao tác tay: kỳ đã `failed` được chạy lại để gửi nốt người chưa nhận; người đã nhận không bị gửi lại.
+        outcome = get_report_workflow().trigger(job_id, period, now, retry_failed=True)
+        message = {
+            "sent": "Đã gửi báo cáo kỳ " + period + ". Xem ở mục Báo cáo đã nhận.",
+            "skipped_duplicate": "Kỳ " + period + " đã gửi rồi nên không gửi lại.",
+            "failed": "Gửi chưa trọn vẹn: " + (outcome.detail or "xem lịch sử chạy"),
+            "locked": "Kỳ này đang được một tiến trình khác xử lý.",
+            "paused": "Job đã tự tạm dừng vì có người không còn làm việc: " + (outcome.detail or ""),
+        }.get(outcome.status, "Kết quả: " + outcome.status)
+        return {"status": outcome.status, "period": period, "run_id": outcome.run_id, "message": message}
+
+    @application.get("/api/reports/inbox")
+    def reports_inbox(current: Annotated[dict, Depends(session)]):
+        """Báo cáo định kỳ đã gửi cho chính người đang đăng nhập."""
+        return {"reports": get_report_inbox().list(current["identity"]["user_id"])}
 
     @application.post("/api/jobs/{job_id}/pause")
     def pause_job(job_id: str, current: Annotated[dict, Depends(session)]):

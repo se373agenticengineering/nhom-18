@@ -1,0 +1,32 @@
+id: UC06-020
+uc: UC-06
+title: Tiến trình chết giữa lúc gửi, lần sau không gửi lại mù quáng
+tags:
+- regression
+identity:
+  user_id: emp_001
+  department: ops
+  role: director
+  branch: hq
+  channel: eval
+  channel_user_id: eval-emp_001
+seed: default
+input:
+  trigger:
+    scenario: crash_sending
+    job_id: job_01
+    scheduled_for: '2026-11-02T08:00:00+07:00'
+expected:
+  statuses:
+  - crashed
+  - failed
+  messages: 0
+  audit_reasons:
+  - delivery_unknown
+  - run_failed
+  run_status: failed
+metrics:
+- statuses_match
+- message_count_match
+- audit_logged
+- run_status_match

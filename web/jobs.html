@@ -24,7 +24,8 @@
 
   const createCard = el("section", { class: "ws-card", id: "new", "aria-labelledby": "t-new" });
   const listCard = el("section", { class: "ws-card", "aria-labelledby": "t-list" });
-  ws.mount({ title: "Báo cáo định kỳ", content: el("div", { class: "ws-content" }, canCreate ? createCard : null, listCard) });
+  const inboxCard = el("section", { class: "ws-card", "aria-labelledby": "t-inbox" });
+  ws.mount({ title: "Báo cáo định kỳ", content: el("div", { class: "ws-content" }, canCreate ? createCard : null, listCard, inboxCard) });
 
   // ---------------------------------------------------------------- tạo lịch (2 bước: đọc lại rồi xác nhận)
   if (canCreate) {
@@ -122,6 +123,36 @@
     listCard.replaceChildren(head, list);
   }
 
+  // ---------------------------------------------------------------- báo cáo đã nhận (hộp thư web)
+  async function loadInbox() {
+    const head = el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { id: "t-inbox", text: "Báo cáo đã nhận" }),
+      el("p", { class: "ws-sub", text: "Báo cáo định kỳ gửi cho bạn, mới nhất ở trên." })),
+      el("button", { class: "ws-btn is-ghost", type: "button", text: "Làm mới", onclick: loadInbox }));
+    inboxCard.replaceChildren(head, ws.skeleton(2));
+    let reports;
+    try {
+      reports = (await ws.api("/api/reports/inbox")).reports || [];
+    } catch (e) {
+      inboxCard.replaceChildren(head, ws.errorBox(e, loadInbox));
+      return;
+    }
+    if (!reports.length) {
+      inboxCard.replaceChildren(head, ws.empty("Chưa có báo cáo nào gửi cho bạn."));
+      return;
+    }
+    const list = el("div");
+    reports.forEach((r, i) => {
+      const body = el("pre", { class: "ws-report", text: r.text });  // nội dung chỉ chèn bằng textContent
+      body.hidden = i > 0;
+      const toggle = el("button", { class: "ws-btn is-ghost", type: "button", text: body.hidden ? "Xem" : "Thu gọn", "aria-expanded": String(!body.hidden) });
+      toggle.onclick = () => { body.hidden = !body.hidden; toggle.textContent = body.hidden ? "Xem" : "Thu gọn"; toggle.setAttribute("aria-expanded", String(!body.hidden)); };
+      list.append(el("div", { class: "ws-item" },
+        el("div", { class: "ws-item-head" }, el("strong", { text: (r.text.split("\n")[0] || "Báo cáo định kỳ") }), el("span", { class: "ws-sub", text: fmt.when(r.created_at) })),
+        el("div", { class: "ws-actions" }, toggle), body));
+    });
+    inboxCard.replaceChildren(head, list);
+  }
+
   function jobItem(j) {
     const runsBox = el("div");
     const r = j.last_run;
@@ -166,6 +197,12 @@
     });
     hist.setAttribute("aria-expanded", "false");
     const path = "/api/jobs/" + encodeURIComponent(j.job_id);
+    if (j.status === "active") btn("Chạy ngay", "", async () => {
+      const res = await ws.api(path + "/run", { method: "POST" });
+      ws.toast(res.message || "Đã chạy.");
+      load();
+      loadInbox();
+    });
     if (j.status === "paused") btn("Tiếp tục", "", async () => { ws.toast((await ws.api(path + "/resume", { method: "POST" })).message || "Đã tiếp tục."); load(); });
     else if (j.status !== "pending_approval") btn("Tạm dừng", "is-ghost", async () => { ws.toast((await ws.api(path + "/pause", { method: "POST" })).message || "Đã tạm dừng."); load(); });
     btn("Xoá", "is-ghost", async () => {
@@ -179,6 +216,7 @@
   }
 
   load();
+  loadInbox();
 })();
 </script>
 </body>

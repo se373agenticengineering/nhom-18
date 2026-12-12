@@ -169,3 +169,61 @@ def test_llm_receives_the_message_as_untrusted_data():
     llm = llm_answer()
     parse("Thứ Hai gửi báo cáo cho tôi", llm)
     assert "<untrusted_data>Thứ Hai gửi báo cáo cho tôi</untrusted_data>" in llm.calls[0]["messages"][1].content
+
+
+@pytest.mark.parametrize(
+    ("message", "cron"),
+    [
+        # "thu" trong "doanh thu" không được đọc là thứ trong tuần
+        ("Gửi tôi doanh thu 5 giờ chiều hằng ngày", "0 17 * * *"),
+        ("Gửi tôi doanh thu 3 giờ chiều thứ Sáu", "0 15 * * 5"),
+        # buổi tối khi "tối" đứng trước giờ
+        ("Mỗi tối lúc 8h gửi tôi doanh thu", "0 20 * * *"),
+        ("Tối thứ Sáu 8h gửi tôi doanh thu", "0 20 * * 5"),
+        ("Mỗi chiều 5h gửi tôi tồn kho", "0 17 * * *"),
+        # đêm và trưa
+        ("Gửi tôi doanh thu 12h đêm hằng ngày", "0 0 * * *"),
+        ("Gửi tôi doanh thu 11h đêm hằng ngày", "0 23 * * *"),
+        ("Gửi tôi doanh thu 1h trưa hằng ngày", "0 13 * * *"),
+        ("Gửi tôi doanh thu 12h trưa hằng ngày", "0 12 * * *"),
+        # "tôi" là đại từ, không làm giờ thành buổi tối
+        ("Gửi tôi doanh thu 8h mỗi ngày", "0 8 * * *"),
+        # 120 phút đổi thành mỗi 2 giờ
+        ("Gửi tôi doanh thu mỗi 120 phút", "0 */2 * * *"),
+    ],
+)
+def test_gio_va_buoi_trong_ngay(message, cron):
+    assert parse(message).cron == cron
+
+
+def test_khoang_phut_khong_chia_het_cho_60_phai_hoi_lai():
+    """`*/90 * * * *` thực tế chạy mỗi giờ, nên "mỗi 90 phút" không được lưu thành cron đó."""
+    draft = parse("Gửi tôi doanh thu mỗi 90 phút")
+    assert draft.cron is None and "schedule" in draft.missing_info
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Mỗi ngày lúc 6h sáng và 6h chiều gửi tôi doanh thu",  # hai mốc giờ trong một câu
+        "Gửi tôi doanh thu mỗi 5 tiếng",  # 24 không chia hết cho 5: có một khoảng ngắn hơn quanh nửa đêm
+        "Gửi tôi doanh thu mỗi 45 phút",  # 60 không chia hết cho 45: khoảng cách luân phiên 45 và 15 phút
+        "Gửi tôi doanh thu mỗi 7 phút",
+    ],
+)
+def test_lich_khong_bieu_dien_dung_bang_mot_cron_thi_hoi_lai(message):
+    draft = parse(message)
+    assert draft.cron is None and "schedule" in draft.missing_info
+
+
+@pytest.mark.parametrize(("message", "cron"), [("Gửi tôi doanh thu mỗi 4 tiếng", "0 */4 * * *")])
+def test_khoang_gio_chia_het_24_van_nhan(message, cron):
+    assert parse(message).cron == cron
+
+
+@pytest.mark.parametrize(
+    ("message", "cron"),
+    [("Gửi tôi doanh thu mỗi 30 phút", "*/30 * * * *"), ("Gửi tôi doanh thu mỗi 15 phút", "*/15 * * * *")],
+)
+def test_khoang_phut_chia_het_60_van_nhan(message, cron):
+    assert parse(message).cron == cron

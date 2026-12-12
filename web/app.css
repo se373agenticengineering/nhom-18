@@ -2523,6 +2523,18 @@ body:not(.ws-legacy-admin) .ws-legacy .gm-page-head {
 .ws-draft .ws-kv { margin: 4px 0; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
 .ws-draft dd.t-bad { color: var(--bad); }
 
+/* Nội dung báo cáo định kỳ: giữ xuống dòng, không tràn khung */
+.ws-report {
+  margin: 8px 0 0;
+  padding: 12px 14px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.55;
+  background: rgba(0, 0, 0, 0.03);
+  border-radius: 12px;
+}
 
 /* ================= Giao diện mới: navy + lime + lavender (theo template Eduplex) ================= */
 body.ws {

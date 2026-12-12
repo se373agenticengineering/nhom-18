@@ -178,7 +178,7 @@ class HRRepository:
 
     # ------------------------------------------------------------------ danh bạ nhân viên
     DEPARTMENTS = ("sales", "marketing", "hr", "finance", "cs", "ops")
-    ROLES = ("staff", "manager")  # tạo giám đốc / admin không đi qua công cụ này
+    ROLES = ("staff", "manager", "driver")  # tạo giám đốc / admin không đi qua công cụ này
     BRANCHES = ("hq", "q1", "q3", "binh_thanh", "phu_nhuan", "thu_duc", "kho_go_vap")
     ANNUAL_DAYS = 14  # hr-03-quy-che-nghi-phep-2026 §1.1 (quy chế 2025 là 12)
 
@@ -209,7 +209,9 @@ class HRRepository:
         if department not in self.DEPARTMENTS:
             raise HRFailure("validation_failed", "Unknown department")
         if role not in self.ROLES:
-            raise HRFailure("validation_failed", "Role must be staff or manager")
+            raise HRFailure("validation_failed", "Role must be staff, manager or driver")
+        if role == "driver" and (department != "ops" or branch != "kho_go_vap"):
+            raise HRFailure("validation_failed", "Drivers must belong to ops at kho_go_vap")
         if branch not in self.BRANCHES:
             raise HRFailure("validation_failed", "Unknown branch")
         try:

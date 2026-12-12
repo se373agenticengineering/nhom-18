@@ -184,3 +184,104 @@ def test_changes_need_the_csrf_token(client, service):
     assert client.post(f"/api/jobs/{job.job_id}/pause").status_code == 403
     assert client.delete(f"/api/jobs/{job.job_id}").status_code == 403
     assert service.store.get(job.job_id).status == "active"
+
+
+@pytest.fixture
+def run_client(tmp_path, service):
+    """App có `db_dir` đã seed để nút "Chạy ngay" dựng được báo cáo thật vào hộp thư web."""
+    from scripts.seed import main as seed_main
+
+    db_dir = tmp_path / "db"
+    seed_main(db_dir=db_dir)
+    app = create_app(
+        tmp_path, FIXTURES, workflow_factory=DemoWorkflow, schedule_factory=lambda _dir: service, db_dir=db_dir
+    )
+    with TestClient(app) as test_client:
+        yield test_client
+
+
+def test_run_now_sends_one_report_to_the_web_inbox_and_does_not_repeat(run_client, service):
+    job = save(service).job
+    headers = login(run_client, "quanly-q1")
+    assert run_client.get("/api/reports/inbox").json() == {"reports": []}
+
+    first = run_client.post(f"/api/jobs/{job.job_id}/run", headers=headers)
+    assert first.status_code == 200 and first.json()["status"] == "sent"
+    reports = run_client.get("/api/reports/inbox").json()["reports"]
+    assert len(reports) == 1 and reports[0]["text"].startswith("Báo cáo định kỳ kỳ ")
+
+    again = run_client.post(f"/api/jobs/{job.job_id}/run", headers=headers).json()
+    assert again["status"] == "skipped_duplicate"  # cùng kỳ: không gửi lần hai
+    assert len(run_client.get("/api/reports/inbox").json()["reports"]) == 1
+    [row] = run_client.get("/api/jobs").json()["jobs"]
+    assert row["last_run"]["status"] == "sent"
+
+
+def test_run_now_is_limited_to_owner_director_and_active_jobs(run_client, service):
+    job = save(service).job
+    other = login(run_client, "nhanvien-012")
+    assert run_client.post(f"/api/jobs/{job.job_id}/run", headers=other).status_code == 404
+
+    owner = login(run_client, "quanly-q1")
+    assert run_client.post(f"/api/jobs/{job.job_id}/pause", headers=owner).status_code == 200
+    assert run_client.post(f"/api/jobs/{job.job_id}/run", headers=owner).status_code == 409
+    assert run_client.post("/api/jobs/job_khong_co/run", headers=owner).status_code == 404
+
+    director = login(run_client, "giamdoc")
+    assert run_client.post(f"/api/jobs/{job.job_id}/run", headers=director).status_code == 409  # đang tạm dừng
+    assert run_client.post(f"/api/jobs/{job.job_id}/resume", headers=director).status_code == 200
+    assert run_client.post(f"/api/jobs/{job.job_id}/run", headers=director).json()["status"] == "sent"
+
+
+def test_inbox_only_returns_the_reports_of_the_logged_in_user(run_client, service):
+    job = save(service).job
+    run_client.post(f"/api/jobs/{job.job_id}/run", headers=login(run_client, "quanly-q1"))
+    login(run_client, "giamdoc")
+    assert run_client.get("/api/reports/inbox").json() == {"reports": []}  # báo cáo gửi cho emp_011, không phải emp_001
+
+
+def test_run_now_needs_login_and_csrf(run_client, service):
+    job = save(service).job
+    assert run_client.post(f"/api/jobs/{job.job_id}/run").status_code in (401, 403)
+    login(run_client, "quanly-q1")
+    assert run_client.post(f"/api/jobs/{job.job_id}/run").status_code == 403  # thiếu CSRF
+    assert run_client.get("/api/reports/inbox").status_code == 200
+
+
+def test_jobs_page_has_run_now_and_inbox_without_innerhtml(run_client):
+    page = run_client.get("/jobs").text
+    assert "Chạy ngay" in page and "Báo cáo đã nhận" in page and "/api/reports/inbox" in page
+    assert "innerHTML" not in page
+
+
+def test_run_now_after_a_failed_delivery_sends_only_to_who_has_not_received(run_client, service, monkeypatch):
+    """Lần gửi lỗi giữa chừng: bấm "Chạy ngay" lại thì gửi nốt người chưa nhận, người đã nhận không bị gửi trùng."""
+    import sqlite3
+
+    from opsagent.scheduler.inbox import ReportInbox
+
+    proposal = service.request(MANAGER, "Mỗi sáng thứ Hai 8 giờ gửi tồn kho cho tôi và giám đốc")
+    assert proposal.outcome == "needs_confirmation", proposal.message
+    job = service.confirm(MANAGER, proposal.confirmation_id).job
+    assert job.recipients == ["emp_011", "emp_001"]
+    headers = login(run_client, "quanly-q1")
+
+    real_add = ReportInbox.add
+    broken = {"on": True}
+
+    def flaky_add(self, user_id, text):
+        if broken["on"] and user_id == "emp_001":
+            raise sqlite3.OperationalError("disk I/O error")
+        real_add(self, user_id, text)
+
+    monkeypatch.setattr(ReportInbox, "add", flaky_add)
+    first = run_client.post(f"/api/jobs/{job.job_id}/run", headers=headers).json()
+    assert first["status"] == "failed"
+    assert len(run_client.get("/api/reports/inbox").json()["reports"]) == 1  # emp_011 đã nhận
+
+    broken["on"] = False
+    second = run_client.post(f"/api/jobs/{job.job_id}/run", headers=headers).json()
+    assert second["status"] == "sent"
+    assert len(run_client.get("/api/reports/inbox").json()["reports"]) == 1  # emp_011 không bị gửi trùng
+    login(run_client, "giamdoc")
+    assert len(run_client.get("/api/reports/inbox").json()["reports"]) == 1  # emp_001 nhận nốt

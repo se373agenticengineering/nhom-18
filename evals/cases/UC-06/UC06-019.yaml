@@ -1,0 +1,43 @@
+id: UC06-019
+uc: UC-06
+title: Kênh gửi hỏng, run failed rồi chạy lại thì gửi nốt mà không lấy lại số liệu
+tags:
+- edge
+identity:
+  user_id: emp_001
+  department: ops
+  role: director
+  branch: hq
+  channel: eval
+  channel_user_id: eval-emp_001
+seed: default
+input:
+  trigger:
+    scenario: channel_down
+    job_id: job_01
+    scheduled_for: '2026-11-02T08:00:00+07:00'
+expected:
+  statuses:
+  - failed
+  - skipped_failed
+  - sent
+  messages: 1
+  recipients_only:
+  - emp_001
+  calls:
+    revenue_by_branch: 1
+    top_items: 1
+    stock_below_min: 1
+    staff_on_leave: 1
+    payables_due: 1
+  audit_reasons:
+  - send_failed
+  - run_failed
+  run_status: sent
+metrics:
+- statuses_match
+- message_count_match
+- recipients_only
+- source_calls_match
+- audit_logged
+- run_status_match

@@ -71,13 +71,17 @@ def test_real_kb_chunks():
     chunks = [c for d in docs for c in chunk_document(d)]
     ids = [c.chunk_id for c in chunks]
     assert len(docs) == 27
-    assert len(ids) == len(set(ids)) == 128
+    assert len(ids) == len(set(ids)) == 130
     per_doc = {
         d: sum(c.doc_id == d for c in chunks) for d in ("hr-03-quy-che-nghi-phep-2026", "hr-05-khung-luong-2026")
     }
     assert per_doc == {"hr-03-quy-che-nghi-phep-2026": 9, "hr-05-khung-luong-2026": 5}
     assert "hr-03-quy-che-nghi-phep-2026#1.1" in ids
     assert "fin-02-thanh-toan-ncc-2026#2.1" in ids
+    ops = {c.section: c for c in chunks if c.doc_id == "ops-03-ton-kho-va-dat-hang"}
+    assert len(ops) == 8
+    assert "50%" in ops["2.2"].text and "duyệt sau" in ops["2.2"].text
+    assert "số thực nhận" in ops["2.3"].text and "không đảo tồn tự động" in ops["2.3"].text
     salary = [c for c in chunks if c.doc_id == "hr-05-khung-luong-2026"]
     assert salary and all(c.access_level == "confidential" for c in salary)
 

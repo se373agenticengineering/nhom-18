@@ -48,7 +48,7 @@ KIND_LABELS = {
     "payment_request": "Lệnh chi thanh toán",
     "scheduled_job": "Lịch báo cáo tần suất cao",
     "supplier_bank_change": "Thay đổi tài khoản NCC",
-    "stock_request": "Đề xuất nhập kho",
+    "stock_request": "Yêu cầu chuyển hàng",
 }
 
 
@@ -132,6 +132,13 @@ def format_approval_text(approval: dict[str, Any]) -> str:
         f"• Người duyệt chỉ định: {approval.get('approver_user_id', '')}",
         f"• Trạng thái: {approval.get('status', 'pending_approval')}",
     ]
+    if kind == "stock_request":
+        lines.append(f"Từ: Kho Gò Vấp → Đến: Quán {payload.get('branch', '')}")
+        lines.append(f"Trạng thái chuyến: {payload.get('status', 'pending_approval')}")
+        if payload.get("emergency"):
+            lines.append("Khẩn, duyệt sau")
+        if payload.get("needs_explanation"):
+            lines.append("Cần giải trình")
     if kind == "payment_request":
         amount = payload.get("amount")
         if isinstance(amount, int):

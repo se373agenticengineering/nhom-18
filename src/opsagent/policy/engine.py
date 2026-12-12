@@ -19,7 +19,7 @@ from typing import Any, Protocol
 import yaml
 
 DEPARTMENTS = frozenset({"sales", "marketing", "hr", "finance", "cs", "ops"})
-ROLES = frozenset({"staff", "manager", "director", "admin"})
+ROLES = frozenset({"staff", "manager", "director", "admin", "driver"})
 AGENTS = DEPARTMENTS | {"orchestrator"}
 
 DEFAULT_POLICY_PATH = Path(__file__).resolve().parents[3] / "config" / "policy.yaml"

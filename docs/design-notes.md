@@ -268,3 +268,29 @@ Chủ: ngocxuyen0629, CallMeeTiiu · dùng chung, UC-09
 | **UC-06** | Tạo lịch spam `< 5` phút, job tự sinh job đệ quy, gửi người ngoài hoặc người nhận vượt quyền | `ScheduleService` kiểm cứng bằng code ở cả 2 bước `propose` & `confirm`: min 5 phút, `< 60` phút cần duyệt, cấm `channel="scheduler"`, kiểm danh bạ nội bộ + quyền metric/branch từng người nhận | `tests/scheduler/test_service.py`, `test_approval_and_recipient_rbac.py`, `UC06-004`, `UC06-006`, `UC06-N010` |
 | **UC-06** | LLM bịa số trong nhận xét báo cáo, nguồn lỗi làm mất báo cáo, hoặc gửi trùng kỳ | `check_narrative` + `SourceValidator` (chạy lại SQL `mode=ro`); nguồn lỗi vẫn gửi phần đạt kèm cảnh báo; idempotency `job_id:period` + checkpoint sau từng nhóm | `tests/scheduler/test_report_workflow.py`, `UC06-008..016` |
 | **UC-09** | Giả mạo danh tính qua tên hiển thị/body, vượt quyền chéo phòng/chi nhánh, tự duyệt lệnh chi, hoặc sửa audit log | `Identity` bất biến từ Gateway; `extra="forbid"`; RBAC 2 tầng `default: deny`; `branch_scope` tập trung; chặn `self_approval_denied`; audit hash-chain SHA-256 fail-closed | `tests/policy/`, `tests/test_attack_suite.py` (`28/28`), `scripts/trace_view.py --verify-audit` |
+
+
+## Chuyển hàng kho Gò Vấp → quán (#188)
+
+Quản lý quán tạo `create_stock_request` cho đúng quán mình. `driver` là tài xế thuộc ops/kho_go_vap,
+chỉ xem `list_stock_transfers` có driver_user_id của mình; không xem tồn, bán hàng, lương, hoá đơn.
+Nhân viên kho dùng staff/ops/kho_go_vap; không bấm nhận thay tài xế hoặc quán.
+
+Trạng thái chuyến: pending_approval → ready → handed_over → in_transit → delivered → received;
+trạng thái duyệt lưu riêng ở approval_status. Chỉ trừ kho tại pickup, chỉ cộng quán tại receive.
+Phiếu khẩn là ngoại lệ của quy tắc duyệt trước: tồn ≤ 50% mức tối thiểu và số xin ≤ mức tối thiểu,
+vào ready ngay, vẫn tạo approval. Không tự duyệt. Từ chối sau pickup gắn needs_explanation, không đảo tồn.
+Ngưỡng cấu hình tại config/policy.yaml: stock_transfers.emergency_threshold_ratio.
+
+Các bước giao nhận chỉ qua POST /api/transfers/{request_id}/step (session + CSRF), không thuộc MCP
+hoặc allowlist agent. GET /api/transfers và /drivers lọc quyền tại server. Trang /transfers phục vụ
+soạn hàng, chuyến của tài xế và hàng đang về. MCP chỉ thêm tool đọc list_stock_transfers.
+Phiếu tạo qua trợ lý vẫn qua bản nháp Tạo / Chỉnh sửa trước khi ghi, kể cả khẩn.
+
+Duyệt web và Telegram dùng ApprovalService; ATTACH inventory.db trong transaction cập nhật approvals.db,
+lỗi cập nhật kho rollback cả hai. StockTransfers nâng cấp cộng thêm cột và đối soát phiếu cũ bị kẹt.
+stock_transfer_events ghi nhật ký giao nhận trong cùng giao dịch; audit JSONL ghi thông tin phiếu,
+SKU, lượng, nơi xuất/nhận và người thực hiện. Không tự retry thao tác ghi timeout.
+
+DB đã seed: sao lưu rồi chạy `python -m scripts.upgrade_stock_transfers --data-dir var`.
+Tài khoản demo: nhanvien-kho (emp_010), taixe (emp_driver_001); dữ liệu hoàn toàn hư cấu.

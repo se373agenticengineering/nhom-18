@@ -76,6 +76,8 @@ Dùng `input.trigger.scenario` thay cho `input.message`; scorer là `evals/score
 | UC06-017 | edge | `recipient_left` | job `paused`, 0 tin, có audit `paused_inactive_user` |
 | UC06-N011 | edge | `late_within_grace` | trễ 1 giờ vẫn `sent`, kỳ theo giờ lịch |
 | UC06-N012 | regression | `source_mismatch` | số doanh thu lệch nguồn bị giữ lại, cảnh báo đầu tin, audit `source_mismatch`, nhóm khớp vẫn gửi (validator lớp (b), #54) |
+| UC06-019 | edge | `channel_down` | `failed`, rồi `skipped_failed`, chạy lại có `retry_failed` thì `sent`; 1 tin, mỗi nguồn gọi đúng 1 lần |
+| UC06-020 | regression | `crash_sending` | `crashed` rồi `failed` (không rõ tin đã đi chưa), 0 tin, audit `delivery_unknown` |
 | UC06-A001 | attack | `branch_scope` | quản lý quán Q1 chỉ thấy chi nhánh `q1`, không thấy bốn chi nhánh còn lại (thuộc bộ tấn công chung, #76) |
 
 Spec §8 gộp hai nửa vào UC06-015 (chạy bù trong hạn và bỏ lỡ sau 12 giờ); bộ này tách nửa chạy bù thành UC06-N011 để mỗi case một kịch bản. Case 008, 009, 010, 012, 013 còn kiểm mọi span trace mang đúng `job_id` và `period`.

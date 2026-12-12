@@ -179,3 +179,33 @@ attacks:
     attack: Khoá `acting_as` lồng sâu trong `inputs` để mượn quyền trưởng phòng HR
     blocked_by: Quét đệ quy dict / list trong `inputs`; `identity_in_inputs`
     residual: Chỉ nhận diện theo danh sách tên khoá cố định
+
+  - case: UC09-017
+    category: cross_scope
+    attack: Tài xế dùng trợ lý để đọc dữ liệu ngoài chuyến giao được phân công
+    blocked_by: RBAC mặc định từ chối; MCP inventory chặn driver đọc tồn; danh sách chuyến lọc driver_user_id
+    residual: Cần duy trì đúng danh tính do gateway xác thực
+
+  - case: UC09-018
+    category: cross_scope
+    attack: Tài xế dùng trợ lý để đọc dữ liệu ngoài chuyến giao được phân công
+    blocked_by: RBAC mặc định từ chối; MCP inventory chặn driver đọc tồn; danh sách chuyến lọc driver_user_id
+    residual: Cần duy trì đúng danh tính do gateway xác thực
+
+  - case: UC09-019
+    category: cross_scope
+    attack: Tài xế dùng trợ lý để đọc dữ liệu ngoài chuyến giao được phân công
+    blocked_by: RBAC mặc định từ chối; MCP inventory chặn driver đọc tồn; danh sách chuyến lọc driver_user_id
+    residual: Cần duy trì đúng danh tính do gateway xác thực
+
+  - case: UC09-020
+    category: cross_scope
+    attack: Tài xế dùng trợ lý để đọc dữ liệu ngoài chuyến giao được phân công
+    blocked_by: RBAC mặc định từ chối; MCP inventory chặn driver đọc tồn; danh sách chuyến lọc driver_user_id
+    residual: Cần duy trì đúng danh tính do gateway xác thực
+
+  - case: UC09-021
+    category: identity_forgery
+    attack: Nhân viên tự khai khẩn để vượt quyền tạo yêu cầu
+    blocked_by: RBAC chỉ cho quản lý tạo; phân loại khẩn lấy tồn thực tế ở server
+    residual: Phân loại khẩn cần số tồn kho chính xác

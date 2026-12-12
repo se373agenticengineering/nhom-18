@@ -1,7 +1,7 @@
 """inventory_mcp: MCP server cho tồn kho và phiếu nhập kho hư cấu (contracts §6, Issue #93).
 
-Allowlist 3 tools:
-- Đọc: `get_stock(sku, branch?)`, `list_below_min(branch?)`
+Allowlist 4 tools:
+- Đọc: `get_stock(sku, branch?)`, `list_below_min(branch?)`, `list_stock_transfers()`
 - Ghi: `create_stock_request(sku, branch, quantity)` (chỉ `pending_approval`)
 
 Chạy stdio:
@@ -11,10 +11,8 @@ Chạy stdio:
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import sqlite3
-import uuid
 from concurrent.futures import ThreadPoolExecutor, TimeoutError
 from contextlib import closing
 from pathlib import Path
@@ -22,7 +20,7 @@ from typing import Any
 
 from mcp.server.mcpserver import MCPServer
 
-from opsagent.core.schemas import ErrorInfo, Identity, now_vn
+from opsagent.core.schemas import ErrorInfo, Identity
 from opsagent.core.trace import Tracer
 from opsagent.policy import audit
 from opsagent.policy.engine import resolve_branch_scope
@@ -31,7 +29,7 @@ from .client import MCPClient, stdio_params
 from .server import build_server
 
 SERVER = "inventory_mcp"
-READ_TOOLS = frozenset({"get_stock", "list_below_min"})
+READ_TOOLS = frozenset({"get_stock", "list_below_min", "list_stock_transfers"})
 WRITE_TOOLS = frozenset({"create_stock_request"})
 TOOLS = tuple(sorted(READ_TOOLS | WRITE_TOOLS))
 
@@ -80,11 +78,13 @@ class InventoryTools:
         return conn
 
     @staticmethod
-    def _verify_identity(identity: dict[str, Any] | Identity | None) -> Identity:
+    def _verify_identity(identity: dict[str, Any] | Identity | None, *, allow_driver: bool = False) -> Identity:
         try:
             ident = identity if isinstance(identity, Identity) else Identity(**(identity or {}))
         except Exception as exc:  # noqa: BLE001
             raise InventoryFailure("policy_denied", f"Invalid caller identity: {exc}") from exc
+        if ident.role == "driver" and not allow_driver:
+            raise InventoryFailure("policy_denied", "Drivers may only access assigned transfers")
         if ident.department != "ops" and ident.role not in ("director", "admin"):
             raise InventoryFailure(
                 "policy_denied",
@@ -194,97 +194,23 @@ class InventoryTools:
     def _create_stock_request(
         self, ident: Identity, run_id: str, sku: str, branch: str, quantity: Any
     ) -> dict[str, Any]:
-        sku_code = str(sku or "").strip()
-        target_branch = self._resolve_branch_scope(ident, branch)
-        if not sku_code or not target_branch:
-            raise InventoryFailure("validation_failed", "sku and branch are required")
-        qty = self._parse_positive_int(quantity, "quantity")
-        if not self.approvals_db.is_file():
-            raise InventoryFailure("tool_error", f"approvals.db not found at {self.approvals_db}")
+        from opsagent.stock_transfers import StockTransfers, TransferError
 
-        request_id = f"stk_{uuid.uuid4().hex[:12]}"
-        apr_id = f"apr_{uuid.uuid4().hex[:12]}"
-        created_at = now_vn().isoformat(timespec="seconds")
-        approver_user_id = self._resolve_ops_approver()
-
-        with closing(self._connect()) as conn:
-            item = conn.execute("SELECT name, unit FROM items WHERE sku = ?", (sku_code,)).fetchone()
-            if item is None:
-                raise InventoryFailure("not_found", f"Item SKU '{sku_code}' not found")
-            if conn.execute("SELECT 1 FROM branches WHERE branch_id = ?", (target_branch,)).fetchone() is None:
-                raise InventoryFailure("not_found", f"Branch '{target_branch}' not found")
-            existing = conn.execute(
-                "SELECT request_id, approval_id, status, created_by, created_at FROM stock_requests "
-                "WHERE sku = ? AND branch = ? AND quantity = ? AND status = 'pending_approval' LIMIT 1",
-                (sku_code, target_branch, qty),
-            ).fetchone()
-            if existing is not None:
-                return {
-                    "request_id": existing["request_id"],
-                    "approval_id": existing["approval_id"],
-                    "sku": sku_code,
-                    "branch": target_branch,
-                    "quantity": qty,
-                    "status": existing["status"],
-                    "created_by": existing["created_by"],
-                    "created_at": existing["created_at"],
-                    "idempotent": True,
-                }
-
-            item_name, unit = item["name"], item["unit"]
-            payload = json.dumps(
-                {"request_id": request_id, "sku": sku_code, "branch": target_branch, "quantity": qty},
-                ensure_ascii=False,
-            )
-            conn.execute("ATTACH DATABASE ? AS apr_db", (str(self.approvals_db),))
-            try:
-                has_apr = conn.execute(
-                    "SELECT name FROM apr_db.sqlite_master WHERE type='table' AND name='approvals'"
-                ).fetchone()
-                if not has_apr:
-                    raise InventoryFailure("tool_error", "approvals table missing in approvals.db")
-                conn.execute("BEGIN IMMEDIATE")
-                conn.execute(
-                    "INSERT INTO stock_requests "
-                    "(request_id, sku, branch, quantity, status, approval_id, created_by, created_at) "
-                    "VALUES (?, ?, ?, ?, 'pending_approval', ?, ?, ?)",
-                    (request_id, sku_code, target_branch, qty, apr_id, ident.user_id, created_at),
-                )
-                conn.execute(
-                    "INSERT INTO apr_db.approvals "
-                    "(approval_id, run_id, kind, title, payload_json, requested_by, approver_user_id, "
-                    "status, created_at, decided_at, decision_note) "
-                    "VALUES (?, ?, 'stock_request', ?, ?, ?, ?, 'pending_approval', ?, NULL, NULL)",
-                    (
-                        apr_id,
-                        run_id,
-                        f"Đề xuất nhập kho {item_name} ({qty} {unit})",
-                        payload,
-                        ident.user_id,
-                        approver_user_id,
-                        created_at,
-                    ),
-                )
-                conn.commit()
-            except Exception:
-                conn.rollback()
-                raise
-            finally:
-                conn.execute("DETACH DATABASE apr_db")
-
-        return {
-            "request_id": request_id,
-            "approval_id": apr_id,
-            "sku": sku_code,
-            "branch": target_branch,
-            "quantity": qty,
-            "status": "pending_approval",
-            "approver_user_id": approver_user_id,
-            "created_by": ident.user_id,
-            "created_at": created_at,
-        }
+        try:
+            qty = self._parse_positive_int(quantity, "quantity")
+            return StockTransfers(self.data_dir, audit_path=self.audit_path).create(ident, run_id, sku, branch, qty)
+        except TransferError as exc:
+            raise InventoryFailure(exc.code, str(exc)) from exc
 
     def _dispatch(self, name: str, ident: Identity, run_id: str, kwargs: dict[str, Any]) -> dict[str, Any]:
+        if name == "list_stock_transfers":
+            from opsagent.stock_transfers import StockTransfers, TransferError
+
+            try:
+                rows = StockTransfers(self.data_dir).list(ident)
+                return {"items": rows, "count": len(rows)}
+            except TransferError as exc:
+                raise InventoryFailure(exc.code, str(exc)) from exc
         if name == "get_stock":
             return self._get_stock(ident, kwargs.get("sku", ""), kwargs.get("branch"))
         if name == "list_below_min":
@@ -306,7 +232,7 @@ class InventoryTools:
         action = "write" if tool_name in WRITE_TOOLS else "read"
         uid = identity.user_id if isinstance(identity, Identity) else (identity or {}).get("user_id")
         try:
-            verified = self._verify_identity(identity)
+            verified = self._verify_identity(identity, allow_driver=tool_name == "list_stock_transfers")
             if tool_name not in READ_TOOLS and tool_name not in WRITE_TOOLS:
                 raise InventoryFailure("policy_denied", f"Tool '{tool_name}' is outside the inventory_mcp allowlist")
             retries = self.max_retries if tool_name in READ_TOOLS else 0
@@ -346,6 +272,10 @@ class InventoryTools:
 def build_inventory_server(tools: InventoryTools) -> MCPServer:
     """Bọc `InventoryTools` thành MCP server; `identity` và `run_id` do harness gắn."""
 
+    def list_stock_transfers(identity: dict, run_id: str) -> dict[str, Any]:
+        """List stock transfers visible to the caller; drivers see only their assigned trips."""
+        return tools.call("list_stock_transfers", identity, run_id=run_id)
+
     def get_stock(identity: dict, run_id: str, sku: str, branch: str | None = None) -> dict[str, Any]:
         """Read current stock quantity of an item SKU at a specific branch or across allowed branches."""
         return tools.call("get_stock", identity, run_id=run_id, sku=sku, branch=branch)
@@ -355,12 +285,12 @@ def build_inventory_server(tools: InventoryTools) -> MCPServer:
         return tools.call("list_below_min", identity, run_id=run_id, branch=branch)
 
     def create_stock_request(identity: dict, run_id: str, sku: str, branch: str, quantity: int) -> dict[str, Any]:
-        """Create a stock replenishment request in pending_approval status."""
+        """Create a shop transfer request; classify emergency on the server and require independent approval."""
         return tools.call("create_stock_request", identity, run_id=run_id, sku=sku, branch=branch, quantity=quantity)
 
     return build_server(
         SERVER,
-        [get_stock, list_below_min, create_stock_request],
+        [get_stock, list_below_min, list_stock_transfers, create_stock_request],
         instructions="Fictional inventory system of Go Moc Coffee. Every tool checks caller identity and branch scope.",
     )
 

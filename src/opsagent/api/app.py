@@ -30,7 +30,7 @@ from opsagent.api.usage_routes import usage_router
 from opsagent.api.workspace_routes import build_executor, mount_assistant, workspace_router
 from opsagent.core.schemas import Identity
 from opsagent.hr.schemas import HRFailure
-from opsagent.policy import hooks
+from opsagent.policy import audit, hooks
 from opsagent.policy.messages import denial_message
 
 log = logging.getLogger(__name__)
@@ -533,7 +533,8 @@ def create_app(
         )
         if not verdict.allowed:
             raise HTTPException(403, denial_message(verdict.reason, "scheduler.job"))
-        res = application.state.schedule.propose(ident, payload.message)
+        with audit.via_context("manual"):
+            res = application.state.schedule.propose(ident, payload.message)
         return res.model_dump(mode="json")
 
     @application.post("/api/jobs/confirm")
@@ -544,7 +545,8 @@ def create_app(
         )
         if not verdict.allowed:
             raise HTTPException(403, denial_message(verdict.reason, "scheduler.job"))
-        res = application.state.schedule.confirm(ident, payload.confirmation_id, accept=payload.accept)
+        with audit.via_context("manual"):
+            res = application.state.schedule.confirm(ident, payload.confirmation_id, accept=payload.accept)
         if (
             res.outcome == "saved"
             and res.job is not None
@@ -592,15 +594,18 @@ def create_app(
 
     @application.post("/api/jobs/{job_id}/pause")
     def pause_job(job_id: str, current: Annotated[dict, Depends(session)]):
-        return job_result(application.state.schedule.pause(Identity(**current["identity"]), job_id))
+        with audit.via_context("manual"):
+            return job_result(application.state.schedule.pause(Identity(**current["identity"]), job_id))
 
     @application.post("/api/jobs/{job_id}/resume")
     def resume_job(job_id: str, current: Annotated[dict, Depends(session)]):
-        return job_result(application.state.schedule.resume(Identity(**current["identity"]), job_id))
+        with audit.via_context("manual"):
+            return job_result(application.state.schedule.resume(Identity(**current["identity"]), job_id))
 
     @application.delete("/api/jobs/{job_id}")
     def delete_job(job_id: str, current: Annotated[dict, Depends(session)]):
-        return job_result(application.state.schedule.delete(Identity(**current["identity"]), job_id))
+        with audit.via_context("manual"):
+            return job_result(application.state.schedule.delete(Identity(**current["identity"]), job_id))
 
     @application.post("/api/login")
     def login(payload: Login, request: Request, response: Response):
@@ -665,14 +670,15 @@ def create_app(
         submitted = payload.submitted_at or datetime.now(ZoneInfo("Asia/Ho_Chi_Minh"))
         if submitted.tzinfo is None:
             raise HTTPException(422, "submitted_at phải có múi giờ.")
-        return result(
-            application.state.workflow.review(
-                current["identity"],
-                payload.message,
-                submitted.isoformat(),
-                request_approval=payload.request_approval,
+        with audit.via_context("manual"):
+            return result(
+                application.state.workflow.review(
+                    current["identity"],
+                    payload.message,
+                    submitted.isoformat(),
+                    request_approval=payload.request_approval,
+                )
             )
-        )
 
     @application.get("/api/approvals")
     def approvals(current: Annotated[dict, Depends(session)]):
@@ -690,14 +696,15 @@ def create_app(
 
     @application.post("/api/approvals/{approval_id}/decision")
     def decide(approval_id: str, payload: Decision, current: Annotated[dict, Depends(session)]):
-        return result(
-            application.state.workflow.resume(
-                current["identity"],
-                approval_id,
-                payload.decision,
-                payload.note,
+        with audit.via_context("manual"):  # người bấm Duyệt/Từ chối trên web
+            return result(
+                application.state.workflow.resume(
+                    current["identity"],
+                    approval_id,
+                    payload.decision,
+                    payload.note,
+                )
             )
-        )
 
     @application.post("/api/attendance")
     def attendance(payload: Attendance, current: Annotated[dict, Depends(session)]):
@@ -708,14 +715,15 @@ def create_app(
             raise HTTPException(422, "Ngày không hợp lệ.") from exc
         if start > end or (end - start).days > 366:
             raise HTTPException(422, "Khoảng ngày không hợp lệ hoặc quá 366 ngày.")
-        return result(
-            application.state.workflow.attendance(
-                current["identity"],
-                payload.branch,
-                payload.date_from,
-                payload.date_to,
+        with audit.via_context("manual"):
+            return result(
+                application.state.workflow.attendance(
+                    current["identity"],
+                    payload.branch,
+                    payload.date_from,
+                    payload.date_to,
+                )
             )
-        )
 
     return application
 

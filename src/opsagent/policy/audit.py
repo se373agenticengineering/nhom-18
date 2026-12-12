@@ -19,6 +19,7 @@ import threading
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from datetime import time as dt_time
@@ -28,8 +29,33 @@ from zoneinfo import ZoneInfo
 
 GENESIS_HASH = "0" * 64
 DECISIONS = ("allow", "deny")
+# Kênh phát sinh việc: người bấm nút (`manual`), trợ lý/orchestrator (`assistant`), lịch chạy (`schedule`).
+VIAS = ("manual", "assistant", "schedule")
+UNKNOWN_VIA = "unknown"  # dòng cũ không có `via`: không biết do ai, không được gán cho trợ lý
+
+_current_via: ContextVar[str | None] = ContextVar("opsagent_audit_via", default=None)
 
 _lock = threading.Lock()
+
+
+@contextmanager
+def via_context(via: str) -> Iterator[None]:
+    """Mọi dòng audit ghi trong khối này mang `via`; dùng ở lớp nhận việc (nút bấm, lịch chạy)."""
+    if via not in VIAS:
+        raise ValueError(f"via không hợp lệ: {via!r}, chọn một trong {VIAS}")
+    token = _current_via.set(via)
+    try:
+        yield
+    finally:
+        _current_via.reset(token)
+
+
+def current_via() -> str | None:
+    return _current_via.get()
+
+
+def record_via(record: dict[str, Any]) -> str:
+    return record.get("via") or UNKNOWN_VIA
 
 
 def audit_path() -> Path:
@@ -138,14 +164,20 @@ def append(
     action: str,
     decision: str,
     reason: str = "",
+    via: str | None = None,
     path: Path | str | None = None,
 ) -> dict[str, Any]:
     """Ghi thêm 1 dòng audit, trả về bản ghi đã ghi (kèm `prev_hash`, `hash`).
+
+    `via` (hoặc `via_context`) ghi kênh phát sinh việc; không có thì bỏ trường để giữ nguyên định dạng cũ.
 
     `path` chỉ để test; chạy thật dùng đường dẫn mặc định (một đường ghi duy nhất).
     """
     if decision not in DECISIONS:
         raise ValueError(f"decision không hợp lệ: {decision!r}, chọn một trong {DECISIONS}")
+    via = via or current_via()
+    if via is not None and via not in VIAS:
+        raise ValueError(f"via không hợp lệ: {via!r}, chọn một trong {VIAS}")
     target = Path(path) if path is not None else audit_path()
     target.parent.mkdir(parents=True, exist_ok=True)
     with _file_lock(target):
@@ -169,6 +201,8 @@ def append(
             "reason": reason,
             "prev_hash": prev_hash,
         }
+        if via is not None:
+            record["via"] = via
         record["hash"] = compute_hash(record)
         with target.open("a", encoding="utf-8") as f:
             f.write(json.dumps(record, ensure_ascii=False) + "\n")
@@ -245,6 +279,7 @@ def query(
     start: datetime | str | None = None,
     end: datetime | str | None = None,
     decision: str | None = None,
+    via: str | None = None,
     limit: int | None = None,
     path: Path | str | None = None,
 ) -> list[dict[str, Any]]:
@@ -255,6 +290,8 @@ def query(
     """
     if decision is not None and decision not in DECISIONS:
         raise ValueError(f"decision không hợp lệ: {decision!r}")
+    if via is not None and via not in (*VIAS, UNKNOWN_VIA):
+        raise ValueError(f"via không hợp lệ: {via!r}")
     target = Path(path) if path is not None else audit_path()
     if not target.exists():
         return []
@@ -275,6 +312,8 @@ def query(
             if run_id is not None and record.get("run_id") != run_id:
                 continue
             if decision is not None and record.get("decision") != decision:
+                continue
+            if via is not None and record_via(record) != via:
                 continue
             if (lo is not None and ts < lo) or (hi is not None and ts >= hi):
                 continue

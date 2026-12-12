@@ -134,6 +134,25 @@ def test_queue_shows_request_to_director_and_decides_through_approvals(tools):
     assert tools.repository.balances(out["approval"]["employee_id"], 2026)["annual_days"] == "1"
 
 
+def test_employee_request_decision_is_audited_as_manual(tools, tmp_path):
+    """Duyệt hoặc từ chối hồ sơ nhân viên trên màn Phê duyệt phải để lại dòng audit via=manual."""
+    from opsagent.api.approvals import ApprovalService, ApprovalServiceError
+    from opsagent.policy import audit
+
+    log = tmp_path / "audit.jsonl"
+    hr = SimpleNamespace(repository=tools.repository, approvals=lambda i: [])
+    svc = ApprovalService(hr_workflow=hr, audit_path=log)
+    first = tools.call("create_employee", who(tools, "emp_002"), **NEW)
+    with pytest.raises(ApprovalServiceError):  # người không phải giám đốc bị từ chối, vẫn có dấu vết
+        svc.decide(Identity(**who(tools, "emp_002")), first["request_id"], "approved", "")
+    svc.decide(Identity(**who(tools, "emp_001")), first["request_id"], "approved", "ok")
+    rows = audit.query(path=log)
+    assert [(r["user_id"], r["decision"]) for r in rows] == [("emp_002", "deny"), ("emp_001", "allow")]
+    assert {audit.record_via(r) for r in rows} == {"manual"}
+    assert all(r["resource"] == "approval.employee_request" for r in rows)
+    assert audit.verify(log).ok
+
+
 def test_two_pending_requests_same_name_second_approval_is_refused(tools):
     first = tools.call("create_employee", who(tools, "emp_002"), **NEW)
     second = tools.call("create_employee", who(tools, "emp_002"), **NEW)

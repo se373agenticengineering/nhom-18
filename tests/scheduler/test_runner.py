@@ -78,6 +78,16 @@ def test_trigger_only_hands_period_to_the_workflow(scheduler):
     assert scheduler.calls == [("job_1", "2026-W45", scheduled)]
 
 
+def test_scheduled_run_is_audited_as_schedule(monkeypatch):
+    """Handler của lượt chạy theo lịch chạy trong context via=schedule, và context được trả lại sau đó."""
+    from opsagent.policy import audit
+
+    seen: list[str | None] = []
+    monkeypatch.setattr(runner, "_handler", lambda job_id, period, at: seen.append(audit.current_via()))
+    runner.dispatch("job_1", "0 8 * * 1", datetime(2026, 11, 2, 8, 0, tzinfo=cron.TZ))
+    assert seen == ["schedule"] and audit.current_via() is None
+
+
 def test_late_run_keeps_the_scheduled_period(scheduler, monkeypatch):
     """Chạy bù lúc Thứ Tư vẫn mang kỳ của lịch Thứ Hai, để dedupe `job_id:period` không đổi khoá."""
 

@@ -26,6 +26,7 @@ from opsagent.core.loop import AgentLoop, LoopConfig, LoopResult, Tracer
 from opsagent.core.schemas import VN_TZ, ErrorInfo, Identity, LLMResponse, Message, ToolCall, ToolResult, Usage
 from opsagent.core.trace import Tracer as JsonlTracer
 from opsagent.core.trace import redact
+from opsagent.policy import audit
 
 RunStatus = Literal["running", "finished", "failed"]
 
@@ -206,9 +207,10 @@ class RunService:
         )
         tracer = BusTracer(self.bus, record.run_id, inner=inner)
         try:
-            result = self.agent.run(
-                record.message, identity=record.identity, run_id=record.run_id, tracer=tracer, inputs=record.inputs
-            )
+            with audit.via_context("assistant"):  # mọi dòng audit của lượt chạy này do trợ lý thực hiện
+                result = self.agent.run(
+                    record.message, identity=record.identity, run_id=record.run_id, tracer=tracer, inputs=record.inputs
+                )
         except Exception as e:  # lỗi của agent không được làm treo stream
             record.status, record.error = "failed", ErrorInfo(code="internal", message=f"{type(e).__name__}: {e}")
             tracer.span(

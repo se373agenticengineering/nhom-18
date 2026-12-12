@@ -14,6 +14,7 @@ from opsagent.actions.registry import REGISTRY, ActionSpec
 from opsagent.actions.schemas import ActionResult, Via
 from opsagent.core.schemas import ErrorInfo, Identity, Subtask
 from opsagent.graph.classify import current_time
+from opsagent.policy import audit
 from opsagent.policy.hooks import check_dispatch
 
 DENIED_MESSAGE = "Bạn không có quyền thực hiện việc này."
@@ -78,6 +79,18 @@ class ActionExecutor:
         *,
         via: Via = "manual",
         run_id: str | None = None,
+    ) -> ActionResult:
+        with audit.via_context(via):
+            return self._run(identity, action, inputs, via=via, run_id=run_id)
+
+    def _run(
+        self,
+        identity: Identity,
+        action: str,
+        inputs: dict[str, Any] | None,
+        *,
+        via: Via,
+        run_id: str | None,
     ) -> ActionResult:
         rid = run_id or ("act_" if via == "manual" else "run_") + uuid4().hex[:12]
         inputs = dict(inputs or {})

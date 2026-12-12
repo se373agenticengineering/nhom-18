@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bán hàng · Gỗ Mộc</title>
+<link rel="stylesheet" href="/web/app.css">
+</head>
+<body>
+<script src="/web/app.js"></script>
+<script>
+(async function () {
+  const ws = window.ws;
+  const { el, fmt } = ws;
+  await ws.ready;
+  const BRANCHES = [["q1", "Quán Quận 1"], ["q3", "Quán Quận 3"], ["binh_thanh", "Quán Bình Thạnh"], ["phu_nhuan", "Quán Phú Nhuận"], ["thu_duc", "Quán Thủ Đức"]];
+  const branchName = (b) => (BRANCHES.find((x) => x[0] === b) || [b, b])[1];
+  const canSummary = ws.can("sales.get_sales_summary");
+  const canCustomer = ws.can("sales.search_customer");
+  const today = ws.vnToday(); // ngày theo giờ Việt Nam, cùng hệ quy chiếu với nút lọc nhanh
+
+  const filterCard = el("section", { class: "ws-card", "aria-labelledby": "s-filter" });
+  const statsBox = el("div", { class: "ws-stats", "aria-label": "Số liệu doanh thu", "aria-live": "polite" });
+  const chartCard = el("section", { class: "ws-card ws-span-7", "aria-labelledby": "s-chart" });
+  const tableCard = el("section", { class: "ws-card ws-span-5", "aria-labelledby": "s-table" });
+  const customerCard = el("section", { class: "ws-card", "aria-labelledby": "s-cust" });
+  ws.mount({ title: "Bán hàng", content: el("div", { class: "ws-content" }, canSummary ? filterCard : null, canSummary ? statsBox : null, canSummary ? el("div", { class: "ws-cols" }, chartCard, tableCard) : null, canCustomer ? customerCard : null) });
+
+  if (!canSummary && !canCustomer) {
+    document.querySelector(".ws-content").append(ws.empty("Bạn chưa có quyền xem số liệu bán hàng."));
+    return;
+  }
+
+  // ---------- doanh thu
+  const from = el("input", { id: "s-from", type: "date", value: today.slice(0, 4) + "-01-01" });
+  const to = el("input", { id: "s-to", type: "date", value: today });
+  const branchSel = el("select", { id: "s-branch" }, el("option", { value: "", text: "Tất cả chi nhánh được xem" }), ...BRANCHES.map(([v, t]) => el("option", { value: v, text: t })));
+  const err = el("p", { class: "ws-err", role: "alert", hidden: true });
+  const setRange = (a, b) => { from.value = a; to.value = b; load(); };
+  const monthStart = today.slice(0, 8) + "01";
+  const weekStart = ws.vnShift(today, -((ws.vnWeekday(today) + 6) % 7)); // thứ Hai của tuần này
+  const form = el("form", { class: "ws-form", novalidate: true },
+    el("div", { class: "ws-toolbar" },
+      el("div", { class: "ws-field" }, el("label", { for: "s-from", text: "Từ ngày" }), from),
+      el("div", { class: "ws-field" }, el("label", { for: "s-to", text: "Đến ngày" }), to),
+      el("div", { class: "ws-field" }, el("label", { for: "s-branch", text: "Chi nhánh" }), branchSel),
+      el("button", { class: "ws-btn", type: "submit", text: "Xem" })),
+    el("div", { class: "ws-chips" },
+      el("button", { class: "ws-chip", type: "button", onclick: () => setRange(weekStart, today), text: "Tuần này" }),
+      el("button", { class: "ws-chip", type: "button", onclick: () => setRange(monthStart, today), text: "Tháng này" }),
+      el("button", { class: "ws-chip", type: "button", onclick: () => setRange(today.slice(0, 4) + "-01-01", today), text: "Từ đầu năm" })),
+    err);
+  filterCard.append(el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { id: "s-filter", text: "Doanh thu" }),
+    el("p", { class: "ws-sub", text: "Số liệu lấy từ hệ thống bán hàng; bạn chỉ thấy phạm vi mình được cấp quyền." }))), form);
+  form.onsubmit = (e) => { e.preventDefault(); load(); };
+
+  const stat = (label, value, note) => el("div", { class: "ws-card ws-stat" },
+    el("span", { class: "ws-sub", style: "grid-column:1 / -1", text: label }),
+    el("span", { style: "grid-column:1 / -1" }, el("span", { class: "ws-num", text: value }), note ? el("span", { class: "ws-sub", text: " " + note }) : null));
+
+  async function load() {
+    err.hidden = true;
+    if (!from.value || !to.value || from.value > to.value) {
+      err.textContent = "Chọn khoảng ngày hợp lệ (từ ngày không sau đến ngày).";
+      err.hidden = false;
+      return;
+    }
+    tableCard.hidden = false;
+    statsBox.replaceChildren(ws.skeleton(1));
+    chartCard.replaceChildren(el("div", { class: "ws-card-head" }, el("h2", { id: "s-chart", text: "Doanh thu theo quán" })), ws.skeleton(3));
+    tableCard.replaceChildren(el("div", { class: "ws-card-head" }, el("h2", { id: "s-table", text: "Chi tiết theo quán" })), ws.skeleton(3));
+    let r;
+    try {
+      r = await ws.action("sales.get_sales_summary", { date_from: from.value, date_to: to.value, ...(branchSel.value ? { branch: branchSel.value } : {}) });
+    } catch (e) {
+      statsBox.replaceChildren();
+      chartCard.replaceChildren(ws.errorBox(e, load));
+      tableCard.hidden = true;
+      return;
+    }
+    if (r.status !== "done") {
+      statsBox.replaceChildren();
+      tableCard.hidden = true;
+      chartCard.replaceChildren(r.error && r.error.code === "policy_denied"
+        ? ws.empty("Tài khoản của bạn chưa được cấp quyền xem số liệu bán hàng.")
+        : ws.errorBox({ message: r.message || r.summary }, load));
+      return;
+    }
+    const s = r.output;
+    const rows = s.by_branch || [];
+    const avg = s.order_count ? Math.round(s.total_revenue / s.order_count) : 0;
+    statsBox.replaceChildren(
+      stat("Tổng doanh thu", fmt.money(s.total_revenue), null),
+      stat("Số đơn", fmt.num(s.order_count), "đơn"),
+      stat("Giá trị trung bình mỗi đơn", s.order_count ? fmt.money(avg) : "—", null));
+    const head = (id, t, sub) => el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { id, text: t }), sub ? el("p", { class: "ws-sub", text: sub }) : null));
+    if (!rows.length) {
+      chartCard.replaceChildren(head("s-chart", "Doanh thu theo quán"), ws.empty("Không có đơn hàng trong khoảng này."));
+      tableCard.replaceChildren(head("s-table", "Chi tiết theo quán"));
+      return;
+    }
+    chartCard.replaceChildren(head("s-chart", "Doanh thu theo quán", fmt.date(s.date_from) + " – " + fmt.date(s.date_to)),
+      ws.barChart(rows.map((b) => ({ label: branchName(b.branch).replace("Quán ", ""), value: b.revenue })), { title: "Doanh thu theo quán", fmt: fmt.money, axis: (v) => (v / 1e6).toFixed(0) + "tr" }));
+    const t = el("table", { class: "ws-table" }, el("thead", {}, el("tr", {}, ...["Chi nhánh", "Số đơn", "Doanh thu"].map((x) => el("th", { scope: "col", text: x })))));
+    const tb = el("tbody");
+    for (const b of rows) {
+      tb.append(el("tr", {}, el("td", { "data-label": "Chi nhánh", text: branchName(b.branch) }), el("td", { "data-label": "Số đơn", text: fmt.num(b.order_count) }), el("td", { "data-label": "Doanh thu", text: fmt.money(b.revenue) })));
+    }
+    t.append(tb);
+    tableCard.replaceChildren(head("s-table", "Chi tiết theo quán"), t);
+  }
+
+  // ---------- tìm khách hàng
+  if (canCustomer) {
+    const q = el("input", { id: "c-q", placeholder: "Tên, số điện thoại, email hoặc mã khách", autocomplete: "off" });
+    const out = el("div", { "aria-live": "polite" });
+    const TIER = { gold: "Vàng", silver: "Bạc", bronze: "Đồng", platinum: "Bạch kim" };
+    const cform = el("form", { class: "ws-toolbar", novalidate: true },
+      el("div", { class: "ws-field" }, el("label", { for: "c-q", text: "Tìm khách hàng" }), q),
+      el("button", { class: "ws-btn", type: "submit", text: "Tìm" }));
+    customerCard.append(el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { id: "s-cust", text: "Khách hàng" }),
+      el("p", { class: "ws-sub", text: "Chỉ đọc. Dữ liệu khách hàng là dữ liệu hư cấu." }))), cform, out);
+    cform.onsubmit = async (e) => {
+      e.preventDefault();
+      const term = q.value.trim();
+      if (!term) { out.replaceChildren(el("p", { class: "ws-err", role: "alert", text: "Nhập từ khoá để tìm." })); return; }
+      out.replaceChildren(ws.skeleton(3));
+      let r;
+      try { r = await ws.action("sales.search_customer", { query: term }); } catch (ex) { out.replaceChildren(ws.errorBox(ex, () => cform.requestSubmit())); return; }
+      if (r.status !== "done") { out.replaceChildren(ws.errorBox({ message: r.message || r.summary })); return; }
+      const list = r.output.customers || [];
+      if (!list.length) { out.replaceChildren(ws.empty("Không tìm thấy khách hàng nào khớp.")); return; }
+      const t = el("table", { class: "ws-table" }, el("thead", {}, el("tr", {}, ...["Khách hàng", "Điện thoại", "Email", "Hạng", "Điểm"].map((x) => el("th", { scope: "col", text: x })))));
+      const tb = el("tbody");
+      for (const c of list) {
+        tb.append(el("tr", {},
+          el("td", { "data-label": "Khách hàng" }, el("span", {}, el("strong", { text: c.name }), el("span", { class: "ws-sub", style: "display:block", text: c.customer_id }))),
+          el("td", { "data-label": "Điện thoại", text: c.phone || "—" }),
+          el("td", { "data-label": "Email", text: c.email || "—" }),
+          el("td", { "data-label": "Hạng" }, el("span", { class: "ws-badge", text: TIER[c.tier] || c.tier || "—" })),
+          el("td", { "data-label": "Điểm", text: fmt.num(c.points) })));
+      }
+      t.append(tb);
+      out.replaceChildren(el("p", { class: "ws-sub", text: list.length + " khách hàng" }), t);
+    };
+  }
+
+  if (canSummary) load();
+})();
+</script>
+</body>
+</html>

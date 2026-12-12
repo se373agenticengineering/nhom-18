@@ -45,6 +45,7 @@
     eyeOff: "M9.88 9.88a3 3 0 1 0 4.24 4.24M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61M3 3l18 18",
     arrow: "M9 18l6-6-6-6",
     lock: "M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4",
+    panel: "M3 5h18v14H3zM9 5v14",
     cup: "M17 8h1a4 4 0 0 1 0 8h-1M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4zM6 2v2M10 2v2M14 2v2",
   };
 
@@ -101,8 +102,9 @@
     { group: "Công việc", items: [
       { href: "/hr", label: "Nhân sự", icon: "users", roles: ALL.filter((r) => r !== "admin") },
       { href: "/inventory", label: "Kho", icon: "box", action: "ops.list_below_min", roles: ["store_lead", "store_lead_wh", "director"] },
+      { href: "/sales", label: "Bán hàng", icon: "chart", action: "sales.get_sales_summary", roles: ALL, when: (id) => id.department === "sales" || id.role === "director" },
       { href: "/invoices", label: "Hoá đơn & thanh toán", icon: "receipt", roles: ["store_lead", "store_lead_wh", "finance", "finance_lead", "director"] },
-      { href: "/home#approvals", match: "#approvals", label: "Phê duyệt", icon: "check", count: "approvals", roles: ["store_lead", "store_lead_wh", "hr", "finance_lead", "director"] },
+      { href: "/approvals", label: "Phê duyệt", icon: "check", count: "approvals", roles: ["store_lead", "store_lead_wh", "hr", "finance_lead", "director"] },
       { href: "/jobs", label: "Báo cáo định kỳ", icon: "clock", roles: ALL.filter((r) => r !== "staff") },
     ] },
     { group: "Tra cứu", items: [{ href: "/sop", label: "Quy định nội bộ", icon: "book", roles: ALL }] },
@@ -118,7 +120,7 @@
     const rk = roleKey(id);
     return NAV_RULES.map((g) => ({
       group: g.group,
-      items: g.items.filter((i) => i.roles.includes(rk) && (!i.action || can(i.action))),
+      items: g.items.filter((i) => i.roles.includes(rk) && (!i.action || can(i.action)) && (!i.when || i.when(id))),
     })).filter(
       (g) => g.items.length
     );
@@ -126,9 +128,7 @@
 
   function isCurrent(item) {
     const path = location.pathname;
-    if (item.match) return path === "/home" && location.hash === item.match;
-    const base = item.href.split("#")[0];
-    return path === base && !(base === "/home" && location.hash === "#approvals");
+    return path === item.href.split("#")[0];
   }
 
   // ---------------------------------------------------------------- API
@@ -294,8 +294,52 @@
     return el("a", { class: "ws-brand", href: "/home", "aria-label": "Gỗ Mộc Workspace — Tổng quan" }, icon("cup"), el("span", { text: "Gỗ Mộc" }));
   }
 
+  // Đóng/mở thanh menu bên trái; lưu lựa chọn của người dùng, chưa chọn thì theo độ rộng màn hình.
+  const SIDEBAR_KEY = "ws.sidebar";
+  const sidebarPref = () => {
+    try {
+      return localStorage.getItem(SIDEBAR_KEY);
+    } catch (_e) {
+      return null;
+    }
+  };
+  function sidebarOpen() {
+    const pref = sidebarPref();
+    return pref ? pref === "open" : window.matchMedia("(min-width: 1024px)").matches;
+  }
+  function syncSidebar() {
+    const open = sidebarOpen();
+    const app = document.querySelector(".ws-app");
+    if (app) {
+      app.classList.toggle("is-open", open);
+      app.classList.toggle("is-closed", !open);
+    }
+    for (const b of document.querySelectorAll(".ws-collapse")) {
+      b.setAttribute("aria-expanded", String(open));
+      b.setAttribute("aria-label", open ? "Thu gọn menu" : "Mở rộng menu");
+      b.title = open ? "Thu gọn menu" : "Mở rộng menu";
+    }
+  }
+  function sidebarToggle() {
+    return el("button", {
+      class: "ws-collapse",
+      type: "button",
+      "aria-controls": "ws-main",
+      onclick: () => {
+        try {
+          localStorage.setItem(SIDEBAR_KEY, sidebarOpen() ? "closed" : "open");
+        } catch (_e) {
+          /* không lưu được thì chỉ áp dụng cho lần này */
+        }
+        syncSidebar();
+      },
+    }, icon("arrow"));
+  }
+  window.addEventListener("resize", syncSidebar);
+
   function navTree(id, inSheet) {
     const nav = el("nav", { class: "ws-nav", "aria-label": "Điều hướng chính" }, brand());
+    if (!inSheet) nav.append(sidebarToggle());
     for (const g of navFor(id)) {
       if (g.group) nav.append(el("div", { class: "ws-group", text: g.group }));
       for (const item of g.items) {
@@ -337,7 +381,7 @@
     const title = o.title || document.title.split("·")[0].trim();
     document.title = title + " · Gỗ Mộc";
     const hello = el("h1", { class: "ws-title", text: o.greeting || title });
-    const bell = el("a", { class: "ws-iconbtn", href: "/home#approvals", "aria-label": "Phiếu chờ duyệt" }, icon("bell"), el("span", { class: "ws-dot", "data-count": "approvals", hidden: true }));
+    const bell = el("a", { class: "ws-iconbtn", href: "/approvals", "aria-label": "Phiếu chờ duyệt" }, icon("bell"), el("span", { class: "ws-dot", "data-count": "approvals", hidden: true }));
     const avatar = el("button", { class: "ws-avatar", type: "button", "aria-haspopup": "true", "aria-expanded": "false", "aria-label": "Tài khoản" }, initials(me && me.name));
     const menu = el(
       "div",
@@ -378,18 +422,19 @@
       tab("/home", "Tổng quan", "home"),
       tab(firstWork(id), "Việc", "box"),
       el("button", { type: "button", onclick: () => assistant.open() }, icon("spark"), "Trợ lý"),
-      tab("/home#approvals", "Duyệt", "check", "#approvals"),
+      tab("/approvals", "Duyệt", "check"),
       el("button", { type: "button", "aria-label": "Mở toàn bộ menu", onclick: () => (sheet.hidden = false) }, icon("menu"), "Thêm")
     );
 
     const app = el("div", { class: "ws-app" }, el("aside", { class: "ws-sidebar" }, navTree(id)), main);
     document.body.replaceChildren(el("a", { class: "ws-skip", href: "#ws-main", text: "Bỏ qua đến nội dung" }), app, tabs, sheet);
     assistant.attach();
+    syncSidebar();
     loadCounts();
     window.addEventListener("hashchange", () => {
       for (const a of document.querySelectorAll(".ws-item, .ws-tabbar a")) {
         const href = a.getAttribute("href");
-        const cur = href === "/home#approvals" ? location.pathname === "/home" && location.hash === "#approvals" : location.pathname === href.split("#")[0] && location.hash !== "#approvals";
+        const cur = location.pathname === href.split("#")[0];
         if (cur) a.setAttribute("aria-current", "page");
         else a.removeAttribute("aria-current");
       }
@@ -397,9 +442,9 @@
     return { content, main, page };
   }
 
-  function tab(href, label, ic, match) {
+  function tab(href, label, ic) {
     const a = el("a", { href }, icon(ic), label);
-    const cur = match ? location.pathname === "/home" && location.hash === match : location.pathname === href && location.hash !== "#approvals";
+    const cur = location.pathname === href;
     if (cur) a.setAttribute("aria-current", "page");
     return a;
   }
@@ -451,11 +496,36 @@
     "/hr": ["Em xin nghỉ phép thứ 6 tuần này", "Tôi còn bao nhiêu ngày phép?"],
     "/inventory": ["Lập phiếu nhập cho hàng dưới mức", "Đặt thêm ly giấy rồi báo kế toán chuẩn bị thanh toán"],
     "/invoices": ["Đối chiếu hoá đơn vừa tải lên", "Tra hoá đơn của nhà cung cấp gần nhất"],
+    "/sales": ["Doanh thu các quán tuần này", "So sánh doanh thu tháng này với tháng trước"],
+    "/approvals": ["Có gì cần tôi duyệt không?"],
     "/jobs": ["Gửi báo cáo tồn kho mỗi sáng thứ Hai"],
     "/sop": ["Quy định đi trễ thế nào?"],
   };
 
   const DEPT_STEP = { ops: "Vận hành", hr: "Nhân sự", finance: "Kế toán", sales: "Bán hàng" };
+
+  /** Dựng câu trả lời của trợ lý thành tiêu đề, đoạn và danh sách; chỉ dùng textContent. */
+  function richText(text) {
+    const box = el("div", { class: "ws-rich" });
+    let list = null;
+    for (const raw of String(text).split("\n")) {
+      const line = raw.trimEnd();
+      const bullet = /^\s*(?:[•\-*])\s+(.*)$/.exec(line);
+      if (bullet) {
+        if (!list) {
+          list = el("ul", { class: "ws-rich-list" });
+          box.append(list);
+        }
+        list.append(el("li", { text: bullet[1] }));
+        continue;
+      }
+      list = null;
+      if (!line.trim()) continue;
+      if (line.startsWith("# ")) box.append(el("p", { class: "ws-rich-h", text: line.slice(2) }));
+      else box.append(el("p", { text: line }));
+    }
+    return box;
+  }
 
   const assistant = {
     drawer: null,
@@ -729,7 +799,7 @@
       const denied = results.some((s) => s && s.error && s.error.code === "policy_denied") || (r.error && r.error.code === "policy_denied");
       bot.replaceChildren();
       if (denied) bot.append(el("p", { style: "margin:0 0 8px;font-weight:600", text: "Có việc vượt quyền của bạn nên trợ lý không làm." }));
-      bot.append(el("span", { text: answer }));
+      bot.append(richText(answer));
       if (results.length) {
         const ul = el("ul", { class: "ws-steps" });
         for (const s of results) {
@@ -760,7 +830,7 @@
               nextActs.append(el("a", { class: "ws-btn is-ghost", href: "/jobs", text: "Mở Báo cáo định kỳ" }));
             }
             if (res && res.approval_id) {
-              nextActs.append(el("a", { class: "ws-btn is-ghost", href: "/home#approvals", "data-approval": res.approval_id, text: "Xem phiếu duyệt " + res.approval_id }));
+              nextActs.append(el("a", { class: "ws-btn is-ghost", href: "/approvals", "data-approval": res.approval_id, text: "Xem phiếu duyệt " + res.approval_id }));
             }
             if (nextActs.childNodes.length) reply.append(nextActs);
             loadCounts();
@@ -780,7 +850,7 @@
         const nextThread = r.thread_id || this.threadId || runId || null;
         this.saveThread(nextThread);
       }
-      for (const aid of ids) acts.append(el("a", { class: "ws-btn is-ghost", href: "/home#approvals", "data-approval": aid, text: "Xem phiếu duyệt " + aid }));
+      for (const aid of ids) acts.append(el("a", { class: "ws-btn is-ghost", href: "/approvals", "data-approval": aid, text: "Xem phiếu duyệt " + aid }));
       const rk = roleKey(state.me && state.me.identity);
       if (runId && (rk === "director" || rk === "admin")) acts.append(el("a", { class: "ws-btn is-ghost", href: "/audit?run_id=" + encodeURIComponent(runId), text: "Xem trace" }));
       if (acts.childNodes.length) bot.append(acts);
@@ -873,7 +943,7 @@
         tag.className = "ws-badge " + (r.approval_id ? "t-warn" : "t-ok");
         tag.textContent = r.approval_id ? "Chờ duyệt" : "Đã tạo";
         status.replaceChildren(el("span", { text: r.summary + " " }));
-        if (r.approval_id) status.append(el("a", { href: "/home#approvals", text: "Xem phiếu " + r.approval_id }));
+        if (r.approval_id) status.append(el("a", { href: "/approvals", text: "Xem phiếu " + r.approval_id }));
         loadCounts();
       } catch (e) {
         status.textContent = e.message;
@@ -951,11 +1021,34 @@
     },
   };
 
+  // ---------------------------------------------------------------- ngày nghiệp vụ (giờ Việt Nam)
+  // Ngày nghiệp vụ tính theo Asia/Ho_Chi_Minh, không theo UTC của toISOString() hay múi giờ máy người dùng.
+  const VN_DAY = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh", year: "numeric", month: "2-digit", day: "2-digit" });
+  function vnDate(v) {
+    if (typeof v === "string" && !/(Z|[+-]\d{2}:?\d{2})$/i.test(v.trim())) {
+      const m = /^(\d{4}-\d{2}-\d{2})/.exec(v.trim()); // chuỗi không có múi giờ: đã là giờ Việt Nam
+      if (m) return m[1];
+    }
+    const d = v instanceof Date ? v : new Date(v);
+    return Number.isNaN(d.getTime()) ? "" : VN_DAY.format(d);
+  }
+  const vnToday = () => vnDate(new Date());
+  // Cộng/trừ ngày trên chuỗi yyyy-mm-dd (tính ở UTC nên không lệch ngày); weekday: 0 = Chủ nhật.
+  function vnShift(day, n) {
+    const [y, m, d] = day.split("-").map(Number);
+    const t = new Date(Date.UTC(y, m - 1, d + n));
+    return t.toISOString().slice(0, 10);
+  }
+  const vnWeekday = (day) => { const [y, m, d] = day.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d)).getUTCDay(); };
+
   // ---------------------------------------------------------------- lịch & biểu đồ
-  function miniCalendar(marks) {
-    const now = new Date();
-    let y = now.getFullYear();
-    let m = now.getMonth();
+  function miniCalendar(marks, opts) {
+    const onSelect = opts && opts.onSelect;
+    let selected = null;
+    const todayKey = vnToday();
+    const [ty, tm, td] = todayKey.split("-").map(Number);
+    let y = ty;
+    let m = tm - 1;
     const box = el("div");
     const draw = () => {
       const first = new Date(y, m, 1);
@@ -967,8 +1060,23 @@
       for (let i = 0; i < start; i++) grid.append(el("div", { class: "d out", text: prevDays - start + 1 + i }));
       for (let d = 1; d <= days; d++) {
         const key = y + "-" + String(m + 1).padStart(2, "0") + "-" + String(d).padStart(2, "0");
-        const today = d === now.getDate() && m === now.getMonth() && y === now.getFullYear();
-        const cell = el("div", { class: "d" + (today ? " today" : ""), text: d, "aria-current": today ? "date" : null });
+        const today = key === todayKey;
+        const future = key > todayKey; // so chuỗi yyyy-mm-dd cùng độ dài nên so thứ tự được
+        const cell = el(onSelect && !future ? "button" : "div", {
+          class: "d" + (today ? " today" : "") + (selected === key ? " sel" : "") + (onSelect && !future ? " pick" : ""),
+          text: d,
+          "aria-current": today ? "date" : null,
+        });
+        if (onSelect && !future) {
+          cell.type = "button";
+          cell.setAttribute("aria-pressed", String(selected === key));
+          cell.setAttribute("aria-label", "Xem số liệu ngày " + d + "/" + (m + 1) + "/" + y);
+          cell.onclick = () => {
+            selected = selected === key ? null : key; // bấm lại ngày đang chọn để bỏ chọn
+            draw();
+            onSelect(selected);
+          };
+        }
         if (marks && marks[key]) {
           cell.title = marks[key];
           cell.style.boxShadow = "inset 0 -3px 0 #c99a4a";
@@ -985,6 +1093,10 @@
       box.replaceChildren(head, grid);
     };
     draw();
+    box.clearSelection = () => {
+      selected = null;
+      draw();
+    };
     return box;
   }
 
@@ -1084,6 +1196,6 @@
   window.ws = {
     el, icon, fmt, api, action, toast, confirm: confirmDialog, empty, errorBox, skeleton, badge,
     mount, ready, state, can, roleKey, ROLE_LABEL, DEPT_LABEL, listApprovals, isPending, loadCounts, assistant,
-    miniCalendar, barChart, ApiError, messageFor,
+    vnDate, vnToday, vnShift, vnWeekday, miniCalendar, barChart, ApiError, messageFor,
   };
 })();

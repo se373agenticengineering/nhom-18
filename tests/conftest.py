@@ -11,6 +11,8 @@ def _isolate_cloud_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("OPSAGENT_USE_CLOUD_DB", "0")
     monkeypatch.setenv("OPSAGENT_VECTOR_BACKEND", "auto")
     monkeypatch.setenv("OPSAGENT_OBJECT_BACKEND", "auto")
+    # `.env` của máy dev có thể bật LLM thật; unit test phải tất định nên mặc định tắt (test cần thì tự bật).
+    monkeypatch.setenv("OPSAGENT_LIVE_LLM", "0")
 
 
 @pytest.fixture(autouse=True)

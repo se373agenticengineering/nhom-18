@@ -6,6 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from opsagent.api.app import create_app
+from opsagent.policy import audit
 
 FIXTURES = Path(__file__).resolve().parents[1] / "data/hr"
 
@@ -246,6 +247,7 @@ def test_real_workflow_web_pending_approval_and_manager_decision(tmp_path):
         headers = login(client, "quanly-q1")
         queue = client.get("/api/approvals").json()
         assert any(a["approval_id"] == approval_id for a in queue)
+        before = len(audit.query(limit=10000))
         response = client.post(
             f"/api/approvals/{approval_id}/decision",
             headers=headers,
@@ -253,6 +255,9 @@ def test_real_workflow_web_pending_approval_and_manager_decision(tmp_path):
         )
         assert response.status_code == 200, response.text
         assert response.json()["output"]["update_result"]["applied"] is True
+        new_rows = audit.query(limit=10000)[before:]
+        assert new_rows, "duyệt phiếu phải để lại dòng audit"
+        assert {audit.record_via(r) for r in new_rows} == {"manual"}  # người bấm Duyệt, không phải trợ lý
         assert (
             client.post(
                 f"/api/approvals/{approval_id}/decision",

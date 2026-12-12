@@ -53,13 +53,12 @@
   }
 
   // ---------- dữ liệu
-  const today = new Date();
-  const iso = (d) => d.toISOString().slice(0, 10);
+  const today = ws.vnToday(); // ngày theo giờ Việt Nam
   const [apr, leave, below, sales] = await Promise.allSettled([
     ws.listApprovals(),
     ws.action("hr.get_leave_balance", {}),
     isLead ? ws.action("ops.list_below_min", {}) : Promise.resolve(null),
-    canSales ? ws.action("sales.get_sales_summary", { date_from: today.getFullYear() + "-01-01", date_to: iso(today) }) : Promise.resolve(null),
+    canSales ? ws.action("sales.get_sales_summary", { date_from: today.slice(0, 4) + "-01-01", date_to: today }) : Promise.resolve(null),
   ]);
   const all = apr.status === "fulfilled" ? apr.value : [];
   const mine = all.filter((a) => a.requested_by === id.user_id);
@@ -76,29 +75,72 @@
     stats.append(stat("clock", "t-info", "Phiếu tôi đã gửi", String(mine.length), "phiếu", "#mine"));
   }
 
-  // ---------- biểu đồ
+  // ---------- biểu đồ (bấm một ngày trên lịch để xem riêng ngày đó)
   const salesOk = canSales && sales.status === "fulfilled" && sales.value && sales.value.status === "done";
-  chartCard.append(el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { id: "c-chart", text: salesOk ? "Doanh thu theo quán" : "Phiếu theo trạng thái" }),
-    el("p", { class: "ws-sub", text: salesOk ? "Từ đầu năm tới hôm nay" : "Các phiếu liên quan tới bạn" }))));
-  if (salesOk) {
-    const s = sales.value.output;
-    const BR = { q1: "Q1", q3: "Q3", binh_thanh: "B.Thạnh", phu_nhuan: "P.Nhuận", thu_duc: "T.Đức" };
-    chartCard.append(
-      el("p", { style: "margin:0 0 8px" }, el("strong", { class: "ws-num", style: "font-size:22px", text: fmt.money(s.total_revenue) }), el("span", { class: "ws-sub", text: " · " + fmt.num(s.order_count) + " đơn" })),
-      ws.barChart((s.by_branch || []).map((b) => ({ label: BR[b.branch] || b.branch, value: b.revenue })), {
-        title: "Doanh thu theo quán", fmt: fmt.money, axis: (v) => (v / 1e6).toFixed(0) + "tr",
-      })
-    );
-  } else {
+  const BR = { q1: "Q1", q3: "Q3", binh_thanh: "B.Thạnh", phu_nhuan: "P.Nhuận", thu_duc: "T.Đức" };
+  let pickedDay = null;
+  let chartSeq = 0;
+  const dayLabel = (d) => d.split("-").reverse().join("/");
+
+  function chartHead(title, sub) {
+    const head = el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { id: "c-chart", text: title }), el("p", { class: "ws-sub", text: sub })));
+    if (pickedDay) head.append(el("button", { class: "ws-btn is-ghost", type: "button", text: "Bỏ chọn ngày", onclick: () => { cal.clearSelection(); pickDay(null); } }));
+    return head;
+  }
+
+  function statusChart(day) {
+    const list = day ? all.filter((a) => ws.vnDate(a.created_at || "") === day) : all;
     const counts = { pending: 0, approved: 0, rejected: 0 };
-    for (const a of all) {
+    for (const a of list) {
       const k = ws.isPending(a) ? "pending" : a.status;
       counts[k] = (counts[k] || 0) + 1;
     }
-    chartCard.append(all.length && (counts.pending || counts.approved || counts.rejected)
+    return list.length && (counts.pending || counts.approved || counts.rejected)
       ? ws.barChart([{ label: "Chờ duyệt", value: counts.pending }, { label: "Đã duyệt", value: counts.approved }, { label: "Từ chối", value: counts.rejected }], { title: "Phiếu theo trạng thái" })
-      : ws.empty("Chưa có phiếu nào liên quan tới bạn."));
+      : ws.empty(day ? "Không có phiếu nào trong ngày " + dayLabel(day) + "." : "Chưa có phiếu nào liên quan tới bạn.");
   }
+
+  function salesChart(s, day) {
+    if (!s.order_count) return ws.empty(day ? "Không có đơn hàng trong ngày " + dayLabel(day) + "." : "Chưa có đơn hàng nào từ đầu năm tới hôm nay.");
+    return el("div", {},
+      el("p", { style: "margin:0 0 8px" }, el("strong", { class: "ws-num", style: "font-size:22px", text: fmt.money(s.total_revenue) }), el("span", { class: "ws-sub", text: " · " + fmt.num(s.order_count) + " đơn" })),
+      ws.barChart((s.by_branch || []).map((b) => ({ label: BR[b.branch] || b.branch, value: b.revenue })), {
+        title: "Doanh thu theo quán", fmt: fmt.money, axis: (v) => (v / 1e6).toFixed(day ? 1 : 0) + "tr",
+      }));
+  }
+
+  async function drawChart() {
+    const seq = ++chartSeq;
+    const day = pickedDay;
+    const title = salesOk ? "Doanh thu theo quán" : "Phiếu theo trạng thái";
+    const sub = (day ? "Ngày " + dayLabel(day) : salesOk ? "Từ đầu năm tới hôm nay" : "Các phiếu liên quan tới bạn");
+    chartCard.replaceChildren(chartHead(title, sub));
+    if (!salesOk) {
+      chartCard.append(statusChart(day));
+      return;
+    }
+    if (!day) {
+      chartCard.append(salesChart(sales.value.output, null));
+      return;
+    }
+    chartCard.append(ws.skeleton(4));
+    let r;
+    try {
+      r = await ws.action("sales.get_sales_summary", { date_from: day, date_to: day });
+    } catch (e) {
+      if (seq === chartSeq) chartCard.replaceChildren(chartHead(title, sub), ws.errorBox(e, drawChart));
+      return;
+    }
+    if (seq !== chartSeq) return; // người dùng đã chọn ngày khác
+    chartCard.replaceChildren(chartHead(title, sub), r.status === "done" ? salesChart(r.output, day) : ws.errorBox({ message: r.message || r.summary }, drawChart));
+  }
+
+  function pickDay(day) {
+    pickedDay = day;
+    drawChart();
+  }
+  const cal = ws.miniCalendar(null, { onSelect: pickDay });
+  drawChart();
 
   // ---------- việc hôm nay
   todayCard.append(el("div", { class: "ws-card-head" }, el("h2", { id: "c-today", text: "Việc hôm nay" })));
@@ -214,7 +256,7 @@
     }
   }
 
-  calCard.append(ws.miniCalendar());
+  calCard.append(cal);
   if (apr.status === "fulfilled") {
     renderApprovals(all);
     renderMine(all);

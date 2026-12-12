@@ -40,6 +40,8 @@ def test_fe_pages_served_without_innerhtml(tmp_path: Path) -> None:
             "/home",
             "/login",
             "/inventory",
+            "/sales",
+            "/approvals",
             "/assistant",
             "/hr",
             "/invoices",
@@ -58,6 +60,12 @@ def test_fe_pages_served_without_innerhtml(tmp_path: Path) -> None:
         app_js = client.get("/web/app.js")
         assert app_js.status_code == 200
         assert "innerHTML" not in app_js.text
+        assert "ws-collapse" in app_js.text and "ws.sidebar" in app_js.text
+        assert "Asia/Ho_Chi_Minh" in app_js.text and "vnToday" in app_js.text  # ngày nghiệp vụ theo giờ Việt Nam
+        for page in ("/sales", "/"):
+            html = client.get(page).text
+            assert "toISOString().slice(0, 10)" not in html, page  # cắt theo UTC làm lệch ngày quanh nửa đêm
+            assert "ws.vnToday()" in html, page
         assert "resetChat" in app_js.text and "/api/assistant/threads" in app_js.text
         login_html = client.get("/login").text
         for code in DEMO_CODES:
@@ -68,6 +76,11 @@ def test_fe_pages_served_without_innerhtml(tmp_path: Path) -> None:
         assert "/api/jobs/propose" in client.get("/jobs").text
         audit_html = client.get("/audit").text
         assert "/api/audit?" in audit_html and "/api/traces/" in audit_html
+        assert "a-via" in audit_html
+        sales_html = client.get("/sales").text
+        assert "sales.get_sales_summary" in sales_html and "sales.search_customer" in sales_html
+        approvals_html = client.get("/approvals").text
+        assert "/api/assistant/approvals/" in approvals_html and "Chờ tôi duyệt" in approvals_html
         sop_html = client.get("/sop").text
         assert "cite-ref" in sop_html and "superseded" in sop_html
         hr_html = client.get("/hr").text
@@ -122,6 +135,8 @@ def test_sop_citations_include_full_metadata(tmp_path: Path) -> None:
 
 def test_demo_codes_and_invoice_rbac(tmp_path: Path, monkeypatch) -> None:
     assert {"ketoan", "ketoantruong", "quantri"} <= set(DEMO_CODES)
+    # .env của máy dev có thể đặt COMPANY_DATA_DIR tương đối; chdir xong sẽ không còn tìm thấy dữ liệu gốc.
+    monkeypatch.setenv("COMPANY_DATA_DIR", str(ROOT / "data/company"))
     monkeypatch.chdir(tmp_path)
     seed(output=tmp_path / "var")
 

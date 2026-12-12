@@ -25,6 +25,8 @@ PAGES = {
     "/login": "login.html",
     "/home": "home.html",
     "/inventory": "inventory.html",
+    "/sales": "sales.html",
+    "/approvals": "approvals.html",
     "/assistant": "assistant.html",
 }
 ASSETS = {
@@ -97,7 +99,7 @@ def workspace_router(
 
     @router.get("/approvals-inbox")
     def approvals_inbox() -> RedirectResponse:
-        return RedirectResponse("/home#approvals", status_code=302)
+        return RedirectResponse("/approvals", status_code=302)
 
     @router.get("/api/actions")
     def list_actions(current: Annotated[dict, Depends(session)]) -> dict[str, list[str]]:

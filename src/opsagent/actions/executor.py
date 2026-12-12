@@ -137,7 +137,9 @@ class ActionExecutor:
                 leave_type = {"annual": "phép năm", "unpaid": "nghỉ không lương"}.get(kwargs.get("leave_type"))
                 if leave_type:
                     message += f"\nLoại phép: {leave_type}"
-                session = {"full_day": "cả ngày", "morning": "buổi sáng", "afternoon": "buổi chiều"}.get(kwargs.get("session"))
+                session = {"full_day": "cả ngày", "morning": "buổi sáng", "afternoon": "buổi chiều"}.get(
+                    kwargs.get("session")
+                )
                 if session:
                     message += f"\nBuổi nghỉ: {session}"
                 if kwargs.get("reason"):

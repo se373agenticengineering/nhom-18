@@ -165,7 +165,7 @@
         const big = inv && Number(inv.total_amount || 0) > 20000000;
         c.append(el("div", { class: "ws-note t-warn" },
           el("span", { text: "Đã tạo đề nghị thanh toán, chờ " + (big ? "Giám đốc" : "Kế toán trưởng") + " duyệt (trên 20 triệu cần Giám đốc). Chưa có tiền nào được chi. " }),
-          el("a", { href: "/home#approvals", text: "Xem hàng đợi duyệt" })));
+          el("a", { href: "/approvals", text: "Xem hàng đợi duyệt" })));
       }
       cards.push(c);
     }

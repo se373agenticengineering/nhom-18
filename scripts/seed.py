@@ -35,6 +35,29 @@ def populate(conn, data, tables):
     for table in tables:
         columns = [r[1] for r in conn.execute(f"PRAGMA table_info({table})")]
         for row in data[table]:
+            if table == "stock_requests":
+                row = {
+                    **dict(
+                        source_branch="kho_go_vap",
+                        approval_status="pending_approval",
+                        emergency=0,
+                        needs_explanation=0,
+                        warehouse_user_id=None,
+                        driver_user_id=None,
+                        assignment_id=None,
+                        received_quantity=None,
+                        discrepancy_reason=None,
+                        handed_over_at=None,
+                        picked_up_at=None,
+                        delivered_at=None,
+                        received_at=None,
+                        received_by=None,
+                        reset_by=None,
+                        reset_at=None,
+                        reset_reason=None,
+                    ),
+                    **row,
+                }
             if set(row) != set(columns):
                 raise ValueError(f"{table}: unexpected or missing columns")
             conn.execute(f"INSERT INTO {table} VALUES ({','.join('?' for _ in columns)})", [row[c] for c in columns])
@@ -181,7 +204,11 @@ def load_data(source):
 
 def seed(source=None, output=None):
     anchor = get_anchor_date()
-    source = Path(source or os.getenv("COMPANY_DATA_DIR", ROOT / "data/company"))
+    if source is None:
+        source = Path(os.getenv("COMPANY_DATA_DIR", ROOT / "data/company"))
+        if not source.is_absolute():
+            source = ROOT / source
+    source = Path(source)
     output = Path(output or os.getenv("DB_DIR", ROOT / "var"))
     data = load_data(source)
     if os.getenv("OPSAGENT_TODAY") and anchor.isoformat() != data["company"][0]["as_of"]:

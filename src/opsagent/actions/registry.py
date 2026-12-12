@@ -85,13 +85,20 @@ _SPECS = [
         summarize=_below_summary,
     ),
     ActionSpec(
+        "ops.list_stock_transfers",
+        "inventory",
+        "list_stock_transfers",
+        map_inputs=lambda d: {},
+        summarize=lambda out: f"Có {out.get('count', 0)} yêu cầu chuyển hàng.",
+    ),
+    ActionSpec(
         "ops.create_stock_request",
         "inventory",
         "create_stock_request",
         required=("sku", "qty"),
         write=True,
         map_inputs=lambda d: _pick(d, sku="sku", branch="branch", qty="quantity"),
-        summarize=lambda out: f"Đã tạo phiếu nhập {out.get('request_id', '')}, chờ duyệt.",
+        summarize=lambda out: f"Đã tạo yêu cầu chuyển hàng {out.get('request_id', '')}, chờ duyệt.",
     ),
     ActionSpec(
         "ops.list_approvals",

@@ -16,7 +16,7 @@ from scripts.seed import DATABASES, ROOT, seed
 
 def test_seed_complete_and_repeatable(tmp_path):
     counts = seed(output=tmp_path)
-    assert counts["employees"] == 35
+    assert counts["employees"] == 36
     assert counts["departments"] == 6
     assert counts["stocks"] == 48
     assert counts["purchase_orders"] == 3
@@ -131,7 +131,7 @@ def test_cli_from_another_directory_and_local_mapping_ignored(tmp_path):
         text=True,
         check=True,
     )
-    assert json.loads(result.stdout)["employees"] == 35
+    assert json.loads(result.stdout)["employees"] == 36
     result = subprocess.run(
         ["git", "check-ignore", "data/company/telegram_mapping.local.json"],
         cwd=ROOT,

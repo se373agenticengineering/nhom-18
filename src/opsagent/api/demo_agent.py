@@ -508,6 +508,8 @@ def _detect_social_intent(message: str) -> str | None:
 
 
 def _role_capabilities_vi(identity: Identity) -> str:
+    if identity.role == "driver":
+        return "xem các chuyến chuyển hàng được giao cho mình; xác nhận giao nhận tại trang Chuyến chuyển hàng"
     """Liệt kê ngắn gọn nhóm tác vụ trợ lý hỗ trợ tương ứng đúng vai trò của `identity`."""
     if identity.role in {"director", "admin"}:
         return (
@@ -522,7 +524,7 @@ def _role_capabilities_vi(identity: Identity) -> str:
         if identity.department == "sales":
             return "xem doanh thu bán hàng, tra cứu khách hàng, lập lịch báo cáo định kỳ và tra cứu quy định nội bộ"
         return (
-            "xem lịch ca, chấm công, duyệt đơn nghỉ phép, kiểm tra tồn kho dưới mức, đề xuất nhập kho, "
+            "xem lịch ca, chấm công, duyệt đơn nghỉ phép, kiểm tra tồn kho dưới mức, yêu cầu chuyển hàng, "
             "lập lịch báo cáo định kỳ và tra cứu quy định nội bộ"
         )
     if identity.department == "finance":
@@ -744,7 +746,7 @@ def _resolve_invoice_file(raw_file: str, invoices_dir: Path | None = None) -> tu
 _APPROVAL_KIND_LABELS = {
     "leave_request": "Đơn nghỉ phép",
     "payment_request": "Lệnh chi",
-    "stock_request": "Phiếu nhập kho",
+    "stock_request": "Yêu cầu chuyển hàng",
     "scheduled_job": "Lịch báo cáo",
     "supplier_bank_change": "Đổi STK NCC",
 }
@@ -874,6 +876,24 @@ def _default_ops_handler(
                 },
             )
 
+        if subtask.action == "list_stock_transfers":
+            res = tools.call("list_stock_transfers", identity, run_id=run_id)
+            if res.get("error"):
+                return SubtaskResult(
+                    subtask_id=subtask.id,
+                    department="ops",
+                    status="failed",
+                    summary="Không thể xem chuyến chuyển hàng.",
+                    error=ErrorInfo(**res["error"]),
+                )
+            return SubtaskResult(
+                subtask_id=subtask.id,
+                department="ops",
+                status="done",
+                summary=f"Có {res['count']} yêu cầu chuyển hàng.",
+                output=res,
+            )
+
         if subtask.action == "get_stock" and subtask.inputs.get("sku"):
             sku = _resolve_inventory_sku(db_dir, str(subtask.inputs["sku"]))
             res = tools.call("get_stock", identity, run_id=run_id, sku=sku, branch=branch)
@@ -909,7 +929,7 @@ def _default_ops_handler(
                     subtask_id=subtask.id,
                     department="ops",
                     status="failed",
-                    summary=err.get("message", "Không thể tạo đề xuất nhập kho."),
+                    summary=err.get("message", "Không thể tạo yêu cầu chuyển hàng."),
                     error=ErrorInfo(**err),
                 )
             apr_id = res.get("approval_id")
@@ -918,7 +938,7 @@ def _default_ops_handler(
                 department="ops",
                 status="waiting_approval" if apr_id else "done",
                 summary=(
-                    f"Đã tạo đề xuất nhập kho {sku} ({res['quantity']}) cho chi nhánh {res['branch']}, "
+                    f"Đã tạo yêu cầu chuyển hàng {sku} ({res['quantity']}) cho chi nhánh {res['branch']}, "
                     f"đang chờ duyệt ({apr_id})."
                 ),
                 output=res,
@@ -2291,7 +2311,7 @@ CONFIRM_ACTIONS = {
     ("finance", "prepare_payment"): "finance.prepare_payment",
 }
 _DRAFT_TITLES = {
-    "ops.create_stock_request": "Phiếu nhập kho",
+    "ops.create_stock_request": "Yêu cầu chuyển hàng",
     "hr.review_leave": "Đơn nghỉ phép",
     "hr.create_employee": "Hồ sơ nhân viên mới",
     "finance.prepare_payment": "Đề nghị thanh toán",

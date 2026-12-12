@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="vi">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chuyến chuyển hàng · Gỗ Mộc</title><link rel="stylesheet" href="/web/app.css"></head>
+<body><script src="/web/app.js"></script><script>
+(async function () {
+  const ws = window.ws, {el} = ws, me = await ws.ready, id = me.identity;
+  const warehouse = id.department === "ops" && id.branch === "kho_go_vap" && ["staff", "manager"].includes(id.role);
+  const title = id.role === "driver" ? "Chuyến giao của tôi" : warehouse ? "Soạn hàng" : "Hàng đang về";
+  const content = el("div", {class: "ws-content", "aria-live": "polite"});
+  ws.mount({title, content});
+  const labels = {pending_approval: "Chờ duyệt", ready: "Chờ soạn", handed_over: "Chờ tài xế nhận", in_transit: "Đang giao", delivered: "Đã giao, chờ quán nhận", received: "Đã nhận", rejected: "Đã từ chối"};
+  const branches = {q1:"Quán Quận 1",q3:"Quán Quận 3",binh_thanh:"Quán Bình Thạnh",phu_nhuan:"Quán Phú Nhuận",thu_duc:"Quán Thủ Đức"};
+  async function load() {
+    content.replaceChildren(ws.skeleton(3));
+    try {
+      const trips = (await ws.api("/api/transfers")).items;
+      const drivers = warehouse ? (await ws.api("/api/transfers/drivers")).items : [];
+      content.replaceChildren(el("button", {class:"ws-btn is-ghost", text:"Làm mới", onclick:load}));
+      if (!trips.length) content.append(ws.empty("Chưa có chuyến chuyển hàng."));
+      for (const t of trips) {
+        const box = el("section", {class:"ws-card"});
+        const error = el("p", {class:"ws-err", role:"alert"});
+        const reason = el("textarea", {placeholder:"Lý do hàng sai / thiếu hoặc đổi tài xế", "aria-label":"Lý do", maxlength:"1000"});
+        const controls = el("div", {class:"ws-form"});
+        box.append(el("h2", {text:t.sku + " · " + t.quantity}),
+          el("p", {text:"Từ: Kho Gò Vấp → Đến: " + (branches[t.branch] || t.branch)}),
+          el("p", {text:t.request_id + " · " + (labels[t.status] || t.status)}),
+          el("p", {text:(t.emergency ? "Khẩn, duyệt sau · " : "") + "Duyệt: " + t.approval_status}),
+          t.needs_explanation ? el("p", {class:"ws-err", text:"Cần giải trình: phiếu bị từ chối sau khi hàng đã đi."}) : null,
+          controls, error);
+        function button(text, action, data) {
+          const b = el("button", {class:"ws-btn", type:"button", text});
+          b.onclick = async () => {
+            if (!await ws.confirm({title:text + "?", lines:[t.sku + " · " + t.quantity, "Kho Gò Vấp → " + (branches[t.branch] || t.branch)], ok:"Xác nhận"})) return;
+            b.disabled = true; error.textContent = "";
+            try { await ws.api("/api/transfers/" + encodeURIComponent(t.request_id) + "/step", {body:{action, ...data()}}); await load(); }
+            catch (e) { error.textContent=e.message; b.disabled=false; }
+          };
+          controls.append(b);
+        }
+        if (warehouse && t.status === "ready") {
+          const select=el("select", {"aria-label":"Tài xế"}, el("option", {value:"",text:"Chọn tài xế"}));
+          drivers.forEach(d=>select.append(el("option", {value:d.employee_id,text:d.name})));
+          controls.append(select);
+          button("Giao cho tài xế", "handover", ()=>({driver_user_id:select.value}));
+        }
+        if (id.role === "driver" && t.status === "handed_over") button("Đã nhận hàng từ kho", "pickup", ()=>({assignment_id:t.assignment_id}));
+        if ((warehouse || id.role === "driver") && t.status === "handed_over") {
+          controls.append(reason); button(warehouse ? "Huỷ giao / đổi tài xế" : "Hàng sai / thiếu", "reset", ()=>({reason:reason.value,assignment_id:t.assignment_id}));
+        }
+        if (id.role === "driver" && t.status === "in_transit") button("Đã giao", "deliver", ()=>({}));
+        if (id.role === "manager" && id.branch === t.branch && t.status === "delivered") {
+          const qty=el("input", {type:"number",min:"0",max:String(t.quantity),step:"1",value:String(t.quantity),"aria-label":"Số lượng thực nhận"});
+          controls.append(el("label", {text:"Số lượng thực nhận"},qty),reason);
+          button("Đã nhận", "receive", ()=>({quantity:Number(qty.value),reason:reason.value}));
+        }
+        content.append(box);
+      }
+    } catch(e) { content.replaceChildren(ws.errorBox(e,load)); }
+  }
+  await load();
+})();
+</script></body></html>

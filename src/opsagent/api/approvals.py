@@ -307,7 +307,20 @@ class ApprovalService:
         decision: Literal["approved", "rejected"],
         note: str = "",
     ) -> dict[str, Any]:
-        """Xác thực `approver_user_id == identity.user_id`, cập nhật trạng thái và kích hoạt resume."""
+        """Xác thực `approver_user_id == identity.user_id`, cập nhật trạng thái và kích hoạt resume.
+
+        Quyết định duyệt luôn do người bấm (web hoặc Telegram), nên audit ghi `via = manual`.
+        """
+        with audit.via_context("manual"):
+            return self._decide(identity, approval_id, decision, note)
+
+    def _decide(
+        self,
+        identity: Identity,
+        approval_id: str,
+        decision: Literal["approved", "rejected"],
+        note: str = "",
+    ) -> dict[str, Any]:
         if self.hr_workflow is not None:
             repo = getattr(self.hr_workflow, "repository", None)
             if repo is not None and hasattr(repo, "has_employee_request") and repo.has_employee_request(approval_id):
@@ -317,7 +330,21 @@ class ApprovalService:
                     info = getattr(exc, "info", None)
                     code = getattr(info, "code", "internal")
                     status = {"policy_denied": 403, "not_found": 404, "validation_failed": 422}.get(code, 409)
+                    self._audit(
+                        run_id=approval_id,
+                        user_id=identity.user_id,
+                        kind="employee_request",
+                        decision="deny",
+                        reason=code,
+                    )
                     raise ApprovalServiceError(code, getattr(info, "message", str(exc)), status) from exc
+                self._audit(
+                    run_id=approval_id,
+                    user_id=identity.user_id,
+                    kind="employee_request",
+                    decision="allow",
+                    reason=decision,
+                )
                 return {"approval": result, "workflow_result": result, "transitioned": True}
             hr_owns = False
             if repo is not None and hasattr(repo, "get_approval"):

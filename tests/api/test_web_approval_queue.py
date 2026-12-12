@@ -248,6 +248,9 @@ def test_web_and_bot_approval_produce_identical_outcomes(tmp_path: Path) -> None
 
     assert web_status == bot_status == "approved"
     assert env_web["resumed"] == env_bot["resumed"] == [("apr_01JABC999SAMPLE", "emp_004", "approved")]
+    # Duyệt bằng nút trên web/bot là thao tác của người: audit phải ghi via="manual"
+    decided = [r for r in audit.query(path=env_web["audit_path"]) if r.get("action") == "decide"]
+    assert decided and all(audit.record_via(r) == "manual" for r in decided)
     assert audit.verify(path=env_web["audit_path"]).ok
     assert audit.verify(path=env_bot["audit_path"]).ok
 

@@ -135,7 +135,7 @@
       ].map(([k, v]) => el("div", {}, el("dt", { text: k }), el("dd", { text: v })))));
     if (id.role === "director" && j.owner) item.append(el("p", { class: "ws-sub", text: "Người tạo: " + j.owner.name }));
     if (j.status === "pending_approval") item.append(el("div", { class: "ws-note t-warn" },
-      el("span", { text: "Chờ " + (j.approver ? j.approver.name : "giám đốc") + " duyệt. " }), el("a", { href: "/home#approvals", text: "Xem hàng đợi duyệt" })));
+      el("span", { text: "Chờ " + (j.approver ? j.approver.name : "giám đốc") + " duyệt. " }), el("a", { href: "/approvals", text: "Xem hàng đợi duyệt" })));
     if (r && r.error) item.append(el("div", { class: "ws-note t-bad", text: r.error }));
 
     const act = el("div", { class: "ws-actions" });

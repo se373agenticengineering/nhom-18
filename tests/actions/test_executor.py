@@ -169,3 +169,12 @@ def test_ops_list_approvals_reads_only_own_queue_and_denies_admin(env):
     admin = _ident("emp_099", "ops", "admin", "hq")
     denied = ex.run(admin, "ops.list_approvals", {})
     assert denied.status == "failed" and denied.error.code == "policy_denied"
+
+
+def test_manual_action_audit_rows_carry_via(env):
+    ex, audit_file = env
+    ex.run(OPS_MANAGER, "ops.list_below_min", {}, via="manual")
+    ex.run(OPS_MANAGER, "ops.list_below_min", {}, via="assistant")
+    rows = _rows(audit_file)
+    assert rows and all("via" in r for r in rows)  # cả tầng 1 lẫn tầng 2 (tool chạy ở luồng khác)
+    assert {r["via"] for r in rows} == {"manual", "assistant"}

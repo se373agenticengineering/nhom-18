@@ -246,7 +246,9 @@ def _ident(user_id: str, department: str, role: str) -> dict:
 SALES_REPORT_MATRIX = {
     "admin": (_ident("emp_900", "ops", "admin"), False, True),
     "quan_ly_ngoai_sales": (_ident("emp_011", "ops", "manager"), False, False),
+    "admin_phong_sales": (_ident("emp_901", "sales", "admin"), False, True),
     "nhan_vien_sales": (_ident("emp_008", "sales", "staff"), True, True),
+    "quan_ly_sales": (_ident("emp_902", "sales", "manager"), True, True),
     "giam_doc": (_ident("emp_001", "ops", "director"), True, True),
 }
 

@@ -29,6 +29,7 @@ from .client import MCPClient, stdio_params
 from .server import build_server
 
 SERVER = "crm_mcp"
+SALES_REPORT_ROLES = frozenset({"staff", "manager", "director"})  # khớp `sales-report-read` trong policy.yaml
 READ_TOOLS = frozenset({"search_customer", "get_sales_summary"})
 WRITE_TOOLS: frozenset[str] = frozenset()
 TOOLS = tuple(sorted(READ_TOOLS))
@@ -194,8 +195,11 @@ class CrmTools:
             verified = self._verify_identity(identity)
             if tool_name not in READ_TOOLS:
                 raise CrmFailure("policy_denied", f"Tool '{tool_name}' is outside the crm_mcp allowlist")
-            if tool_name == "get_sales_summary" and verified.department != "sales" and verified.role != "director":
-                # Cùng điều kiện với luật `sales-report-read` (tầng 1): doanh thu không mở cho admin hay phòng khác.
+            if tool_name == "get_sales_summary" and not (
+                verified.role == "director" or (verified.department == "sales" and verified.role in SALES_REPORT_ROLES)
+            ):
+                # Cùng điều kiện với luật `sales-report-read` (tầng 1): phòng Sales (staff, manager, director) và
+                # director; admin không đọc doanh thu, kể cả admin thuộc phòng Sales.
                 raise CrmFailure(
                     "policy_denied",
                     f"Caller {verified.user_id} ({verified.department}/{verified.role}) may not read sales reports",

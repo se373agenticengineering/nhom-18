@@ -663,7 +663,6 @@
     },
     build(container, opts) {
       const id = state.me && state.me.identity;
-      const who = state.me ? state.me.name + " · " + (ROLE_LABEL[id.role] || id.role) : "";
       this.chat = el("div", { class: "ws-chat", "aria-live": "polite" });
       this.input = el("textarea", { rows: 1, placeholder: "Nhờ trợ lý làm gì?", "aria-label": "Nội dung gửi trợ lý" });
       this.input.addEventListener("keydown", (e) => {
@@ -703,7 +702,7 @@
       const head = el(
         "div",
         { class: "ws-drawer-head" },
-        el("div", {}, el("h2", { id: "ws-asst-t", text: "Trợ lý Gỗ Mộc" }), el("p", { class: "ws-sub", text: "Làm việc với quyền của " + who })),
+        el("div", {}, el("h2", { id: "ws-asst-t", text: "Trợ lý Gỗ Mộc" })),
         headActions
       );
       this.historyOpen = false;

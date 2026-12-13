@@ -14,6 +14,7 @@ class TransferStep(BaseModel):
     model_config = ConfigDict(extra="forbid")
     action: Literal["handover", "pickup", "deliver", "receive", "reset"]
     driver_user_id: str | None = None
+    assignment_id: str | None = None
     quantity: Annotated[int, Field(strict=True, ge=0)] | None = None
     reason: str = Field(default="", max_length=1000)
 

@@ -37,8 +37,7 @@
   for (const [v, t] of BRANCHES) branchSel.append(el("option", { value: v, text: t, selected: v === branch }));
   branchSel.onchange = () => { branch = branchSel.value; picked.clear(); load(); };
   toolbarCard.append(
-    el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { id: "t-filter", text: "Tồn kho " + (isDirector ? "theo chi nhánh" : "chi nhánh của tôi") }),
-      el("p", { class: "ws-sub", text: isDirector ? "Giám đốc xem được mọi chi nhánh." : "Bạn chỉ xem và lập phiếu cho " + branchName(id.branch) + "." }))),
+    el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { id: "t-filter", text: "Tồn kho " + (isDirector ? "theo chi nhánh" : "chi nhánh của tôi") }))),
     el("div", { class: "ws-toolbar" }, el("div", { class: "ws-field" }, el("label", { for: "f-branch", text: "Chi nhánh" }), branchSel),
       el("button", { class: "ws-btn is-ghost", type: "button", onclick: () => load(), text: "Làm mới" }),
       el("button", { class: "ws-btn", type: "button", hidden: !canCreate, onclick: () => openForm(), text: "Tạo yêu cầu chuyển hàng" }))
@@ -54,7 +53,7 @@
       listCard.replaceChildren(ws.errorBox(e, load));
       return;
     }
-    const head = el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { id: "t-list", text: "Hàng dưới mức tối thiểu" }), el("p", { class: "ws-sub", text: branchName(branch) })));
+    const head = el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { id: "t-list", text: "Hàng dưới mức tối thiểu" })));
     if (r.status !== "done") {
       listCard.replaceChildren(head, ws.errorBox({ message: r.message || r.summary }, load));
       return;

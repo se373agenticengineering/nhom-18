@@ -51,8 +51,7 @@
     el("div", { class: "ws-form-row" }, field("a-user", "user_id", aUser), field("a-run", "run_id", aRun), field("a-from", "Từ ngày", aFrom), field("a-to", "Đến ngày", aTo), field("a-dec", "Quyết định", aDec), field("a-via", "Cách thực hiện", aVia)),
     el("div", { class: "ws-actions" }, el("button", { class: "ws-btn", type: "submit", text: "Tra cứu" }),
       el("button", { class: "ws-btn is-ghost", type: "button", text: "Chỉ xem bị chặn", onclick: () => { aDec.value = "deny"; searchAudit(); } })));
-  auditPanel.append(el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { text: "Audit log" }),
-    el("p", { class: "ws-sub", text: "Mỗi lần kiểm quyền (tầng 1 và tầng 2) ghi một dòng append-only, nối chuỗi hash sha256." }))), aForm, aOut);
+  auditPanel.append(el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { text: "Audit log" }))), aForm, aOut);
   aForm.onsubmit = (e) => { e.preventDefault(); searchAudit(); };
 
   async function searchAudit() {
@@ -97,8 +96,7 @@
   const tOut = el("div", { "aria-live": "polite" });
   const tForm = el("form", { class: "ws-form-row", novalidate: true }, field("t-date", "Ngày", tDate), field("t-user", "user_id (tuỳ chọn)", tUser),
     el("div", {}, el("button", { class: "ws-btn", type: "submit", text: "Liệt kê run" })));
-  tracePanel.append(el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { text: "Trace theo run" }),
-    el("p", { class: "ws-sub", text: "Từng bước của một lần chạy: định tuyến, kiểm quyền, agent, tool. Payload đã che dữ liệu nhạy cảm." }))), tForm, tOut);
+  tracePanel.append(el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { text: "Trace theo run" }))), tForm, tOut);
   tForm.onsubmit = (e) => { e.preventDefault(); listRuns(); };
 
   async function listRuns() {

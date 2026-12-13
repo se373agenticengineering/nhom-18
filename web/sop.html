@@ -31,8 +31,7 @@
     el("div", { class: "ws-field" }, el("label", { for: "sop-q", text: "Câu hỏi về quy chế, quy trình" }), q),
     el("div", { class: "ws-chips", "aria-label": "Câu hỏi thường gặp" }, ...examples.map((t) => el("button", { class: "ws-chip", type: "button", text: t, onclick: () => { q.value = t; form.requestSubmit(); } }))),
     el("div", { class: "ws-actions" }, go, el("span", { class: "ws-sub", text: "Ctrl + Enter để gửi" })));
-  askCard.append(el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { id: "t-ask", text: "Tra cứu quy định" }),
-    el("p", { class: "ws-sub", text: "Câu trả lời luôn kèm nguồn trong kho quy chế. Bạn chỉ thấy tài liệu thuộc quyền xem của mình." }))), form);
+  askCard.append(el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { id: "t-ask", text: "Tra cứu quy định" }))), form);
   q.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); form.requestSubmit(); } });
 
   form.onsubmit = async (ev) => {

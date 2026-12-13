@@ -389,7 +389,9 @@ class ApprovalService:
         with closing(sqlite3.connect(db_path, timeout=10)) as conn:
             conn.row_factory = sqlite3.Row
             inventory_db = db_path.parent / "inventory.db"
-            if inventory_db.is_file():
+            preliminary = conn.execute("SELECT * FROM approvals WHERE approval_id = ?", (approval_id,)).fetchone()
+            preliminary_kind = self._normalize_row(preliminary).get("kind") if preliminary is not None else None
+            if preliminary_kind == "stock_request" and inventory_db.is_file():
                 conn.execute("ATTACH DATABASE ? AS inv_db", (str(inventory_db),))
                 for schema in ("main", "inv_db"):
                     if conn.execute(f"PRAGMA {schema}.journal_mode=DELETE").fetchone()[0] != "delete":
@@ -402,6 +404,8 @@ class ApprovalService:
                 raise ApprovalServiceError("not_found", f"Không tìm thấy yêu cầu duyệt {approval_id}.", 404)
             approval = self._normalize_row(row)
             kind = approval.get("kind", "unknown")
+            if kind != preliminary_kind:
+                raise ApprovalServiceError("validation_failed", "Yêu cầu duyệt đã thay đổi; hãy thử lại.")
             run_id = approval.get("run_id", "")
 
             if (

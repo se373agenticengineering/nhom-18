@@ -64,10 +64,10 @@ def test_normal_flow_and_repeated_clicks(system):
     with pytest.raises(TransferError):
         handover(system, row)
     decide(system, row)
-    handover(system, row)
+    assigned = handover(system, row)
     assert (stock(system, "kho_go_vap"), stock(system, "q1")) == (200, 50)
-    system.transition(DRIVER, row["request_id"], "pickup")
-    system.transition(DRIVER, row["request_id"], "pickup")
+    system.transition(DRIVER, row["request_id"], "pickup", assignment_id=assigned["assignment_id"])
+    system.transition(DRIVER, row["request_id"], "pickup", assignment_id=assigned["assignment_id"])
     assert stock(system, "kho_go_vap") == 180
     system.transition(DRIVER, row["request_id"], "deliver")
     system.transition(MANAGER, row["request_id"], "receive", quantity=20)
@@ -101,8 +101,8 @@ def test_emergency_one_open_and_rejection_before_pickup(system):
 def test_emergency_reject_after_pickup_continues_without_reversing(system, when):
     set_stock(system, "q1", 10)
     row = system.create(MANAGER, "run", SKU, "q1", 20)
-    handover(system, row)
-    system.transition(DRIVER, row["request_id"], "pickup")
+    assigned = handover(system, row)
+    system.transition(DRIVER, row["request_id"], "pickup", assignment_id=assigned["assignment_id"])
     if when in {"delivered", "received"}:
         system.transition(DRIVER, row["request_id"], "deliver")
     if when == "received":
@@ -121,11 +121,11 @@ def test_emergency_reject_after_pickup_continues_without_reversing(system, when)
 def test_short_delivery_and_reset(system):
     row = system.create(MANAGER, "run", SKU, "q1", 20)
     decide(system, row)
-    handover(system, row)
-    system.transition(DRIVER, row["request_id"], "reset", reason="Thiếu hàng")
+    assigned = handover(system, row)
+    system.transition(DRIVER, row["request_id"], "reset", reason="Thiếu hàng", assignment_id=assigned["assignment_id"])
     assert stock(system, "kho_go_vap") == 200
-    handover(system, row)
-    system.transition(DRIVER, row["request_id"], "pickup")
+    reassigned = handover(system, row)
+    system.transition(DRIVER, row["request_id"], "pickup", assignment_id=reassigned["assignment_id"])
     system.transition(DRIVER, row["request_id"], "deliver")
     with pytest.raises(TransferError):
         system.transition(MANAGER, row["request_id"], "receive", quantity=18)
@@ -192,7 +192,14 @@ def test_reservations_concurrent_handover_and_no_negative_stock(system):
     assert sum(r is not None for r in results) == 1
     chosen = next(r for r in results if r)
     with ThreadPoolExecutor(2) as pool:
-        list(pool.map(lambda _: system.transition(DRIVER, chosen["request_id"], "pickup"), range(2)))
+        list(
+            pool.map(
+                lambda _: system.transition(
+                    DRIVER, chosen["request_id"], "pickup", assignment_id=chosen["assignment_id"]
+                ),
+                range(2),
+            )
+        )
     assert stock(system, "kho_go_vap") == 25 - chosen["quantity"]
 
 
@@ -284,7 +291,14 @@ def test_http_transfer_steps_and_identity_injection(system):
             ).status_code
             == 422
         )
-        assert client.post(f"/api/transfers/{row['request_id']}/step", json={"action": "pickup"}).status_code == 200
+        assigned = client.get("/api/transfers").json()["items"][0]
+        assert (
+            client.post(
+                f"/api/transfers/{row['request_id']}/step",
+                json={"action": "pickup", "assignment_id": assigned["assignment_id"]},
+            ).status_code
+            == 200
+        )
 
 
 def test_migration_preserves_legacy_rows_and_reconciles_decisions(system):
@@ -319,3 +333,97 @@ def test_migration_preserves_legacy_rows_and_reconciles_decisions(system):
     assert result["request_id"] == row["request_id"] and result["status"] == "ready"
     assert stock(system, "kho_go_vap") == 200
     assert system.drivers(WAREHOUSE)[0]["employee_id"] == DRIVER.user_id
+
+
+def test_stale_reset_cannot_cancel_reassignment(system):
+    row = system.create(MANAGER, "r", SKU, "q1", 20)
+    decide(system, row)
+    first = handover(system, row)
+    system.transition(WAREHOUSE, row["request_id"], "reset", reason="đổi xe", assignment_id=first["assignment_id"])
+    second = handover(system, row)
+    assert second["assignment_id"] != first["assignment_id"]
+    with pytest.raises(TransferError):
+        system.transition(WAREHOUSE, row["request_id"], "reset", reason="cũ", assignment_id=first["assignment_id"])
+    assert system.list(MANAGER)[0]["assignment_id"] == second["assignment_id"]
+
+
+def test_audit_failure_does_not_report_failed_pickup(system, monkeypatch):
+    row = system.create(MANAGER, "r", SKU, "q1", 20)
+    decide(system, row)
+    assigned = handover(system, row)
+
+    def broken(*args, **kwargs):
+        raise OSError("audit unavailable")
+
+    monkeypatch.setattr("opsagent.stock_transfers.audit.append", broken)
+    assert (
+        system.transition(DRIVER, row["request_id"], "pickup", assignment_id=assigned["assignment_id"])["status"]
+        == "in_transit"
+    )
+    assert system.transition(DRIVER, row["request_id"], "pickup", assignment_id=assigned["assignment_id"])["idempotent"]
+    assert stock(system, "kho_go_vap") == 180
+    with closing(sqlite3.connect(system.data_dir / "inventory.db")) as conn:
+        assert conn.execute("SELECT count(*) FROM stock_transfer_events WHERE action='pickup'").fetchone()[0] == 1
+
+
+def test_audit_outbox_retries_without_duplicates(system, monkeypatch):
+    import json
+
+    from opsagent.policy import audit
+
+    row = system.create(MANAGER, "r", SKU, "q1", 20)
+    decide(system, row)
+    assigned = handover(system, row)
+    original = audit.append
+
+    def broken(*args, **kwargs):
+        raise OSError("audit unavailable")
+
+    monkeypatch.setattr(audit, "append", broken)
+    system.transition(DRIVER, row["request_id"], "pickup", assignment_id=assigned["assignment_id"])
+    with closing(sqlite3.connect(system.data_dir / "inventory.db")) as conn:
+        assert conn.execute("SELECT audit_synced FROM stock_transfer_events WHERE action='pickup'").fetchone()[0] == 0
+    monkeypatch.setattr(audit, "append", original)
+    system.transition(DRIVER, row["request_id"], "pickup", assignment_id=assigned["assignment_id"])
+    with closing(sqlite3.connect(system.data_dir / "inventory.db")) as conn:
+        event_id, synced = conn.execute(
+            "SELECT event_id,audit_synced FROM stock_transfer_events WHERE action='pickup'"
+        ).fetchone()
+        assert synced == 1
+        conn.execute("UPDATE stock_transfer_events SET audit_synced=0 WHERE event_id=?", (event_id,))
+        conn.commit()
+    system.list(MANAGER)
+    records = [json.loads(line) for line in system.audit_path.read_text(encoding="utf-8").splitlines()]
+    assert sum(record.get("event_id") == event_id for record in records) == 1
+
+
+def test_migrate_backfills_assignment_id_once_and_preserves_on_rerun(system):
+    from opsagent.stock_transfers import migrate
+
+    row = system.create(MANAGER, "r", SKU, "q1", 20)
+    decide(system, row)
+    handover(system, row)
+    with closing(sqlite3.connect(system.data_dir / "inventory.db")) as conn:
+        conn.execute("UPDATE stock_requests SET assignment_id=NULL WHERE request_id=?", (row["request_id"],))
+        migrate(conn)
+        first = conn.execute(
+            "SELECT assignment_id FROM stock_requests WHERE request_id=?", (row["request_id"],)
+        ).fetchone()[0]
+        assert first
+        migrate(conn)
+        second = conn.execute(
+            "SELECT assignment_id FROM stock_requests WHERE request_id=?", (row["request_id"],)
+        ).fetchone()[0]
+        assert second == first
+
+
+def test_stale_pickup_after_reset_and_reassign_same_driver_is_rejected(system):
+    row = system.create(MANAGER, "r", SKU, "q1", 20)
+    decide(system, row)
+    first = handover(system, row)
+    system.transition(WAREHOUSE, row["request_id"], "reset", reason="Đổi lượt", assignment_id=first["assignment_id"])
+    second = handover(system, row)
+    assert second["assignment_id"] != first["assignment_id"]
+    with pytest.raises(TransferError, match="Lần phân công đã thay đổi"):
+        system.transition(DRIVER, row["request_id"], "pickup", assignment_id=first["assignment_id"])
+    assert stock(system, "kho_go_vap") == 200

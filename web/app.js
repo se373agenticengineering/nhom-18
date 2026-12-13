@@ -864,24 +864,16 @@
   // ---------------------------------------------------------------- ô xác nhận Tạo / Chỉnh sửa cho việc ghi của trợ lý
   const BRANCH_OPTS = [["q1", "Quán Quận 1"], ["q3", "Quán Quận 3"], ["binh_thanh", "Quán Bình Thạnh"], ["phu_nhuan", "Quán Phú Nhuận"], ["thu_duc", "Quán Thủ Đức"], ["kho_go_vap", "Kho Gò Vấp"], ["hq", "Văn phòng"]];
   const DRAFT_FIELDS = {
-    "ops.create_stock_request": [["sku", "Mã mặt hàng", "text"], ["qty", "Số lượng", "number"], ["branch", "Chi nhánh nhận hàng", BRANCH_OPTS]],
-    "hr.review_leave": [
-      ["message", "Nội dung đơn", "textarea"],
-      ["date_from", "Ngày bắt đầu", "date"],
-      ["date_to", "Ngày kết thúc", "date"],
-      ["leave_type", "Loại phép", [["annual", "Phép năm"], ["unpaid", "Nghỉ không lương"]]],
-      ["session", "Buổi nghỉ", [["full_day", "Cả ngày"], ["morning", "Buổi sáng"], ["afternoon", "Buổi chiều"]]],
-      ["reason", "Lý do", "textarea", true],
-    ],
+    "ops.create_stock_request": [["sku", "Mã mặt hàng", "text"], ["qty", "Số lượng", "number"], ["branch", "Chi nhánh", BRANCH_OPTS]],
+    "hr.review_leave": [["message", "Nội dung đơn", "textarea"]],
     "hr.create_employee": [
       ["name", "Họ và tên", "text"],
       ["department", "Phòng ban", [["ops", "Vận hành"], ["sales", "Bán hàng"], ["hr", "Nhân sự"], ["finance", "Kế toán"], ["marketing", "Marketing"], ["cs", "Chăm sóc khách hàng"]]],
-      ["role", "Vai trò", [["staff", "Nhân viên"], ["manager", "Quản lý"], ["driver", "Tài xế"]]],
+      ["role", "Vai trò", [["staff", "Nhân viên"], ["manager", "Quản lý"]]],
       ["branch", "Nơi làm việc", BRANCH_OPTS],
       ["joined_date", "Ngày vào làm", "date"],
-      ["manager_id", "Mã quản lý trực tiếp", "text", true],
     ],
-    "finance.prepare_payment": [["supplier_id", "Mã số thuế nhà cung cấp", "text"], ["amount", "Số tiền (₫)", "number"], ["ref", "Số PO", "text", true], ["reason", "Lý do thanh toán", "textarea"]],
+    "finance.prepare_payment": [["supplier_id", "MST nhà cung cấp", "text"], ["amount", "Số tiền (₫)", "number"], ["ref", "Số PO", "text", true], ["reason", "Lý do", "text", true]],
   };
   let draftSeq = 0;
 

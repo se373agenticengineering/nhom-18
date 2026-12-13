@@ -408,3 +408,25 @@ def test_extractor_preserves_vn_decimal_and_ignores_summary_or_so_luong():
     assert inv.subtotal == 250000
     assert inv.vat_amount == 20000
     assert inv.total_amount == 270000
+
+
+def test_extractor_handles_ocr_accent_confusion_teng_ceng():
+    from opsagent.finance.extractor import parse_invoice_text_deterministic
+
+    text = (
+        "Sé: INV-2026-014\n"
+        "Ngay: 2026-10-27\n"
+        "Don vi ban hang: Cong ty TNHH San xuat Bao bi Sinh thai Xanh\n"
+        "Ma sé thué: 0000000004\n"
+        "Don vi mua hang: Cong ty TNHH Ca phe Go Moc\n"
+        "Ma sé thué: 0318999888\n"
+        "Ly giay 16oz Cai 2,000 1.200 2.400.000\n"
+        "Cong tién hang: 2.400.000 VND\n"
+        "Tién thué GTGT (8%): 192.000 VND\n"
+        "Téng céng thanh toan: 2.592.000 VNB\n"
+    )
+    inv = parse_invoice_text_deterministic(text)
+    assert inv.subtotal == 2400000
+    assert inv.vat_amount == 192000
+    assert inv.total_amount == 2592000
+    assert inv.is_arithmetic_valid()

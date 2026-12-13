@@ -161,10 +161,17 @@
       if (entries.length) c.append(table([["TK Nợ"], ["TK Có"], ["Số tiền", "num"], ["Diễn giải"], ["Trạng thái"]],
         entries.map((e) => [e.debit_account, e.credit_account, fmt.money(e.amount), e.description, e.status === "posted" ? "Đã ghi sổ" : "Nháp"])));
       if (apr) {
-        const big = inv && Number(inv.total_amount || 0) > 20000000;
+        const reused = apr.payment_request?.deduplicated === true;
+        const message = reused
+          ? "Đề nghị thanh toán đã tồn tại. Hệ thống dùng lại phiếu cũ."
+          : "Đã tạo đề nghị thanh toán.";
+        const approver = apr.approver_role === "director" ? "Giám đốc" : "Kế toán trưởng";
+        const pending = ws.isPending(apr);
         c.append(el("div", { class: "ws-note t-warn" },
-          el("span", { text: "Đã tạo đề nghị thanh toán, chờ " + (big ? "Giám đốc" : "Kế toán trưởng") + " duyệt (trên 20 triệu cần Giám đốc). Chưa có tiền nào được chi. " }),
-          el("a", { href: "/approvals", text: "Xem hàng đợi duyệt" })));
+          el("span", { text: message + (pending ? " Người duyệt: " + approver + ". " : " ") }),
+          apr.status ? ws.badge(apr.status) : null,
+          el("span", { text: " " }),
+          el("a", { href: "/approvals#mine", text: "Xem đề nghị đã gửi" })));
       }
       cards.push(c);
     }

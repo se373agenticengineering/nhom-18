@@ -12,6 +12,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse
 
+from opsagent.api.approvals import ApprovalService, ApprovalServiceError
 from opsagent.core.schemas import Identity
 from opsagent.finance.workflow import FinanceWorkflow
 from opsagent.policy import hooks
@@ -158,16 +159,19 @@ def invoices_router(
             if security_flag
             else None
         )
-        payment_approval = (
-            {
-                "approval_id": res.get("approval_id"),
-                "approver_user_id": res.get("approver_user_id"),
+        payment_approval = None
+        if (approval_id := res.get("approval_id")) and not security_flag:
+            try:
+                approval = ApprovalService(approvals_db=approvals_db).get_approval(ident, approval_id)
+            except ApprovalServiceError:
+                approval = {}
+            payment_approval = {
+                "approval_id": approval_id,
+                "approver_user_id": approval.get("approver_user_id", res.get("approver_user_id")),
                 "approver_role": res.get("approver_role"),
+                "status": approval.get("status"),
                 "payment_request": res.get("payment_request"),
             }
-            if res.get("approval_id") and not security_flag
-            else None
-        )
         return {
             "run_id": run_id,
             "status": res.get("status", "done"),

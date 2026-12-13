@@ -131,6 +131,21 @@ def test_invoices_reconcile_happy_injection_upload_and_rbac(env) -> None:
     assert body["draft_entry"]
     assert body["bank_alert"] is None
     assert body["payment_approval"]["approver_user_id"] == "emp_004"
+    assert body["payment_approval"]["status"] == "pending_approval"
+    approval_id = body["payment_approval"]["approval_id"]
+    with closing(sqlite3.connect(env["db_dir"] / "approvals.db")) as conn:
+        conn.execute("UPDATE approvals SET status = 'approved' WHERE approval_id = ?", (approval_id,))
+        conn.commit()
+    repeated = client.post(
+        "/api/invoices/reconcile",
+        headers=fin_csrf,
+        data={"sample_name": "inv_001_happy_standard.pdf", "po_no": "PO-2026-1001"},
+    )
+    assert repeated.status_code == 200, repeated.text
+    reused = repeated.json()["payment_approval"]
+    assert reused["approval_id"] == approval_id
+    assert reused["status"] == "approved"
+    assert reused["payment_request"]["deduplicated"] is True
 
     # Prompt injection inv_015 -> bank_alert `supplier_bank_change`, không có payment_approval
     inj = client.post(

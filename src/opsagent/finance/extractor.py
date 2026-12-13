@@ -265,7 +265,8 @@ def parse_invoice_text_deterministic(text: str) -> Invoice:
         clean_text,
         re.IGNORECASE,
     ) or re.search(
-        r"(?:tong cong thanh toan|tong thanh toan|tong cong|total)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([0-9.,]+)",
+        r"(?:t[oe]ng c[oe]ng thanh toan|t[oe]ng thanh toan|t[oe]ng c[oe]ng|total)"
+        r"\s*(?:\([^\)]*\))?\s*[:\.]?\s*([0-9.,]+)",
         plain_text,
     )
     if total_match:

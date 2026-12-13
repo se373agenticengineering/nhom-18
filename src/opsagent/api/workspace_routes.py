@@ -47,6 +47,7 @@ def build_executor(db_dir: Path, hr_workflow: Any = None, approvals: Any = None)
     from opsagent.mcp.crm_mcp import CrmTools
     from opsagent.mcp.inventory_mcp import InventoryTools
     from opsagent.mcp.ledger_mcp import LedgerTools
+    from opsagent.sales.service import SalesService
 
     approval_svc = approvals or ApprovalService(
         approvals_db=db_dir / "approvals.db",
@@ -56,6 +57,7 @@ def build_executor(db_dir: Path, hr_workflow: Any = None, approvals: Any = None)
         inventory=InventoryTools(db_dir),
         ledger=LedgerTools(db_dir),
         crm=CrmTools(db_dir),
+        sales=SalesService(db_dir),
         hr=hr_workflow,
         approvals=approval_svc,
     )

@@ -157,6 +157,7 @@ actions:
   ops.create_stock_request: {resource: ops.inventory, action: request}
   ops.list_approvals: {resource: approval.queue, action: read}
   sales.get_sales_summary: {resource: sales.report, action: read}
+  sales.preview_quote: {resource: sales.crm, action: read}
   sales.search_customer: {resource: sales.crm, action: read}
 
 # Tầng 2: tool → tài nguyên + hành động, kèm allowlist agent được gọi (contracts §6).

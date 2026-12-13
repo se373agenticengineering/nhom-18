@@ -14,7 +14,7 @@
   const { el, icon, fmt } = ws;
   const me = await ws.ready;
   const id = me.identity;
-  const KIND = { leave_request: "Nghỉ phép", payment_request: "Đề nghị thanh toán", stock_request: "Yêu cầu chuyển hàng", scheduled_job: "Báo cáo định kỳ", supplier_bank_change: "Đổi tài khoản NCC", employee_request: "Hồ sơ nhân viên mới" };
+  const KIND = { sales_quote: "Chiết khấu báo giá", leave_request: "Nghỉ phép", payment_request: "Đề nghị thanh toán", stock_request: "Yêu cầu chuyển hàng", scheduled_job: "Báo cáo định kỳ", supplier_bank_change: "Đổi tài khoản NCC", employee_request: "Hồ sơ nhân viên mới" };
   const FIELD = {source_branch:"Từ: Kho Gò Vấp", emergency:"Khẩn, duyệt sau", approval_status:"Trạng thái duyệt", status:"Trạng thái chuyến", needs_explanation:"Cần giải trình", date_from: "Từ ngày", date_to: "Đến ngày", leave_type: "Loại phép", requested_days: "Số ngày", reason: "Lý do", amount: "Số tiền", supplier_id: "Nhà cung cấp", sku: "Mặt hàng", quantity: "Số lượng", branch: "Chi nhánh", cron: "Lịch chạy", recipient: "Người nhận", invoice_no: "Số hoá đơn", total: "Tổng tiền", note: "Ghi chú" };
   const personLabel = (name, uid) => (name && uid && name !== uid ? name + " (" + uid + ")" : (name || uid || "—"));
   const MONEY = new Set(["amount", "total"]);
@@ -55,6 +55,17 @@
     if (!rows.length) return el("p", { class: "ws-sub", text: "Phiếu không có thêm chi tiết." });
     const dl = el("dl", { class: "ws-dl" });
     if(a.kind === "stock_request") dl.append(el("dt",{text:"Chặng chuyển"}),el("dd",{text:"Từ: Kho Gò Vấp → Đến: Quán " + p.branch}));
+    if (a.kind === "sales_quote") {
+      for (const [label, text] of [
+        ["Khách hàng", p.customer_name],
+        ["Chiết khấu", p.discount + "%"],
+        ["Tổng thanh toán", fmt.money(p.total)],
+      ]) dl.append(el("dt", { text: label }), el("dd", { text }));
+      for (const line of p.lines || []) {
+        dl.append(el("dt", { text: line.sku }), el("dd", { text: line.quantity + " × " + fmt.money(line.unit_price) }));
+      }
+      return dl;
+    }
     for (const [k, v] of rows) {
       dl.append(el("dt", { text: FIELD[k] || k }), el("dd", { text: MONEY.has(k) && !isNaN(Number(v)) ? fmt.money(v) : String(v) }));
     }

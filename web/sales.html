@@ -31,6 +31,98 @@
     return;
   }
 
+
+  if (canCustomer && canSummary) {
+    const card = el("section", { class: "ws-card" }, el("h2", { text: "CRM và báo giá" }));
+    document.querySelector(".ws-content").append(card);
+    const endpoint = "/api/sales/uc05";
+    const input = (id, label, attrs = {}, tag = "input") => {
+      const control = el(tag, { id, ...attrs });
+      card.append(el("div", { class: "ws-field" }, el("label", { for: id, text: label }), control));
+      return control;
+    };
+    const name = input("uc05-name", "Tên khách hàng");
+    const phone = input("uc05-phone", "Số điện thoại", { type: "tel" });
+    const email = input("uc05-email", "Email khách hàng", { type: "email" });
+    const selected = input("uc05-customer", "Mã khách đã kiểm tra");
+    const crmActions = el("div", { class: "ws-actions" });
+    card.append(crmActions);
+    const stage = input("uc05-stage", "Giai đoạn deal", {}, "select");
+    for (const [value, text] of [["lead", "Khách tiềm năng"], ["qualified", "Đủ điều kiện"], ["proposal", "Đã báo giá"], ["won", "Thành công"], ["lost", "Không thành công"]]) {
+      stage.append(el("option", { value, text }));
+    }
+    const note = input("uc05-note", "Ghi chú deal", { maxlength: 2000 }, "textarea");
+    const dealActions = el("div", { class: "ws-actions" });
+    card.append(dealActions);
+    const items = input("uc05-items", "Mỗi dòng gồm mã SKU và số lượng", { placeholder: "CF-01 2" }, "textarea");
+    const discount = input("uc05-discount", "Chiết khấu đề xuất (%)", { type: "number", min: 0, max: 20 });
+    const quoteActions = el("div", { class: "ws-actions" });
+    const output = el("div", { "aria-live": "polite" });
+    card.append(quoteActions, output);
+    const render = (r) => {
+      const rows = (r.customers || []).map((c) => el("button", {
+        class: "ws-btn is-ghost", type: "button", text: c.name + " · " + c.customer_id,
+        onclick: () => { selected.value = c.customer_id; },
+      }));
+      const messages = {
+        proposed: "Chưa có khách trùng. Chỉ lưu khi bạn bấm Tạo khách.",
+        needs_confirmation: "Có hồ sơ gần giống. Chọn mã khách sau khi đối chiếu.",
+        created: "Đã tạo khách hàng.",
+        updated: "Đã cập nhật deal.",
+        preview: "Đã tính lại từ bảng giá.",
+        waiting_approval: "Đang chờ trưởng phòng Sales duyệt. Sau khi duyệt, bấm Lưu báo giá lần nữa.",
+        rejected: "Yêu cầu chiết khấu đã bị từ chối.",
+        saved: "Đã lưu báo giá.",
+      };
+      output.replaceChildren(el("p", { text: messages[r.status] || "Kết quả CRM" }), ...rows);
+      if (r.customer_id) selected.value = r.customer_id;
+      if (r.lines) {
+        output.append(el("ul", {}, ...r.lines.map((line) => el("li", {
+          text: line.sku + " × " + line.quantity + " · " + fmt.money(line.unit_price) + "/đơn vị",
+        }))), el("p", { text: "Chiết khấu " + r.discount + "% · Tổng " + fmt.money(r.total) }));
+      }
+      if (r.approval_id) output.append(el("p", { text: r.approval_id }));
+      if (r.status === "saved") {
+        output.append(el("a", { href: endpoint + "/quotes/" + r.quote_id, text: "Tải báo giá DOCX" }));
+        if (r.draft && !r.draft.error) output.append(el("p", { text: "Đã tạo email nháp cho " + r.draft.to + "." }),
+          el("p", { text: r.draft.subject }), el("p", { text: r.draft.body }),
+          el("a", { href: endpoint + "/quotes/" + r.quote_id + "?draft=true",
+            text: "Tải email nháp đính kèm DOCX" }));
+        if (r.draft?.error) output.append(el("p", { text: r.draft.error.message }));
+      }
+    };
+    const action = (group, label, path, body) => {
+      const button = el("button", { class: "ws-btn", type: "button", text: label });
+      button.onclick = async () => {
+        button.disabled = true;
+        try {
+          const target = typeof path === "function" ? path() : path;
+          render(await ws.api(endpoint + target, body ? { body: body() } : {}));
+        } catch (e) {
+          output.replaceChildren(ws.errorBox(e));
+        } finally {
+          button.disabled = false;
+        }
+      };
+      group.append(button);
+    };
+    const customerPayload = (confirm) => ({ name: name.value.trim(), phone: phone.value.trim(), email: email.value.trim(), confirm });
+    const quotePayload = () => ({
+      customer_id: selected.value.trim(),
+      items: items.value.trim().split(/\r?\n/).map((row) => {
+        const [sku, quantity] = row.trim().split(/\s+/);
+        return { sku, quantity: Number(quantity) };
+      }),
+      discount: discount.value === "" ? null : Number(discount.value),
+    });
+    action(crmActions, "Tìm khách", () => "/customers?" + new URLSearchParams({query: (phone.value || name.value).trim()}));
+    action(crmActions, "Kiểm tra trùng", "/customers", () => customerPayload(false));
+    action(crmActions, "Tạo khách", "/customers", () => customerPayload(true));
+    action(dealActions, "Lưu deal", "/deal", () => ({customer_id: selected.value.trim(), stage: stage.value, note: note.value.trim()}));
+    action(quoteActions, "Tính báo giá", "/preview", quotePayload);
+    action(quoteActions, "Lưu báo giá", "/quotes", quotePayload);
+  }
+
   // ---------- doanh thu
   const from = el("input", { id: "s-from", type: "date", value: today.slice(0, 4) + "-01-01" });
   const to = el("input", { id: "s-to", type: "date", value: today });

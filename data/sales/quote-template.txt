@@ -1,0 +1,8 @@
+CÀ PHÊ GỖ MỘC
+BÁO GIÁ {quote_id}
+Khách hàng: {customer_name}
+Đơn vị: VND
+{lines}
+Chiết khấu: {discount}%
+Tổng thanh toán: {total} VND
+Báo giá này chỉ dùng cho doanh nghiệp hư cấu.

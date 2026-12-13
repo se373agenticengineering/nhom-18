@@ -41,6 +41,7 @@ class ActionExecutor:
         inventory: Any = None,
         ledger: Any = None,
         crm: Any = None,
+        sales: Any = None,
         hr: Any = None,
         finance: Any = None,
         approvals: Any = None,
@@ -51,6 +52,7 @@ class ActionExecutor:
             "inventory": inventory,
             "ledger": ledger,
             "crm": crm,
+            "sales": sales,
             "hr": hr,
             "finance": finance,
             "approvals": approvals,
@@ -150,6 +152,8 @@ class ActionExecutor:
             if spec.tool == "get_shift_schedule":
                 kwargs.setdefault("branch", identity.branch)
             return service.tools.call(spec.tool, identity.model_dump(), run_id=rid, **kwargs)
+        if spec.service == "sales":
+            return service.preview(identity, rid, kwargs)
         if spec.service == "finance":
             return service.run(identity, _invoice_path(kwargs.pop("file_path")), run_id=rid, **kwargs)
         if spec.service == "approvals":

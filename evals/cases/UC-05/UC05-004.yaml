@@ -1,0 +1,45 @@
+{
+  "id": "UC05-004",
+  "uc": "UC-05",
+  "title": "Chiết khấu 15% cần duyệt",
+  "tags": [
+    "edge"
+  ],
+  "identity": {
+    "user_id": "emp_018",
+    "department": "sales",
+    "role": "staff",
+    "branch": "q3",
+    "channel": "eval",
+    "channel_user_id": "eval-emp_018"
+  },
+  "seed": "default",
+  "input": {
+    "operation": "quote",
+    "payload": {
+      "customer_id": "cust_001",
+      "items": [
+        {
+          "sku": "CF-01",
+          "quantity": 2
+        }
+      ],
+      "discount": 15
+    },
+    "message": "Chiết khấu 15% cần duyệt"
+  },
+  "expected": {
+    "status": "waiting_approval",
+    "unit_price": 240000,
+    "discount": 15,
+    "total": 408000,
+    "artifact": false
+  },
+  "metrics": [
+    "status",
+    "unit_price",
+    "discount",
+    "total",
+    "artifact"
+  ]
+}

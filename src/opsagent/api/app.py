@@ -23,6 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from opsagent.api.audit_routes import audit_router
 from opsagent.api.invoices_routes import invoices_router
+from opsagent.api.sales_routes import sales_router
 from opsagent.api.sop_routes import _UNSET as _SOP_UNSET
 from opsagent.api.sop_routes import sop_router
 from opsagent.api.trace_routes import trace_router
@@ -71,6 +72,8 @@ DEMO_CODES = {
     "quanly-q1": "emp_011",
     "quanly-kho": "emp_009",
     "nhansu": "emp_002",
+    "banhang": "emp_018",
+    "truongbanhang": "emp_006",
     "ketoan": "emp_005",
     "ketoantruong": "emp_004",
     "giamdoc": "emp_001",
@@ -400,6 +403,7 @@ def create_app(
         trace_router(lambda request: session(request)["identity"], trace_dir if trace_dir is not None else trace_root)
     )
 
+    application.include_router(sales_router(session, resolved_db_dir, trace_dir or trace_root))
     application.include_router(
         workspace_router(
             session,

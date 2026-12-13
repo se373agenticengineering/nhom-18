@@ -744,6 +744,7 @@ def _resolve_invoice_file(raw_file: str, invoices_dir: Path | None = None) -> tu
 
 
 _APPROVAL_KIND_LABELS = {
+    "sales_quote": "Chiết khấu báo giá",
     "leave_request": "Đơn nghỉ phép",
     "payment_request": "Lệnh chi",
     "stock_request": "Yêu cầu chuyển hàng",
@@ -981,6 +982,25 @@ def _default_sales_handler(db_dir: Path, audit_path: Path | str | None = None) -
 
     def handle(subtask: Subtask, identity: Identity) -> SubtaskResult:
         run_id = _handler_run_id("sales", subtask.id)
+        if subtask.action == "preview_quote":
+            from opsagent.sales.service import SalesService
+
+            result = SalesService(db_dir).preview(identity, run_id, subtask.inputs)
+            if "error" in result:
+                return SubtaskResult(
+                    subtask_id=subtask.id,
+                    department="sales",
+                    status="failed",
+                    summary=result["error"]["message"],
+                    error=ErrorInfo(**result["error"]),
+                )
+            return SubtaskResult(
+                subtask_id=subtask.id,
+                department="sales",
+                status="done",
+                summary=f"Tổng dự kiến {result['total']:,} VND. Mở Bán hàng để kiểm tra và lưu báo giá.",
+                output=result,
+            )
         if subtask.action == "search_customer":
             query = str(subtask.inputs.get("query") or "").strip()
             res = tools.call("search_customer", identity, run_id=run_id, query=query)

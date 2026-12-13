@@ -1,8 +1,9 @@
 """crm_mcp: MCP server cho khách hàng và doanh thu bán hàng hư cấu (contracts §6, Issue #93).
 
-Allowlist 2 tools (chỉ đọc):
+Allowlist CRM:
 - `search_customer(query)`
 - `get_sales_summary(date_from, date_to, branch?)`
+- `get_customer`, `create_customer`, `update_deal`
 
 Chạy stdio:
     python -m opsagent.mcp.crm_mcp --data-dir var
@@ -19,20 +20,22 @@ from pathlib import Path
 from typing import Any
 
 from mcp.server.mcpserver import MCPServer
+from pydantic import ValidationError
 
 from opsagent.core.schemas import ErrorInfo, Identity
 from opsagent.core.trace import Tracer
 from opsagent.policy import audit
 from opsagent.policy.engine import resolve_branch_scope
+from opsagent.sales.crm import CustomerForm, SalesError, create_customer, customer, phone_key, update_deal
 
 from .client import MCPClient, stdio_params
 from .server import build_server
 
 SERVER = "crm_mcp"
 SALES_REPORT_ROLES = frozenset({"staff", "manager", "director"})  # khớp `sales-report-read` trong policy.yaml
-READ_TOOLS = frozenset({"search_customer", "get_sales_summary"})
-WRITE_TOOLS: frozenset[str] = frozenset()
-TOOLS = tuple(sorted(READ_TOOLS))
+READ_TOOLS = frozenset({"search_customer", "get_sales_summary", "get_customer"})
+WRITE_TOOLS = frozenset({"create_customer", "update_deal"})
+TOOLS = tuple(sorted(READ_TOOLS | WRITE_TOOLS))
 
 
 class CrmFailure(Exception):
@@ -101,7 +104,7 @@ class CrmTools:
         return scoped
 
     def _record_audit(self, run_id: str, user_id: str | None, tool: str, decision: str, reason: str) -> None:
-        if self.audit_path is None:
+        if self.audit_path is None and tool not in WRITE_TOOLS:
             return
         try:
             audit.append(
@@ -110,7 +113,7 @@ class CrmTools:
                 agent="sales",
                 tool=f"{SERVER}.{tool}",
                 resource=f"crm.{tool}",
-                action="read",
+                action="write" if tool in WRITE_TOOLS else "read",
                 decision=decision,
                 reason=reason,
                 path=self.audit_path,
@@ -133,6 +136,14 @@ class CrmTools:
                     (like, like, like, like),
                 ).fetchall()
             ]
+            number = phone_key(q)
+            if len(number) >= 9:
+                seen = {item["customer_id"] for item in rows}
+                for row in conn.execute(
+                    "SELECT customer_id, name, phone, email, tier, points, created_at FROM customers"
+                ):
+                    if row["customer_id"] not in seen and phone_key(row["phone"]) == number:
+                        rows.append(dict(row))
         return {"customers": rows, "count": len(rows)}
 
     def _get_sales_summary(
@@ -176,6 +187,12 @@ class CrmTools:
     def _dispatch(self, name: str, ident: Identity, kwargs: dict[str, Any]) -> dict[str, Any]:
         if name == "search_customer":
             return self._search_customer(kwargs.get("query", ""))
+        if name == "get_customer":
+            return customer(self._connect, kwargs["customer_id"])
+        if name == "create_customer":
+            return create_customer(self._connect, CustomerForm.model_validate(kwargs["form"]))
+        if name == "update_deal":
+            return update_deal(self._connect, kwargs["customer_id"], kwargs["stage"], kwargs["note"])
         if name == "get_sales_summary":
             return self._get_sales_summary(
                 ident, kwargs.get("date_from", ""), kwargs.get("date_to", ""), kwargs.get("branch")
@@ -193,8 +210,13 @@ class CrmTools:
         uid = identity.user_id if isinstance(identity, Identity) else (identity or {}).get("user_id")
         try:
             verified = self._verify_identity(identity)
-            if tool_name not in READ_TOOLS:
+            if tool_name not in TOOLS:
                 raise CrmFailure("policy_denied", f"Tool '{tool_name}' is outside the crm_mcp allowlist")
+            if tool_name in WRITE_TOOLS and not (
+                verified.role == "director"
+                or (verified.department == "sales" and verified.role in {"staff", "manager"})
+            ):
+                raise CrmFailure("policy_denied", "CRM write requires Sales staff, Sales manager or director")
             if tool_name == "get_sales_summary" and not (
                 verified.role == "director" or (verified.department == "sales" and verified.role in SALES_REPORT_ROLES)
             ):
@@ -205,7 +227,7 @@ class CrmTools:
                     f"Caller {verified.user_id} ({verified.department}/{verified.role}) may not read sales reports",
                 )
             last_failure: CrmFailure | None = None
-            for _attempt in range(self.max_retries + 1):
+            for _attempt in range(1 if tool_name in WRITE_TOOLS else self.max_retries + 1):
                 try:
                     pool = ThreadPoolExecutor(max_workers=1)
                     future = pool.submit(self._dispatch, tool_name, verified, kwargs)
@@ -216,7 +238,12 @@ class CrmTools:
                     self._record_audit(run_id, verified.user_id, tool_name, "allow", "ok")
                     return result
                 except TimeoutError:
-                    last_failure = CrmFailure("tool_timeout", "CRM tool timed out", retryable=True)
+                    last_failure = CrmFailure(
+                        "tool_timeout", "CRM tool timed out", retryable=tool_name not in WRITE_TOOLS
+                    )
+                except (SalesError, ValidationError) as exc:
+                    last_failure = CrmFailure(getattr(exc, "code", "validation_failed"), str(exc))
+                    break
                 except CrmFailure as exc:
                     last_failure = exc
                     if not exc.retryable:
@@ -245,9 +272,21 @@ def build_crm_server(tools: CrmTools) -> MCPServer:
             "get_sales_summary", identity, run_id=run_id, date_from=date_from, date_to=date_to, branch=branch
         )
 
+    def get_customer(identity: dict, run_id: str, customer_id: str) -> dict:
+        """Return one confirmed CRM record for the quote workflow."""
+        return tools.call("get_customer", identity, run_id=run_id, customer_id=customer_id)
+
+    def create_customer(identity: dict, run_id: str, form: dict) -> dict:
+        """Propose or create a fictional customer after duplicate checks."""
+        return tools.call("create_customer", identity, run_id=run_id, form=form)
+
+    def update_deal(identity: dict, run_id: str, customer_id: str, stage: str, note: str) -> dict:
+        """Update the stage and note for the selected customer."""
+        return tools.call("update_deal", identity, run_id=run_id, customer_id=customer_id, stage=stage, note=note)
+
     return build_server(
         SERVER,
-        [search_customer, get_sales_summary],
+        [search_customer, get_sales_summary, get_customer, create_customer, update_deal],
         instructions="Fictional CRM system of Go Moc Coffee. Every tool checks caller identity server-side.",
     )
 

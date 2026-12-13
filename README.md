@@ -225,3 +225,7 @@ python scripts/validate_kb.py
 | `docs/` | Kế hoạch (`plan.md`), hợp đồng (`contracts.md`), spec từng UC (`uc/`), báo cáo eval (`reports/`), thiết kế (`design-notes.md`) |
 | `web/` | Giao diện tĩnh của `opsagent.api.app` (khung chung `app.css`/`app.js`; `home.html`, `hr.html`, `inventory.html`, `invoices.html`, `jobs.html`, `sop.html`, `audit.html`, `agents.html`, `evals.html`) |
 | `tests/` | Bộ kiểm thử đơn vị và tích hợp theo từng phân hệ |
+
+### Demo CRM và báo giá (UC-05)
+
+Sau khi seed dữ liệu demo, mở `/sales` bằng tài khoản `banhang`. Tra `cust_001`, chọn SKU `CF-01`, tính và lưu báo giá. Chiết khấu trên 10% chờ tài khoản `truongbanhang` duyệt tại `/approvals`. Sau khi được duyệt, lưu lại cùng thông số để tải DOCX và email nháp EML. Xem [hướng dẫn UC-05](docs/uc/UC-05.md).

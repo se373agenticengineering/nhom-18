@@ -287,3 +287,10 @@ SKU, lượng, nơi xuất/nhận và người thực hiện. Không tự retry 
 
 DB đã seed: sao lưu rồi chạy `python -m scripts.upgrade_stock_transfers --data-dir var`.
 Tài khoản demo: nhanvien-kho (emp_010), taixe (emp_driver_001); dữ liệu hoàn toàn hư cấu.
+
+## UC-05 — Báo giá Sales
+
+MCP CRM bổ sung `get_customer`, `create_customer` và `update_deal`.
+MCP Sheets cấp giá, tính và lưu báo giá. MCP Mail chỉ tạo tệp nháp EML đính kèm DOCX.
+`ApprovalRequest.kind = sales_quote` dành cho chiết khấu vượt hạn mức; người duyệt là quản lý Sales được xác định phía server.
+Schema, scope và bảng phép của từng tool xem [UC-05](uc/UC-05.md).

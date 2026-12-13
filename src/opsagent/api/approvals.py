@@ -409,7 +409,7 @@ class ApprovalService:
             run_id = approval.get("run_id", "")
 
             if (
-                kind in {"payment_request", "scheduled_job", "stock_request"}
+                kind in {"payment_request", "scheduled_job", "stock_request", "sales_quote"}
                 and approval.get("requested_by") == identity.user_id
             ):
                 conn.rollback()
@@ -425,6 +425,9 @@ class ApprovalService:
                     "Người tạo yêu cầu không được tự duyệt yêu cầu của chính mình (self_approval_denied).",
                     403,
                 )
+
+            if kind == "sales_quote" and (identity.department != "sales" or identity.role != "manager"):
+                raise ApprovalServiceError("policy_denied", "Chỉ trưởng phòng Sales được duyệt chiết khấu.", 403)
 
             if approval.get("approver_user_id") != identity.user_id:
                 conn.rollback()

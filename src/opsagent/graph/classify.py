@@ -47,6 +47,9 @@ How to fill inputs:
 - Products, suppliers and people: copy the name from the message into the id field; the department looks it up.
 - For a value that another subtask will produce, write "from:<subtask id>" and add it to depends_on.
 - hr.review_leave: message is the employee's message as is.
+- sales.preview_quote: use when the message gives a confirmed customer_id, SKU(s) and quantities.
+  items is a list of objects with sku and quantity, and optional discount is a whole percent.
+  Never infer missing prices, IDs, quantities, or discounts. Actual saves and email drafts are Workspace actions.
 - ops.list_approvals: use when asking about pending or submitted approval requests ("đơn cần duyệt",
   "phiếu chờ duyệt", "có gì cần tôi duyệt"); omit status for pending_approval. Do NOT confuse with
   hr.list_approved_leave (already-approved leave calendar).

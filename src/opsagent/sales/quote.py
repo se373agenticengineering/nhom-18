@@ -40,11 +40,12 @@ def quote_amounts(form, tier, policy):
         raise SalesError("validation_failed", "Cấp khách hàng không hợp lệ.")
     lines = []
     for line in form.items:
-        item = policy["prices"].get(line.sku.strip().upper())
+        sku = line.sku.strip().upper()
+        item = policy["prices"].get(sku)
         if item is None:
             raise SalesError("not_found", f"Không tìm thấy SKU {line.sku} trong bảng giá.")
         unit_price = item["unit_price"]
-        lines.append(line.model_dump() | item | {"amount": unit_price * line.quantity})
+        lines.append(item | {"sku": sku, "quantity": line.quantity, "amount": unit_price * line.quantity})
     standard = policy["discounts"][tier]
     discount = standard if form.discount is None else form.discount
     limit = max(standard, policy["sales_limit"])
@@ -62,21 +63,24 @@ def quote_amounts(form, tier, policy):
     }
 
 
-def prepare(db_dir, identity, run_id, form, customer):
+def prepare(db_dir, identity, run_id, form, customer, *, request_approval=True):
     policy = catalog()
     amounts = quote_amounts(form, customer["tier"], policy)
     quote = amounts | {"customer_id": form.customer_id, "customer_name": customer["name"]}
-    canonical = json.dumps([identity.user_id, quote], sort_keys=True, ensure_ascii=False)
+    canonical = json.dumps([identity.user_id, quote, customer.get("email") or ""], sort_keys=True, ensure_ascii=False)
     quote_id = "quote_" + hashlib.sha256(canonical.encode()).hexdigest()[:32]
     quote["quote_id"] = quote_id
     if not quote.pop("requires_approval"):
         return quote | {"status": "ready"}
-    approver = sales_approver(db_dir, identity.user_id)
-    if approver is None:
-        raise SalesError("not_found", "Chưa có trưởng phòng Sales đủ điều kiện duyệt.")
     approvals = ApprovalStore(Path(db_dir) / "approvals.db")
     approval_id = "apr_" + quote_id
-    if approvals.get(approval_id) is None:
+    record = approvals.get(approval_id)
+    if record is None:
+        if not request_approval:
+            raise SalesError("validation_failed", "Cần phê duyệt báo giá cho thông tin khách hiện tại.")
+        approver = sales_approver(db_dir, identity.user_id)
+        if approver is None:
+            raise SalesError("not_found", "Chưa có trưởng phòng Sales đủ điều kiện duyệt.")
         try:
             approvals.add(
                 ApprovalRequest(
@@ -90,10 +94,12 @@ def prepare(db_dir, identity, run_id, form, customer):
                 )
             )
         except sqlite3.IntegrityError:
-            if approvals.get(approval_id) is None:
+            record = approvals.get(approval_id)
+            if record is None:
                 raise
-    record = approvals.get(approval_id)
-    status = {"approved": "ready", "rejected": "rejected"}.get(record.status, "waiting_approval")
+        else:
+            record = approvals.get(approval_id)
+    status = {"approved": "ready", "pending_approval": "waiting_approval"}.get(record.status, record.status)
     return quote | {"status": status, "approval_id": approval_id}
 
 

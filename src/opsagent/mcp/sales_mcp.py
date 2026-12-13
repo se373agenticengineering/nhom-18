@@ -86,7 +86,7 @@ def build_mail_server(db_dir):
         def draft(ident):
             form = QuoteForm.model_validate(quote)
             recipient = customer(tools._connect, form.customer_id)
-            output = prepare(db_dir, ident, run_id, form, recipient)
+            output = prepare(db_dir, ident, run_id, form, recipient, request_approval=False)
             filename = output["quote_id"] + ".docx"
             if output["status"] != "ready" or not (Path(db_dir) / "quotes" / filename).is_file():
                 raise SalesError("validation_failed", "Cần lưu báo giá hợp lệ trước khi soạn email.")

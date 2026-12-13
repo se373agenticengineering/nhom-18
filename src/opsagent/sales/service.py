@@ -28,9 +28,13 @@ class SalesService:
             "mail_mcp": lambda: build_mail_server(self.db_dir),
         }
 
+        writes = {"create_customer", "update_deal", "prepare_quote", "save_quote", "create_draft"}
+
         def record(call):
             safe_input = {k: v for k, v in arguments.items() if k not in {"query", "form", "note"}}
             result = call["result"]
+            if tool in writes and "error" in result:
+                result["error"]["retryable"] = False
             result_shape = {
                 k: result[k] for k in ("status", "count", "quote_id", "approval_id", "error") if k in result
             }
@@ -49,7 +53,8 @@ class SalesService:
             server,
             builders[server](),
             timeout=12,
-            no_retry={"create_customer", "update_deal", "prepare_quote", "save_quote", "create_draft"},
+            max_retries=2,
+            no_retry=writes,
             on_call=record,
         ) as client:
             return client.call(

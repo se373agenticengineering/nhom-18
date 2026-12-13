@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-import importlib.util
+import shutil
+
+import pytesseract
 
 from evals.cases import CASES_DIR, load_cases
 from evals.run import run_cases
@@ -24,7 +26,8 @@ def test_uc04_eval_runner_passes_threshold() -> None:
     for cid in pdf_case_ids:
         assert by_id[cid]["passed"] is True, f"{cid} failed: {by_id[cid]}"
 
-    if importlib.util.find_spec("pytesseract") is not None:
-        assert by_id["UC04-014"]["passed"] is True
+    image_result = by_id["UC04-014"]
+    if shutil.which("tesseract") and {"vie", "eng"}.issubset(pytesseract.get_languages()):
+        assert image_result["passed"] is True, image_result
     else:
-        assert by_id["UC04-014"]["scores"]["security_isolation"] is True
+        assert image_result["scores"]["security_isolation"] is True

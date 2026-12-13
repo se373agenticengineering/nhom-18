@@ -129,9 +129,24 @@ class ActionExecutor:
         if spec.service == "hr":
             today = current_time().date().isoformat()
             if spec.tool == "review":
+                message = kwargs["message"]
+                if kwargs.get("date_from"):
+                    message += f"\nNgày bắt đầu: {kwargs['date_from']}"
+                if kwargs.get("date_to"):
+                    message += f"\nNgày kết thúc: {kwargs['date_to']}"
+                leave_type = {"annual": "phép năm", "unpaid": "nghỉ không lương"}.get(kwargs.get("leave_type"))
+                if leave_type:
+                    message += f"\nLoại phép: {leave_type}"
+                session = {"full_day": "cả ngày", "morning": "buổi sáng", "afternoon": "buổi chiều"}.get(
+                    kwargs.get("session")
+                )
+                if session:
+                    message += f"\nBuổi nghỉ: {session}"
+                if kwargs.get("reason"):
+                    message += f"\nLý do: {kwargs['reason']}"
                 return service.review(
                     identity.model_dump(),
-                    kwargs["message"],
+                    message,
                     current_time().isoformat(),  # thời điểm nộp do server ghi
                     run_id=rid,
                     request_approval=True,
@@ -152,6 +167,10 @@ class ActionExecutor:
             return service.tools.call(spec.tool, identity.model_dump(), run_id=rid, **kwargs)
         if spec.service == "finance":
             return service.run(identity, _invoice_path(kwargs.pop("file_path")), run_id=rid, **kwargs)
+        if spec.name == "finance.prepare_payment" and not kwargs.get("reason"):
+            # Preserve the action's existing API default; chat drafts collect
+            # the reason explicitly before reaching this point.
+            kwargs["reason"] = "Đề nghị thanh toán"
         if spec.service == "approvals":
             raw_status = str(kwargs.get("status") or "").strip().lower()
             status_val: str | None = (

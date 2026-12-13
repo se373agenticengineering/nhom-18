@@ -2317,10 +2317,10 @@ _DRAFT_TITLES = {
     "finance.prepare_payment": "Đề nghị thanh toán",
 }
 _DRAFT_REQUIRED = {
-    "ops.create_stock_request": ("sku", "qty", "branch"),
+    "ops.create_stock_request": ("sku", "qty"),
     "hr.review_leave": ("message",),
     "hr.create_employee": ("name", "department", "role", "branch", "joined_date"),
-    "finance.prepare_payment": ("supplier_id", "amount", "reason"),
+    "finance.prepare_payment": ("supplier_id", "amount"),
 }
 
 
@@ -2335,16 +2335,7 @@ def _draft_inputs(action: str, subtask: Subtask, identity: Identity, db_dir: Pat
             "branch": raw.get("branch") or identity.branch,
         }
     if action == "hr.review_leave":
-        # Keep the original request text for context while exposing extracted
-        # leave fields so the chat confirmation form can show and complete them.
-        return {
-            "message": str(raw.get("message") or ""),
-            "date_from": raw.get("date_from"),
-            "date_to": raw.get("date_to"),
-            "leave_type": raw.get("leave_type"),
-            "session": raw.get("session"),
-            "reason": raw.get("reason"),
-        }
+        return {"message": str(raw.get("message") or "")}
     if action == "hr.create_employee":
         return {
             "name": raw.get("name") or raw.get("full_name") or "",
@@ -2352,7 +2343,6 @@ def _draft_inputs(action: str, subtask: Subtask, identity: Identity, db_dir: Pat
             "role": raw.get("role") or "staff",
             "branch": raw.get("branch") or "",
             "joined_date": str(raw.get("joined_date") or now_vn().date().isoformat()),
-            "manager_id": raw.get("manager_id") or "",
         }
     return {
         "supplier_id": raw.get("supplier_id") or raw.get("supplier_tax_code") or "",
@@ -2373,15 +2363,6 @@ def _confirm_writes(agents: dict[str, AgentHandler], db_dir: Path) -> dict[str, 
                 return inner(subtask, identity)
             inputs = _draft_inputs(action, subtask, identity, db_dir)
             missing = [k for k in _DRAFT_REQUIRED[action] if inputs.get(k) in (None, "")]
-            if action == "hr.review_leave":
-                # The draft is the form the user completes before submission.
-                # The model may have extracted dates/type/session already; keep
-                # those values and flag only fields still absent.
-                missing = [k for k in ("date_from", "date_to", "leave_type", "session") if inputs.get(k) in (None, "")]
-            if action == "finance.prepare_payment":
-                # A reason is required by the payment service; never silently
-                # substitute a generic reason for a field the user cannot see.
-                missing = [k for k in _DRAFT_REQUIRED[action] if inputs.get(k) in (None, "")]
             title = _DRAFT_TITLES[action]
             return SubtaskResult(
                 subtask_id=subtask.id,

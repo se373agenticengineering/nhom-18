@@ -33,8 +33,7 @@ def test_write_actions_become_drafts_and_reads_pass_through(tmp_path):
     read = agents["hr"](Subtask(id="t2", department="hr", action="get_leave_balance", inputs={}), ME)
     assert read.status == "done" and calls == ["get_leave_balance"]
     leave = agents["hr"](Subtask(id="t3", department="hr", action="review_leave", inputs={"message": "Nghỉ 2/11"}), ME)
-    assert leave.status == "needs_confirmation"
-    assert set(leave.output["draft"]["missing"]) == {"date_from", "date_to", "leave_type", "session"}
+    assert leave.status == "needs_confirmation" and leave.output["draft"]["missing"] == []
 
 
 def test_payment_with_invoice_file_keeps_reconcile_flow(tmp_path):

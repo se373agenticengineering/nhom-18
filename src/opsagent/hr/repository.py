@@ -3,10 +3,11 @@
 import hashlib
 import json
 import sqlite3
-from contextlib import contextmanager
-from datetime import UTC, date, datetime, timedelta
+from contextlib import closing, contextmanager
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 from opsagent.policy.engine import get_engine
@@ -37,9 +38,66 @@ def _employee_title(fields):
     )
 
 
+def shift_sort_key(shift: dict[str, Any]) -> tuple[str, str, str, str]:
+    """Chuẩn hoá bản ghi ca làm từ `hr_mcp` (ISO starts_at/ends_at) hoặc `hr.db` (start_time/end_time)."""
+    work_date = str(shift.get("work_date") or shift.get("shift_date") or "")
+    emp_id = str(shift.get("employee_id") or "")
+    starts = str(shift.get("starts_at") or shift.get("start_time") or "")
+    ends = str(shift.get("ends_at") or shift.get("end_time") or "")
+    if "T" in starts:
+        starts = starts.split("T", 1)[1][:5]
+    if "T" in ends:
+        ends = ends.split("T", 1)[1][:5]
+    return work_date, emp_id, starts, ends
+
+
+def merge_company_shifts(shifts, company_db, date_from, date_to, branch=None, employee_id=None):
+    """Bổ sung ca từ dữ liệu công ty trong phạm vi đã được kiểm quyền."""
+    if company_db is None or not company_db.is_file():
+        return shifts
+
+    query = (
+        "SELECT shift_id, employee_id, branch, shift_date AS work_date, shift_type, start_time, end_time "
+        "FROM shifts WHERE shift_date BETWEEN ? AND ?"
+    )
+    params = [date_from, date_to]
+    if branch:
+        query += " AND branch = ?"
+        params.append(branch)
+    if employee_id:
+        query += " AND employee_id = ?"
+        params.append(employee_id)
+
+    with closing(sqlite3.connect(company_db)) as db:
+        db.row_factory = sqlite3.Row
+        rows = db.execute(query + " ORDER BY shift_date, start_time, employee_id", params).fetchall()
+
+    merged = list(shifts)
+    seen = {shift_sort_key(shift) for shift in shifts}
+    for row in rows:
+        shift = dict(row)
+        key = shift_sort_key(shift)
+        if key not in seen:
+            day = date.fromisoformat(shift["work_date"])
+            start = datetime.combine(day, time.fromisoformat(shift["start_time"]))
+            end = datetime.combine(day, time.fromisoformat(shift["end_time"]))
+            if end < start:
+                end += timedelta(days=1)
+            shift["starts_at"] = start.isoformat() + "+07:00"
+            shift["ends_at"] = end.isoformat() + "+07:00"
+            merged.append(shift)
+            seen.add(key)
+    return merged
+
+
+def _sql_balance_num(value: Decimal) -> int | float:
+    return int(value) if value == value.to_integral_value() else float(value)
+
+
 class HRRepository:
-    def __init__(self, db_path, fixture_dir):
+    def __init__(self, db_path, fixture_dir, *, company_db=None):
         self.db_path = Path(db_path)
+        self.company_db = Path(company_db) if company_db is not None else None
         self.fixture_dir = Path(fixture_dir)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -135,12 +193,36 @@ class HRRepository:
             raise HRFailure("not_found", "HR policy unavailable")
         return json.loads(row[0])
 
+    def _company_table_exists(self, table_name: str) -> bool:
+        if self.company_db is None or not self.company_db.is_file():
+            return False
+        if self.company_db.resolve() == self.db_path.resolve():
+            return False
+        with closing(sqlite3.connect(self.company_db, timeout=10)) as cdb:
+            row = cdb.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+                (table_name,),
+            ).fetchone()
+        return row is not None
+
     def employee(self, employee_id):
         with self.connect() as db:
             row = db.execute("SELECT payload FROM employees WHERE employee_id=?", (employee_id,)).fetchone()
-        if row is None:
+        if row is not None:
+            result = json.loads(row[0])
+        elif self._company_table_exists("employees"):
+            with closing(sqlite3.connect(self.company_db, timeout=10)) as cdb:
+                cdb.row_factory = sqlite3.Row
+                crow = cdb.execute(
+                    "SELECT employee_id, name, department, role, branch, email, phone, status, joined_date, manager_id "
+                    "FROM employees WHERE employee_id=?",
+                    (employee_id,),
+                ).fetchone()
+            if crow is None:
+                raise HRFailure("not_found", "Employee not found")
+            result = dict(crow)
+        else:
             raise HRFailure("not_found", "Employee not found")
-        result = json.loads(row[0])
         return {k: v for k, v in result.items() if k not in {"salary", "payroll"}}
 
     def verify_identity(self, identity):
@@ -185,8 +267,19 @@ class HRRepository:
     def list_employees(self, identity, branch=None):
         """HR quản lý / giám đốc thấy mọi người; quản lý thấy chi nhánh mình; nhân viên chỉ thấy bản thân."""
         who = self.verify_identity(identity)
+        merged: dict[str, dict[str, Any]] = {}
+        if self._company_table_exists("employees"):
+            with closing(sqlite3.connect(self.company_db, timeout=10)) as cdb:
+                cdb.row_factory = sqlite3.Row
+                for r in cdb.execute(
+                    "SELECT employee_id, name, department, role, branch, email, phone, status, joined_date, manager_id "
+                    "FROM employees ORDER BY employee_id"
+                ):
+                    merged[r["employee_id"]] = dict(r)
         with self.connect() as db:
-            rows = [json.loads(r[0]) for r in db.execute("SELECT payload FROM employees ORDER BY employee_id")]
+            for r in db.execute("SELECT employee_id, payload FROM employees ORDER BY employee_id"):
+                merged[r["employee_id"]] = json.loads(r["payload"])
+        rows = [merged[k] for k in sorted(merged)]
         if self.hr_admin(who):
             visible = rows
         elif who["role"] == "manager":
@@ -375,9 +468,24 @@ class HRRepository:
                 "SELECT * FROM balances WHERE employee_id=? AND year=?",
                 (employee_id, year),
             ).fetchone()
-        if row is None:
-            raise HRFailure("not_found", "Leave balance unavailable for that year")
-        return dict(row)
+        if row is not None:
+            return dict(row)
+        if self._company_table_exists("leave_balance"):
+            with closing(sqlite3.connect(self.company_db, timeout=10)) as cdb:
+                cdb.row_factory = sqlite3.Row
+                crow = cdb.execute(
+                    "SELECT employee_id, year, annual_leave_remaining "
+                    "FROM leave_balance WHERE employee_id=? AND year=?",
+                    (employee_id, year),
+                ).fetchone()
+            if crow is not None:
+                return {
+                    "employee_id": crow["employee_id"],
+                    "year": crow["year"],
+                    "annual_days": str(crow["annual_leave_remaining"]),
+                    "version": 1,
+                }
+        raise HRFailure("not_found", "Leave balance unavailable for that year")
 
     @staticmethod
     def validate_dates(date_from, date_to):
@@ -397,7 +505,8 @@ class HRRepository:
             args.append(employee_id)
         with self.connect() as db:
             rows = db.execute(query + " ORDER BY work_date,employee_id", args).fetchall()
-        return [json.loads(r[0]) for r in rows]
+        shifts = [json.loads(r[0]) for r in rows]
+        return merge_company_shifts(shifts, self.company_db, date_from, date_to, branch, employee_id)
 
     def attendance(self, branch, date_from, date_to, employee_id=None):
         self.validate_dates(date_from, date_to)
@@ -532,7 +641,10 @@ class HRRepository:
 
     def apply_leave(self, approval_id, identity):
         who = self.verify_identity(identity)
+        has_company_balances = self._company_table_exists("leave_balance")
         with self.connect() as db:
+            if has_company_balances:
+                db.execute("ATTACH DATABASE ? AS company", (str(self.company_db),))
             db.execute("BEGIN IMMEDIATE")
             approval = self.approval_row(
                 db.execute("SELECT * FROM approvals WHERE approval_id=?", (approval_id,)).fetchone()
@@ -597,14 +709,46 @@ class HRRepository:
                         "SELECT annual_days FROM balances WHERE employee_id=? AND year=?",
                         (payload["employee_id"], year),
                     ).fetchone()
-                    if row is None or Decimal(row[0]) < amount:
-                        raise HRFailure(
-                            "validation_failed",
-                            "Leave balance changed or is insufficient",
+                    if row is not None:
+                        if Decimal(row[0]) < amount:
+                            raise HRFailure(
+                                "validation_failed",
+                                "Leave balance changed or is insufficient",
+                            )
+                        db.execute(
+                            "UPDATE balances SET annual_days=?,version=version+1 WHERE employee_id=? AND year=?",
+                            (str(Decimal(row[0]) - amount), payload["employee_id"], year),
                         )
-                    db.execute(
-                        "UPDATE balances SET annual_days=?,version=version+1 WHERE employee_id=? AND year=?",
-                        (str(Decimal(row[0]) - amount), payload["employee_id"], year),
+                        continue
+                    if has_company_balances:
+                        crow = db.execute(
+                            "SELECT annual_leave_used, annual_leave_remaining FROM company.leave_balance "
+                            "WHERE employee_id=? AND year=?",
+                            (payload["employee_id"], year),
+                        ).fetchone()
+                        if crow is not None:
+                            remaining = Decimal(str(crow["annual_leave_remaining"]))
+                            if remaining < amount:
+                                raise HRFailure(
+                                    "validation_failed",
+                                    "Leave balance changed or is insufficient",
+                                )
+                            new_used = Decimal(str(crow["annual_leave_used"])) + amount
+                            new_remaining = remaining - amount
+                            db.execute(
+                                "UPDATE company.leave_balance SET annual_leave_used=?, annual_leave_remaining=? "
+                                "WHERE employee_id=? AND year=?",
+                                (
+                                    _sql_balance_num(new_used),
+                                    _sql_balance_num(new_remaining),
+                                    payload["employee_id"],
+                                    year,
+                                ),
+                            )
+                            continue
+                    raise HRFailure(
+                        "validation_failed",
+                        "Leave balance changed or is insufficient",
                     )
             record_id = "leave_" + uuid4().hex
             try:

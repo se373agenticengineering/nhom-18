@@ -13,7 +13,7 @@ actions:
   - name: list_approved_leave   # cùng tên tool đề xuất ở UC-06
     inputs: {branch: str, date_from: str, date_to: str}
   - name: get_shift_schedule
-    inputs: {branch: str, date_from: str, date_to: str}
+    inputs: {branch: str, date_from: str, date_to: str, employee_id: str | None}
   - name: list_employees
     inputs: {branch: str | None}
   - name: create_employee   # chỉ HR manager / director (policy hr-employee-create)

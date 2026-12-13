@@ -130,6 +130,7 @@ Chủ: CallMeeTiiu · UC-01
 
 - **Vấn đề:** model trả sai schema, bịa action, đoán bừa khi thiếu thông tin, hoặc ngược lại hỏi lại những điều hệ thống đã biết.
 - **Cách làm:** `classify` (LLM) sinh `OpsRequest` → `validate` (code) đối chiếu catalog → rẽ nhánh `single`/`multi`/`sop`/`ask_user`/`reject`. Prompt có mã nhân viên, vai trò, chi nhánh của người gửi và ngày hiện tại (`current_date`, theo `OPSAGENT_TODAY` nếu đặt). `missing_info` dùng bộ khoá cố định `MISSING_KEYS` để câu hỏi luôn có nhãn tiếng Việt.
+  - Câu gợi ý “Tóm tắt việc của tôi tuần này” dùng cùng tuyến trên Web và Telegram. Orchestrator lấy tuần từ lịch nghiệp vụ, giao tra ca của chính người hỏi và tra phiếu đang chờ người đó duyệt qua hai action có kiểm quyền.
   - `ops.list_approvals` mặc định lọc theo người được giao duyệt. Yêu cầu xem phiếu đã gửi dùng phạm vi riêng. Trợ lý đối chiếu mã người duyệt hoặc người gửi với `Identity` gốc trước khi đưa phiếu vào câu trả lời và dữ liệu kết quả.
 - **Lý do chọn:**
   - Graph cố định, LLM chỉ điền nội dung: quy trình giao việc biết trước nên không cần agent tự chọn bước.
@@ -205,6 +206,7 @@ Chủ: truongto1110 · UC-03
 - **Cách làm:** `HRAgent.__init__(..., include_full_skill=False)` (`src/opsagent/hr/agent.py`) giữ prompt trích xuất gọn theo progressive disclosure kèm quy ước mặc định `session="full_day"`, `_strip_json_fence` bóc khối mã markdown đầu tiên (kể cả sau câu dẫn) trước khi validate Pydantic (`extra="forbid"`), và ghi `progressive_disclosure` vào span `skill` của trace. Bật `include_full_skill=True` để tái lập phép so A/B `UC03-022`.
 - **Lý do chọn:** tách rõ vai trò — skill là hợp đồng quy trình/ranh giới cho tầng điều phối, còn bước trích xuất JSON chỉ cần schema ngắn gọn; tránh tốn token và giữ rõ ranh giới quy ước trích xuất.
 - **Nguồn:** slide buổi 4 "From Prompt Engineering to Reusable Skills" (tr. 55–59: progressive disclosure, tách suy luận khỏi tính toán tất định); issue `#78`.
+- **Nguồn lịch ca:** Khi Web hoặc bot cấu hình cơ sở dữ liệu công ty, HR đọc thêm ca từ `DB_DIR/hr.db` trong phạm vi nhân viên và chi nhánh đã kiểm quyền. Xét đơn, băm ngữ cảnh và áp dụng quyết định duyệt đều dùng lịch ca đã hợp nhất với dữ liệu UC-03.
 - **Kiểm chứng:** `tests/test_hr_workflow.py` (`test_llm_extraction_uses_progressive_disclosure_and_strips_json_fence`, `test_llm_extraction_strips_json_fence_after_intro_text`, `test_llm_extraction_include_full_skill_flag_supports_ab_comparison`), `evals.run --uc UC-03` (30/30), và phép so A/B cùng model `gpt-6-luna` trong `docs/reports/UC-03-evaluation.md` (`include_full_skill=True/False` đều đạt 18/18, giảm 68,1% input token từ `9.945` xuống `3.177`).
 - **Giới hạn:** phép đo A/B cùng model `gpt-6-luna` ngày 10/12/2026 áp dụng trên 18 đơn giả lập (`UC03-D001..D018`), còn mốc tiền kiểm 14/18 trước khi thêm quy ước `session` chạy trên `gpt-6.1-sol`.
 - **AI:** Antigravity hỗ trợ cài đặt cờ `include_full_skill`, `_strip_json_fence` và viết unit test; kiểm chứng bằng `pytest`, `ruff`, `check_skills.py` và `evals.run --uc UC-03`.
@@ -226,6 +228,7 @@ Cùng làm: truongto1110 (Telegram Gateway), huynhhoangtuvan-ops (MCP servers), 
 
 - **Vấn đề:** người dùng tự xưng vai trò cao hơn trong chat/tên hiển thị, đi vòng qua agent phòng ban khác, hoặc LLM chèn khoá `identity`/`acting_as` vào `inputs`.
 - **Cách làm:** Gateway sinh `Identity` bất biến phía server (session cookie + CSRF / Telegram mapping); Tầng 1 `check_dispatch` chặn `identity_in_inputs` và kiểm `config/policy.yaml` (`default: deny`); Tầng 2 kiểm allowlist tool + `branch_scope` tập trung trong `PolicyEngine` tại `hr_mcp`, `ledger_mcp`, `inventory_mcp`, `crm_mcp` và `ScheduleService._recipients_allowed`.
+- **Liên kết Telegram:** Web cấp mã một lần gắn với phiên đăng nhập và hồ sơ đang hoạt động. Sau khi bot nhận mã trong chat riêng, Gateway ghi ID Telegram vào danh bạ công ty và hủy mã trong cùng giao dịch. Cơ sở dữ liệu chỉ lưu hàm băm của mã.
 - **Lý do chọn:** phòng thủ chiều sâu (defense in depth) — kể cả khi lớp phân loại LLM bị đánh lừa, tầng 2 phía server vẫn từ chối.
 - **Nguồn:** slide buổi 10 "Security, Permissions & Observability"; OWASP LLM Top 10 (LLM01, LLM06, LLM08).
 - **Kiểm chứng:** `tests/policy/`, `tests/test_attack_suite.py`, `tests/scheduler/test_approval_and_recipient_rbac.py`, 16/16 case `UC-09` và 28/28 case tấn công.

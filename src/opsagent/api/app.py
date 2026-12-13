@@ -7,6 +7,7 @@ Business requests cannot supply an Identity; it comes from a server session.
 import json
 import logging
 import os
+import re
 import secrets
 import time
 import uuid
@@ -30,6 +31,8 @@ from opsagent.api.trace_routes import trace_router
 from opsagent.api.usage_routes import usage_router
 from opsagent.api.workspace_routes import build_executor, mount_assistant, workspace_router
 from opsagent.core.schemas import Identity
+from opsagent.gateway.telegram import TelegramGateway
+from opsagent.gateway.telegram_links import LINK_TTL, LinkError, TelegramLinks
 from opsagent.hr.schemas import HRFailure
 from opsagent.policy import audit, hooks
 from opsagent.policy.messages import denial_message
@@ -239,11 +242,11 @@ def create_app(
         raise ValueError("Production authentication adapter is not configured.")
     fixture_dir = Path(fixture_dir or ROOT / "data/hr")
     data_dir = Path(data_dir or ROOT / "var/uc03")
+    active_llm = llm if llm is not None else (_resolve_live_llm() if workflow_factory is None else None)
     resolved_schedule_dir = Path(schedule_dir or ROOT / "var")
     resolved_db_dir = Path(db_dir or os.getenv("DB_DIR", ROOT / "var"))
     employees = _load_demo_employees(fixture_dir)
     directory = EmployeeDirectory(data_dir / "hr.db", resolved_db_dir / "hr.db", fixture_dir, employees, DEMO_CODES)
-    active_llm = llm if llm is not None else (_resolve_live_llm() if workflow_factory is None else None)
     app_mode = "live_llm" if active_llm is not None else "offline_rule_engine_demo"
     run_scheduler = (
         bool(enable_scheduler) if enable_scheduler is not None else os.getenv("OPSAGENT_ENABLE_SCHEDULER") == "1"
@@ -293,7 +296,9 @@ def create_app(
         else:
             from opsagent.hr.workflow import HRWorkflow
 
-            application.state.workflow = HRWorkflow(data_dir, fixture_dir, llm=active_llm)
+            application.state.workflow = HRWorkflow(
+                data_dir, fixture_dir, llm=active_llm, company_db=resolved_db_dir / "hr.db"
+            )
         directory.seed()
         if schedule_factory is not None:
             application.state.schedule = schedule_factory(resolved_schedule_dir)
@@ -377,6 +382,46 @@ def create_app(
             if not supplied or not secrets.compare_digest(current["csrf_token"], supplied):
                 raise HTTPException(403, "CSRF token không hợp lệ.")
         return current
+
+    telegram_db = resolved_db_dir / "hr.db"
+    telegram_links = TelegramLinks(TelegramGateway(db_path=telegram_db), telegram_db)
+
+    def telegram_bot_username() -> str:
+        username = os.getenv("TELEGRAM_BOT_USERNAME", "").strip().removeprefix("@")
+        return username if re.fullmatch(r"[A-Za-z0-9_]{5,32}", username) else ""
+
+    def require_telegram_credentials(request: Request, current: dict) -> None:
+        if not current.get("credential_revision") and not _is_direct_local_request(request):
+            raise HTTPException(403, "Hãy đăng nhập bằng mật khẩu riêng để quản lý liên kết Telegram.")
+
+    @application.get("/api/me/telegram")
+    def telegram_link_status(current: Annotated[dict, Depends(session)]):
+        return {
+            "linked": telegram_links.status(current["identity"]["user_id"]),
+            "available": bool(telegram_bot_username()),
+        }
+
+    @application.post("/api/me/telegram/link")
+    def issue_telegram_link(request: Request, response: Response, current: Annotated[dict, Depends(session)]):
+        username = telegram_bot_username()
+        if not username:
+            raise HTTPException(503, "Chưa cấu hình tên tài khoản bot Telegram.")
+        require_telegram_credentials(request, current)
+        try:
+            payload = telegram_links.issue(current["identity"], current["name"])
+        except LinkError as exc:
+            raise HTTPException(exc.status, {"code": "validation_failed", "message": str(exc)}) from exc
+        response.headers["Cache-Control"] = "no-store"
+        return {"url": f"https://t.me/{username}?start={payload}", "expires_in": LINK_TTL}
+
+    @application.delete("/api/me/telegram")
+    def unlink_telegram(request: Request, current: Annotated[dict, Depends(session)]):
+        require_telegram_credentials(request, current)
+        try:
+            telegram_links.unlink(current["identity"], current["name"])
+        except LinkError as exc:
+            raise HTTPException(exc.status, {"code": "validation_failed", "message": str(exc)}) from exc
+        return {"linked": False}
 
     from opsagent.api.transfer_routes import transfer_router
 
@@ -627,6 +672,7 @@ def create_app(
         return [
             {
                 "code": code,
+                "employee_id": employee_id,
                 "name": records[employee_id]["name"],
                 "branch": records[employee_id]["branch"],
                 "legacy": employee_id not in accounts,
@@ -651,7 +697,7 @@ def create_app(
 
     @application.delete("/api/hr/employees/{employee_id}")
     def remove_staff(employee_id: str, current: Annotated[dict, Depends(session)]):
-        return directory.save(current, employee_id)
+        return directory.save(current, employee_id, schedule_dir=_schedule_data_dir())
 
     @application.post("/api/login")
     def login(payload: Login, request: Request, response: Response):

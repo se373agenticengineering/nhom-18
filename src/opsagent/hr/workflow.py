@@ -35,11 +35,18 @@ class HRState(TypedDict, total=False):
 
 class HRWorkflow:
     def __init__(
-        self, data_dir="var/uc03", fixture_dir="data/hr", llm=None, mcp_transport=None, include_full_skill=False
+        self,
+        data_dir="var/uc03",
+        fixture_dir="data/hr",
+        llm=None,
+        mcp_transport=None,
+        include_full_skill=False,
+        *,
+        company_db=None,
     ):
         self.data_dir = Path(data_dir)
         self.data_dir.mkdir(parents=True, exist_ok=True)
-        self.repository = HRRepository(self.data_dir / "hr.db", fixture_dir)
+        self.repository = HRRepository(self.data_dir / "hr.db", fixture_dir, company_db=company_db)
         self.repository.seed()
         self.trace = Trace(self.data_dir / "traces")
         # Agent HR gọi tool qua hr_mcp; HRTools chỉ chạy phía server (kiểm policy tầng 2).

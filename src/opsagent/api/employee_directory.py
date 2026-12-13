@@ -14,6 +14,45 @@ from opsagent.hr.repository import HRRepository, canonical
 from opsagent.hr.schemas import HRFailure
 from opsagent.policy import audit
 
+_APPROVAL_REFERENCES = ("approvals", ("requested_by", "approver_user_id"), "phiếu phê duyệt")
+_EMPLOYEE_REFERENCES = {
+    "main": (
+        ("attendance", ("employee_id",), "chấm công"),
+        ("shifts", ("employee_id",), "ca làm"),
+        ("employee_requests", ("requested_by", "approver_user_id"), "đơn nhân sự"),
+        ("leave_updates", ("employee_id",), "lịch sử nghỉ phép"),
+        _APPROVAL_REFERENCES,
+    ),
+    "company": (
+        ("departments", ("manager_id",), "phòng ban phụ trách"),
+        ("attendance", ("employee_id",), "chấm công"),
+        ("shifts", ("employee_id",), "ca làm"),
+        ("leave_requests", ("employee_id",), "đơn nghỉ phép"),
+        ("payroll", ("employee_id",), "bảng lương"),
+    ),
+    "inventory": (
+        (
+            "stock_requests",
+            ("created_by", "warehouse_user_id", "driver_user_id", "received_by", "reset_by"),
+            "phiếu chuyển hàng",
+        ),
+        ("stock_transfer_events", ("user_id",), "lịch sử chuyển hàng"),
+        ("receipts", ("received_by",), "phiếu nhập hàng"),
+    ),
+    "ledger": (
+        ("payment_requests", ("created_by",), "đề nghị thanh toán"),
+        ("receipts", ("received_by",), "phiếu nhập hàng"),
+    ),
+    "approvals": (_APPROVAL_REFERENCES,),
+    "schedule_approvals": (_APPROVAL_REFERENCES,),
+    "scheduler": (
+        ("scheduled_jobs", ("owner_id",), "lịch báo cáo"),
+        ("confirmations", ("owner_id",), "xác nhận lịch báo cáo"),
+        ("job_deliveries", ("user_id",), "lịch sử gửi báo cáo"),
+        ("report_inbox", ("user_id",), "báo cáo đã nhận"),
+    ),
+}
+
 
 class EmployeeForm(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -133,7 +172,58 @@ class EmployeeDirectory:
             )
         return result
 
-    def save(self, current, employee_id=None, form=None):
+    def _attach_dependencies(self, db, schedule_dir):
+        company_dir = self.company_db.parent
+        paths = {
+            "inventory": company_dir / "inventory.db",
+            "ledger": company_dir / "ledger.db",
+            "approvals": company_dir / "approvals.db",
+            "scheduler": schedule_dir / "scheduler.db",
+            "schedule_approvals": schedule_dir / "approvals.db",
+        }
+        attached = {}
+        for schema, path in paths.items():
+            if not path.is_file():
+                continue
+            if path.resolve() in attached:
+                continue
+            db.execute(f"ATTACH DATABASE ? AS {schema}", (str(path),))
+            attached[path.resolve()] = schema
+        return tuple(attached.values())
+
+    @staticmethod
+    def _check_dependencies(db, schemas, employees, employee_id):
+        blockers = set()
+        if any(e.get("manager_id") == employee_id and e["status"] == "active" for e in employees.values()):
+            blockers.add("nhân viên đang quản lý")
+        for schema in schemas:
+            for table, columns, label in _EMPLOYEE_REFERENCES[schema]:
+                # Cơ sở dữ liệu cũ có thể chưa có các cột giao nhận mới.
+                existing = {r["name"] for r in db.execute(f"PRAGMA {schema}.table_info({table})")}
+                conditions = [f"{column} = ?" for column in columns if column in existing]
+                if table in {"scheduled_jobs", "confirmations"} and "body" in existing:
+                    path = "$.job.recipients" if table == "confirmations" else "$.recipients"
+                    conditions.append(f"EXISTS (SELECT 1 FROM json_each(body, '{path}') WHERE value = ?)")
+                if table == "approvals":
+                    payload = next((column for column in ("payload", "payload_json") if column in existing), None)
+                    if payload:
+                        conditions.append(
+                            f"EXISTS (SELECT 1 FROM json_tree({payload}) WHERE key = 'employee_id' AND value = ?)"
+                        )
+                if (
+                    conditions
+                    and db.execute(
+                        f"SELECT 1 FROM {schema}.{table} WHERE {' OR '.join(conditions)} LIMIT 1",
+                        (employee_id,) * len(conditions),
+                    ).fetchone()
+                ):
+                    blockers.add(label)
+        if blockers:
+            raise HTTPException(
+                409, "Không thể xóa nhân viên vì còn liên quan đến " + ", ".join(sorted(blockers)) + "."
+            )
+
+    def save(self, current, employee_id=None, form=None, *, schedule_dir=None):
         self._require_manager(current["identity"])
         password = form.password.get_secret_value() if form and form.password else None
         if password is not None and not 8 <= len(password) <= 128:
@@ -143,6 +233,9 @@ class EmployeeDirectory:
 
         with self.repo.connect() as db:
             company = self._attach_company(db)
+            dependencies = ()
+            if form is None:
+                dependencies = self._attach_dependencies(db, schedule_dir or self.company_db.parent)
             db.execute("BEGIN IMMEDIATE")
             employees = self._employees(db, company)
             accounts = self._accounts(db)
@@ -169,6 +262,8 @@ class EmployeeDirectory:
             if form is None:
                 if employee_id == identity["user_id"] or target["role"] == "director":
                     raise HTTPException(403, "Không thể xóa tài khoản đang dùng hoặc tài khoản giám đốc.")
+                schemas = ("main", "company", *dependencies) if company else ("main", *dependencies)
+                self._check_dependencies(db, schemas, employees, employee_id)
                 record = target | {"status": "inactive"}
             else:
                 record, employee_id = self._save_profile(db, identity, employees, employee_id, target, form)

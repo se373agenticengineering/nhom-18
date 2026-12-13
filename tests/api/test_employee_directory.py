@@ -62,6 +62,19 @@ def test_employee_account_lifecycle(tmp_path, monkeypatch):
         assert login.status_code == 200
         assert login.json()["identity"]["role"] == "manager"
         assert login.json()["name"] == updated["name"]
+        with sqlite3.connect(company_dir / "approvals.db") as db:
+            db.execute(
+                """INSERT INTO approvals
+                   (approval_id, run_id, kind, title, payload_json, requested_by, approver_user_id, created_at)
+                   VALUES ('apr_test', 'run_test', 'payment_request', 'Test', '{}', 'emp_001', ?, '2026-12-12')""",
+                (employee_id,),
+            )
+        blocked = hr.delete(url, headers=headers)
+        assert blocked.status_code == 409
+        assert "phiếu phê duyệt" in blocked.json()["detail"]
+        assert staff.get("/api/me").status_code == 200
+        with sqlite3.connect(company_dir / "approvals.db") as db:
+            db.execute("DELETE FROM approvals WHERE approval_id='apr_test'")
         assert hr.delete(url, headers=headers).status_code == 200
         assert staff.get("/api/me").status_code == 401
         assert not any(card["code"] == updated["username"] for card in staff.get(accounts).json())

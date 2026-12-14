@@ -343,15 +343,21 @@ class CSWorkflow:
     def _lookup_customer(self, identity: Identity, email: EmailMessage, run_id: str) -> dict[str, Any] | None:
         if self.crm_tools is None or not (self.crm_tools.crm_db).is_file():
             return None
-        for q in (email.customer_id, email.sender_email, email.sender_name):
-            if not q or not str(q).strip():
+        for field, raw in (("customer_id", email.customer_id), ("email", email.sender_email)):
+            q = str(raw or "").strip()
+            if not q:
                 continue
-            res = self.crm_tools.call("search_customer", identity, run_id=run_id, query=str(q).strip())
+            res = self.crm_tools.call("search_customer", identity, run_id=run_id, query=q)
             if "error" in res:
                 return None
             rows = res.get("customers") or []
-            if rows:
-                return dict(rows[0])
+            if field == "customer_id":
+                exact = [r for r in rows if str(r.get("customer_id") or "").strip() == q]
+            else:
+                target = q.casefold()
+                exact = [r for r in rows if str(r.get("email") or "").strip().casefold() == target]
+            if len(exact) == 1:
+                return dict(exact[0])
         return None
 
     def _record_audit(self, run_id: str, identity: Identity, tool: str, decision: str, reason: str) -> None:
@@ -467,7 +473,13 @@ class CSWorkflow:
             classification = classify_email(msg, llm=self.llm)
             sp.set_output(classification.model_dump())
 
-        existing = self.store.get(existing_case_id) if existing_case_id else self.store.get_by_thread(msg.thread_id)
+        loaded = (
+            self.store.get_with_version(existing_case_id)
+            if existing_case_id
+            else self.store.get_by_thread_with_version(msg.thread_id)
+        )
+        existing = loaded[0] if loaded else None
+        expected_version = loaded[1] if loaded else 0
         turn_no = (max((t.turn_no for t in existing.history), default=0) + 1) if existing else 1
         now_str = msg.received_at or now_vn().isoformat()
 
@@ -551,7 +563,7 @@ class CSWorkflow:
                 created_at=existing.created_at if existing else now_str,
                 updated_at=now_str,
             )
-            self.store.save(state)
+            self.store.save(state, expected_version=expected_version)
             return CSProcessResult(
                 run_id=rid,
                 case_id=state.case_id,
@@ -635,7 +647,12 @@ class CSWorkflow:
                     "node", f"cs.handoff.{ho.target_department}", agent="orchestrator", input=sub.model_dump()
                 ) as sp:
                     res = dispatch_handoff(sub, ident)
-                    ho.status = "done" if res.status == "done" else "pending_dispatch"
+                    if res.status == "done":
+                        ho.status = "done"
+                    elif res.status in {"failed", "skipped"}:
+                        ho.status = res.status
+                    else:
+                        ho.status = "pending_dispatch"
                     ho.subtask_summary = res.summary
                     sp.set_output({"status": res.status, "summary": res.summary})
             else:
@@ -722,7 +739,7 @@ class CSWorkflow:
         )
 
         comp_event = self.compactor.maybe_compact(state, run_id=rid, tracer=tracer, force=force_compact)
-        self.store.save(state)
+        self.store.save(state, expected_version=expected_version)
         self._record_audit(rid, ident, "cs_inbox.save_case", "allow", f"case:{state.case_id}")
 
         return CSProcessResult(
@@ -762,29 +779,30 @@ class CSWorkflow:
         force_compact: bool = False,
         run_id: str | None = None,
     ) -> CSProcessResult:
-        """Tiếp nhận lượt phản hồi mới trên một case CSKH đã mở."""
-        state = self.store.get(case_id)
-        if state is None:
-            raise KeyError(f"Không tìm thấy case CSKH: {case_id}")
-        next_idx = max((t.turn_no for t in state.history), default=0) + 1
-        followup = EmailMessage(
-            email_id=f"mail_fu_{state.case_id}_{next_idx}",
-            thread_id=state.thread_id,
-            sender_email=str(state.customer.get("email") or "customer@example.com"),
-            sender_name=str(state.customer.get("name") or ""),
-            customer_id=state.customer.get("customer_id"),
-            subject=f"Re: Case {state.case_id}",
-            body=message,
-            received_at=received_at or now_vn().isoformat(),
-        )
-        return self.process_email(
-            identity,
-            followup,
-            run_id=run_id,
-            dispatch_handoff=dispatch_handoff,
-            force_compact=force_compact,
-            existing_case_id=case_id,
-        )
+        """Tiếp nhận lượt phản hồi mới trên một case CSKH đã mở (tuần tự theo case_id)."""
+        with self.store.case_lock(case_id):
+            state = self.store.get(case_id)
+            if state is None:
+                raise KeyError(f"Không tìm thấy case CSKH: {case_id}")
+            next_idx = max((t.turn_no for t in state.history), default=0) + 1
+            followup = EmailMessage(
+                email_id=f"mail_fu_{state.case_id}_{next_idx}",
+                thread_id=state.thread_id,
+                sender_email=str(state.customer.get("email") or "customer@example.com"),
+                sender_name=str(state.customer.get("name") or ""),
+                customer_id=state.customer.get("customer_id"),
+                subject=f"Re: Case {state.case_id}",
+                body=message,
+                received_at=received_at or now_vn().isoformat(),
+            )
+            return self.process_email(
+                identity,
+                followup,
+                run_id=run_id,
+                dispatch_handoff=dispatch_handoff,
+                force_compact=force_compact,
+                existing_case_id=case_id,
+            )
 
     def list_cases(self, *, status: str | None = None, limit: int = 50) -> list[CSCaseState]:
         return self.store.list_cases(status=status, limit=limit)
@@ -796,20 +814,24 @@ class CSWorkflow:
         self, identity: Identity | dict[str, Any], case_id: str, *, run_id: str | None = None
     ) -> dict[str, Any]:
         ident = identity if isinstance(identity, Identity) else Identity(**identity)
-        state = self.store.get(case_id)
-        if state is None:
-            raise KeyError(f"Không tìm thấy case CSKH: {case_id}")
-        rid = run_id or f"run_cs_cmp_{uuid4().hex[:8]}"
-        tracer = Tracer(rid, root=self.trace_root, user_id=ident.user_id, role=ident.role, department=ident.department)
-        event = self.compactor.maybe_compact(state, run_id=rid, tracer=tracer, force=True)
-        self.store.save(state)
-        return {
-            "case_id": state.case_id,
-            "compacted": event is not None,
-            "compaction_count": state.compaction_count,
-            "checkpoint": state.compaction_checkpoint,
-            "event": event.model_dump() if event else None,
-        }
+        with self.store.case_lock(case_id):
+            loaded = self.store.get_with_version(case_id)
+            if loaded is None:
+                raise KeyError(f"Không tìm thấy case CSKH: {case_id}")
+            state, ver = loaded
+            rid = run_id or f"run_cs_cmp_{uuid4().hex[:8]}"
+            tracer = Tracer(
+                rid, root=self.trace_root, user_id=ident.user_id, role=ident.role, department=ident.department
+            )
+            event = self.compactor.maybe_compact(state, run_id=rid, tracer=tracer, force=True)
+            self.store.save(state, expected_version=ver)
+            return {
+                "case_id": state.case_id,
+                "compacted": event is not None,
+                "compaction_count": state.compaction_count,
+                "checkpoint": state.compaction_checkpoint,
+                "event": event.model_dump() if event else None,
+            }
 
     def close(self) -> None:
         """Đóng tài nguyên nếu có (giữ chuẩn interface Workflow để tái tạo khi restart)."""

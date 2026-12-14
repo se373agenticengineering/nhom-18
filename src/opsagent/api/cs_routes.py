@@ -95,7 +95,10 @@ def make_orchestrated_handoff_dispatcher(
                     subtask_id=subtask.id,
                     department="ops",
                     status="failed",
-                    summary=f"Đã chuyển yêu cầu kiểm lô {sku} ({branch}) tới hàng đợi Ops ({err.code}).",
+                    summary=(
+                        f"Kiểm tra tồn kho {sku} ({branch}) thất bại ({err.code}): "
+                        f"{err.message}. Chưa chuyển được sang Ops."
+                    ),
                     error=err,
                 )
             stocks = res.get("stocks") or []

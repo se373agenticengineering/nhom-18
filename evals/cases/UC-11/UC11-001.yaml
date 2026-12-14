@@ -3,12 +3,12 @@ uc: UC-11
 title: Khách khiếu nại ly sứ giao bị nứt và chuyển ops kiểm tra lô
 tags: [happy]
 identity:
-  user_id: emp_008
-  department: cs
-  role: manager
+  user_id: emp_001
+  department: ops
+  role: director
   branch: hq
   channel: web
-  channel_user_id: emp_008
+  channel_user_id: emp_001
 seed: default
 input:
   trigger:

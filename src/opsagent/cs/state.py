@@ -5,7 +5,8 @@ from __future__ import annotations
 import json
 import sqlite3
 import tempfile
-from contextlib import closing
+import threading
+from contextlib import closing, contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -25,6 +26,7 @@ CREATE TABLE IF NOT EXISTS cs_cases (
     status TEXT NOT NULL,
     response_deadline TEXT NOT NULL,
     state_json TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -42,55 +44,114 @@ CREATE TABLE IF NOT EXISTS cs_turns (
 """
 
 
+class CaseVersionConflictError(RuntimeError):
+    """Phát sinh khi hai luồng cập nhật cùng một case CSKH dựa trên phiên bản cũ."""
+
+    def __init__(self, case_id: str, expected_version: int, actual_version: int) -> None:
+        self.case_id = case_id
+        self.expected_version = expected_version
+        self.actual_version = actual_version
+        super().__init__(
+            f"Xung đột phiên bản trên case {case_id} (đọc v{expected_version}, hiện tại v{actual_version}); "
+            "vui lòng tải lại case và thử lại."
+        )
+
+
 class CSCaseStore:
     """Kho lưu bền trạng thái case CSKH trong SQLite, sống sót qua khởi động lại."""
+
+    _LOCKS_GUARD = threading.Lock()
+    _CASE_LOCKS: dict[tuple[str, str], threading.RLock] = {}
 
     def __init__(self, db_path: Path | str) -> None:
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         with closing(self._connect()) as conn, conn:
             conn.executescript(_SCHEMA_SQL)
+            cols = {r[1] for r in conn.execute("PRAGMA table_info(cs_cases)").fetchall()}
+            if "version" not in cols:
+                conn.execute("ALTER TABLE cs_cases ADD COLUMN version INTEGER NOT NULL DEFAULT 1")
+
+    @contextmanager
+    def case_lock(self, key: str):
+        """Khoá tuần tự theo từng case/thread trong cùng tiến trình để tránh ghi đè đồng thời."""
+        lock_key = (str(self.db_path.resolve()), key)
+        with self._LOCKS_GUARD:
+            lock = self._CASE_LOCKS.get(lock_key)
+            if lock is None:
+                lock = threading.RLock()
+                self._CASE_LOCKS[lock_key] = lock
+        with lock:
+            yield
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.db_path, timeout=10)
         conn.row_factory = sqlite3.Row
         return conn
 
-    def save(self, state: CSCaseState) -> CSCaseState:
+    def save(self, state: CSCaseState, *, expected_version: int | None = None) -> CSCaseState:
         payload = state.model_dump_json()
         cust_id = str(state.customer.get("customer_id") or "") or None
         cust_email = str(state.customer.get("email") or "")
         with closing(self._connect()) as conn, conn:
             conn.execute("BEGIN IMMEDIATE")
-            conn.execute(
-                """
-                INSERT INTO cs_cases (
-                    case_id, thread_id, customer_id, customer_email, category,
-                    status, response_deadline, state_json, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(case_id) DO UPDATE SET
-                    thread_id=excluded.thread_id,
-                    customer_id=excluded.customer_id,
-                    customer_email=excluded.customer_email,
-                    category=excluded.category,
-                    status=excluded.status,
-                    response_deadline=excluded.response_deadline,
-                    state_json=excluded.state_json,
-                    updated_at=excluded.updated_at
-                """,
-                (
-                    state.case_id,
-                    state.thread_id,
-                    cust_id,
-                    cust_email,
-                    state.category,
-                    state.status,
-                    state.response_deadline,
-                    payload,
-                    state.created_at,
-                    state.updated_at,
-                ),
-            )
+            current = conn.execute("SELECT version FROM cs_cases WHERE case_id = ?", (state.case_id,)).fetchone()
+            if current is None:
+                if expected_version is not None and expected_version != 0:
+                    raise CaseVersionConflictError(state.case_id, expected_version, 0)
+                conn.execute(
+                    """
+                    INSERT INTO cs_cases (
+                        case_id, thread_id, customer_id, customer_email, category,
+                        status, response_deadline, state_json, version, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+                    """,
+                    (
+                        state.case_id,
+                        state.thread_id,
+                        cust_id,
+                        cust_email,
+                        state.category,
+                        state.status,
+                        state.response_deadline,
+                        payload,
+                        state.created_at,
+                        state.updated_at,
+                    ),
+                )
+            else:
+                actual_version = int(current["version"])
+                if expected_version is not None and actual_version != expected_version:
+                    raise CaseVersionConflictError(state.case_id, expected_version, actual_version)
+                cur = conn.execute(
+                    """
+                    UPDATE cs_cases SET
+                        thread_id=?,
+                        customer_id=?,
+                        customer_email=?,
+                        category=?,
+                        status=?,
+                        response_deadline=?,
+                        state_json=?,
+                        version=version + 1,
+                        updated_at=?
+                    WHERE case_id=? AND version=?
+                    """,
+                    (
+                        state.thread_id,
+                        cust_id,
+                        cust_email,
+                        state.category,
+                        state.status,
+                        state.response_deadline,
+                        payload,
+                        state.updated_at,
+                        state.case_id,
+                        actual_version,
+                    ),
+                )
+                if cur.rowcount != 1:
+                    raise CaseVersionConflictError(state.case_id, expected_version or actual_version, actual_version)
             for turn in state.history:
                 conn.execute(
                     """
@@ -101,15 +162,23 @@ class CSCaseStore:
                 )
         return state
 
-    def get(self, case_id: str) -> CSCaseState | None:
+    def get_with_version(self, case_id: str) -> tuple[CSCaseState, int] | None:
         with closing(self._connect()) as conn:
-            row = conn.execute("SELECT state_json FROM cs_cases WHERE case_id = ?", (case_id,)).fetchone()
-        return CSCaseState.model_validate_json(row["state_json"]) if row else None
+            row = conn.execute("SELECT state_json, version FROM cs_cases WHERE case_id = ?", (case_id,)).fetchone()
+        return (CSCaseState.model_validate_json(row["state_json"]), int(row["version"])) if row else None
+
+    def get_by_thread_with_version(self, thread_id: str) -> tuple[CSCaseState, int] | None:
+        with closing(self._connect()) as conn:
+            row = conn.execute("SELECT state_json, version FROM cs_cases WHERE thread_id = ?", (thread_id,)).fetchone()
+        return (CSCaseState.model_validate_json(row["state_json"]), int(row["version"])) if row else None
+
+    def get(self, case_id: str) -> CSCaseState | None:
+        loaded = self.get_with_version(case_id)
+        return loaded[0] if loaded else None
 
     def get_by_thread(self, thread_id: str) -> CSCaseState | None:
-        with closing(self._connect()) as conn:
-            row = conn.execute("SELECT state_json FROM cs_cases WHERE thread_id = ?", (thread_id,)).fetchone()
-        return CSCaseState.model_validate_json(row["state_json"]) if row else None
+        loaded = self.get_by_thread_with_version(thread_id)
+        return loaded[0] if loaded else None
 
     def list_cases(self, *, status: str | None = None, limit: int = 50) -> list[CSCaseState]:
         sql = "SELECT state_json FROM cs_cases"

@@ -22,6 +22,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from opsagent.api.audit_routes import audit_router
+from opsagent.api.employee_directory import EmployeeDirectory, EmployeeForm, matches_password
 from opsagent.api.invoices_routes import invoices_router
 from opsagent.api.sop_routes import _UNSET as _SOP_UNSET
 from opsagent.api.sop_routes import sop_router
@@ -241,6 +242,7 @@ def create_app(
     resolved_schedule_dir = Path(schedule_dir or ROOT / "var")
     resolved_db_dir = Path(db_dir or os.getenv("DB_DIR", ROOT / "var"))
     employees = _load_demo_employees(fixture_dir)
+    directory = EmployeeDirectory(data_dir / "hr.db", resolved_db_dir / "hr.db", fixture_dir, employees, DEMO_CODES)
     active_llm = llm if llm is not None else (_resolve_live_llm() if workflow_factory is None else None)
     app_mode = "live_llm" if active_llm is not None else "offline_rule_engine_demo"
     run_scheduler = (
@@ -292,6 +294,9 @@ def create_app(
             from opsagent.hr.workflow import HRWorkflow
 
             application.state.workflow = HRWorkflow(data_dir, fixture_dir, llm=active_llm)
+        if hasattr(application.state.workflow, "repository"):
+            application.state.workflow.repository.company_db = resolved_db_dir / "hr.db"
+        directory.seed()
         if schedule_factory is not None:
             application.state.schedule = schedule_factory(resolved_schedule_dir)
         else:
@@ -368,6 +373,7 @@ def create_app(
         current = application.state.sessions.get(request.cookies.get(COOKIE, ""))
         if current is None:
             raise HTTPException(401, "Hãy đăng nhập bằng mã demo.")
+        directory.validate_session(current)
         if request.method not in {"GET", "HEAD", "OPTIONS"}:
             supplied = request.headers.get("x-csrf-token", "")
             if not supplied or not secrets.compare_digest(current["csrf_token"], supplied):
@@ -613,28 +619,67 @@ def create_app(
         with audit.via_context("manual"):
             return job_result(application.state.schedule.delete(Identity(**current["identity"]), job_id))
 
+    @application.get("/api/login/accounts")
+    def login_accounts(request: Request, response: Response):
+        response.headers["Cache-Control"] = "no-store"
+        records, accounts = directory.snapshot()
+        local = _is_direct_local_request(request)
+        configured_password = os.environ.get("OPSAGENT_DEMO_PASSWORD", "")
+        demo_autofill = local and configured_password in {"", DEMO_PASSWORD_DEFAULT}
+        return [
+            {
+                "code": code,
+                "name": records[employee_id]["name"],
+                "branch": records[employee_id]["branch"],
+                "legacy": employee_id not in accounts,
+                "quick": local and employee_id not in accounts,
+                **({"demo_password": DEMO_PASSWORD_DEFAULT} if demo_autofill and employee_id not in accounts else {}),
+            }
+            for code, employee_id in directory.login_entries(records, accounts).items()
+            if local or employee_id not in accounts
+        ]
+
+    @application.get("/api/hr/employees")
+    def list_staff(current: Annotated[dict, Depends(session)]):
+        return directory.list(current)
+
+    @application.post("/api/hr/employees", status_code=201)
+    def create_staff(payload: EmployeeForm, current: Annotated[dict, Depends(session)]):
+        return directory.save(current, form=payload)
+
+    @application.put("/api/hr/employees/{employee_id}")
+    def update_staff(employee_id: str, payload: EmployeeForm, current: Annotated[dict, Depends(session)]):
+        return directory.save(current, employee_id, payload)
+
+    @application.delete("/api/hr/employees/{employee_id}")
+    def remove_staff(employee_id: str, current: Annotated[dict, Depends(session)]):
+        return directory.save(current, employee_id)
+
     @application.post("/api/login")
     def login(payload: Login, request: Request, response: Response):
-        employee_id = DEMO_CODES.get(payload.code.strip().lower())
-        employee = employees.get(employee_id)
-        if employee is None or employee.get("status") != "active":
+        records, accounts = directory.snapshot()
+        employee_id = directory.login_entries(records, accounts).get(payload.code.strip().lower())
+        if employee_id is None:
             raise HTTPException(401, "Tên đăng nhập hoặc mật khẩu không đúng.")
+        employee = records[employee_id]
+        account = accounts.get(employee_id)
         is_local = _is_direct_local_request(request)
-        # Host công khai luôn bắt buộc mật khẩu; chỉ localhost mới được đăng nhập chọn nhanh không mật khẩu.
-        if payload.password is None and not is_local:
-            raise HTTPException(401, "Tên đăng nhập hoặc mật khẩu không đúng.")
         key = (request.client.host if request.client else "", employee_id)
         if _too_many_failures(key):
             raise HTTPException(429, "Đăng nhập sai quá nhiều lần, thử lại sau vài phút.")
-        if payload.password is not None:
+        if account:
+            valid = matches_password(account, payload.password)
+        elif payload.password is None:
+            valid = is_local
+        else:
             configured = os.environ.get("OPSAGENT_DEMO_PASSWORD", "")
-            # Ngoài localhost không có mật khẩu cấu hình thì từ chối (không rơi về mật khẩu mặc định).
-            if not configured and not is_local:
-                raise HTTPException(401, "Tên đăng nhập hoặc mật khẩu không đúng.")
             expected = configured or DEMO_PASSWORD_DEFAULT
-            if not secrets.compare_digest(payload.password.encode(), expected.encode()):
-                _record_failure(key)
-                raise HTTPException(401, "Tên đăng nhập hoặc mật khẩu không đúng.")
+            valid = (bool(configured) or is_local) and secrets.compare_digest(
+                payload.password.encode(), expected.encode()
+            )
+        if not valid:
+            _record_failure(key)
+            raise HTTPException(401, "Tên đăng nhập hoặc mật khẩu không đúng.")
         old = request.cookies.get(COOKIE)
         application.state.sessions.pop(old, None)
         token = secrets.token_urlsafe(32)
@@ -650,7 +695,7 @@ def create_app(
             "name": employee["name"],
             "csrf_token": secrets.token_urlsafe(32),
         }
-        application.state.sessions[token] = current
+        application.state.sessions[token] = current | {"credential_revision": account["revision"] if account else 0}
         response.set_cookie(
             COOKIE,
             token,
@@ -663,7 +708,7 @@ def create_app(
 
     @application.get("/api/me")
     def me(current: Annotated[dict, Depends(session)]):
-        return {**current, "mode": app_mode}
+        return {k: v for k, v in current.items() if k != "credential_revision"} | {"mode": app_mode}
 
     @application.post("/api/logout")
     def logout(request: Request, response: Response, current: Annotated[dict, Depends(session)]):

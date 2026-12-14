@@ -38,10 +38,21 @@ def _employee_title(fields):
 
 
 class HRRepository:
-    def __init__(self, db_path, fixture_dir):
+    def __init__(self, db_path, fixture_dir, company_db=None):
         self.db_path = Path(db_path)
         self.fixture_dir = Path(fixture_dir)
+        self.company_db = Path(company_db) if company_db is not None else None
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
+
+    @staticmethod
+    def _has_table(db, name):
+        return db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone() is not None
+
+    def _attach_company(self, db):
+        if self.company_db and self.company_db.is_file() and self.company_db.resolve() != self.db_path.resolve():
+            db.execute("ATTACH DATABASE ? AS company", (str(self.company_db),))
+            return db.execute("SELECT 1 FROM company.sqlite_master WHERE name='employees'").fetchone() is not None
+        return False
 
     @contextmanager
     def connect(self):
@@ -304,6 +315,7 @@ class HRRepository:
         if decision not in {"approved", "rejected"}:
             raise HRFailure("validation_failed", "Unsupported decision")
         with self.connect() as db:
+            company = self._attach_company(db)
             db.execute("BEGIN IMMEDIATE")
             row = db.execute("SELECT * FROM employee_requests WHERE request_id=?", (request_id,)).fetchone()
             if row is None:
@@ -314,14 +326,63 @@ class HRRepository:
                 if row["status"] == decision:
                     return {"request_id": request_id, "status": row["status"]}
                 raise HRFailure("validation_failed", "Request has already been decided")
+            has_pending_accounts = self._has_table(db, "pending_employee_accounts")
             if decision == "rejected":
                 db.execute(
                     "UPDATE employee_requests SET status='rejected',decided_at=?,decision_note=? WHERE request_id=?",
                     (datetime.now(UTC).isoformat(), note[:1000], request_id),
                 )
+                if has_pending_accounts:
+                    db.execute("DELETE FROM pending_employee_accounts WHERE request_id=?", (request_id,))
                 return {"request_id": request_id, "status": "rejected"}
             fields = json.loads(row["payload"])
-            record = self._insert_employee(db, fields, who, row["requested_by"])
+            record = self._insert_employee(db, fields, who, row["requested_by"], company=company)
+            if has_pending_accounts:
+                pending_acc = db.execute(
+                    "SELECT username, salt, password_hash FROM pending_employee_accounts WHERE request_id=?",
+                    (request_id,),
+                ).fetchone()
+                if pending_acc is not None and self._has_table(db, "web_employee_accounts"):
+                    if db.execute(
+                        "SELECT 1 FROM web_employee_accounts WHERE username=?", (pending_acc["username"],)
+                    ).fetchone():
+                        raise HRFailure("conflict", "Tên đăng nhập đã được sử dụng.")
+                    db.execute(
+                        "INSERT INTO web_employee_accounts VALUES (?,?,?,?,1)",
+                        (
+                            record["employee_id"],
+                            pending_acc["username"],
+                            pending_acc["salt"],
+                            pending_acc["password_hash"],
+                        ),
+                    )
+                    db.execute("DELETE FROM pending_employee_accounts WHERE request_id=?", (request_id,))
+            if company:
+                db.execute(
+                    """INSERT INTO company.employees
+                       (employee_id,name,department,role,branch,email,phone,status,joined_date,manager_id)
+                       VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(employee_id) DO UPDATE SET
+                       name=excluded.name, department=excluded.department, role=excluded.role, branch=excluded.branch,
+                       status=excluded.status, joined_date=excluded.joined_date, manager_id=excluded.manager_id""",
+                    (
+                        record["employee_id"],
+                        record["name"],
+                        record["department"],
+                        record["role"],
+                        record["branch"],
+                        record["email"],
+                        record.get("phone") or "",
+                        record["status"],
+                        record["joined_date"],
+                        record.get("manager_id"),
+                    ),
+                )
+                db.execute(
+                    """INSERT INTO company.leave_balance
+                       (employee_id,year,annual_leave_total,annual_leave_remaining)
+                       SELECT employee_id,year,annual_days,annual_days FROM main.balances WHERE employee_id=?""",
+                    (record["employee_id"],),
+                )
             db.execute(
                 "UPDATE employee_requests SET status='approved',decided_at=?,decision_note=? WHERE request_id=?",
                 (datetime.now(UTC).isoformat(), note[:1000], request_id),
@@ -329,18 +390,32 @@ class HRRepository:
         public = {k: v for k, v in record.items() if k not in ("created_by", "status")}
         return {"request_id": request_id, "status": "approved", "employee_status": record["status"], **public}
 
-    def _insert_employee(self, db, fields, who, created_by):
-        # Kiểm lại trùng trong cùng transaction duyệt: hai phiếu cùng tên/chi nhánh có thể cùng đang chờ.
-        if any(
-            json.loads(r[0]).get("name") == fields["name"] and json.loads(r[0]).get("branch") == fields["branch"]
-            for r in db.execute("SELECT payload FROM employees")
-        ):
+    def _insert_employee(self, db, fields, who, created_by, *, company=False):
+        # Kiểm lại trùng và quyền quản lý trực tiếp trong cùng transaction duyệt.
+        by_id: dict[str, dict] = {}
+        if company:
+            for r in db.execute("SELECT employee_id, name, branch, role, status FROM company.employees"):
+                by_id[r["employee_id"]] = dict(r)
+        for r in db.execute("SELECT payload FROM employees"):
+            emp = json.loads(r[0])
+            by_id[emp["employee_id"]] = emp
+        existing = list(by_id.values())
+        manager_id = fields.get("manager_id")
+        if manager_id:
+            manager = by_id.get(manager_id)
+            if not manager or manager.get("status") != "active" or manager.get("role") not in ("manager", "director"):
+                raise HRFailure(
+                    "validation_failed",
+                    "Quản lý trực tiếp đã thay đổi vai trò hoặc không còn hoạt động; "
+                    "vui lòng cập nhật hoặc tạo lại phiếu.",
+                )
+        if any(e.get("name") == fields["name"] and e.get("branch") == fields["branch"] for e in existing):
             raise HRFailure("validation_failed", "An employee with this name already exists in that branch")
         joined = date.fromisoformat(fields["joined_date"])
         numbers = [
-            int(r[0][4:])
-            for r in db.execute("SELECT employee_id FROM employees WHERE employee_id LIKE 'emp_%'")
-            if r[0][4:].isdigit()
+            int(e["employee_id"][4:])
+            for e in existing
+            if str(e.get("employee_id", "")).startswith("emp_") and str(e["employee_id"])[4:].isdigit()
         ]
         number = max(numbers, default=0) + 1
         employee_id = f"emp_{number:03d}"
@@ -356,6 +431,7 @@ class HRRepository:
             "joined_date": joined.isoformat(),
             "created_by": created_by,
             "approved_by": who["user_id"],
+            **({"web_company_linked": True} if company else {}),
         }
         try:
             db.execute("INSERT INTO employees VALUES (?,?)", (employee_id, canonical(record)))

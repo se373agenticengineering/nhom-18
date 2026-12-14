@@ -5,6 +5,19 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nhân sự · Gỗ Mộc</title>
 <link rel="stylesheet" href="/web/app.css">
+<style>
+  .hr-staff-toolbar { display: grid; gap: 12px; margin-bottom: 18px; }
+  .hr-staff-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); gap: 12px; align-items: end; }
+  .hr-staff-toolbar input, .hr-employee-dialog input { min-width: 0; }
+  .hr-staff-toolbar select, .hr-employee-dialog select { min-width: 0; width: 100%; }
+  .ws .hr-employee-dialog { width: min(680px, calc(100% - 24px)); max-height: calc(100dvh - 24px); overflow: auto; }
+  .hr-employee-dialog .ws-form-row { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  .hr-employee-dialog .hr-password-toggle { justify-self: start; }
+  @media (max-width: 560px) {
+    .hr-employee-dialog .ws-form-row { grid-template-columns: minmax(0, 1fr); }
+    .hr-employee-dialog .ws-actions { flex-wrap: wrap; }
+  }
+</style>
 </head>
 <body>
 <script src="/web/app.js"></script>
@@ -294,61 +307,238 @@
   const ALL_BRANCHES = [["hq", "Văn phòng"], ...BRANCHES];
   const label = (list, v) => (list.find((x) => x[0] === v) || [v, v || "—"])[1];
   if (canStaff) {
-    const nm = el("input", { id: "e-name", autocomplete: "off", required: true, maxlength: "80", placeholder: "Họ và tên" });
-    const dp = el("select", { id: "e-dept" }, ...DEPTS.map(([v, t]) => el("option", { value: v, text: t })));
-    const rl = el("select", { id: "e-role" }, ...ROLES.map(([v, t]) => el("option", { value: v, text: t })));
-    const br = el("select", { id: "e-branch" }, ...ALL_BRANCHES.map(([v, t]) => el("option", { value: v, text: t, selected: v === "q1" })));
-    const jd = el("input", { id: "e-date", type: "date", value: new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" }) });
-    const add = el("button", { class: "ws-btn", type: "submit", text: "Thêm nhân viên" });
+    const endpoint = "/api/hr/employees";
+    const input = (name, attrs) => el("input", { id: "e-" + name, ...attrs });
+    const select = (name, options) => el("select", { id: "e-" + name },
+      ...options.map(([value, text]) => el("option", { value, text })));
+    const field = (control, text) => el("div", { class: "ws-field" }, el("label", { for: control.id, text }), control);
+    const nm = input("name", { required: true, minlength: "2", maxlength: "80", autocomplete: "off" });
+    const dp = select("department", DEPTS);
+    const rl = select("role", ROLES);
+    const br = select("branch", ALL_BRANCHES);
+    const jd = input("date", { type: "date", required: true });
+    const manager = select("manager", [["", "Chưa phân công"]]);
+    const username = input("username", { pattern: "[a-zA-Z0-9._\\-]+", maxlength: "64", autocomplete: "off" });
+    const password = input("password", { type: "password", minlength: "8", maxlength: "128", autocomplete: "new-password" });
+    const submit = el("button", { class: "ws-btn", type: "submit", text: "Thêm nhân viên" });
+    const cancel = el("button", { class: "ws-btn is-ghost", type: "button", text: "Hủy" });
+    const show = el("button", { class: "ws-btn is-ghost hr-password-toggle", type: "button", text: "Hiện mật khẩu", "aria-pressed": "false" });
+    const add = el("button", { class: "ws-btn", type: "button", text: "Thêm nhân viên" });
+    const title = el("h2", { id: "e-dialog-title" });
+    const formError = el("p", { role: "alert", class: "ws-error", hidden: true });
+    const notice = el("div", { "aria-live": "polite" });
     const list = el("div", { "aria-live": "polite" });
-    const f = el("form", { class: "ws-form", novalidate: true },
+    const f = el("form", { class: "ws-form" },
       el("div", { class: "ws-form-row" },
-        el("div", { class: "ws-field" }, el("label", { for: "e-name", text: "Họ và tên" }), nm),
-        el("div", { class: "ws-field" }, el("label", { for: "e-dept", text: "Phòng ban" }), dp),
-        el("div", { class: "ws-field" }, el("label", { for: "e-role", text: "Vai trò" }), rl),
-        el("div", { class: "ws-field" }, el("label", { for: "e-branch", text: "Nơi làm việc" }), br),
-        el("div", { class: "ws-field" }, el("label", { for: "e-date", text: "Ngày vào làm" }), jd)),
-      el("div", { class: "ws-actions" }, add, el("span", { class: "ws-sub", text: "Phép năm được tính theo số tháng còn lại của năm vào làm." })));
-    staffCard.append(el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { id: "t-staff", text: "Nhân viên" }))), f, list);
+        field(nm, "Họ và tên"), field(dp, "Phòng ban"), field(rl, "Vai trò"),
+        field(br, "Nơi làm việc"), field(jd, "Ngày vào làm"), field(manager, "Quản lý trực tiếp")),
+      el("div", { class: "ws-form-row" },
+        field(username, "Tên đăng nhập"),
+        el("div", { class: "ws-field" }, el("label", { for: password.id, text: "Mật khẩu" }), password, show)),
+      formError, el("div", { class: "ws-actions" }, cancel, submit));
+    const dialog = el("dialog", { class: "ws-dialog hr-employee-dialog", "aria-labelledby": title.id }, title, f);
+    const search = input("search", { type: "search", placeholder: "Ví dụ: Bình Mộc hoặc emp_002", autocomplete: "off" });
+    const deptFilter = select("filter-dept", [["", "Tất cả phòng ban"], ...DEPTS]);
+    const roleFilter = select("filter-role", [["", "Tất cả vai trò"], ...ROLES, ["director", "Giám đốc"]]);
+    const branchFilter = select("filter-branch", [["", "Tất cả nơi làm việc"], ...ALL_BRANCHES]);
+    const managerFilter = select("filter-manager", []);
+    const resetFilters = el("button", { class: "ws-btn is-ghost", type: "button", text: "Xóa bộ lọc" });
+    const toolbar = el("div", { class: "hr-staff-toolbar" }, field(search, "Tìm theo tên hoặc mã nhân viên"),
+      el("div", { class: "hr-staff-filters" }, field(deptFilter, "Phòng ban"), field(roleFilter, "Vai trò"),
+        field(branchFilter, "Nơi làm việc"), field(managerFilter, "Quản lý trực tiếp"), resetFilters));
+    staffCard.append(el("div", { class: "ws-card-head" }, el("h2", { id: "t-staff", text: "Nhân viên" }), add),
+      toolbar, notice, list, dialog);
 
-    f.onsubmit = async (ev) => {
-      ev.preventDefault();
-      if (nm.value.trim().length < 2) { nm.setAttribute("aria-invalid", "true"); nm.focus(); ws.toast("Nhập họ và tên."); return; }
-      nm.removeAttribute("aria-invalid");
-      const ok = await ws.confirm({ title: "Thêm nhân viên mới?", lines: [nm.value.trim() + " · " + label(ROLES, rl.value) + " " + label(DEPTS, dp.value) + " · " + label(ALL_BRANCHES, br.value)], ok: "Thêm" });
-      if (!ok) return;
-      add.setAttribute("aria-busy", "true");
+    let editing = null;
+    let directory = [];
+    let loaded = false;
+    let saving = false;
+    add.onclick = () => edit();
+    cancel.onclick = () => dialog.close();
+    dialog.addEventListener("cancel", (event) => { if (saving) event.preventDefault(); });
+    dialog.addEventListener("close", () => {
+      editing = null;
+      password.value = "";
+      setPasswordVisibility(password, show, false);
+    });
+    search.oninput = renderStaff;
+    const filters = [deptFilter, roleFilter, branchFilter, managerFilter];
+    for (const filter of filters) filter.onchange = renderStaff;
+    resetFilters.onclick = () => {
+      search.value = "";
+      for (const filter of filters) filter.value = "";
+      renderStaff();
+      search.focus();
+    };
+    function setManagerOptions(employee, selected) {
+      const options = directory.filter((person) => person.employee_id !== employee?.employee_id &&
+        ["manager", "director"].includes(person.role));
+      manager.replaceChildren(el("option", { value: "", text: "Chưa phân công" }),
+        ...options.map((person) => el("option", { value: person.employee_id, text: person.name })));
+      if (selected && !options.some((person) => person.employee_id === selected)) {
+        manager.append(el("option", { value: selected, text: "Quản lý hiện tại · " + selected }));
+      }
+      manager.value = selected || "";
+    }
+    function setPasswordVisibility(control, button, visible) {
+      control.type = visible ? "text" : "password";
+      button.textContent = visible ? "Ẩn mật khẩu" : "Hiện mật khẩu";
+      button.setAttribute("aria-pressed", String(visible));
+    }
+    show.onclick = () => setPasswordVisibility(password, show, password.type === "password");
+    function edit(employee = null) {
+      editing = employee;
+      notice.replaceChildren();
+      formError.hidden = true;
+      nm.value = employee?.name || "";
+      dp.value = employee?.department || "ops";
+      rl.replaceChildren(...(employee?.role === "director" ? [["director", "Giám đốc"]] : ROLES)
+        .map(([value, text]) => el("option", { value, text })));
+      rl.value = employee?.role || "staff";
+      br.value = employee?.branch || "q1";
+      jd.value = employee?.joined_date || new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" });
+      setManagerOptions(employee, employee?.manager_id);
+      username.value = employee?.username || "";
+      username.required = !employee || Boolean(employee.username);
+      password.value = "";
+      password.required = !employee;
+      password.placeholder = employee ? "Để trống để giữ mật khẩu hiện tại" : "Từ 8 ký tự";
+      setPasswordVisibility(password, show, false);
+      const fixed = employee?.employee_id === id.user_id || employee?.role === "director";
+      dp.disabled = rl.disabled = br.disabled = manager.disabled = fixed;
+      title.textContent = employee ? "Sửa thông tin nhân viên" : "Thêm nhân viên";
+      submit.textContent = employee ? "Lưu thay đổi" : "Thêm nhân viên";
+      dialog.showModal();
+      nm.focus();
+    }
+
+    f.onsubmit = async (event) => {
+      event.preventDefault();
+      if (submit.disabled) return;
+      const target = editing;
+      const enteredPassword = password.value;
+      const body = {
+        name: nm.value.trim(), department: dp.value, role: rl.value, branch: br.value,
+        joined_date: jd.value, username: username.value.toLowerCase(),
+        password: enteredPassword || null,
+        ...(!manager.disabled && { manager_id: manager.value || null }),
+      };
+      saving = submit.disabled = cancel.disabled = true;
+      formError.hidden = true;
       try {
-        const r = await ws.action("hr.create_employee", { name: nm.value.trim(), department: dp.value, role: rl.value, branch: br.value, joined_date: jd.value });
-        if (r.status !== "done") { ws.toast(r.message || r.summary); return; }
-        ws.toast(r.summary);
-        nm.value = "";
-        loadStaff();
-      } catch (e) {
-        ws.toast(e.message);
+        const result = await ws.api(target ? endpoint + "/" + encodeURIComponent(target.employee_id) : endpoint,
+          { method: target ? "PUT" : "POST", body });
+        dialog.close();
+        if (result.status === "pending_approval") {
+          notice.append(el("p", {
+            text: "Đã gửi yêu cầu tạo nhân viên chờ giám đốc duyệt (mã phiếu: " + result.approval_id +
+              "). Tài khoản " + body.username + " chỉ đăng nhập được sau khi phiếu được duyệt.",
+          }));
+          ws.loadCounts && ws.loadCounts();
+          add.focus();
+        } else {
+          const message = target ? "Đã lưu thay đổi." : "Đã thêm nhân viên.";
+          notice.append(el("p", { text: message }));
+          if (enteredPassword) {
+            const saved = input("saved-password", { type: "password", readonly: true, value: enteredPassword });
+            const reveal = el("button", { class: "ws-btn ghost", type: "button", text: "Hiện mật khẩu", "aria-pressed": "false" });
+            reveal.onclick = () => setPasswordVisibility(saved, reveal, saved.type === "password");
+            const clear = el("button", { class: "ws-btn ghost", type: "button", text: "Đóng thông tin tài khoản" });
+            const details = el("div", { class: "ws-form-row" },
+              el("p", { text: "Tên đăng nhập · " + body.username }), field(saved, "Mật khẩu vừa lưu"), reveal, clear);
+            clear.onclick = () => details.remove();
+            notice.append(details);
+          }
+          if (result.employee_id === id.user_id && (enteredPassword || body.username !== target.username)) {
+            notice.append(el("a", { href: "/login?next=/hr", text: "Đăng nhập lại" }));
+          } else {
+            await loadStaff();
+            (target ? search : add).focus();
+          }
+        }
+      } catch (error) {
+        formError.textContent = error.message;
+        formError.hidden = false;
       } finally {
-        add.removeAttribute("aria-busy");
+        saving = submit.disabled = cancel.disabled = false;
       }
     };
 
+    async function remove(employee, button) {
+      if (!(await ws.confirm({ title: "Xóa nhân viên?", lines: [employee.name, "Tài khoản sẽ ngừng đăng nhập."], ok: "Xóa" }))) return;
+      button.disabled = true;
+      try {
+        await ws.api(endpoint + "/" + encodeURIComponent(employee.employee_id), { method: "DELETE" });
+        ws.toast("Đã xóa nhân viên.");
+        await loadStaff();
+      } catch (error) {
+        ws.toast(error.message);
+        button.disabled = false;
+      }
+    }
+
     async function loadStaff() {
+      loaded = false;
       list.replaceChildren(ws.skeleton(4));
-      let r;
-      try { r = await ws.action("hr.list_employees", {}); } catch (e) { list.replaceChildren(ws.errorBox(e, loadStaff)); return; }
-      if (r.status !== "done") { list.replaceChildren(ws.errorBox({ message: r.message || r.summary }, loadStaff)); return; }
-      const people = (r.output && r.output.employees) || [];
-      if (!people.length) { list.replaceChildren(ws.empty("Chưa có nhân viên nào.")); return; }
-      const t = el("table", { class: "ws-table" }, el("thead", {}, el("tr", {}, ...["Mã", "Họ tên", "Phòng ban", "Vai trò", "Nơi làm việc", "Vào làm"].map((x) => el("th", { scope: "col", text: x })))));
-      const tb = el("tbody");
-      for (const e of people) tb.append(el("tr", {},
-        el("td", { "data-label": "Mã", text: e.employee_id }),
-        el("td", { "data-label": "Họ tên", text: e.name }),
-        el("td", { "data-label": "Phòng ban", text: label(DEPTS, e.department) }),
-        el("td", { "data-label": "Vai trò", text: e.role === "director" ? "Giám đốc" : label(ROLES, e.role) }),
-        el("td", { "data-label": "Nơi làm việc", text: label(ALL_BRANCHES, e.branch) }),
-        el("td", { "data-label": "Vào làm", text: e.joined_date ? fmt.date(e.joined_date) : "—" })));
-      t.append(tb);
-      list.replaceChildren(el("p", { class: "ws-sub", text: people.length + " nhân viên" }), t);
+      let people;
+      try { people = await ws.api(endpoint); } catch (error) {
+        const problem = error.status === 404
+          ? { message: "Máy chủ chưa nạp API quản lý nhân viên. Hãy khởi động lại máy chủ và tải lại trang." }
+          : error;
+        list.replaceChildren(ws.errorBox(problem, loadStaff));
+        return;
+      }
+      directory = people;
+      if (dialog.open) setManagerOptions(editing, manager.value);
+      const previousManager = managerFilter.value;
+      const names = new Map(directory.map((employee) => [employee.employee_id, employee.name]));
+      const managerIds = new Set(directory.map((employee) => employee.manager_id).filter(Boolean));
+      managerFilter.replaceChildren(el("option", { value: "", text: "Tất cả quản lý" }),
+        el("option", { value: "unassigned", text: "Chưa phân công" }),
+        ...[...managerIds].map((value) => el("option", { value, text: names.get(value) || value })));
+      managerFilter.value = managerIds.has(previousManager) || previousManager === "unassigned" ? previousManager : "";
+      loaded = true;
+      renderStaff();
+    }
+
+    const normalize = (value) => value.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/g, "d");
+    function renderStaff() {
+      if (!loaded) return;
+      const query = normalize(search.value.trim());
+      const people = directory.filter((employee) =>
+        (!query || normalize(employee.name).includes(query) || normalize(employee.employee_id).includes(query)) &&
+        (!deptFilter.value || deptFilter.value === employee.department) &&
+        (!roleFilter.value || roleFilter.value === employee.role) &&
+        (!branchFilter.value || branchFilter.value === employee.branch) &&
+        (!managerFilter.value || managerFilter.value === (employee.manager_id || "unassigned")));
+      resetFilters.disabled = !search.value && !filters.some((filter) => filter.value);
+      if (!people.length) {
+        list.replaceChildren(ws.empty(directory.length ? "Không tìm thấy nhân viên phù hợp." : "Chưa có nhân viên nào."));
+        return;
+      }
+      const headers = ["Mã", "Họ tên", "Tên đăng nhập", "Phòng ban", "Vai trò", "Nơi làm việc", "Vào làm", "Thao tác"];
+      const table = el("table", { class: "ws-table" },
+        el("thead", {}, el("tr", {}, ...headers.map((text) => el("th", { scope: "col", text })))));
+      const rows = el("tbody");
+      for (const employee of people) {
+        const values = [employee.employee_id, employee.name, employee.username || "Chưa cấp",
+          label(DEPTS, employee.department), employee.role === "director" ? "Giám đốc" : label(ROLES, employee.role),
+          label(ALL_BRANCHES, employee.branch), employee.joined_date ? fmt.date(employee.joined_date) : "—"];
+        const actions = el("td", { "data-label": "Thao tác" });
+        if (employee.editable) {
+          const editButton = el("button", { class: "ws-btn ghost", type: "button", text: "Sửa", "aria-label": "Sửa " + employee.name });
+          editButton.onclick = () => edit(employee);
+          actions.append(editButton);
+        }
+        if (employee.removable) {
+          const removeButton = el("button", { class: "ws-btn ghost", type: "button", text: "Xóa", "aria-label": "Xóa " + employee.name });
+          removeButton.onclick = () => remove(employee, removeButton);
+          actions.append(removeButton);
+        }
+        rows.append(el("tr", {}, ...values.map((text, i) => el("td", { "data-label": headers[i], text })), actions));
+      }
+      table.append(rows);
+      list.replaceChildren(el("p", { class: "ws-sub", text: people.length + " / " + directory.length + " nhân viên" }), table);
     }
     loadStaff();
   }

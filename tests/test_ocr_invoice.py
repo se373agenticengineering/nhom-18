@@ -426,6 +426,9 @@ def test_extractor_handles_ocr_accent_confusion_teng_ceng():
         "Téng céng thanh toan: 2.592.000 VNB\n"
     )
     inv = parse_invoice_text_deterministic(text)
+    assert inv.invoice_no == "INV-2026-014"
+    assert inv.supplier_tax_code == "0000000004"
+    assert inv.buyer_tax_code == "0318999888"
     assert inv.subtotal == 2400000
     assert inv.vat_amount == 192000
     assert inv.total_amount == 2592000

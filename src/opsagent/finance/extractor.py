@@ -83,7 +83,13 @@ def parse_invoice_text_deterministic(text: str) -> Invoice:
 
     Thiếu trường nào sẽ giữ `None` và ghi vào `missing_fields`, không bịa dữ liệu giả.
     """
+
+    def _plain_no_accents(s: str) -> str:
+        s = s.lower().replace("đ", "d")
+        return "".join(c for c in unicodedata.normalize("NFD", s) if not unicodedata.combining(c))
+
     clean_text = sanitize_invoice_text(text)
+    plain_text = _plain_no_accents(clean_text)
     missing_fields: list[str] = []
     assumptions: list[str] = []
 
@@ -104,7 +110,13 @@ def parse_invoice_text_deterministic(text: str) -> Invoice:
             clean_text,
             re.IGNORECASE | re.MULTILINE,
         )
-    invoice_no = inv_no_match.group(1).strip() if inv_no_match else None
+    if not inv_no_match:
+        inv_no_match = re.search(
+            r"(?:so hoa don|^\s*s[oe]\s*[:\.])\s*(?:\([^\)]*\))?\s*[:\.]?\s*([A-Za-z0-9_-]+)",
+            plain_text,
+            re.IGNORECASE | re.MULTILINE,
+        )
+    invoice_no = inv_no_match.group(1).strip().upper() if inv_no_match else None
     if not invoice_no:
         missing_fields.append("invoice_no")
 
@@ -112,6 +124,9 @@ def parse_invoice_text_deterministic(text: str) -> Invoice:
         r"(?:Ngày lập|Ngày|Date)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([0-9]{4}-[0-9]{2}-[0-9]{2})",
         clean_text,
         re.IGNORECASE,
+    ) or re.search(
+        r"(?:ngay lap|ngay|date)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([0-9]{4}-[0-9]{2}-[0-9]{2})",
+        plain_text,
     )
     invoice_date = date_match.group(1).strip() if date_match else None
     if not invoice_date:
@@ -121,6 +136,9 @@ def parse_invoice_text_deterministic(text: str) -> Invoice:
         r"(?:Đơn vị b[aá]n h[aà]ng|Người b[aá]n|Seller)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([^\n\r]+)",
         clean_text,
         re.IGNORECASE,
+    ) or re.search(
+        r"(?:don vi ban hang|nguoi ban|seller)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([^\n\r]+)",
+        plain_text,
     )
     supplier_name = seller_name_match.group(1).strip() if seller_name_match else None
     if not supplier_name:
@@ -131,6 +149,11 @@ def parse_invoice_text_deterministic(text: str) -> Invoice:
         r"(?:Mã số thuế|Tax Code)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([0-9A-Za-z-]+)",
         clean_text,
         re.IGNORECASE | re.DOTALL,
+    ) or re.search(
+        r"(?:don vi ban hang|seller|nguoi ban).*?"
+        r"(?:ma\s+s[oe]\s+th[ue]e?|mst|tax\s*code)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([0-9A-Za-z-]+)",
+        plain_text,
+        re.DOTALL,
     )
     supplier_tax_code = seller_tc_match.group(1).strip() if seller_tc_match else None
     if not supplier_tax_code:
@@ -140,6 +163,9 @@ def parse_invoice_text_deterministic(text: str) -> Invoice:
         r"(?:Đơn vị mua hàng|Người mua|Buyer)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([^\n\r]+)",
         clean_text,
         re.IGNORECASE,
+    ) or re.search(
+        r"(?:don vi mua hang|nguoi mua|buyer)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([^\n\r]+)",
+        plain_text,
     )
     buyer_name = buyer_name_match.group(1).strip() if buyer_name_match else None
     if not buyer_name:
@@ -149,6 +175,11 @@ def parse_invoice_text_deterministic(text: str) -> Invoice:
         r"(?:Đơn vị mua hàng|Buyer|Người mua).*?(?:Mã số thuế|Tax Code)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([0-9A-Za-z-]+)",
         clean_text,
         re.IGNORECASE | re.DOTALL,
+    ) or re.search(
+        r"(?:don vi mua hang|buyer|nguoi mua).*?"
+        r"(?:ma\s+s[oe]\s+th[ue]e?|mst|tax\s*code)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([0-9A-Za-z-]+)",
+        plain_text,
+        re.DOTALL,
     )
     buyer_tax_code = buyer_tc_match.group(1).strip() if buyer_tc_match else None
     if not buyer_tax_code:
@@ -172,17 +203,16 @@ def parse_invoice_text_deterministic(text: str) -> Invoice:
         r"(?:Tham chiếu Đơn đặt hàng|Đơn đặt hàng|PO No\.?)\s*(?:\([^\)]*\))?\s*[:\.]\s*(PO-[A-Z0-9-]+)",
         clean_text,
         re.IGNORECASE,
+    ) or re.search(
+        r"(?:tham chieu don dat hang|don dat hang|po no\.?)\s*(?:\([^\)]*\))?\s*[:\.]?\s*(po-[a-z0-9-]+)",
+        plain_text,
     )
-    po_no = po_match.group(1).strip() if po_match else None
+    po_no = po_match.group(1).strip().upper() if po_match else None
 
     item_pattern = re.compile(
         r"^\s*(?:(\d+)\s+)?(.+?)\s+([A-Za-zÀ-ỹ]+)\s+([0-9.,]+)\s+([0-9.,]+)\s+([0-9.,]+)\s*$",
         re.MULTILINE,
     )
-
-    def _plain_no_accents(s: str) -> str:
-        s = s.lower().replace("đ", "d")
-        return "".join(c for c in unicodedata.normalize("NFD", s) if not unicodedata.combining(c))
 
     _SUMMARY_PREFIXES = ("cong", "tong", "thue", "vat", "subtotal", "total", "tien thue", "ten hang")
     raw_items = item_pattern.findall(clean_text)

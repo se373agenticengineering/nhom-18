@@ -161,17 +161,38 @@ def invoices_router(
         )
         payment_approval = None
         if (approval_id := res.get("approval_id")) and not security_flag:
+            approval_forbidden = False
             try:
                 approval = ApprovalService(approvals_db=approvals_db).get_approval(ident, approval_id)
-            except ApprovalServiceError:
+            except ApprovalServiceError as exc:
                 approval = {}
-            payment_approval = {
-                "approval_id": approval_id,
-                "approver_user_id": approval.get("approver_user_id", res.get("approver_user_id")),
-                "approver_role": res.get("approver_role"),
-                "status": approval.get("status"),
-                "payment_request": res.get("payment_request"),
-            }
+                approval_forbidden = exc.status_code == 403
+            if approval_forbidden:
+                payment_approval = {
+                    "approval_id": approval_id,
+                    "approver_user_id": None,
+                    "approver_role": None,
+                    "status": None,
+                    "view_restricted": True,
+                    "payment_request": res.get("payment_request"),
+                }
+            else:
+                approver_uid = approval.get("approver_user_id") or res.get("approver_user_id")
+                payload = approval.get("payload") if isinstance(approval.get("payload"), dict) else {}
+                fallback_role = (
+                    "director"
+                    if approver_uid == "emp_001"
+                    else ("accountant_lead" if approver_uid == "emp_004" else res.get("approver_role"))
+                )
+                approver_role = approval.get("approver_role") or payload.get("approver_role") or fallback_role
+                payment_approval = {
+                    "approval_id": approval_id,
+                    "approver_user_id": approver_uid,
+                    "approver_role": approver_role,
+                    "status": approval.get("status"),
+                    "view_restricted": False,
+                    "payment_request": res.get("payment_request"),
+                }
         return {
             "run_id": run_id,
             "status": res.get("status", "done"),

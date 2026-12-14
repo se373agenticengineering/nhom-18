@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import time
 from collections import deque
 from collections.abc import Callable
@@ -211,7 +212,7 @@ class TelegramBotHandlers:
         for item in items:
             # Nút Duyệt / Từ chối chỉ hiển thị cho đúng approver_user_id (contracts §5).
             markup = (
-                build_approval_keyboard(item["approval_id"])
+                build_approval_keyboard(item["approval_id"], kind=item.get("kind"))
                 if item.get("approver_user_id") == identity.user_id
                 else None
             )
@@ -300,7 +301,7 @@ class TelegramBotHandlers:
             try:
                 approval = await self.api.get_approval(identity.channel_user_id, approval_id)
                 if approval.get("approver_user_id") == identity.user_id:
-                    reply_markup = build_approval_keyboard(approval_id)
+                    reply_markup = build_approval_keyboard(approval_id, kind=approval.get("kind"))
                 elif self.notifier is not None:
                     try:
                         await asyncio.to_thread(self.notifier.notify_approval, identity, approval)
@@ -332,11 +333,24 @@ class TelegramBotHandlers:
             raw = await self.api.decide_approval(identity.channel_user_id, approval_id, decision)
         except ApiError as exc:
             await query.answer(exc.message, show_alert=True)
-            if exc.status_code in (409, 422) and query.message is not None:
+            if exc.status_code == 409 and query.message is not None:
                 await _safe_edit(
                     query.message,
                     f"{getattr(query.message, 'text', '')}\n\nℹ️ {exc.message}".strip(),
                     reply_markup=None,
+                )
+            elif exc.status_code == 422 and query.message is not None:
+                web_base = (
+                    os.getenv("OPSAGENT_WEB_URL") or os.getenv("OPSAGENT_API_URL") or "http://127.0.0.1:8000"
+                ).rstrip("/")
+                msg_text = (
+                    f"{getattr(query.message, 'text', '')}\n\n"
+                    f"⚠️ {exc.message} Mở trên Web: {web_base}/approvals#{approval_id}"
+                ).strip()
+                await _safe_edit(
+                    query.message,
+                    msg_text,
+                    reply_markup=getattr(query.message, "reply_markup", None),
                 )
             return
         except httpx.HTTPError:

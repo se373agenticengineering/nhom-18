@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import logging
+import os
 import re
 import threading
 import time
@@ -91,8 +92,19 @@ def _sanitize_error_text(text: str, secret: str = "") -> str:
     return cleaned
 
 
-def build_approval_keyboard(approval_id: str) -> InlineKeyboardMarkup:
+def _approval_web_url(approval_id: str) -> str:
+    """Tạo đường dẫn tới phiếu duyệt trên Web Workspace."""
+    base = (os.getenv("OPSAGENT_WEB_URL") or os.getenv("OPSAGENT_API_URL") or "http://127.0.0.1:8000").rstrip("/")
+    return f"{base}/approvals#{approval_id}"
+
+
+def build_approval_keyboard(approval_id: str, *, kind: str | None = None) -> InlineKeyboardMarkup | None:
     """Tạo bàn phím inline Duyệt / Từ chối; kiểm giới hạn 64 byte của Telegram callback_data."""
+    if kind == "supplier_bank_change":
+        web_url = _approval_web_url(approval_id)
+        if web_url.startswith("https://"):
+            return InlineKeyboardMarkup([[InlineKeyboardButton("🌐 Kiểm tra & duyệt trên Web", url=web_url)]])
+        return None
     approve_data = f"{CALLBACK_PREFIX}:{DECISION_CODES['approved']}:{approval_id}"
     reject_data = f"{CALLBACK_PREFIX}:{DECISION_CODES['rejected']}:{approval_id}"
     if len(approve_data.encode("utf-8")) > 64 or len(reject_data.encode("utf-8")) > 64:
@@ -149,6 +161,19 @@ def format_approval_text(approval: dict[str, Any]) -> str:
             lines.append(f"• Số PO: {payload['po_no']}")
         if payload.get("reason"):
             lines.append(f"• Lý do: {payload['reason']}")
+    elif kind == "supplier_bank_change":
+        if payload.get("supplier_name"):
+            lines.append(f"• Nhà cung cấp: {payload['supplier_name']}")
+        if payload.get("invoice_no"):
+            lines.append(f"• Hoá đơn: {payload['invoice_no']}")
+        if payload.get("registered_bank_account") or payload.get("invoice_bank_account"):
+            lines.append(
+                f"• STK hồ sơ → trên HĐ: {payload.get('registered_bank_account', '')} → "
+                f"{payload.get('invoice_bank_account', '')}"
+            )
+        lines.append(
+            f"• Xác minh trên Web (bắt buộc nhập ghi chú kiểm tra): {_approval_web_url(approval['approval_id'])}"
+        )
     elif kind == "leave_request":
         if payload.get("employee_name"):
             lines.append(f"• Nhân viên: {payload['employee_name']}")
@@ -490,7 +515,7 @@ class ChatMessenger:
         """Gửi thẻ phê duyệt kèm nút Duyệt / Từ chối inline CHỈ tới `approver_user_id`."""
         approver_id = str(approval["approver_user_id"])
         text = format_approval_text(approval)
-        keyboard = build_approval_keyboard(approval["approval_id"])
+        keyboard = build_approval_keyboard(approval["approval_id"], kind=approval.get("kind"))
         return self.send(
             identity,
             approver_id,

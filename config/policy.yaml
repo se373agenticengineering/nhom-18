@@ -124,6 +124,21 @@ rules:
     actions: [create]
     allow:
       - {roles: [manager, director]}
+  - id: marketing-content-plan-draft
+    resource: marketing.content_plan
+    actions: [read, create]
+    allow:
+      - {departments: [marketing], roles: [staff, manager]}
+  - id: marketing-content-plan-request
+    resource: marketing.content_plan
+    actions: [request]
+    allow:
+      - {departments: [marketing], roles: [staff]}
+  - id: marketing-content-plan-approve
+    resource: marketing.content_plan
+    actions: [approve]
+    allow:
+      - {departments: [marketing], roles: [manager]}
   - id: audit-log-read
     resource: audit.log
     actions: [read]
@@ -158,6 +173,7 @@ actions:
   ops.list_approvals: {resource: approval.queue, action: read}
   sales.get_sales_summary: {resource: sales.report, action: read}
   sales.search_customer: {resource: sales.crm, action: read}
+  marketing.generate_content_plan: {resource: marketing.content_plan, action: create}
 
 # Tầng 2: tool → tài nguyên + hành động, kèm allowlist agent được gọi (contracts §6).
 tools:

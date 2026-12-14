@@ -91,11 +91,12 @@
     if (id.role === "director") return "director";
     if (id.department === "hr") return "hr";
     if (id.department === "finance") return id.role === "manager" ? "finance_lead" : "finance";
+    if (id.department === "marketing") return "marketing";
     if (id.department === "ops" && id.role === "manager") return id.branch === "kho_go_vap" ? "store_lead_wh" : "store_lead";
     return "staff";
   }
 
-  const ALL = ["driver", "warehouse", "staff", "store_lead", "store_lead_wh", "hr", "finance", "finance_lead", "director", "admin"];
+  const ALL = ["driver", "warehouse", "staff", "store_lead", "store_lead_wh", "hr", "finance", "finance_lead", "marketing", "director", "admin"];
   const NAV_RULES = [
     { group: null, items: [
       { href: "/home", label: "Tổng quan", icon: "home", roles: ALL },
@@ -107,7 +108,8 @@
       { href: "/inventory", label: "Kho", icon: "box", action: "ops.list_below_min", roles: ["store_lead", "store_lead_wh", "director"] },
       { href: "/sales", label: "Bán hàng", icon: "chart", action: "sales.get_sales_summary", roles: ALL, when: (id) => id.department === "sales" || id.role === "director" },
       { href: "/invoices", label: "Hoá đơn & thanh toán", icon: "receipt", roles: ["store_lead", "store_lead_wh", "finance", "finance_lead", "director"] },
-      { href: "/approvals", label: "Phê duyệt", icon: "check", count: "approvals", roles: ["store_lead", "store_lead_wh", "hr", "finance_lead", "director"] },
+      { href: "/marketing", label: "Lịch Marketing", icon: "clock", roles: ["marketing"] },
+      { href: "/approvals", label: "Phê duyệt", icon: "check", count: "approvals", roles: ["store_lead", "store_lead_wh", "hr", "finance_lead", "marketing", "director"] },
       { href: "/jobs", label: "Báo cáo định kỳ", icon: "clock", roles: ALL.filter((r) => !["staff", "driver", "warehouse"].includes(r)) },
     ] },
     { group: "Tra cứu", items: [{ href: "/sop", label: "Quy định nội bộ", icon: "book", roles: ALL }] },
@@ -814,6 +816,11 @@
       }
       const ids = new Set([r.approval_id, ...results.map((s) => s && s.approval_id), ...(r.pending_approvals || []).map((p) => (typeof p === "string" ? p : p && p.approval_id))].filter(Boolean));
       const acts = el("div", { class: "ws-acts" });
+      for (const s of results) {
+        if (s?.department === "marketing" && /^mkt_[0-9a-f]{32}$/.test(s.output?.plan_id || "")) {
+          acts.append(el("a", { class: "ws-btn is-ghost", href: "/marketing?plan=" + s.output.plan_id, text: "Xem bản nháp lịch" }));
+        }
+      }
       const sr = r.schedule_result && typeof r.schedule_result === "object" ? r.schedule_result : null;
       if (sr && sr.outcome === "needs_confirmation" && sr.confirmation_id) {
         const cid = sr.confirmation_id;

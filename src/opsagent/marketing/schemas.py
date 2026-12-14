@@ -22,7 +22,7 @@ class ContentPlanRequest(BaseModel):
 
     month: PlanMonth
     channels: list[MarketingChannel] = Field(min_length=1)
-    brief: str = Field(default="", description="Optional campaign or editorial brief.")
+    brief: str = Field(default="", max_length=2000, description="Optional campaign or editorial brief.")
 
     @field_validator("month")
     @classmethod

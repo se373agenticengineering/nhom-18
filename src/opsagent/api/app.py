@@ -73,6 +73,8 @@ DEMO_CODES = {
     "nhansu": "emp_002",
     "ketoan": "emp_005",
     "ketoantruong": "emp_004",
+    "marketing": "emp_036",
+    "marketingtruong": "emp_007",
     "giamdoc": "emp_001",
     "quantri": "admin",
 }
@@ -232,6 +234,8 @@ def create_app(
     sop_retriever=_SOP_UNSET,
     sop_llm=_SOP_UNSET,
     enable_scheduler=None,
+    marketing_retriever=None,
+    marketing_calendar=None,
 ):
     """Construct local demo, with injectable workflow and schedule service for isolated HTTP tests."""
     if not demo:
@@ -374,9 +378,19 @@ def create_app(
                 raise HTTPException(403, "CSRF token không hợp lệ.")
         return current
 
+    from opsagent.api.marketing_routes import marketing_router
     from opsagent.api.transfer_routes import transfer_router
 
     application.include_router(transfer_router(session, resolved_db_dir))
+    application.include_router(
+        marketing_router(
+            session,
+            db_dir=resolved_db_dir,
+            llm=active_llm,
+            retriever=marketing_retriever,
+            calendar=marketing_calendar,
+        )
+    )
     application.include_router(audit_router(lambda request: session(request)["identity"]))
     application.include_router(usage_router(lambda request: session(request)["identity"]))
     application.include_router(
@@ -417,6 +431,7 @@ def create_app(
             hr_workflow=_LazyState(application, "workflow"),
             schedule_service=_LazyState(application, "schedule"),
             trace_dir=trace_dir if trace_dir is not None else trace_root,
+            marketing_calendar=marketing_calendar,
         )
     except Exception:  # trợ lý lỗi khởi tạo không được làm hỏng phần nghiệp vụ
         logging.getLogger(__name__).exception("Không gắn được trợ lý vào /api/assistant")

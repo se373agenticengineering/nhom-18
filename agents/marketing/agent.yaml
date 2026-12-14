@@ -1,10 +1,13 @@
 name: marketing
-description: TODO
+description: Soạn, kiểm tra và lưu bản nháp lịch nội dung Tiếp thị theo tài liệu Gỗ Mộc.
 department: marketing
 model: ${LLM_MODEL}
 prompt_file: prompt.md
-tools: []          # allowlist, kiểm bởi config/policy.yaml
+actions:
+  - name: generate_content_plan
+    inputs: {month: str, channels: str, brief: str | None}
+tools: [kb_search]
 skills: []
 scope:
-  read: []
-  write: []
+  read: [kb.document]
+  write: [marketing.content_plan]

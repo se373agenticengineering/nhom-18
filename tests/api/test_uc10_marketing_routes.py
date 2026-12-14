@@ -1,0 +1,214 @@
+"""Kiểm luồng Web, Orchestrator và Google Calendar thử nghiệm của UC-10."""
+
+import json
+from pathlib import Path
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from opsagent.api.app import create_app
+from opsagent.api.demo_agent import DemoOpsAgent
+from opsagent.core.llm import FakeLLMClient
+from opsagent.core.schemas import Identity, OpsRequest, Subtask
+from opsagent.core.trace import Tracer
+from opsagent.marketing.calendar import GoogleCalendar
+from opsagent.rag.embeddings import HashEmbedder
+from opsagent.rag.ingest import ingest
+from opsagent.rag.rerank import NoRerank
+from opsagent.rag.retriever import HybridRetriever
+from opsagent.rag.store import KbStore
+from scripts.seed import seed
+from tests.test_hr_api import DemoWorkflow
+
+ROOT = Path(__file__).resolve().parents[2]
+DRAFT_REQUEST = {"month": "2026-12", "channels": ["facebook"], "brief": "Giới thiệu Cà phê sữa"}
+POST = {
+    "publish_date": "2026-12-21",
+    "publish_time": "08:30",
+    "channel": "facebook",
+    "topic": "Cà phê sữa",
+    "product_ids": ["drink_milk"],
+    "key_message": "Ghé Gỗ Mộc thưởng thức Cà phê sữa",
+    "cta": "Ghé Gỗ Mộc hôm nay",
+    "draft": "Cà phê sữa giá 35.000 đồng mỗi ly. Ghé Gỗ Mộc hôm nay nhé.",
+    "promotion_claims": [],
+}
+BRAND = json.dumps({"voice": True, "clarity": True, "cta": True, "feedback": "Pass."})
+
+
+@pytest.fixture(scope="module")
+def retrieval(tmp_path_factory):
+    store = KbStore(tmp_path_factory.mktemp("uc10-calendar-kb"), HashEmbedder())
+    ingest(ROOT / "data/kb", store)
+    return HybridRetriever(store, NoRerank())
+
+
+@pytest.fixture
+def env(tmp_path, retrieval, monkeypatch):
+    db_dir = tmp_path / "db"
+    monkeypatch.setenv("OPSAGENT_AUDIT_DIR", str(tmp_path / "audit"))
+    seed(output=db_dir)
+    fake_calendar = {"events": {}, "requests": [], "fail_second": False, "posted": 0}
+
+    def transport(request: httpx.Request) -> httpx.Response:
+        assert request.headers["Authorization"] == "Bearer fake-calendar-access-token"
+        assert request.url.host == "www.googleapis.com"
+        fake_calendar["requests"].append(request)
+        if request.method == "GET":
+            return httpx.Response(200, json=fake_calendar["events"][request.url.path.split("/")[-1]])
+        event = json.loads(request.content)
+        assert request.url.params["sendUpdates"] == "none" and "attendees" not in event
+        assert "@group.calendar.google.com" in request.url.path
+        if event["id"] in fake_calendar["events"]:
+            return httpx.Response(409)
+        fake_calendar["posted"] += 1
+        if fake_calendar["fail_second"] and fake_calendar["posted"] == 2:
+            return httpx.Response(503)
+        fake_calendar["events"][event["id"]] = event
+        return httpx.Response(200, json=event)
+
+    llm = FakeLLMClient()
+    calendar = GoogleCalendar(
+        "marketing-demo@group.calendar.google.com",
+        "fake-calendar-access-token",
+        transport=httpx.MockTransport(transport),
+    )
+    app = create_app(
+        tmp_path / "uc03",
+        ROOT / "data/hr",
+        workflow_factory=DemoWorkflow,
+        db_dir=db_dir,
+        schedule_dir=db_dir,
+        llm=llm,
+        marketing_retriever=retrieval,
+        marketing_calendar=calendar,
+    )
+    with TestClient(app) as client:
+        yield client, llm, fake_calendar, db_dir
+
+
+def _login(client, code):
+    response = client.post("/api/login", json={"code": code})
+    assert response.status_code == 200, response.text
+    return {"X-CSRF-Token": response.json()["csrf_token"]}
+
+
+def _draft(client, llm, csrf, posts=None):
+    posts = posts or [POST]
+    llm.responses.extend([json.dumps({"month": "2026-12", "posts": posts}), *([BRAND] * len(posts))])
+    response = client.post("/api/marketing/plans", json=DRAFT_REQUEST, headers=csrf)
+    assert response.status_code == 200, response.text
+    return response.json()["plan_id"]
+
+
+def _submit(client, plan, csrf):
+    response = client.post(f"/api/marketing/plans/{plan}/submit", headers=csrf)
+    assert response.status_code == 200, response.text
+    return response.json()["approval_id"]
+
+
+def test_web_draft_submit_and_human_approval_publish_only_once(env):
+    client, llm, calendar, _ = env
+    staff = _login(client, "marketing")
+    response = client.get("/marketing")
+    assert response.status_code == 200 and "innerHTML" not in response.text
+    assert client.post("/api/marketing/plans", json=DRAFT_REQUEST).status_code == 403
+    plan = _draft(client, llm, staff)
+    assert calendar["requests"] == []
+    forged = client.post("/api/marketing/plans", json={**DRAFT_REQUEST, "approver_user_id": "emp_036"}, headers=staff)
+    assert forged.status_code == 422
+    approval = _submit(client, plan, staff)
+    assert _submit(client, plan, staff) == approval
+    decision = f"/api/assistant/approvals/{approval}/decision"
+    assert client.post(decision, json={"decision": "approved"}, headers=staff).status_code == 403
+    assert calendar["requests"] == []
+
+    other = _login(client, "ketoan")
+    assert client.get("/api/marketing/plans").status_code == 403
+    assert client.post(decision, json={"decision": "approved"}, headers=other).status_code == 403
+    lead = _login(client, "marketingtruong")
+    assert client.get("/api/marketing/plans", params={"plan_id": plan}).json()["items"][0]["approval_id"] == approval
+    sync = f"/api/marketing/approvals/{approval}/sync"
+    assert client.post(sync, headers=lead).status_code == 409
+    assert calendar["requests"] == []
+    reviewed = client.post(decision, json={"decision": "approved"}, headers=lead)
+    assert reviewed.status_code == 200, reviewed.text
+    assert reviewed.json()["workflow_result"]["calendar_status"] == "synced"
+    assert len(calendar["events"]) == 1
+    event = next(iter(calendar["events"].values()))
+    assert event["start"]["dateTime"] == "2026-12-21T08:30:00+07:00"
+    assert event["extendedProperties"]["private"]["opsagentApproval"] == approval
+    assert client.post(decision, json={"decision": "approved"}, headers=lead).json()["transitioned"] is False
+    assert client.post(sync, headers=lead).json()["calendar_status"] == "synced"
+    assert len(calendar["requests"]) == 1
+
+
+def test_failed_calendar_save_retries_without_duplicate_and_rejection_never_writes(env):
+    client, llm, calendar, _ = env
+    staff = _login(client, "marketing")
+    first = _submit(client, _draft(client, llm, staff), staff)
+    second = _submit(client, _draft(client, llm, staff, [POST, {**POST, "publish_time": "12:30"}]), staff)
+    lead = _login(client, "marketingtruong")
+    path = "/api/assistant/approvals"
+    rejected = client.post(
+        f"{path}/{first}/decision", json={"decision": "rejected", "note": "Xem lại lịch."}, headers=lead
+    )
+    assert rejected.status_code == 200
+    assert calendar["requests"] == []
+    calendar["fail_second"] = True
+    approved = client.post(f"{path}/{second}/decision", json={"decision": "approved"}, headers=lead).json()
+    assert approved["approval"]["status"] == "approved"
+    assert approved["workflow_result"]["calendar_status"] == "sync_failed"
+    assert len(calendar["events"]) == 1
+    synced = client.post(f"/api/marketing/approvals/{second}/sync", headers=lead)
+    assert synced.json()["calendar_status"] == "synced", synced.text
+    assert len(calendar["events"]) == 2
+    assert [req.method for req in calendar["requests"]] == ["POST", "POST", "POST", "GET", "POST"]
+
+
+def test_needs_review_cannot_be_submitted(env):
+    client, llm, calendar, _ = env
+    llm.responses.extend([json.dumps({"month": "2026-12", "posts": [POST]}), "{}"])
+    staff = _login(client, "marketing")
+    draft = client.post("/api/marketing/plans", json=DRAFT_REQUEST, headers=staff).json()
+    assert draft["review"]["status"] == "needs_review"
+    assert client.post(f"/api/marketing/plans/{draft['plan_id']}/submit", headers=staff).status_code == 409
+    assert calendar["requests"] == []
+
+
+def test_orchestrator_creates_only_a_draft(env, retrieval):
+    _, _, calendar, db_dir = env
+    request = OpsRequest(
+        intent="marketing.generate_content_plan",
+        route="single",
+        departments=["marketing"],
+        subtasks=[
+            Subtask(
+                id="t1",
+                department="marketing",
+                action="generate_content_plan",
+                inputs={"month": "2026-12", "channels": "facebook", "brief": "Giới thiệu Cà phê sữa"},
+            )
+        ],
+    )
+    llm = FakeLLMClient([request.model_dump_json(), json.dumps({"month": "2026-12", "posts": [POST]}), BRAND])
+    identity = Identity(
+        user_id="emp_036", department="marketing", role="staff", branch="hq", channel="web", channel_user_id="mkt"
+    )
+    agent = DemoOpsAgent(llm=llm, db_dir=db_dir, retriever=retrieval)
+    try:
+        result = agent.run(
+            "Lên lịch nội dung tháng 12 trên Facebook",
+            identity=identity,
+            run_id="mkt_test",
+            tracer=Tracer("mkt_test", root=db_dir / "traces"),
+            inputs={},
+        )
+        assert result["route"] == "single", result
+        output = result["results"]["t1"]["output"]
+        assert output["review_status"] == "ready_for_approval", result
+        assert output["url"] == "/marketing?plan=" + output["plan_id"]
+        assert calendar["requests"] == []
+    finally:
+        agent.close()

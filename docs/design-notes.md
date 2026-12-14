@@ -278,6 +278,8 @@ Luồng sinh lịch lấy đủ các mục của bốn tài liệu Marketing the
 
 `generate_reviewed_content_plan` dùng cùng dữ liệu nguồn qua tất cả các vòng. Validator kiểm giá và điều kiện ưu đãi trong bản nháp lẫn `promotion_claims`. Bài qua validator mới được chấm giọng văn, độ rõ và CTA. Chỉ viết lại bài lỗi, tối đa hai vòng và giữ nguyên khung đăng. Nếu không có kết quả rubric hợp lệ hoặc còn lỗi, trả `needs_review` để nhân viên rà soát trước khi trình duyệt. Bộ quy tắc văn bản tập trung vào cách ghi giá, ngày, chi nhánh và hình thức áp dụng trong dữ liệu Marketing demo.
 
+Trang `/marketing` và trợ lý dùng cùng luồng tạo bản nháp. Chỉ nhân viên sở hữu bản nháp đạt kiểm tra mới trình duyệt. Bản nháp và liên kết phiếu được lưu trong `approvals.db`. `ApprovalService` kiểm trưởng phòng được chỉ định rồi commit quyết định trước khi gọi Google Calendar. Việc ghi lịch dùng ID sự kiện ổn định và giữ nguyên ID lịch đích giữa các lần thử, để tiếp tục sau lỗi ghi một phần. Lỗi đồng bộ giữ nguyên quyết định và chỉ được thử lại bằng thao tác của trưởng phòng.
+
 ## Chuyển hàng kho Gò Vấp → quán (#188)
 
 Quản lý quán tạo `create_stock_request` cho đúng quán mình. `driver` là tài xế thuộc ops/kho_go_vap,

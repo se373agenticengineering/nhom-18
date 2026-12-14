@@ -49,6 +49,7 @@ KIND_LABELS = {
     "scheduled_job": "Lịch báo cáo tần suất cao",
     "supplier_bank_change": "Thay đổi tài khoản NCC",
     "stock_request": "Yêu cầu chuyển hàng",
+    "marketing_content_plan": "Lịch nội dung Marketing",
 }
 
 

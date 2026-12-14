@@ -14,7 +14,7 @@
   const { el, icon, fmt } = ws;
   const me = await ws.ready;
   const id = me.identity;
-  const KIND = { leave_request: "Nghỉ phép", payment_request: "Đề nghị thanh toán", stock_request: "Yêu cầu chuyển hàng", scheduled_job: "Báo cáo định kỳ", supplier_bank_change: "Đổi tài khoản NCC", employee_request: "Hồ sơ nhân viên mới" };
+  const KIND = { leave_request: "Nghỉ phép", payment_request: "Đề nghị thanh toán", stock_request: "Yêu cầu chuyển hàng", scheduled_job: "Báo cáo định kỳ", supplier_bank_change: "Đổi tài khoản NCC", employee_request: "Hồ sơ nhân viên mới", marketing_content_plan: "Lịch Marketing" };
   const FIELD = {source_branch:"Từ: Kho Gò Vấp", emergency:"Khẩn, duyệt sau", approval_status:"Trạng thái duyệt", status:"Trạng thái chuyến", needs_explanation:"Cần giải trình", date_from: "Từ ngày", date_to: "Đến ngày", leave_type: "Loại phép", requested_days: "Số ngày", reason: "Lý do", amount: "Số tiền", supplier_id: "Nhà cung cấp", sku: "Mặt hàng", quantity: "Số lượng", branch: "Chi nhánh", cron: "Lịch chạy", recipient: "Người nhận", invoice_no: "Số hoá đơn", total: "Tổng tiền", note: "Ghi chú" };
   const personLabel = (name, uid) => (name && uid && name !== uid ? name + " (" + uid + ")" : (name || uid || "—"));
   const MONEY = new Set(["amount", "total"]);
@@ -68,7 +68,7 @@
     const err = el("p", { class: "ws-err", role: "alert", hidden: true });
     const actions = el("div", { class: "ws-toolbar", style: "margin-top:10px" }, more);
     const canDecide = ws.isPending(a) && a.approver_user_id === id.user_id && a.requested_by !== id.user_id;
-    if (canDecide) {
+    if (canDecide && a.kind !== "marketing_content_plan") {
       const note = el("input", { type: "text", "aria-label": "Ghi chú cho phiếu " + a.approval_id, placeholder: "Ghi chú (bắt buộc khi từ chối)" });
       const ok = el("button", { class: "ws-btn", type: "button", text: "Duyệt" });
       const no = el("button", { class: "ws-btn is-ghost", type: "button", text: "Từ chối" });
@@ -106,7 +106,8 @@
         el("span", {}, el("strong", { text: a.title || KIND[a.kind] || a.approval_id }), el("span", { class: "ws-sub", text: (KIND[a.kind] || a.kind) + " · " + who + " · " + fmt.when(a.created_at) })),
         ws.badge(a.status)),
       a.decision_note ? el("p", { class: "ws-sub", style: "margin:8px 0 0", text: "Ghi chú: " + a.decision_note }) : null,
-      detail, actions, err);
+    a.kind === "marketing_content_plan" && a.payload?.plan_id ? el("a", { href: "/marketing?plan=" + encodeURIComponent(a.payload.plan_id), text: "Xem bản nháp lịch" }) : null,
+    detail, actions, err);
   }
 
   function render() {

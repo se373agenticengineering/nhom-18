@@ -91,18 +91,23 @@ def parse_invoice_text_deterministic(text: str) -> Invoice:
     clean_text = sanitize_invoice_text(text)
     plain_text = _plain_no_accents(clean_text)
     party_headers = list(
-        re.finditer(r"^[ \t]*(don vi ban hang|nguoi ban|seller|don vi mua hang|nguoi mua|buyer)\b", plain_text, re.M)
+        re.finditer(
+            r"^[ \t]*(?:[0-9]+[.)][ \t]*)?"
+            r"(don vi ban hang|nguoi ban|seller|don vi mua hang|nguoi mua|buyer)\b",
+            plain_text,
+            re.M,
+        )
     )
-    party_tax_codes: dict[str, str] = {}
+    party_tax_codes: dict[str, set[str]] = {"seller": set(), "buyer": set()}
     for index, header in enumerate(party_headers):
         end = party_headers[index + 1].start() if index + 1 < len(party_headers) else len(plain_text)
-        match = re.search(
+        codes = re.findall(
             r"(?:\bma\s+s[oe]\s+th[ue]e?|\bmst|\btax\s*code)\s*(?:\([^)]*\))?\s*[:.]?\s*(\d[0-9A-Za-z-]*)",
             plain_text[header.end() : end],
         )
-        if match:
-            party = "seller" if header[1] in {"don vi ban hang", "nguoi ban", "seller"} else "buyer"
-            party_tax_codes.setdefault(party, match[1].upper())
+        party = "seller" if header[1] in {"don vi ban hang", "nguoi ban", "seller"} else "buyer"
+        party_tax_codes[party].update(code.upper() for code in codes)
+    unique_tax_codes = {party: next(iter(codes)) for party, codes in party_tax_codes.items() if len(codes) == 1}
     missing_fields: list[str] = []
     assumptions: list[str] = []
 
@@ -157,7 +162,7 @@ def parse_invoice_text_deterministic(text: str) -> Invoice:
     if not supplier_name:
         missing_fields.append("supplier_name")
 
-    supplier_tax_code = party_tax_codes.get("seller")
+    supplier_tax_code = unique_tax_codes.get("seller")
     if not supplier_tax_code:
         missing_fields.append("supplier_tax_code")
 
@@ -173,7 +178,7 @@ def parse_invoice_text_deterministic(text: str) -> Invoice:
     if not buyer_name:
         missing_fields.append("buyer_name")
 
-    buyer_tax_code = party_tax_codes.get("buyer")
+    buyer_tax_code = unique_tax_codes.get("buyer")
     if not buyer_tax_code:
         missing_fields.append("buyer_tax_code")
 

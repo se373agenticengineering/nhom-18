@@ -408,3 +408,71 @@ def test_extractor_preserves_vn_decimal_and_ignores_summary_or_so_luong():
     assert inv.subtotal == 250000
     assert inv.vat_amount == 20000
     assert inv.total_amount == 270000
+
+
+def test_extractor_handles_ocr_accent_confusion_teng_ceng():
+    from opsagent.finance.extractor import parse_invoice_text_deterministic
+
+    text = (
+        "Sé: INV-2026-014\n"
+        "Ngay: 2026-10-27\n"
+        "Don vi ban hang: Cong ty TNHH San xuat Bao bi Sinh thai Xanh\n"
+        "Ma sé thué: 0000000004\n"
+        "Don vi mua hang: Cong ty TNHH Ca phe Go Moc\n"
+        "Ma sé thué: 0318999888\n"
+        "Ly giay 16oz Cai 2,000 1.200 2.400.000\n"
+        "Cong tién hang: 2.400.000 VND\n"
+        "Tién thué GTGT (8%): 192.000 VND\n"
+        "Téng céng thanh toan: 2.592.000 VNB\n"
+    )
+    inv = parse_invoice_text_deterministic(text)
+    assert inv.invoice_no == "INV-2026-014"
+    assert inv.supplier_tax_code == "0000000004"
+    assert inv.buyer_tax_code == "0318999888"
+    assert inv.subtotal == 2400000
+    assert inv.vat_amount == 192000
+    assert inv.total_amount == 2592000
+    assert inv.is_arithmetic_valid()
+
+
+def test_extractor_does_not_borrow_buyer_tax_code():
+    from opsagent.finance.extractor import parse_invoice_text_deterministic
+
+    inv = parse_invoice_text_deterministic("Nguoi ban: Nha cung cap mau\nNguoi mua: Go Moc\nMa so thue: 0318999888\n")
+    assert inv.supplier_tax_code is None
+    assert "supplier_tax_code" in inv.missing_fields
+    assert inv.buyer_tax_code == "0318999888"
+
+
+@pytest.mark.parametrize(
+    ("text", "seller", "buyer"),
+    [
+        (
+            "1. Seller: Supplier\nTax Code: 0000000004\n2) Buyer: Buyer\nTax Code: 0318999888",
+            "0000000004",
+            "0318999888",
+        ),
+        ("Seller: Supplier\n2. Buyer: Buyer\nTax Code: 0318999888", None, "0318999888"),
+        ("1) Buyer: Buyer\n2. Seller: Supplier\nTax Code: 0000000004", "0000000004", None),
+        (
+            "1. Đơn vị mua hàng: Gỗ Mộc\nMã số thuế: 0318999888\n2) Người bán: Công ty A\nMST: 0000000004",
+            "0000000004",
+            "0318999888",
+        ),
+        (
+            "1) Nguoi ban: A\nMa so thue: 0000000004\nMST: 0000000004\n2. Don vi mua hang: Go Moc\nMST: 0318999888",
+            "0000000004",
+            "0318999888",
+        ),
+        ("1. Seller: A\nTax Code: 0000000004\nMST: 0000000005\n2. Buyer: B\nTax Code: 0318999888", None, "0318999888"),
+        ("1. Seller: A\nTax Code: 0000000004\n2. Buyer: B\nMST: 0318999888\nTax Code: 0318999889", "0000000004", None),
+    ],
+)
+def test_extractor_tax_codes_stay_with_numbered_invoice_sections(text, seller, buyer):
+    from opsagent.finance.extractor import parse_invoice_text_deterministic
+
+    invoice = parse_invoice_text_deterministic(text)
+    assert invoice.supplier_tax_code == seller
+    assert invoice.buyer_tax_code == buyer
+    assert ("supplier_tax_code" in invoice.missing_fields) == (seller is None)
+    assert ("buyer_tax_code" in invoice.missing_fields) == (buyer is None)

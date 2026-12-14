@@ -259,7 +259,9 @@ def create_dev_demo_app() -> FastAPI:
     load_dotenv(root / ".env")
     llm = get_llm()
     db_dir = Path(os.getenv("DB_DIR", root / "var"))
-    hr_workflow = HRWorkflow(data_dir=db_dir / "uc03", fixture_dir=root / "data" / "hr", llm=llm)
+    hr_workflow = HRWorkflow(
+        data_dir=db_dir / "uc03", fixture_dir=root / "data" / "hr", llm=llm, company_db=db_dir / "hr.db"
+    )
     upload_dir = db_dir / "uploads"
     agent = DemoOpsAgent(
         llm=llm, hr_workflow=hr_workflow, db_dir=db_dir, kb_dir=root / "data" / "kb", upload_dir=upload_dir

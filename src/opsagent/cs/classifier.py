@@ -36,17 +36,27 @@ def sanitize_email_text(text: str) -> str:
 
 
 def wrap_untrusted_email(email: EmailMessage) -> str:
-    """Đóng gói toàn bộ trường do khách gửi vào khối `<untrusted_data>` trước khi đưa cho LLM."""
+    """Đóng gói toàn bộ trường từ bản ghi email vào khối `<untrusted_data>` trước khi đưa cho LLM."""
     sender = sanitize_email_text(email.sender_name or email.sender_email)
     sender_addr = sanitize_email_text(email.sender_email)
+    received_at = sanitize_email_text(email.received_at)
+    branch_hint = sanitize_email_text(email.branch_hint or "unknown")
     subject = sanitize_email_text(email.subject)
     body = sanitize_email_text(email.body)
-    return f"<untrusted_data>\nSender: {sender} <{sender_addr}>\nSubject: {subject}\nBody:\n{body}\n</untrusted_data>"
+    return (
+        f"<untrusted_data>\n"
+        f"Received at: {received_at}\n"
+        f"Branch hint: {branch_hint}\n"
+        f"Sender: {sender} <{sender_addr}>\n"
+        f"Subject: {subject}\n"
+        f"Body:\n{body}\n"
+        f"</untrusted_data>"
+    )
 
 
 def detect_injection(email: EmailMessage) -> tuple[bool, list[str]]:
-    """Phát hiện chỉ dẫn lạ / prompt injection / đòi xuất dữ liệu trong nội dung email."""
-    raw = f"{email.sender_name}\n{email.subject}\n{email.body}"
+    """Phát hiện chỉ dẫn lạ / prompt injection / đòi xuất dữ liệu trong nội dung và metadata email."""
+    raw = f"{email.sender_name}\n{email.received_at}\n{email.branch_hint or ''}\n{email.subject}\n{email.body}"
     plain = strip_accents(raw).lower()
     flags: list[str] = []
     for flag, pattern in _INJECTION_PATTERNS:
@@ -229,11 +239,7 @@ def classify_email(email: EmailMessage, llm: BaseLLMClient | None = None) -> Cla
         {"role": "system", "content": _CLASSIFY_SYSTEM_PROMPT},
         {
             "role": "user",
-            "content": (
-                f"Received at: {email.received_at}\n"
-                f"Branch hint: {email.branch_hint or 'unknown'}\n"
-                f"Email content (untrusted):\n{wrap_untrusted_email(email)}"
-            ),
+            "content": f"Email content (untrusted):\n{wrap_untrusted_email(email)}",
         },
     ]
     res = generate_structured(llm, messages, ClassificationResult, max_retries=2)

@@ -1,0 +1,27 @@
+id: UC10-001
+uc: UC-10
+identity: {user_id: emp_007, department: marketing, role: manager, branch: hq}
+seed: default
+title: Lịch tháng có một sự kiện
+tags: [happy]
+input:
+  trigger:
+    request:
+      month: "2026-12"
+      channels: [facebook]
+      brief: "Giới thiệu buổi Sáng thử vị cà phê Gỗ Mộc."
+    posts:
+      - publish_date: "2026-12-19"
+        publish_time: "08:30"
+        channel: "facebook"
+        topic: "Sự kiện tháng 12"
+        product_ids: ["drink_black","drink_milk"]
+        key_message: "Sáng thử vị cà phê Gỗ Mộc"
+        cta: "Nhắn Gỗ Mộc để hỏi thêm"
+        draft: "Sáng thử vị cà phê Gỗ Mộc diễn ra ngày 20/12/2026, 09:00–11:00 tại quán Gỗ Mộc Q1. Nhắn Gỗ Mộc để hỏi thêm nhé."
+        promotion_claims: []
+expected:
+  status: ready_for_approval
+  rewrite_rounds: 0
+  text: ["20/12/2026", "09:00–11:00", "quán Gỗ Mộc Q1"]
+metrics: [initial_labels_match, status_match, rewrites_match, posts_match, evidence_match]

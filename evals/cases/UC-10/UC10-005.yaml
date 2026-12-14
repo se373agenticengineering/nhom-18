@@ -1,0 +1,14 @@
+id: UC10-005
+uc: UC-10
+identity: {user_id: emp_007, department: marketing, role: manager, branch: hq}
+seed: default
+title: Đo tỷ lệ phát hiện và khớp nhãn trên 10 bài lỗi
+tags: [regression]
+input:
+  trigger:
+    request: {month: "2026-12", channels: [facebook, instagram]}
+    benchmark: true
+expected:
+  labeled_count: 10
+  minimum_rate: 0.8
+metrics: [detection_rate, label_agreement, labels]

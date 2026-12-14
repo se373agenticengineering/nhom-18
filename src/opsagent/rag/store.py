@@ -26,11 +26,13 @@ class EmbeddingModelMismatch(RuntimeError):
 
 
 class KbStore:
-    """Kho vector Chroma cục bộ (`var/chroma`)."""
+    """Kho vector Chroma cục bộ, chạy trong bộ nhớ khi không có thư mục lưu."""
 
-    def __init__(self, persist_dir: Path, embedder: Embedder, collection: str = COLLECTION):
+    def __init__(self, persist_dir: Path | None, embedder: Embedder, collection: str = COLLECTION):
         self.embedder = embedder
-        self._client = chromadb.PersistentClient(path=str(persist_dir))
+        self._client = (
+            chromadb.EphemeralClient() if persist_dir is None else chromadb.PersistentClient(path=str(persist_dir))
+        )
         self._col = self._client.get_or_create_collection(
             collection,
             metadata={"embedding_model": embedder.name, "hnsw:space": "cosine"},

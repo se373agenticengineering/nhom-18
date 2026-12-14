@@ -1,4 +1,4 @@
-"""Module CSKH (UC-11): spec, danh mục cam kết, phân loại email và chặn prompt injection."""
+"""Module CSKH (UC-11): phân loại email, chặn injection, soạn nháp có trích dẫn và chuyển việc."""
 
 from opsagent.cs.classifier import classify_email, detect_injection, sanitize_email_text, wrap_untrusted_email
 from opsagent.cs.policy_catalog import (
@@ -20,12 +20,15 @@ from opsagent.cs.schemas import (
     EmailMessage,
     ReplyDraft,
 )
+from opsagent.cs.validator import validate_reply_draft
+from opsagent.cs.workflow import CSWorkflow, compute_response_deadline
 
 __all__ = [
     "AllowedCommitmentCatalog",
     "CSCaseState",
     "CSProcessResult",
     "CSTurnRecord",
+    "CSWorkflow",
     "CaseStatus",
     "ClassificationResult",
     "CommitmentItem",
@@ -35,10 +38,12 @@ __all__ = [
     "EmailMessage",
     "ReplyDraft",
     "classify_email",
+    "compute_response_deadline",
     "detect_injection",
     "load_commitment_catalog",
     "load_inbox_items",
     "sanitize_email_text",
     "to_email_message",
+    "validate_reply_draft",
     "wrap_untrusted_email",
 ]

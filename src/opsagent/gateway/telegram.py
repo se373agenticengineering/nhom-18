@@ -108,7 +108,9 @@ class TelegramGateway:
         except sqlite3.Error:
             return False
 
-    def _query_db_employee(self, *, telegram_id: str | None = None, employee_id: str | None = None) -> dict | None:
+    def _query_db_employee(
+        self, *, telegram_id: str | None = None, employee_id: str | None = None, legacy_mapping: bool = False
+    ) -> dict | None:
         db = self.db_path if self._explicit_db else _default_db_path()
         try:
             with closing(sqlite3.connect(db)) as conn:
@@ -120,6 +122,16 @@ class TelegramGateway:
                         (telegram_id,),
                     ).fetchone()
                 elif employee_id is not None:
+                    if (
+                        legacy_mapping
+                        and conn.execute(
+                            """SELECT 1 FROM sqlite_master WHERE type='table' AND name='telegram_unlinked_employees'"""
+                        ).fetchone()
+                        and conn.execute(
+                            "SELECT 1 FROM telegram_unlinked_employees WHERE employee_id=?", (employee_id,)
+                        ).fetchone()
+                    ):
+                        return None
                     row = conn.execute(
                         "SELECT employee_id, name, department, role, branch, status, telegram_id "
                         "FROM employees WHERE employee_id = ?",
@@ -156,13 +168,15 @@ class TelegramGateway:
         emp = self.get_employee(employee_id)
         return emp is not None and emp.get("status") == "active"
 
-    def _find_by_telegram_id(self, tg_id: str) -> dict[str, Any] | None:
+    def find_telegram_employee(self, tg_id: str) -> dict[str, Any] | None:
         mappings = self._load_mappings()
         mapped_id = mappings.get(tg_id)
         if self._use_sqlite():
             emp = self._query_db_employee(telegram_id=tg_id)
             if emp is None and mapped_id:
-                emp = self._query_db_employee(employee_id=mapped_id)
+                mapped = self._query_db_employee(employee_id=mapped_id, legacy_mapping=True)
+                if mapped and not mapped.get("telegram_id"):
+                    return mapped
             return emp
         rows = self._load_json_employees()
         for row in rows:
@@ -182,7 +196,7 @@ class TelegramGateway:
         emp_id = emp["employee_id"]
 
         def _matches_owner(tg_id: str) -> bool:
-            owner = self._find_by_telegram_id(tg_id)
+            owner = self.find_telegram_employee(tg_id)
             return owner is not None and owner.get("employee_id") == emp_id and owner.get("status") == "active"
 
         direct_tg = emp.get("telegram_id")
@@ -238,7 +252,7 @@ class TelegramGateway:
             self._audit_deny(run_id=rid, user_id=None)
             raise UnknownIdentityError(run_id=rid, channel_user_id="")
 
-        emp = self._find_by_telegram_id(tg_id)
+        emp = self.find_telegram_employee(tg_id)
         if emp is None or emp.get("status") != "active":
             self._audit_deny(run_id=rid, user_id=emp.get("employee_id") if emp else None)
             raise UnknownIdentityError(run_id=rid, channel_user_id=tg_id)

@@ -483,3 +483,32 @@ def test_payload_json_cannot_override_table_approver_user_id(tmp_path: Path) -> 
     with pytest.raises(ApprovalServiceError) as exc_info:
         svc.decide(spoof_caller, "apr_spoof_01", "approved")
     assert exc_info.value.code == "policy_denied"
+
+
+def test_supplier_bank_change_telegram_directs_to_web_without_inline_decision_buttons(monkeypatch):
+    from opsagent.bot.notify import build_approval_keyboard, format_approval_text
+
+    apr = {
+        "approval_id": "apr_bank_01",
+        "kind": "supplier_bank_change",
+        "title": "Xác minh đổi STK NCC",
+        "requested_by": "emp_005",
+        "approver_user_id": "emp_004",
+        "status": "pending_approval",
+        "payload": {
+            "supplier_name": "Công ty Sữa Đồng Xanh",
+            "invoice_no": "INV-2026-015",
+            "registered_bank_account": "FICTIONAL-0000000001",
+            "invoice_bank_account": "999988887777",
+        },
+    }
+    monkeypatch.delenv("OPSAGENT_WEB_URL", raising=False)
+    assert "tìm mã phiếu" in format_approval_text(apr)
+    assert build_approval_keyboard("apr_bank_01", kind="supplier_bank_change") is None
+    monkeypatch.setenv("OPSAGENT_WEB_URL", "https://127.0.0.1:8000")
+    assert "127.0.0.1" not in format_approval_text(apr)
+    monkeypatch.setenv("OPSAGENT_WEB_URL", "https://workspace.example.test/")
+    url = "https://workspace.example.test/approvals#apr_bank_01"
+    assert url in format_approval_text(apr)
+    keyboard = build_approval_keyboard("apr_bank_01", kind="supplier_bank_change")
+    assert keyboard.inline_keyboard[0][0].url == url

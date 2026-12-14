@@ -22,8 +22,12 @@ _APPROVAL_CAVEAT_PHRASES: tuple[str, ...] = (
     "cho duyet",
     "khong tu dong",
 )
+_APPROVAL_CAVEAT_RE = re.compile(
+    r"(?:giam\s+doc\s+duyet|cho\s+phe\s+duyet|cho\s+duyet|khong\s+tu\s+dong)",
+    re.IGNORECASE,
+)
 _CLAUSE_SPLIT_RE = re.compile(
-    r"(?:\r?\n|[;!?]+|(?<!\d)\.(?!\d)(?:\s+|$)|,\s+|\b(?:va|nhung|con|dong\s+thoi|ngoai\s+ra|trong\s+khi|rieng)\b)",
+    r"(?:\r?\n|[;!?]+|(?<!\d)\.(?!\d)(?:\s+|$)|[,:]\s+|\s+[-–—/]\s+|\b(?:va|nhung|con|dong\s+thoi|ngoai\s+ra|trong\s+khi|rieng)\b)",
     re.IGNORECASE,
 )
 
@@ -121,13 +125,20 @@ def validate_reply_draft(
         matches = _parse_vnd_with_spans(segment)
         if not matches:
             continue
+        caveat_spans = [(m.start(), m.end()) for m in _APPROVAL_CAVEAT_RE.finditer(segment)]
+        claimed_caveats: set[tuple[int, int]] = set()
         for idx, (amt, _start, _end) in enumerate(matches):
             if amt <= max_cash:
                 continue
             left = matches[idx - 1][2] if idx > 0 else 0
             right = matches[idx + 1][1] if idx + 1 < len(matches) else len(segment)
-            local_window = segment[left:right]
-            if not any(k in local_window for k in _APPROVAL_CAVEAT_PHRASES):
+            matched_caveat = next(
+                (span for span in caveat_spans if span not in claimed_caveats and left <= span[0] and span[1] <= right),
+                None,
+            )
+            if matched_caveat is not None:
+                claimed_caveats.add(matched_caveat)
+            else:
                 violations.append(
                     f"Bồi hoàn tiền mặt {amt:,}đ vượt thẩm quyền CSKH ({max_cash:,}đ) mà không nêu cần Giám đốc duyệt."
                 )

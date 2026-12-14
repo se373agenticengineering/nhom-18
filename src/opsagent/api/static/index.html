@@ -527,7 +527,7 @@ function onStep(d) {
   if (d.step !== undefined) {
     title = calls ? "Vòng " + d.step + " · gọi " + calls.map((c) => c.name).join(", ") : "Vòng " + d.step + " · trả lời";
   } else {
-    title = (d.agent ? d.agent + " · " : "") + (d.name || d.kind || "bước");
+    title = (d.agent ? "Agent " + d.agent + " · " : "") + (d.name || d.kind || "bước");
   }
   const stop = d.stop_reason;
   card(title, stop || null, stop === "done" ? "done" : stop ? "bad" : "", {

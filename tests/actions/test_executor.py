@@ -27,6 +27,7 @@ OPS_MANAGER = _ident("emp_011", "ops", "manager", "q1")
 OPS_STAFF = _ident("emp_010", "ops", "staff", "kho_go_vap")
 SALES_STAFF = _ident("emp_008", "sales", "staff", "hq")
 FINANCE_STAFF = _ident("emp_005", "finance", "staff", "hq")
+HR_MANAGER = _ident("emp_002", "hr", "manager", "hq")
 
 
 @pytest.fixture
@@ -109,6 +110,62 @@ def test_unknown_and_missing_tool_actions(env):
     ex, _ = env
     assert ex.run(OPS_MANAGER, "ops.delete_everything", {}).error.code == "validation_failed"
     assert ex.run(OPS_MANAGER, "hr.get_payroll", {}).error.code == "validation_failed"
+
+
+def test_leave_action_maps_required_form_reason_to_hr_message():
+    class _HR:
+        received = None
+
+        def review(self, identity, message, submitted_at, *, run_id, request_approval):
+            self.received = (identity, message, submitted_at, run_id, request_approval)
+            return {"status": "waiting_approval", "approval_id": "APR-LEAVE", "output": {}}
+
+    hr = _HR()
+    ex = ActionExecutor(hr=hr)
+    result = ex.run(
+        HR_MANAGER,
+        "hr.review_leave",
+        {
+            "reason": "Kính đề nghị được nghỉ phép để đi khám bệnh.",
+            "date_from": "2026-12-15",
+            "date_to": "2026-12-15",
+            "leave_type": "annual",
+            "session": "full_day",
+        },
+    )
+
+    assert result.status == "waiting_approval", result.error
+    assert hr.received is not None
+    assert hr.received[1].startswith("Kính đề nghị được nghỉ phép để đi khám bệnh.")
+    assert "Ngày bắt đầu: 2026-12-15" in hr.received[1]
+    assert "Ngày kết thúc: 2026-12-15" in hr.received[1]
+
+
+def test_leave_action_without_approval_is_not_reported_as_created():
+    class _HR:
+        def review(self, *_args, **_kwargs):
+            return {
+                "status": "done",
+                "output": {"recommendation": "needs_info", "reasons": ["Chưa có lịch ca."]},
+            }
+
+    ex = ActionExecutor(hr=_HR())
+    result = ex.run(
+        HR_MANAGER,
+        "hr.review_leave",
+        {
+            "reason": "Kính đề nghị được nghỉ phép để đi khám bệnh.",
+            "date_from": "2026-10-29",
+            "date_to": "2026-10-30",
+            "leave_type": "annual",
+            "session": "full_day",
+        },
+    )
+
+    assert result.status == "failed"
+    assert result.error.code == "validation_failed"
+    assert "chưa gửi" in result.summary.casefold()
+    assert result.approval_id is None
 
 
 def test_service_not_configured(env):

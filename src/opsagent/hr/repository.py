@@ -3,7 +3,7 @@
 import hashlib
 import json
 import sqlite3
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -41,6 +41,7 @@ class HRRepository:
     def __init__(self, db_path, fixture_dir):
         self.db_path = Path(db_path)
         self.fixture_dir = Path(fixture_dir)
+        self.company_shift_db = None
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
 
     @contextmanager
@@ -397,7 +398,37 @@ class HRRepository:
             args.append(employee_id)
         with self.connect() as db:
             rows = db.execute(query + " ORDER BY work_date,employee_id", args).fetchall()
-        return [json.loads(r[0]) for r in rows]
+        shifts = [json.loads(r[0]) for r in rows]
+        source = self.company_shift_db
+        if source is None or not source.is_file() or source.resolve() == self.db_path.resolve():
+            return shifts
+        args = [branch, date_from, date_to]
+        query = (
+            "SELECT shift_id, employee_id, branch, shift_date, start_time, end_time "
+            "FROM shifts WHERE branch=? AND shift_date BETWEEN ? AND ?"
+        )
+        if employee_id:
+            query += " AND employee_id=?"
+            args.append(employee_id)
+        with closing(sqlite3.connect(source.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+            company_rows = db.execute(query, args).fetchall()
+        covered = {(s["employee_id"], s["work_date"]) for s in shifts}
+        for shift_id, eid, site, day, start, end in company_rows:
+            if (eid, day) in covered:
+                continue
+            end_day = date.fromisoformat(day) + timedelta(days=end < start)
+            shifts.append(
+                {
+                    "shift_id": shift_id,
+                    "employee_id": eid,
+                    "branch": site,
+                    "work_date": day,
+                    "starts_at": f"{day}T{start}+07:00",
+                    "ends_at": f"{end_day}T{end}+07:00",
+                    "break_minutes": 0,
+                }
+            )
+        return sorted(shifts, key=lambda s: (s["work_date"], s["employee_id"], s["starts_at"]))
 
     def attendance(self, branch, date_from, date_to, employee_id=None):
         self.validate_dates(date_from, date_to)

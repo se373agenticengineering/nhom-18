@@ -162,6 +162,9 @@ def build_router(
 
     def ask_user_node(state: RouterState) -> dict:
         missing = list(state["request"].missing_info)
+        context = str(state.get("context_summary") or "")
+        if "Active pending write draft; resolve short follow-ups against this form." in context:
+            return {"final_answer": "Hãy bổ sung thông tin còn thiếu cho bản nháp đang mở, hoặc yêu cầu hủy bản nháp."}
         suggestions: dict[str, list[str]] = {}
         if option_lookup is not None:
             for key in missing:

@@ -291,7 +291,9 @@ def create_app(
         else:
             from opsagent.hr.workflow import HRWorkflow
 
-            application.state.workflow = HRWorkflow(data_dir, fixture_dir, llm=active_llm)
+            application.state.workflow = HRWorkflow(
+                data_dir, fixture_dir, llm=active_llm, company_shift_db=resolved_db_dir / "hr.db"
+            )
         if schedule_factory is not None:
             application.state.schedule = schedule_factory(resolved_schedule_dir)
         else:
@@ -405,6 +407,7 @@ def create_app(
             session,
             root=ROOT,
             executor_factory=lambda: build_executor(resolved_db_dir, application.state.workflow),
+            draft_store_provider=lambda: getattr(application.state, "chat_threads", None),
         )
     )
     try:

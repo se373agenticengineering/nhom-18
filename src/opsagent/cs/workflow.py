@@ -34,6 +34,7 @@ from opsagent.cs.schemas import (
     EmailMessage,
     ReplyDraft,
 )
+from opsagent.cs.state import CSCaseStore, CSContextCompactor
 from opsagent.cs.validator import validate_reply_draft
 from opsagent.mcp.crm_mcp import CrmTools
 from opsagent.policy import audit
@@ -46,37 +47,6 @@ from opsagent.rag.schemas import KbChunk
 
 log = logging.getLogger(__name__)
 ROOT = Path(__file__).resolve().parents[3]
-
-
-class _MemoryCaseStore:
-    """Bộ nhớ tạm theo phiên cho bước C (sẽ thay bằng SQLite CSCaseStore ở Sub-issue D)."""
-
-    def __init__(self) -> None:
-        self._cases: dict[str, CSCaseState] = {}
-
-    def save(self, state: CSCaseState) -> None:
-        self._cases[state.case_id] = state.model_copy(deep=True)
-
-    def get(self, case_id: str) -> CSCaseState | None:
-        item = self._cases.get(case_id)
-        return item.model_copy(deep=True) if item is not None else None
-
-    def get_by_thread(self, thread_id: str) -> CSCaseState | None:
-        matches = [c for c in self._cases.values() if c.thread_id == thread_id]
-        return matches[-1].model_copy(deep=True) if matches else None
-
-    def list_cases(self, *, status: str | None = None, limit: int = 50) -> list[CSCaseState]:
-        rows = [c for c in self._cases.values() if status is None or c.status == status]
-        rows.sort(key=lambda c: c.updated_at, reverse=True)
-        return [c.model_copy(deep=True) for c in rows[:limit]]
-
-
-class _NoopCompactor:
-    """Stub compaction cho bước C trước khi nối CSContextCompactor ở Sub-issue D."""
-
-    def maybe_compact(self, state: CSCaseState, *, run_id: str, tracer: Any = None, force: bool = False) -> Any:
-        return None
-
 
 HandoffDispatcher = Callable[[Subtask, Identity], SubtaskResult]
 
@@ -342,8 +312,11 @@ class CSWorkflow:
         self.commitments_path = Path(commitments_path)
         self.inbox_path = Path(inbox_path)
         self.catalog = load_commitment_catalog(self.commitments_path)
-        self.store = _MemoryCaseStore()
-        self.compactor = _NoopCompactor()
+        self.store = CSCaseStore(self.data_dir / "cs.db")
+        self.compactor = CSContextCompactor(
+            self.data_dir / "archive",
+            compact_after_turns=compact_after_turns,
+        )
         self.llm = llm
         self.retriever = retriever
         self.audit_path = Path(audit_path) if audit_path is not None else None

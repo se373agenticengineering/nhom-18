@@ -11,9 +11,11 @@ import pytest
 
 from opsagent.core.llm import FakeLLMClient
 from opsagent.core.schemas import Identity, Subtask, SubtaskResult
+from opsagent.core.trace import read_trace
 from opsagent.cs.classifier import classify_email, detect_injection, sanitize_email_text, wrap_untrusted_email
 from opsagent.cs.policy_catalog import load_commitment_catalog, load_inbox_items, to_email_message
 from opsagent.cs.schemas import CommitmentItem, EmailMessage
+from opsagent.cs.state import CSCaseStore
 from opsagent.cs.validator import validate_reply_draft
 from opsagent.cs.workflow import CSWorkflow
 from opsagent.rag.chunker import chunk_document
@@ -236,3 +238,81 @@ def test_live_llm_draft_retries_when_validator_rejects_and_handoffs(tmp_path: Pa
     r_cup = wf.process_email(_director(), to_email_message(items["mail_001"]), dispatch_handoff=stub_dispatch)
     assert [h.target_department for h in r_cup.handoffs] == ["ops"]
     assert dispatched == [("sales", "search_customer"), ("ops", "get_stock")]
+
+
+# ---- Sub-issue D: SQLite persistence qua restart & compaction ----
+
+
+def test_persistence_across_restart_and_3day_followup(tmp_path: Path, seeded_db: Path) -> None:
+    def stub_dispatch(sub: Subtask, ident: Identity) -> SubtaskResult:
+        return SubtaskResult(subtask_id=sub.id, department=sub.department, status="done", summary="OK")
+
+    data_dir = tmp_path / "uc11"
+    wf1 = CSWorkflow(data_dir=data_dir, db_dir=seeded_db, kb_dir=ROOT / "data" / "kb", trace_root=tmp_path / "traces")
+    items = {x["email_id"]: x for x in wf1.read_inbox()}
+    r1 = wf1.process_email(_director(), to_email_message(items["mail_001"]), dispatch_handoff=stub_dispatch)
+    assert [h.target_department for h in r1.handoffs] == ["ops"]
+    assert r1.handoffs[0].status == "done"
+
+    # Mô phỏng khởi động lại process hoàn toàn bằng instance mới
+    wf2 = CSWorkflow(data_dir=data_dir, db_dir=seeded_db, kb_dir=ROOT / "data" / "kb", trace_root=tmp_path / "traces")
+    saved = wf2.get_case(r1.case_id)
+    assert saved is not None
+    assert saved.response_deadline == r1.response_deadline
+    assert len(saved.commitments) == len(r1.draft.commitments)
+
+    r2 = wf2.reply_followup(
+        _cs_manager(),
+        r1.case_id,
+        "Đã 3 ngày rồi mình hỏi lại tình trạng đổi ly nứt và kiểm tra lô?",
+        received_at="2026-10-31T09:30:00+07:00",
+    )
+    assert r2.response_deadline == r1.response_deadline
+    assert len(r2.prior_commitments_recalled) >= len(r1.draft.commitments)
+    assert r1.response_deadline[:16].replace("T", " ") in r2.draft.body
+
+
+def test_eight_turn_compaction_preserves_commitments_and_deadline(tmp_path: Path, seeded_db: Path) -> None:
+    data_dir = tmp_path / "uc11"
+    trace_root = tmp_path / "traces"
+    wf = CSWorkflow(
+        data_dir=data_dir,
+        db_dir=seeded_db,
+        kb_dir=ROOT / "data" / "kb",
+        trace_root=trace_root,
+        compact_after_turns=6,
+    )
+    first = EmailMessage(
+        email_id="mail_long_1",
+        thread_id="th_long_8",
+        sender_name="Trần Hải Nam",
+        sender_email="nam.tran@example.com",
+        customer_id="cust_001",
+        subject="Ly sứ bị nứt miệng ở Quận 1",
+        body="Ly sứ của mình bị nứt miệng, nhờ đổi ly mới và kiểm tra lô giúp.",
+        received_at="2026-10-25T09:00:00+07:00",
+    )
+    r1 = wf.process_email(_cs_manager(), first)
+    deadline_init = r1.response_deadline
+    commitments_init = {c.code for c in r1.draft.commitments}
+    assert commitments_init
+
+    last = r1
+    for turn_idx in range(2, 9):
+        last = wf.reply_followup(
+            _cs_manager(),
+            r1.case_id,
+            f"Lượt hỏi thăm số {turn_idx}: cập nhật giúp mình tiến độ xử lý nhé.",
+            received_at=f"2026-10-2{min(9, turn_idx)}T10:00:00+07:00",
+        )
+
+    assert last.compacted is True
+    spans = read_trace(last.run_id, root=trace_root)
+    assert any(s.get("name") == "context.compact" for s in spans)
+
+    reopened = CSCaseStore(data_dir / "cs.db").get(r1.case_id)
+    assert reopened is not None
+    assert reopened.compaction_count >= 1
+    assert reopened.response_deadline == deadline_init
+    assert commitments_init <= {c.code for c in reopened.commitments}
+    assert deadline_init in reopened.compaction_checkpoint

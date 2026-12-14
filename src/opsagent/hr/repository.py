@@ -101,6 +101,22 @@ class HRRepository:
         self.fixture_dir = Path(fixture_dir)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
 
+    @staticmethod
+    def _has_table(db, name):
+        return db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone() is not None
+
+    def pending_account_username_exists(self, db, username):
+        if (
+            self._has_table(db, "pending_employee_accounts")
+            and db.execute("SELECT 1 FROM pending_employee_accounts WHERE username=?", (username,)).fetchone()
+        ):
+            return True
+        for (payload,) in db.execute("SELECT payload FROM employee_requests WHERE status='pending_approval'"):
+            account = json.loads(payload).get("account")
+            if isinstance(account, dict) and account.get("username") == username:
+                return True
+        return False
+
     @contextmanager
     def connect(self):
         connection = sqlite3.connect(self.db_path, timeout=10)
@@ -365,7 +381,13 @@ class HRRepository:
                 "joined_date": joined.isoformat(),
             }
             if account:
-                request["account"] = account
+                username = account["username"]
+                request["username"] = username
+                if self.pending_account_username_exists(db, username) or (
+                    self._has_table(db, "web_employee_accounts")
+                    and db.execute("SELECT 1 FROM web_employee_accounts WHERE username=?", (username,)).fetchone()
+                ):
+                    raise HRFailure("conflict", "Tên đăng nhập đã được sử dụng.")
             request_id = f"empreq_{uuid4().hex[:12]}"
             db.execute(
                 "INSERT INTO employee_requests VALUES (?,?,?,?,?,?,NULL,NULL)",
@@ -378,6 +400,11 @@ class HRRepository:
                     datetime.now(UTC).isoformat(),
                 ),
             )
+            if account:
+                db.execute(
+                    "INSERT INTO pending_employee_accounts VALUES (?,?,?,?)",
+                    (request_id, account["username"], account["salt"], account["password_hash"]),
+                )
         # Chưa ghi hồ sơ: chờ người duyệt (giám đốc) chấp thuận, xem decide_employee_request.
         out = {
             "status": "pending_approval",
@@ -410,6 +437,11 @@ class HRRepository:
                 "SELECT * FROM employee_requests WHERE (approver_user_id=? OR requested_by=?) ORDER BY created_at",
                 (who["user_id"], who["user_id"]),
             ).fetchall()
+            pending_usernames = (
+                dict(db.execute("SELECT request_id, username FROM pending_employee_accounts"))
+                if self._has_table(db, "pending_employee_accounts")
+                else {}
+            )
         items = []
         for row in rows:
             if status is not None and row["status"] != status:
@@ -418,6 +450,8 @@ class HRRepository:
             acct = raw_payload.pop("account", None)
             if isinstance(acct, dict) and acct.get("username"):
                 raw_payload["username"] = acct["username"]
+            if row["request_id"] in pending_usernames:
+                raw_payload["username"] = pending_usernames[row["request_id"]]
             items.append(
                 {
                     "approval_id": row["request_id"],
@@ -457,13 +491,23 @@ class HRRepository:
                 if row["status"] == decision:
                     return {"request_id": request_id, "status": row["status"]}
                 raise HRFailure("validation_failed", "Request has already been decided")
+            has_pending_accounts = self._has_table(db, "pending_employee_accounts")
             if decision == "rejected":
                 db.execute(
                     "UPDATE employee_requests SET status='rejected',decided_at=?,decision_note=? WHERE request_id=?",
                     (datetime.now(UTC).isoformat(), note[:1000], request_id),
                 )
+                if has_pending_accounts:
+                    db.execute("DELETE FROM pending_employee_accounts WHERE request_id=?", (request_id,))
                 return {"request_id": request_id, "status": "rejected"}
             fields = json.loads(row["payload"])
+            if has_pending_accounts:
+                pending = db.execute(
+                    "SELECT username, salt, password_hash FROM pending_employee_accounts WHERE request_id=?",
+                    (request_id,),
+                ).fetchone()
+                if pending is not None:
+                    fields["account"] = dict(pending)
             record = self._insert_employee(
                 db,
                 fields,
@@ -472,6 +516,8 @@ class HRRepository:
                 has_company_emp=has_company_emp,
                 has_company_bal=has_company_bal,
             )
+            if has_pending_accounts:
+                db.execute("DELETE FROM pending_employee_accounts WHERE request_id=?", (request_id,))
             db.execute(
                 "UPDATE employee_requests SET status='approved',decided_at=?,decision_note=? WHERE request_id=?",
                 (datetime.now(UTC).isoformat(), note[:1000], request_id),
@@ -492,10 +538,18 @@ class HRRepository:
         # Kiểm lại trùng trong cùng transaction duyệt: hai phiếu cùng tên/chi nhánh có thể cùng đang chờ.
         merged_rows: dict[str, dict[str, Any]] = {}
         if has_company_emp:
-            for crow in db.execute("SELECT employee_id, name, branch, status FROM company.employees"):
-                merged_rows[crow[0]] = {"employee_id": crow[0], "name": crow[1], "branch": crow[2], "status": crow[3]}
+            for crow in db.execute("SELECT employee_id, name, branch, status, role FROM company.employees"):
+                merged_rows[crow["employee_id"]] = dict(crow)
         for r in db.execute("SELECT employee_id, payload FROM employees"):
             merged_rows[r[0]] = json.loads(r[1])
+        manager_id = fields.get("manager_id")
+        if manager_id:
+            manager = merged_rows.get(manager_id)
+            if not manager or manager.get("status") != "active" or manager.get("role") not in ("manager", "director"):
+                raise HRFailure(
+                    "validation_failed",
+                    "Quản lý trực tiếp đã thay đổi vai trò hoặc không còn hoạt động. Vui lòng tạo lại phiếu.",
+                )
         if any(
             emp.get("status", "active") == "active"
             and emp.get("name") == fields["name"]

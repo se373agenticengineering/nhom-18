@@ -8,6 +8,22 @@ from opsagent.api.app import create_app
 from scripts.seed import seed
 
 
+def _make_app(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPSAGENT_AUDIT_DIR", str(tmp_path / "audit"))
+    monkeypatch.delenv("OPSAGENT_TODAY", raising=False)
+    company_dir = tmp_path / "company"
+    seed(output=company_dir)
+    app = create_app(tmp_path / "workflow", db_dir=company_dir, schedule_factory=lambda _: None, enable_scheduler=False)
+    return app, company_dir
+
+
+def _login(client, code, password=None):
+    payload = {"code": code} if password is None else {"code": code, "password": password}
+    res = client.post("/api/login", json=payload)
+    assert res.status_code == 200, res.text
+    return {"X-CSRF-Token": res.json()["csrf_token"]}
+
+
 def test_employee_account_lifecycle(tmp_path, monkeypatch):
     monkeypatch.setenv("OPSAGENT_AUDIT_DIR", str(tmp_path / "audit"))
     monkeypatch.delenv("OPSAGENT_TODAY", raising=False)
@@ -43,6 +59,10 @@ def test_employee_account_lifecycle(tmp_path, monkeypatch):
         created_data = created.json()
         assert created_data["status"] == "pending_approval"
         request_id = created_data["request_id"]
+        with sqlite3.connect(tmp_path / "workflow" / "hr.db") as db:
+            assert db.execute(
+                "SELECT username FROM pending_employee_accounts WHERE request_id=?", (request_id,)
+            ).fetchone() == (form["username"],)
 
         # Trước khi giám đốc duyệt: chưa có nhân viên và tài khoản chưa đăng nhập được
         assert "employee_id" not in created_data
@@ -67,6 +87,11 @@ def test_employee_account_lifecycle(tmp_path, monkeypatch):
         )
         assert approved.status_code == 200, approved.text
         employee_id = approved.json()["output"]["employee_id"]
+        with sqlite3.connect(tmp_path / "workflow" / "hr.db") as db:
+            assert (
+                db.execute("SELECT 1 FROM pending_employee_accounts WHERE request_id=?", (request_id,)).fetchone()
+                is None
+            )
 
         url = f"{endpoint}/{employee_id}"
         assert original_password not in hr.get(endpoint).text
@@ -392,3 +417,80 @@ def test_legacy_context_version_leave_request_applies_after_handover_and_still_d
             headers=suc_hdr,
         )
         assert stale.status_code == 422
+
+
+def test_approve_employee_request_rejects_demoted_manager(tmp_path, monkeypatch):
+    app, company_dir = _make_app(tmp_path, monkeypatch)
+    endpoint = "/api/hr/employees"
+    with TestClient(app) as hr, TestClient(app) as director:
+        hr_headers = _login(hr, "nhansu")
+        director_headers = _login(director, "giamdoc")
+
+        # Tạo quản lý mới chưa có cấp dưới
+        mgr_res = hr.post(
+            endpoint,
+            json={
+                "name": "Quản Lý Chờ Tuyển",
+                "department": "ops",
+                "role": "manager",
+                "branch": "q3",
+                "joined_date": "2026-12-12",
+                "username": "ql-chotuyen",
+                "password": "manager-pass-123",
+            },
+            headers=hr_headers,
+        )
+        assert mgr_res.status_code == 201, mgr_res.text
+        manager_request_id = mgr_res.json()["request_id"]
+        manager_approved = director.post(
+            f"/api/approvals/{manager_request_id}/decision",
+            json={"decision": "approved"},
+            headers=director_headers,
+        )
+        assert manager_approved.status_code == 200, manager_approved.text
+        manager_id = manager_approved.json()["output"]["employee_id"]
+
+        # HR tạo phiếu tuyển nhân viên mới trỏ manager_id về quản lý này
+        req_res = hr.post(
+            endpoint,
+            json={
+                "name": "Nhân Viên Mới Q3",
+                "department": "ops",
+                "role": "staff",
+                "branch": "q3",
+                "joined_date": "2026-12-12",
+                "manager_id": manager_id,
+                "username": "nv-moi-q3",
+                "password": "staff-pass-123",
+            },
+            headers=hr_headers,
+        )
+        assert req_res.status_code == 201, req_res.text
+        approval_id = req_res.json()["request_id"]
+
+        # Hạ vai trò quản lý xuống staff (chưa có cấp dưới active nên thao tác hạ vai trò thành công)
+        demote = hr.put(
+            f"{endpoint}/{manager_id}",
+            json={
+                "name": "Quản Lý Chờ Tuyển",
+                "department": "ops",
+                "role": "staff",
+                "branch": "q3",
+                "joined_date": "2026-12-12",
+                "username": "ql-chotuyen",
+            },
+            headers=hr_headers,
+        )
+        assert demote.status_code == 200, demote.text
+
+        # Khi giám đốc duyệt phiếu, phải bị từ chối 422 vì manager_id không còn là manager
+        approved = director.post(
+            f"/api/assistant/approvals/{approval_id}/decision",
+            json={"decision": "approved"},
+            headers=director_headers,
+        )
+        assert approved.status_code == 422
+        assert "Quản lý trực tiếp" in approved.text
+
+    with sqlite3.connect(company_dir / "hr.db") as db:
+        assert db.execute("SELECT 1 FROM employees WHERE name='Nhân Viên Mới Q3'").fetchone() is None

@@ -114,12 +114,17 @@ class EmployeeDirectory:
     def seed(self):
         self.repo.seed()
         with self.repo.connect() as db:
-            db.execute("""CREATE TABLE IF NOT EXISTS web_employee_accounts (
+            db.executescript("""CREATE TABLE IF NOT EXISTS web_employee_accounts (
                 employee_id TEXT PRIMARY KEY REFERENCES employees(employee_id),
                 username TEXT NOT NULL UNIQUE,
                 salt TEXT NOT NULL,
                 password_hash TEXT NOT NULL,
-                revision INTEGER NOT NULL)""")
+                revision INTEGER NOT NULL);
+                CREATE TABLE IF NOT EXISTS pending_employee_accounts (
+                request_id TEXT PRIMARY KEY REFERENCES employee_requests(request_id),
+                username TEXT NOT NULL UNIQUE,
+                salt TEXT NOT NULL,
+                password_hash TEXT NOT NULL);""")
 
     def login_entries(self, employees, accounts):
         entries = {code: employee_id for code, employee_id in self.demo_codes.items() if employee_id not in accounts}
@@ -234,10 +239,8 @@ class EmployeeDirectory:
             raise HTTPException(409, "Tên đăng nhập đã được sử dụng.")
         if db.execute("SELECT 1 FROM web_employee_accounts WHERE username=?", (uname,)).fetchone():
             raise HTTPException(409, "Tên đăng nhập đã được sử dụng.")
-        for (raw_payload,) in db.execute("SELECT payload FROM employee_requests WHERE status='pending_approval'"):
-            acct = json.loads(raw_payload).get("account")
-            if isinstance(acct, dict) and str(acct.get("username") or "").lower() == uname:
-                raise HTTPException(409, "Tên đăng nhập đã được đăng ký trong phiếu chờ duyệt.")
+        if self.repo.pending_account_username_exists(db, uname):
+            raise HTTPException(409, "Tên đăng nhập đã được đăng ký trong phiếu chờ duyệt.")
         if not hashed or not salt:
             raise HRFailure("validation_failed", "Nhập mật khẩu khi cấp tài khoản.")
         return {"username": uname, "salt": salt, "password_hash": hashed}
@@ -616,9 +619,12 @@ class EmployeeDirectory:
             if not account:
                 raise HRFailure("validation_failed", "Nhập mật khẩu khi cấp tài khoản.")
             salt, hashed = account["salt"], account["password_hash"]
-        if db.execute(
-            "SELECT 1 FROM web_employee_accounts WHERE username=? AND employee_id<>?", (username, employee_id)
-        ).fetchone():
+        if (
+            self.repo.pending_account_username_exists(db, username)
+            or db.execute(
+                "SELECT 1 FROM web_employee_accounts WHERE username=? AND employee_id<>?", (username, employee_id)
+            ).fetchone()
+        ):
             raise HTTPException(409, "Tên đăng nhập đã được sử dụng.")
         db.execute(
             """INSERT INTO web_employee_accounts VALUES (?,?,?,?,1)

@@ -293,6 +293,8 @@ Chủ: truongto1110 · UC-11
 
 `ContentPlan` kiểm ngày đăng thuộc tháng yêu cầu và khung giờ duy nhất trên mỗi kênh, theo giờ Việt Nam. Các tài liệu Marketing trong `data/kb/` cung cấp nguồn trích dẫn để kiểm sản phẩm, giá, thời hạn khuyến mãi và sự kiện. Bộ `data/marketing/labeled_bad_posts.yaml` có nhãn cho lỗi cấu trúc lịch và lỗi nội dung, làm đầu vào để kiểm evaluator. Phạm vi triển khai từng phần nằm trong đặc tả `docs/uc/UC-10.md`.
 
+Luồng sinh lịch lấy đủ các mục của bốn tài liệu Marketing theo mã qua `HybridRetriever.get_document` và bộ lọc quyền KB dùng chung. Nó lọc sự kiện theo tháng và ưu đãi theo khoảng hiệu lực, bọc dữ liệu nguồn trước khi gọi structured output, rồi kiểm lại tháng, kênh, mã sản phẩm và trích dẫn ưu đãi theo ngày đăng. #211 chịu trách nhiệm chấm giọng văn, đối chiếu giá và các khẳng định trong văn bản nháp, kể cả ưu đãi chưa được kê trong `promotion_claims`.
+
 ## Chuyển hàng kho Gò Vấp → quán (#188)
 
 Quản lý quán tạo `create_stock_request` cho đúng quán mình. `driver` là tài xế thuộc ops/kho_go_vap,

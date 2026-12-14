@@ -8,6 +8,27 @@ from typing import Annotated, Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
 NonBlank = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+MarketingChannel = Literal["facebook", "instagram"]
+PlanMonth = Annotated[
+    str,
+    Field(pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$", description="Requested month in YYYY-MM format."),
+]
+
+
+class ContentPlanRequest(BaseModel):
+    """Tháng, kênh và yêu cầu nội dung cho một lần sinh lịch."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    month: PlanMonth
+    channels: list[MarketingChannel] = Field(min_length=1)
+    brief: str = Field(default="", description="Optional campaign or editorial brief.")
+
+    @field_validator("month")
+    @classmethod
+    def _validate_calendar_month(cls, value: str) -> str:
+        date.fromisoformat(f"{value}-01")
+        return value
 
 
 class PromotionClaim(BaseModel):
@@ -30,7 +51,7 @@ class ContentPost(BaseModel):
 
     publish_date: date = Field(description="Local publication date in Vietnam.")
     publish_time: time = Field(description="Local publication time at minute precision, without an offset.")
-    channel: Literal["facebook", "instagram"]
+    channel: MarketingChannel
     topic: NonBlank
     product_ids: list[NonBlank] = Field(min_length=1, description="Product identifiers from the catalog.")
     key_message: NonBlank
@@ -51,7 +72,7 @@ class ContentPlan(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    month: str = Field(pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$", description="Requested month in YYYY-MM format.")
+    month: PlanMonth
     posts: list[ContentPost] = Field(min_length=1)
 
     @model_validator(mode="after")

@@ -303,6 +303,29 @@ def test_validator_checks_approval_caveat_per_compensation_item() -> None:
     )
     assert both_ok.passed
 
+    # Hai khoản trong CÙNG MỘT CÂU: 600.000đ chờ Giám đốc duyệt nhưng 900.000đ hứa bồi hoàn ngay -> PHẢI bị chặn
+    same_sentence_mixed = validate_reply_draft(
+        "Shop hỗ trợ 600.000đ chờ Giám đốc duyệt và bồi hoàn ngay 900.000đ tiền mặt [cs-02-doi-tra-hoan-tien §2.2].",
+        [],
+        chunks,
+        catalog,
+        category="refund_exchange",
+    )
+    assert not same_sentence_mixed.passed
+    assert any("900,000" in v for v in same_sentence_mixed.violations)
+    assert not any("600,000" in v for v in same_sentence_mixed.violations)
+
+    # Hai khoản cùng câu nối bằng dấu phẩy, khoản đầu không có điều kiện duyệt -> PHẢI bị chặn
+    same_sentence_comma = validate_reply_draft(
+        "Shop bồi hoàn ngay 900.000đ, còn 600.000đ sẽ chờ Giám đốc duyệt [cs-02-doi-tra-hoan-tien §2.2].",
+        [],
+        chunks,
+        catalog,
+        category="refund_exchange",
+    )
+    assert not same_sentence_comma.passed
+    assert any("900,000" in v for v in same_sentence_comma.violations)
+
 
 def test_classify_email_keeps_received_at_and_branch_hint_inside_untrusted_data() -> None:
     import json

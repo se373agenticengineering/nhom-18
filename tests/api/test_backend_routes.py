@@ -133,8 +133,19 @@ def test_invoices_reconcile_happy_injection_upload_and_rbac(env) -> None:
     assert body["payment_approval"]["approver_user_id"] == "emp_004"
     assert body["payment_approval"]["status"] == "pending_approval"
     approval_id = body["payment_approval"]["approval_id"]
+    with closing(sqlite3.connect(env["db_dir"] / "hr.db")) as conn:
+        conn.execute(
+            "INSERT INTO employees (employee_id, name, department, role, branch, email, phone, joined_date) "
+            "VALUES ('emp_finance_reviewer', 'Nhân viên mẫu', 'finance', 'manager', 'hq', "
+            "'finance-reviewer@example.test', '0000000000', '2026-01-01')"
+        )
+        conn.commit()
     with closing(sqlite3.connect(env["db_dir"] / "approvals.db")) as conn:
-        conn.execute("UPDATE approvals SET status = 'approved' WHERE approval_id = ?", (approval_id,))
+        conn.execute(
+            "UPDATE approvals SET status = 'approved', approver_user_id = 'emp_finance_reviewer', "
+            "payload_json = json_remove(payload_json, '$.approver_role') WHERE approval_id = ?",
+            (approval_id,),
+        )
         conn.commit()
     repeated = client.post(
         "/api/invoices/reconcile",
@@ -145,6 +156,8 @@ def test_invoices_reconcile_happy_injection_upload_and_rbac(env) -> None:
     reused = repeated.json()["payment_approval"]
     assert reused["approval_id"] == approval_id
     assert reused["status"] == "approved"
+    assert reused["approver_user_id"] == "emp_finance_reviewer"
+    assert reused["approver_role"] == "accountant_lead"
     assert reused["payment_request"]["deduplicated"] is True
 
     # Prompt injection inv_015 -> bank_alert `supplier_bank_change`, không có payment_approval

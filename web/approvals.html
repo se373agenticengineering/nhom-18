@@ -31,6 +31,7 @@
 
   const TAB = { toMe: "Chờ tôi duyệt", mine: "Tôi đã gửi", done: "Đã xử lý" };
   let current = location.hash === "#mine" || ws.roleKey(id) === "finance" ? "mine" : "toMe";
+  let targetId = null;
   let items = [];
   const counts = {};
   const groups = () => ({
@@ -44,7 +45,7 @@
     tabs.replaceChildren(...Object.entries(TAB).map(([k, label]) => {
       counts[k] = g[k].length;
       const b = el("button", { type: "button", role: "tab", "aria-selected": String(k === current), text: label + " (" + g[k].length + ")" });
-      b.onclick = () => { current = k; render(); };
+      b.onclick = () => { targetId = null; current = k; render(); };
       return b;
     }));
   }
@@ -66,8 +67,9 @@
 
   function row(a) {
     const paymentSummary = ws.paymentApprovalDetails(a).filter(([label]) => ["Số tiền đề nghị", "Số hoá đơn", "Mã PO"].includes(label));
-    const detail = el("div", { hidden: true, style: "margin-top:10px" }, detailRows(a));
-    const more = el("button", { class: "ws-btn is-ghost", type: "button", "aria-expanded": "false", text: "Chi tiết" });
+    const expanded = a.approval_id === targetId;
+    const detail = el("div", { hidden: !expanded, style: "margin-top:10px" }, detailRows(a));
+    const more = el("button", { class: "ws-btn is-ghost", type: "button", "aria-expanded": String(expanded), text: "Chi tiết" });
     more.onclick = () => { detail.hidden = !detail.hidden; more.setAttribute("aria-expanded", String(!detail.hidden)); };
     const err = el("p", { class: "ws-err", role: "alert", hidden: true });
     const actions = el("div", { class: "ws-toolbar", style: "margin-top:10px" }, more);
@@ -107,7 +109,7 @@
       if (!bankAlert) actions.insertBefore(no, more);
     }
     const who = a.requested_by === id.user_id ? "Phiếu của tôi · người duyệt " + personLabel(a.approver_name, a.approver_user_id) : "Từ " + personLabel(a.requested_by_name, a.requested_by);
-    return el("li", { class: "ws-card", style: "box-shadow:none;border:1px solid var(--line);padding:14px", "data-approval": a.approval_id },
+    return el("li", { id: a.approval_id, class: "ws-card", style: "box-shadow:none;border:1px solid var(--line);padding:14px", "data-approval": a.approval_id },
       el("div", { class: "ws-row", style: "padding:0;min-height:0" },
         el("span", { class: "ws-ico " + (ws.isPending(a) ? "t-warn" : a.status === "approved" ? "t-ok" : "t-bad") }, icon("check")),
         el("span", {}, el("strong", { text: a.title || KIND[a.kind] || a.approval_id }), el("span", { class: "ws-sub", text: (KIND[a.kind] || a.kind) + " · " + who + " · " + fmt.when(a.created_at) })),
@@ -127,6 +129,25 @@
     body.replaceChildren(el("ul", { class: "ws-list" }, ...list.map(row)));
   }
 
+  function openFragment() {
+    const fragment = location.hash.slice(1);
+    targetId = null;
+    if (fragment === "mine") current = "mine";
+    else if (fragment) {
+      const match = Object.entries(groups()).find(([, entries]) => entries.some((a) => a.approval_id === fragment));
+      if (!match) {
+        renderTabs();
+        body.replaceChildren(ws.empty("Không tìm thấy phiếu hoặc bạn không có quyền xem."));
+        return;
+      }
+      current = match[0];
+      targetId = fragment;
+      kindSel.value = "";
+    }
+    render();
+    if (targetId) document.getElementById(targetId)?.scrollIntoView({ block: "center" });
+  }
+
   async function refresh() {
     body.replaceChildren(ws.skeleton(4));
     try {
@@ -135,11 +156,12 @@
       body.replaceChildren(ws.errorBox(e, refresh));
       return;
     }
-    render();
+    openFragment();
     ws.loadCounts();
   }
 
   kindSel.onchange = render;
+  window.addEventListener("hashchange", openFragment);
   refresh();
 })();
 </script>

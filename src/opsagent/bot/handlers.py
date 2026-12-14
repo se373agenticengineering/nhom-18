@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
 import time
 from collections import deque
 from collections.abc import Callable
@@ -28,6 +27,7 @@ from opsagent.bot.client import ApiError, InternalApiClient
 from opsagent.bot.notify import (
     ChatMessenger,
     SendError,
+    approval_web_url,
     build_approval_keyboard,
     format_approval_text,
     parse_approval_callback,
@@ -340,13 +340,11 @@ class TelegramBotHandlers:
                     reply_markup=None,
                 )
             elif exc.status_code == 422 and query.message is not None:
-                web_base = (
-                    os.getenv("OPSAGENT_WEB_URL") or os.getenv("OPSAGENT_API_URL") or "http://127.0.0.1:8000"
-                ).rstrip("/")
-                msg_text = (
-                    f"{getattr(query.message, 'text', '')}\n\n"
-                    f"⚠️ {exc.message} Mở trên Web: {web_base}/approvals#{approval_id}"
-                ).strip()
+                web_url = approval_web_url(approval_id)
+                destination = (
+                    f"Mở trên Web: {web_url}" if web_url else f"Mở mục Phê duyệt trên Web và tìm {approval_id}."
+                )
+                msg_text = (f"{getattr(query.message, 'text', '')}\n\n⚠️ {exc.message} {destination}").strip()
                 await _safe_edit(
                     query.message,
                     msg_text,

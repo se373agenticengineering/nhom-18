@@ -433,3 +433,12 @@ def test_extractor_handles_ocr_accent_confusion_teng_ceng():
     assert inv.vat_amount == 192000
     assert inv.total_amount == 2592000
     assert inv.is_arithmetic_valid()
+
+
+def test_extractor_does_not_borrow_buyer_tax_code():
+    from opsagent.finance.extractor import parse_invoice_text_deterministic
+
+    inv = parse_invoice_text_deterministic("Nguoi ban: Nha cung cap mau\nNguoi mua: Go Moc\nMa so thue: 0318999888\n")
+    assert inv.supplier_tax_code is None
+    assert "supplier_tax_code" in inv.missing_fields
+    assert inv.buyer_tax_code == "0318999888"

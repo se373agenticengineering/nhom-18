@@ -90,6 +90,19 @@ def parse_invoice_text_deterministic(text: str) -> Invoice:
 
     clean_text = sanitize_invoice_text(text)
     plain_text = _plain_no_accents(clean_text)
+    party_headers = list(
+        re.finditer(r"^[ \t]*(don vi ban hang|nguoi ban|seller|don vi mua hang|nguoi mua|buyer)\b", plain_text, re.M)
+    )
+    party_tax_codes: dict[str, str] = {}
+    for index, header in enumerate(party_headers):
+        end = party_headers[index + 1].start() if index + 1 < len(party_headers) else len(plain_text)
+        match = re.search(
+            r"(?:\bma\s+s[oe]\s+th[ue]e?|\bmst|\btax\s*code)\s*(?:\([^)]*\))?\s*[:.]?\s*(\d[0-9A-Za-z-]*)",
+            plain_text[header.end() : end],
+        )
+        if match:
+            party = "seller" if header[1] in {"don vi ban hang", "nguoi ban", "seller"} else "buyer"
+            party_tax_codes.setdefault(party, match[1].upper())
     missing_fields: list[str] = []
     assumptions: list[str] = []
 
@@ -144,18 +157,7 @@ def parse_invoice_text_deterministic(text: str) -> Invoice:
     if not supplier_name:
         missing_fields.append("supplier_name")
 
-    seller_tc_match = re.search(
-        r"(?:Đơn vị b[aá]n h[aà]ng|Seller|Người b[aá]n).*?"
-        r"(?:Mã số thuế|Tax Code)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([0-9A-Za-z-]+)",
-        clean_text,
-        re.IGNORECASE | re.DOTALL,
-    ) or re.search(
-        r"(?:don vi ban hang|seller|nguoi ban).*?"
-        r"(?:ma\s+s[oe]\s+th[ue]e?|mst|tax\s*code)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([0-9A-Za-z-]+)",
-        plain_text,
-        re.DOTALL,
-    )
-    supplier_tax_code = seller_tc_match.group(1).strip() if seller_tc_match else None
+    supplier_tax_code = party_tax_codes.get("seller")
     if not supplier_tax_code:
         missing_fields.append("supplier_tax_code")
 
@@ -171,17 +173,7 @@ def parse_invoice_text_deterministic(text: str) -> Invoice:
     if not buyer_name:
         missing_fields.append("buyer_name")
 
-    buyer_tc_match = re.search(
-        r"(?:Đơn vị mua hàng|Buyer|Người mua).*?(?:Mã số thuế|Tax Code)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([0-9A-Za-z-]+)",
-        clean_text,
-        re.IGNORECASE | re.DOTALL,
-    ) or re.search(
-        r"(?:don vi mua hang|buyer|nguoi mua).*?"
-        r"(?:ma\s+s[oe]\s+th[ue]e?|mst|tax\s*code)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([0-9A-Za-z-]+)",
-        plain_text,
-        re.DOTALL,
-    )
-    buyer_tax_code = buyer_tc_match.group(1).strip() if buyer_tc_match else None
+    buyer_tax_code = party_tax_codes.get("buyer")
     if not buyer_tax_code:
         missing_fields.append("buyer_tax_code")
 

@@ -1,11 +1,9 @@
 name: Deploy
 
-# Tự deploy lên VM sau khi CI của `main` pass. Có thể bấm chạy tay (workflow_dispatch).
+# Tự deploy lên VM mỗi khi push lên nhánh `test`. Có thể bấm chạy tay (workflow_dispatch).
 on:
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
-    branches: [main]
+  push:
+    branches: [test]
   workflow_dispatch:
 
 permissions:
@@ -18,7 +16,6 @@ concurrency:
 jobs:
   deploy:
     name: deploy VM
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -32,14 +29,14 @@ jobs:
           chmod 600 ~/.ssh/vm_key
           ssh-keyscan -H "$VM_HOST" >> ~/.ssh/known_hosts
 
-      - name: Cập nhật code và khởi động lại container
+      - name: Cập nhật code (test) và khởi động lại container
         run: |
           ssh -i ~/.ssh/vm_key "$VM_USER@$VM_HOST" bash -s <<'REMOTE'
           set -euo pipefail
           cd ~/app
-          git fetch --prune origin main
-          git checkout -B main origin/main
-          git reset --hard origin/main
+          git fetch --prune origin test
+          git checkout -B test origin/test
+          git reset --hard origin/test
           docker compose up -d --build
           REMOTE
 

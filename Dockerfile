@@ -10,7 +10,7 @@ WORKDIR /app
 # Cài phụ thuộc trước để tận dụng cache khi chỉ sửa mã nguồn.
 COPY pyproject.toml ./
 COPY src ./src
-RUN pip install --upgrade pip && pip install -e .
+RUN pip install --upgrade pip && pip install -e ".[cloud]"
 
 # Dữ liệu và cấu hình (không chứa .env, traces, audit, var: xem .dockerignore).
 COPY config ./config

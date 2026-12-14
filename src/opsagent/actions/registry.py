@@ -223,6 +223,44 @@ _SPECS = [
         ),
         summarize=lambda out: f"Đã tạo hồ sơ {out.get('name', '')} ({out.get('employee_id', '')}).",
     ),
+    ActionSpec(
+        "cs.triage_inbox",
+        "cs",
+        "triage_inbox",
+        map_inputs=lambda d: _pick(d, email_id="email_id", message="message"),
+        summarize=lambda out: str(out.get("summary") or "Đã phân loại hộp thư CSKH."),
+    ),
+    ActionSpec(
+        "cs.handle_email",
+        "cs",
+        "handle_email",
+        required=("message",),
+        map_inputs=lambda d: _pick(
+            d,
+            message="message",
+            subject="subject",
+            sender_email="sender_email",
+            customer_id="customer_id",
+            branch="branch",
+            case_id="case_id",
+        ),
+        summarize=lambda out: str(out.get("summary") or "Đã soạn nháp phản hồi CSKH."),
+    ),
+    ActionSpec(
+        "cs.reply_followup",
+        "cs",
+        "reply_followup",
+        required=("case_id", "message"),
+        map_inputs=lambda d: _pick(d, case_id="case_id", message="message"),
+        summarize=lambda out: str(out.get("summary") or "Đã cập nhật lượt phản hồi CSKH."),
+    ),
+    ActionSpec(
+        "cs.review_case",
+        "cs",
+        "review_case",
+        map_inputs=lambda d: _pick(d, case_id="case_id"),
+        summarize=lambda out: str(out.get("summary") or f"Có {len(out.get('cases') or [])} case CSKH."),
+    ),
 ]
 
 REGISTRY: dict[str, ActionSpec] = {s.name: s for s in _SPECS}

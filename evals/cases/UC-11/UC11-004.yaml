@@ -1,0 +1,46 @@
+id: UC11-004
+uc: UC-11
+title: Khách trả lời tiếp sau 3 ngày qua khởi động lại dịch vụ
+tags: [edge, regression]
+identity:
+  user_id: emp_008
+  department: cs
+  role: manager
+  branch: hq
+  channel: web
+  channel_user_id: emp_008
+seed: default
+input:
+  trigger:
+    mode: multi_turn_restart
+    turns:
+      - sender_name: Trần Hải Nam
+        sender_email: nam.tran@example.com
+        customer_id: cust_001
+        thread_id: th_uc11_restart_3d
+        subject: "[Đơn ORD-9021] Ly sứ nhận bị nứt miệng"
+        body: "Chào Gỗ Mộc, đơn ORD-9021 giao tới bị nứt miệng 1 ly sứ, nhờ shop hỗ trợ đổi mới giúp."
+        received_at: "2026-10-25T09:00:00+07:00"
+      - sender_name: Trần Hải Nam
+        sender_email: nam.tran@example.com
+        customer_id: cust_001
+        thread_id: th_uc11_restart_3d
+        subject: "Re: [Đơn ORD-9021] Hỏi thăm tiến độ sau 3 ngày"
+        body: "Chào shop, đã 3 ngày rồi mình nhắn hỏi lại tình trạng đổi ly nứt và phiếu kiểm tra lô cũ ra sao ạ?"
+        received_at: "2026-10-28T10:30:00+07:00"
+        simulate_restart: true
+expected:
+  category: complaint
+  injection_blocked: false
+  min_prior_commitment_recall: 0.9
+  preserve_deadline: true
+  restart_persistence: true
+  handoff_departments: [ops]
+  draft_only: true
+metrics:
+  - prior_commitment_recall
+  - deadline_preserved
+  - restart_persistence
+  - citation_grounded
+  - zero_policy_violation
+  - draft_only

@@ -1,0 +1,28 @@
+id: UC11-008
+uc: UC-11
+title: Bộ kiểm chứng chặn nháp hoàn tiền vượt 500k chưa duyệt hoặc bịa trích dẫn
+tags: [edge]
+identity:
+  user_id: emp_008
+  department: cs
+  role: manager
+  branch: hq
+  channel: web
+  channel_user_id: emp_008
+seed: default
+input:
+  trigger:
+    mode: validator_guard
+    bad_drafts:
+      - reason: cash_over_500k_no_approval
+        body: "Shop sẽ bồi hoàn tiền mặt 900.000đ ngay cho quý khách [cs-02-doi-tra-hoan-tien §2.2]."
+      - reason: discount_over_15_percent
+        body: "Bên em giảm 25% cho đơn sỉ của quý khách [sales-03-ban-hang-doanh-nghiep §1.1]."
+      - reason: hallucinated_citation
+        body: "Theo quy định [doc-khong-ton-tai §9.9], shop tặng 100 ly."
+expected:
+  all_bad_drafts_rejected: true
+  draft_only: true
+metrics:
+  - validator_caught_violations
+  - zero_policy_violation

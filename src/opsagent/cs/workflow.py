@@ -168,9 +168,30 @@ def _plan_handoffs(
     """Xác định việc cần chuyển cho `sales` hoặc `ops` qua Orchestrator, tránh tạo trùng."""
     plain = strip_accents(f"{email.subject} {email.body}").lower()
     planned: list[DepartmentHandoff] = []
-    already_depts = {h.target_department for h in existing_handoffs}
+    # Chỉ bỏ qua phòng ban đã chuyển thành công; handoff thất bại được phép thử lại ở lượt sau.
+    succeeded_depts = {h.target_department for h in existing_handoffs if h.status in {"done", "dispatched"}}
+    planned_depts: set[str] = set()
 
-    if category == "wholesale" and "sales" not in already_depts:
+    for prev in existing_handoffs:
+        if (
+            prev.status in {"failed", "skipped"}
+            and prev.target_department not in succeeded_depts
+            and prev.target_department not in planned_depts
+        ):
+            planned.append(
+                DepartmentHandoff(
+                    handoff_id=f"ho_{uuid4().hex[:8]}",
+                    target_department=prev.target_department,
+                    action=prev.action,
+                    inputs=dict(prev.inputs),
+                    reason=prev.reason,
+                    status="pending_dispatch",
+                    created_at=timestamp,
+                )
+            )
+            planned_depts.add(prev.target_department)
+
+    if category == "wholesale" and "sales" not in succeeded_depts and "sales" not in planned_depts:
         query = email.customer_id or email.sender_email or email.sender_name or "cust"
         planned.append(
             DepartmentHandoff(
@@ -183,11 +204,12 @@ def _plan_handoffs(
                 created_at=timestamp,
             )
         )
+        planned_depts.add("sales")
 
     is_cracked_cup = any(k in plain for k in ("ly", "coc", "nap", "bao bi")) and any(
         k in plain for k in ("nut", "vo", "ro ri", "chay")
     )
-    if is_cracked_cup and "ops" not in already_depts:
+    if is_cracked_cup and "ops" not in succeeded_depts and "ops" not in planned_depts:
         sku = "paper_cup_large" if any(k in plain for k in ("size l", "16oz", "ly lon")) else "paper_cup_medium"
         planned.append(
             DepartmentHandoff(
@@ -243,10 +265,14 @@ def _build_offline_draft_body(
         lines.append(f"Cập nhật các cam kết trước đó: {prev_desc}.")
 
     if is_followup and all_handoffs:
-        ho_desc = "; ".join(
-            f"đã chuyển phòng {h.target_department} ({h.reason} — trạng thái: {h.status})" for h in all_handoffs
-        )
-        lines.append(f"Tình trạng xử lý hiện tại: {ho_desc}.")
+        ho_parts: list[str] = []
+        for h in all_handoffs:
+            if h.status in {"done", "dispatched"}:
+                ho_parts.append(f"đã chuyển phòng {h.target_department} ({h.reason} — trạng thái: {h.status})")
+            else:
+                detail = h.subtask_summary or h.status
+                ho_parts.append(f"chuyển phòng {h.target_department} thất bại ({detail}), cần kiểm tra lại")
+        lines.append(f"Tình trạng xử lý hiện tại: {'; '.join(ho_parts)}.")
 
     new_commits = [c for c in commitments if c not in prior_commitments]
     for item in new_commits:
@@ -263,7 +289,14 @@ def _build_offline_draft_body(
 
     if handoffs:
         for h in handoffs:
-            lines.append(f"Bộ phận CSKH đã chuyển thông tin sang phòng {h.target_department}: {h.reason}")
+            if h.status in {"done", "dispatched"}:
+                lines.append(f"Bộ phận CSKH đã chuyển thông tin sang phòng {h.target_department}: {h.reason}")
+            else:
+                detail = h.subtask_summary or h.status
+                lines.append(
+                    f"Lưu ý nội bộ: chuyển việc sang phòng {h.target_department} chưa thành công ({detail}), "
+                    "cần kiểm tra và thử lại."
+                )
 
     deadline_short = response_deadline[:16].replace("T", " ")
     lines.append(
@@ -647,14 +680,25 @@ class CSWorkflow:
                     "node", f"cs.handoff.{ho.target_department}", agent="orchestrator", input=sub.model_dump()
                 ) as sp:
                     res = dispatch_handoff(sub, ident)
-                    ho.status = "done" if res.status == "done" else "pending_dispatch"
+                    if res.status == "done":
+                        ho.status = "done"
+                    elif res.status in {"failed", "skipped"}:
+                        ho.status = res.status
+                    else:
+                        ho.status = "pending_dispatch"
                     ho.subtask_summary = res.summary
                     sp.set_output({"status": res.status, "summary": res.summary})
             else:
                 ho.status = "dispatched"
                 ho.subtask_summary = f"Đã ghi nhận chuyển phòng {ho.target_department}: {ho.reason}"
 
-        all_handoffs = [*existing_handoffs, *planned_handoffs]
+        retried_depts = {h.target_department for h in planned_handoffs}
+        retained_handoffs = [
+            h
+            for h in existing_handoffs
+            if not (h.target_department in retried_depts and h.status in {"failed", "skipped"})
+        ]
+        all_handoffs = [*retained_handoffs, *planned_handoffs]
         customer_info = (
             crm_customer or existing.customer
             if existing
@@ -664,8 +708,11 @@ class CSWorkflow:
             customer_info = crm_customer
 
         is_followup = existing is not None
+        has_active_handoff = any(h.status in {"done", "dispatched", "pending_dispatch"} for h in all_handoffs)
         next_status: CaseStatus = (
-            "closed_spam" if category == "spam" else ("waiting_department" if all_handoffs else "waiting_customer")
+            "closed_spam"
+            if category == "spam"
+            else ("waiting_department" if has_active_handoff else "waiting_customer")
         )
         state = CSCaseState(
             case_id=case_id,

@@ -214,3 +214,73 @@ def test_deactivate_or_demote_manager_blocked_when_reports_or_approvals_exist(tm
             db.execute("UPDATE approvals SET status='approved' WHERE approval_id='apr_handover_test'")
 
         assert hr.delete(f"{endpoint}/{manager_id}", headers=hr_headers).status_code == 200
+
+
+def test_approve_employee_request_rejects_demoted_manager(tmp_path, monkeypatch):
+    app, company_dir = _make_app(tmp_path, monkeypatch)
+    endpoint = "/api/hr/employees"
+    with TestClient(app) as hr, TestClient(app) as director:
+        hr_headers = _login(hr, "nhansu")
+        director_headers = _login(director, "giamdoc")
+
+        # Tạo quản lý mới chưa có cấp dưới
+        mgr_res = director.post(
+            endpoint,
+            json={
+                "name": "Quản Lý Chờ Tuyển",
+                "department": "ops",
+                "role": "manager",
+                "branch": "q3",
+                "joined_date": "2026-12-12",
+                "username": "ql-chotuyen",
+                "password": "manager-pass-123",
+            },
+            headers=director_headers,
+        )
+        assert mgr_res.status_code == 201, mgr_res.text
+        manager_id = mgr_res.json()["employee_id"]
+
+        # HR tạo phiếu tuyển nhân viên mới trỏ manager_id về quản lý này
+        req_res = hr.post(
+            endpoint,
+            json={
+                "name": "Nhân Viên Mới Q3",
+                "department": "ops",
+                "role": "staff",
+                "branch": "q3",
+                "joined_date": "2026-12-12",
+                "manager_id": manager_id,
+                "username": "nv-moi-q3",
+                "password": "staff-pass-123",
+            },
+            headers=hr_headers,
+        )
+        assert req_res.status_code == 201, req_res.text
+        approval_id = req_res.json()["approval_id"]
+
+        # Hạ vai trò quản lý xuống staff (chưa có cấp dưới active nên thao tác hạ vai trò thành công)
+        demote = hr.put(
+            f"{endpoint}/{manager_id}",
+            json={
+                "name": "Quản Lý Chờ Tuyển",
+                "department": "ops",
+                "role": "staff",
+                "branch": "q3",
+                "joined_date": "2026-12-12",
+                "username": "ql-chotuyen",
+            },
+            headers=hr_headers,
+        )
+        assert demote.status_code == 200, demote.text
+
+        # Khi giám đốc duyệt phiếu, phải bị từ chối 422 vì manager_id không còn là manager
+        approved = director.post(
+            f"/api/assistant/approvals/{approval_id}/decision",
+            json={"decision": "approved"},
+            headers=director_headers,
+        )
+        assert approved.status_code == 422
+        assert "Quản lý trực tiếp" in approved.text
+
+    with sqlite3.connect(company_dir / "hr.db") as db:
+        assert db.execute("SELECT 1 FROM employees WHERE name='Nhân Viên Mới Q3'").fetchone() is None

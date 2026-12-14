@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import shutil
 
 from evals.cases import CASES_DIR, load_cases
 from evals.run import run_cases
@@ -24,7 +25,7 @@ def test_uc04_eval_runner_passes_threshold() -> None:
     for cid in pdf_case_ids:
         assert by_id[cid]["passed"] is True, f"{cid} failed: {by_id[cid]}"
 
-    if importlib.util.find_spec("pytesseract") is not None:
+    if importlib.util.find_spec("pytesseract") is not None and shutil.which("tesseract") is not None:
         assert by_id["UC04-014"]["passed"] is True
     else:
         assert by_id["UC04-014"]["scores"]["security_isolation"] is True

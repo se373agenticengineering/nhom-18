@@ -391,10 +391,24 @@ class HRRepository:
         return {"request_id": request_id, "status": "approved", "employee_status": record["status"], **public}
 
     def _insert_employee(self, db, fields, who, created_by, *, company=False):
-        # Kiểm lại trùng trong cùng transaction duyệt: hai phiếu cùng tên/chi nhánh có thể cùng đang chờ.
-        existing = [json.loads(r[0]) for r in db.execute("SELECT payload FROM employees")]
+        # Kiểm lại trùng và quyền quản lý trực tiếp trong cùng transaction duyệt.
+        by_id: dict[str, dict] = {}
         if company:
-            existing.extend(dict(r) for r in db.execute("SELECT employee_id, name, branch FROM company.employees"))
+            for r in db.execute("SELECT employee_id, name, branch, role, status FROM company.employees"):
+                by_id[r["employee_id"]] = dict(r)
+        for r in db.execute("SELECT payload FROM employees"):
+            emp = json.loads(r[0])
+            by_id[emp["employee_id"]] = emp
+        existing = list(by_id.values())
+        manager_id = fields.get("manager_id")
+        if manager_id:
+            manager = by_id.get(manager_id)
+            if not manager or manager.get("status") != "active" or manager.get("role") not in ("manager", "director"):
+                raise HRFailure(
+                    "validation_failed",
+                    "Quản lý trực tiếp đã thay đổi vai trò hoặc không còn hoạt động; "
+                    "vui lòng cập nhật hoặc tạo lại phiếu.",
+                )
         if any(e.get("name") == fields["name"] and e.get("branch") == fields["branch"] for e in existing):
             raise HRFailure("validation_failed", "An employee with this name already exists in that branch")
         joined = date.fromisoformat(fields["joined_date"])

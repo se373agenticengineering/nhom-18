@@ -274,7 +274,9 @@ Chủ: ngocxuyen0629, CallMeeTiiu · dùng chung, UC-09
 
 `ContentPlan` kiểm ngày đăng thuộc tháng yêu cầu và khung giờ duy nhất trên mỗi kênh, theo giờ Việt Nam. Các tài liệu Marketing trong `data/kb/` cung cấp nguồn trích dẫn để kiểm sản phẩm, giá, thời hạn khuyến mãi và sự kiện. Bộ `data/marketing/labeled_bad_posts.yaml` có nhãn cho lỗi cấu trúc lịch và lỗi nội dung, làm đầu vào để kiểm evaluator. Phạm vi triển khai từng phần nằm trong đặc tả `docs/uc/UC-10.md`.
 
-Luồng sinh lịch lấy đủ các mục của bốn tài liệu Marketing theo mã qua `HybridRetriever.get_document` và bộ lọc quyền KB dùng chung. Nó lọc sự kiện theo tháng và ưu đãi theo khoảng hiệu lực, bọc dữ liệu nguồn trước khi gọi structured output, rồi kiểm lại tháng, kênh, mã sản phẩm và trích dẫn ưu đãi theo ngày đăng. #211 chịu trách nhiệm chấm giọng văn, đối chiếu giá và các khẳng định trong văn bản nháp, kể cả ưu đãi chưa được kê trong `promotion_claims`.
+Luồng sinh lịch lấy đủ các mục của bốn tài liệu Marketing theo mã qua `HybridRetriever.get_document` và bộ lọc quyền KB dùng chung. Nó lọc sự kiện theo tháng và ưu đãi theo khoảng hiệu lực, bọc dữ liệu nguồn trước khi gọi structured output, rồi kiểm lại tháng, kênh, mã sản phẩm và trích dẫn ưu đãi theo ngày đăng.
+
+`generate_reviewed_content_plan` dùng cùng dữ liệu nguồn qua tất cả các vòng. Validator kiểm giá và điều kiện ưu đãi trong bản nháp lẫn `promotion_claims`. Bài qua validator mới được chấm giọng văn, độ rõ và CTA. Chỉ viết lại bài lỗi, tối đa hai vòng và giữ nguyên khung đăng. Nếu không có kết quả rubric hợp lệ hoặc còn lỗi, trả `needs_review` để nhân viên rà soát trước khi trình duyệt. Bộ quy tắc văn bản tập trung vào cách ghi giá, ngày, chi nhánh và hình thức áp dụng trong dữ liệu Marketing demo.
 
 ## Chuyển hàng kho Gò Vấp → quán (#188)
 

@@ -632,6 +632,28 @@ def test_validator_checks_approval_caveat_per_compensation_item() -> None:
     assert not same_sentence_comma.passed
     assert any("900,000" in v for v in same_sentence_comma.violations)
 
+    # Hai khoản ngăn bằng dấu hai chấm hoặc viết liền không dấu câu: 600.000đ chờ duyệt KHÔNG được che cho 900.000đ
+    same_sentence_colon = validate_reply_draft(
+        "Khoản 600.000đ chờ Giám đốc duyệt: khoản 900.000đ shop bồi hoàn ngay [cs-02-doi-tra-hoan-tien §2.2].",
+        [],
+        chunks,
+        catalog,
+        category="refund_exchange",
+    )
+    assert not same_sentence_colon.passed
+    assert any("900,000" in v for v in same_sentence_colon.violations)
+    assert not any("600,000" in v for v in same_sentence_colon.violations)
+
+    same_sentence_adjacent = validate_reply_draft(
+        "Khoản 600.000đ chờ Giám đốc duyệt khoản 900.000đ trả ngay [cs-02-doi-tra-hoan-tien §2.2].",
+        [],
+        chunks,
+        catalog,
+        category="refund_exchange",
+    )
+    assert not same_sentence_adjacent.passed
+    assert any("900,000" in v for v in same_sentence_adjacent.violations)
+
 
 def test_classify_email_keeps_received_at_and_branch_hint_inside_untrusted_data() -> None:
     import json

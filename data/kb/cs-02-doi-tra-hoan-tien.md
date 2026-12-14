@@ -16,7 +16,7 @@ owner: emp_008
 
 ### 1.1 Điều kiện
 
-Khách được đổi món miễn phí trong 10 phút sau khi nhận nếu món sai công thức, sai đơn hoặc có vấn đề chất lượng.
+Khách được đổi món miễn phí trong 10 phút sau khi nhận nếu món sai công thức, sai đơn hoặc có vấn đề chất lượng. Với sự cố bao bì như ly bị nứt hoặc rò rỉ, quán đổi đồ uống mới / bù ly nguyên vẹn miễn phí và chuyển bộ phận Vận hành (`ops`) kiểm tra lô ly giấy liên quan. Khung giờ mở cửa ngày thường là 07:00–22:00 (ngừng nhận đơn 21:45); lịch mở cửa ngày lễ, Tết Nguyên Đán thông báo riêng từng năm.
 
 ## Điều 2. Hoàn tiền
 

@@ -47,6 +47,9 @@ CREATE TABLE IF NOT EXISTS cs_turns (
 class CaseVersionConflictError(RuntimeError):
     """Phát sinh khi hai luồng cập nhật cùng một case CSKH dựa trên phiên bản cũ."""
 
+    code = "version_conflict"
+    status_code = 409
+
     def __init__(self, case_id: str, expected_version: int, actual_version: int) -> None:
         self.case_id = case_id
         self.expected_version = expected_version

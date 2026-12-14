@@ -21,6 +21,7 @@ from typing import Any
 import yaml
 
 from opsagent.core.schemas import ErrorInfo, Identity, now_vn
+from opsagent.finance.schemas import Invoice
 from opsagent.policy import audit
 
 PAYMENT_APPROVAL_THRESHOLD_VND = 20_000_000
@@ -340,6 +341,8 @@ class LedgerRepository:
         po_no: str | None = None,
         run_id: str = "run_finance",
         approval_id: str | None = None,
+        invoice: Invoice | None = None,
+        receipt_no: str | None = None,
     ) -> dict[str, Any]:
         """Tạo đề xuất lệnh chi ở trạng thái `pending_approval` (nguyên tử & idempotent)."""
         clean_amount = _parse_positive_int(amount, "amount")
@@ -401,6 +404,15 @@ class LedgerRepository:
                     "amount": clean_amount,
                     "reason": clean_reason,
                 }
+                if invoice is not None:
+                    payload.update(
+                        invoice_no=invoice.invoice_no,
+                        invoice_date=invoice.invoice_date,
+                        subtotal=invoice.subtotal,
+                        vat_amount=invoice.vat_amount,
+                        receipt_no=receipt_no,
+                        reconciliation_status="matched",
+                    )
                 conn.execute("BEGIN IMMEDIATE")
                 conn.execute(
                     "INSERT INTO payment_requests "
@@ -517,6 +529,8 @@ class LedgerTools:
                 po_no=kwargs.get("po_no"),
                 run_id=run_id,
                 approval_id=kwargs.get("approval_id"),
+                invoice=kwargs.get("invoice"),
+                receipt_no=kwargs.get("receipt_no"),
             )
         raise LedgerFailure("policy_denied", f"Tool '{name}' is outside the ledger allowlist")
 

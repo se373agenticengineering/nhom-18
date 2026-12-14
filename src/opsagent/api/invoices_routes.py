@@ -12,8 +12,10 @@ from typing import Annotated, Any
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse
 
+from opsagent.api.approvals import ApprovalService, ApprovalServiceError
 from opsagent.core.schemas import Identity
 from opsagent.finance.workflow import FinanceWorkflow
+from opsagent.gateway.telegram import TelegramGateway
 from opsagent.policy import hooks
 from opsagent.policy.messages import denial_message
 
@@ -158,16 +160,40 @@ def invoices_router(
             if security_flag
             else None
         )
-        payment_approval = (
-            {
-                "approval_id": res.get("approval_id"),
-                "approver_user_id": res.get("approver_user_id"),
-                "approver_role": res.get("approver_role"),
-                "payment_request": res.get("payment_request"),
-            }
-            if res.get("approval_id") and not security_flag
-            else None
-        )
+        payment_approval = None
+        if (approval_id := res.get("approval_id")) and not security_flag:
+            approval_forbidden = False
+            try:
+                approval = ApprovalService(approvals_db=approvals_db).get_approval(ident, approval_id)
+            except ApprovalServiceError as exc:
+                approval = {}
+                approval_forbidden = exc.status_code == 403
+            if approval_forbidden:
+                payment_approval = {
+                    "approval_id": approval_id,
+                    "approver_user_id": None,
+                    "approver_role": None,
+                    "status": None,
+                    "view_restricted": True,
+                    "payment_request": res.get("payment_request"),
+                }
+            else:
+                approver_uid = approval.get("approver_user_id")
+                payload = approval.get("payload") if isinstance(approval.get("payload"), dict) else {}
+                approver_role = approval.get("approver_role") or payload.get("approver_role")
+                if approver_uid and not approver_role:
+                    employee = TelegramGateway(db_path=_resolve_db_dir() / "hr.db").get_employee(approver_uid) or {}
+                    approver_role = employee.get("role")
+                    if approver_role == "manager" and employee.get("department") == "finance":
+                        approver_role = "accountant_lead"
+                payment_approval = {
+                    "approval_id": approval_id,
+                    "approver_user_id": approver_uid,
+                    "approver_role": approver_role,
+                    "status": approval.get("status"),
+                    "view_restricted": False,
+                    "payment_request": res.get("payment_request"),
+                }
         return {
             "run_id": run_id,
             "status": res.get("status", "done"),
@@ -179,8 +205,10 @@ def invoices_router(
             "security_flag": security_flag,
             "reason": res.get("reason") or "",
             "approval_id": res.get("approval_id"),
-            "approver_user_id": res.get("approver_user_id"),
-            "approver_role": res.get("approver_role"),
+            "approver_user_id": payment_approval["approver_user_id"]
+            if payment_approval
+            else res.get("approver_user_id"),
+            "approver_role": payment_approval["approver_role"] if payment_approval else res.get("approver_role"),
             "raw_text": (invoice_data or {}).get("raw_text"),
             "error": res.get("error"),
         }

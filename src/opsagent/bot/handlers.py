@@ -27,6 +27,7 @@ from opsagent.bot.client import ApiError, InternalApiClient
 from opsagent.bot.notify import (
     ChatMessenger,
     SendError,
+    approval_web_url,
     build_approval_keyboard,
     format_approval_text,
     parse_approval_callback,
@@ -226,7 +227,7 @@ class TelegramBotHandlers:
         for item in items:
             # Nút Duyệt / Từ chối chỉ hiển thị cho đúng approver_user_id (contracts §5).
             markup = (
-                build_approval_keyboard(item["approval_id"])
+                build_approval_keyboard(item["approval_id"], kind=item.get("kind"))
                 if item.get("approver_user_id") == identity.user_id
                 else None
             )
@@ -315,7 +316,7 @@ class TelegramBotHandlers:
             try:
                 approval = await self.api.get_approval(identity.channel_user_id, approval_id)
                 if approval.get("approver_user_id") == identity.user_id:
-                    reply_markup = build_approval_keyboard(approval_id)
+                    reply_markup = build_approval_keyboard(approval_id, kind=approval.get("kind"))
                 elif self.notifier is not None:
                     try:
                         await asyncio.to_thread(self.notifier.notify_approval, identity, approval)
@@ -347,11 +348,22 @@ class TelegramBotHandlers:
             raw = await self.api.decide_approval(identity.channel_user_id, approval_id, decision)
         except ApiError as exc:
             await query.answer(exc.message, show_alert=True)
-            if exc.status_code in (409, 422) and query.message is not None:
+            if exc.status_code == 409 and query.message is not None:
                 await _safe_edit(
                     query.message,
                     f"{getattr(query.message, 'text', '')}\n\nℹ️ {exc.message}".strip(),
                     reply_markup=None,
+                )
+            elif exc.status_code == 422 and query.message is not None:
+                web_url = approval_web_url(approval_id)
+                destination = (
+                    f"Mở trên Web: {web_url}" if web_url else f"Mở mục Phê duyệt trên Web và tìm {approval_id}."
+                )
+                msg_text = (f"{getattr(query.message, 'text', '')}\n\n⚠️ {exc.message} {destination}").strip()
+                await _safe_edit(
+                    query.message,
+                    msg_text,
+                    reply_markup=getattr(query.message, "reply_markup", None),
                 )
             return
         except httpx.HTTPError:

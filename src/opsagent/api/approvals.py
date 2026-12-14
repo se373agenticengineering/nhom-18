@@ -452,6 +452,8 @@ class ApprovalService:
                 )
 
             decided_at = now_vn().isoformat(timespec="seconds")
+            if kind == "supplier_bank_change" and not note.strip():
+                raise ApprovalServiceError("validation_failed", "Hãy ghi kết quả kiểm tra cảnh báo.", 422)
             clean_note = note[:1000]
             cols = self._table_columns(conn, "approvals")
             if "decided_at" in cols and "decision_note" in cols:

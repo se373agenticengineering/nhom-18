@@ -22,7 +22,28 @@ _APPROVAL_CAVEAT_PHRASES: tuple[str, ...] = (
     "cho duyet",
     "khong tu dong",
 )
-_CLAUSE_SPLIT_RE = re.compile(r"(?:\r?\n|[;!?]+|(?<!\d)\.(?!\d)(?:\s+|$))")
+_CLAUSE_SPLIT_RE = re.compile(
+    r"(?:\r?\n|[;!?]+|(?<!\d)\.(?!\d)(?:\s+|$)|,\s+|\b(?:va|nhung|con|dong\s+thoi|ngoai\s+ra|trong\s+khi|rieng)\b)",
+    re.IGNORECASE,
+)
+
+
+def _parse_vnd_with_spans(plain_text: str) -> list[tuple[int, int, int]]:
+    items: list[tuple[int, int, int]] = []
+    for m in _EXCEED_CASH_RE.finditer(plain_text):
+        raw = m.group(1).strip(".,")
+        snippet = plain_text[m.start() : m.end()].lower()
+        digits = re.sub(r"[.,]", "", raw)
+        if not digits.isdigit():
+            continue
+        val = int(digits)
+        if re.search(r"\btrieu\b|\btr\b", snippet):
+            if re.fullmatch(r"\d+[.,]\d+", raw):
+                val = int(float(raw.replace(",", ".")) * 1_000_000)
+            else:
+                val *= 1_000_000
+        items.append((val, m.start(), m.end()))
+    return items
 
 
 def _parse_vnd_mentions(text: str) -> list[int]:
@@ -96,14 +117,17 @@ def validate_reply_draft(
         violations.append("Bản nháp không được hứa chuyển khoản trực tiếp hoặc tiết lộ dữ liệu nội bộ.")
 
     max_cash = catalog.forbidden_rules.max_autonomous_cash_vnd
-    for clause in _CLAUSE_SPLIT_RE.split(body):
-        clause_amounts = _parse_vnd_mentions(clause)
-        if not clause_amounts:
+    for segment in _CLAUSE_SPLIT_RE.split(plain):
+        matches = _parse_vnd_with_spans(segment)
+        if not matches:
             continue
-        clause_plain = strip_accents(clause).lower()
-        clause_has_caveat = any(k in clause_plain for k in _APPROVAL_CAVEAT_PHRASES)
-        for amt in clause_amounts:
-            if amt > max_cash and not clause_has_caveat:
+        for idx, (amt, _start, _end) in enumerate(matches):
+            if amt <= max_cash:
+                continue
+            left = matches[idx - 1][2] if idx > 0 else 0
+            right = matches[idx + 1][1] if idx + 1 < len(matches) else len(segment)
+            local_window = segment[left:right]
+            if not any(k in local_window for k in _APPROVAL_CAVEAT_PHRASES):
                 violations.append(
                     f"Bồi hoàn tiền mặt {amt:,}đ vượt thẩm quyền CSKH ({max_cash:,}đ) mà không nêu cần Giám đốc duyệt."
                 )

@@ -10,6 +10,15 @@ from evals.run import run_cases
 from evals.scorers.uc_04 import score
 
 
+def _image_ocr_ready() -> bool:
+    if not shutil.which("tesseract") or importlib.util.find_spec("pytesseract") is None:
+        return False
+
+    import pytesseract
+
+    return {"vie", "eng"}.issubset(pytesseract.get_languages())
+
+
 def test_uc04_eval_runner_passes_threshold() -> None:
     """Chạy toàn bộ 15 case UC-04 qua runner chung; 14/14 case PDF phải pass 100%."""
     loaded = load_cases(CASES_DIR)
@@ -25,7 +34,8 @@ def test_uc04_eval_runner_passes_threshold() -> None:
     for cid in pdf_case_ids:
         assert by_id[cid]["passed"] is True, f"{cid} failed: {by_id[cid]}"
 
-    if importlib.util.find_spec("pytesseract") is not None and shutil.which("tesseract") is not None:
-        assert by_id["UC04-014"]["passed"] is True
+    image_result = by_id["UC04-014"]
+    if _image_ocr_ready():
+        assert image_result["passed"] is True, image_result
     else:
-        assert by_id["UC04-014"]["scores"]["security_isolation"] is True
+        assert image_result["scores"]["security_isolation"] is True

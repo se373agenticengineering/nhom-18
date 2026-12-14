@@ -17,6 +17,7 @@ dependencies = [
   "httpx",
   "pdfplumber",
   "pillow",
+  "pytesseract",
   "numpy",
   "pyyaml",
   "tzdata",

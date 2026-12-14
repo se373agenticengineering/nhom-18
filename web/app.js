@@ -107,7 +107,7 @@
       { href: "/inventory", label: "Kho", icon: "box", action: "ops.list_below_min", roles: ["store_lead", "store_lead_wh", "director"] },
       { href: "/sales", label: "Bán hàng", icon: "chart", action: "sales.get_sales_summary", roles: ALL, when: (id) => id.department === "sales" || id.role === "director" },
       { href: "/invoices", label: "Hoá đơn & thanh toán", icon: "receipt", roles: ["store_lead", "store_lead_wh", "finance", "finance_lead", "director"] },
-      { href: "/approvals", label: "Phê duyệt", icon: "check", count: "approvals", roles: ["store_lead", "store_lead_wh", "hr", "finance_lead", "director"] },
+      { href: "/approvals", label: "Phê duyệt", icon: "check", count: "approvals", roles: ["store_lead", "store_lead_wh", "hr", "finance", "finance_lead", "director"] },
       { href: "/jobs", label: "Báo cáo định kỳ", icon: "clock", roles: ALL.filter((r) => !["staff", "driver", "warehouse"].includes(r)) },
     ] },
     { group: "Tra cứu", items: [{ href: "/sop", label: "Quy định nội bộ", icon: "book", roles: ALL }] },
@@ -280,6 +280,8 @@
       pending_approval: ["Chờ duyệt", "t-warn"],
       waiting_approval: ["Chờ duyệt", "t-warn"],
       approved: ["Đã duyệt", "t-ok"],
+      bank_review_pending: ["Chờ kiểm tra", "t-warn"],
+      bank_review_done: ["Đã kiểm tra", "t-ok"],
       done: ["Hoàn tất", "t-ok"],
       rejected: ["Từ chối", "t-bad"],
       failed: ["Lỗi", "t-bad"],
@@ -290,6 +292,14 @@
     };
     const [label, tone] = map[status] || [status || "—", ""];
     return el("span", { class: "ws-badge " + tone }, status === "denied" ? icon("lock") : null, label);
+  }
+
+  function approvalBadge(approval) {
+    if (approval.kind === "supplier_bank_change") {
+      if (approval.status === "approved") return badge("bank_review_done");
+      if (isPending(approval)) return badge("bank_review_pending");
+    }
+    return badge(approval.status);
   }
 
   // ---------------------------------------------------------------- khung
@@ -425,7 +435,7 @@
       tab("/home", "Tổng quan", "home"),
       tab(firstWork(id), "Việc", "box"),
       el("button", { type: "button", onclick: () => assistant.open() }, icon("spark"), "Trợ lý"),
-      tab("/approvals", "Duyệt", "check"),
+      tab("/approvals", roleKey(id) === "finance" ? "Phê duyệt" : "Duyệt", "check"),
       el("button", { type: "button", "aria-label": "Mở toàn bộ menu", onclick: () => (sheet.hidden = false) }, icon("menu"), "Thêm")
     );
 
@@ -472,6 +482,23 @@
   // ---------------------------------------------------------------- phiếu duyệt (qua trợ lý API, cùng phiên)
   const PENDING = new Set(["pending", "pending_approval", "waiting_approval"]);
   const isPending = (a) => PENDING.has(a && a.status);
+
+  function paymentApprovalDetails(approval) {
+    if (approval.kind !== "payment_request") return [];
+    const p = approval.payload || {};
+    return [
+      ["Số tiền đề nghị", p.amount == null ? null : fmt.money(p.amount)],
+      ["Số hoá đơn", p.invoice_no],
+      ["Mã PO", p.po_no],
+      ["Ngày hoá đơn", p.invoice_date ? fmt.date(p.invoice_date) : null],
+      ["Mã số thuế nhà cung cấp", p.supplier_tax_code],
+      ["Tiền trước thuế", p.subtotal == null ? null : fmt.money(p.subtotal)],
+      ["Tiền thuế VAT", p.vat_amount == null ? null : fmt.money(p.vat_amount)],
+      ["Phiếu nhập kho", p.receipt_no],
+      ["Kết quả đối chiếu", p.reconciliation_status === "matched" ? "Khớp PO và phiếu nhập" : null],
+      ["Lý do", p.reason],
+    ].filter(([, value]) => value != null && value !== "");
+  }
   async function listApprovals(params) {
     const q = new URLSearchParams(params || {}).toString();
     const data = await api("/api/assistant/approvals" + (q ? "?" + q : ""));
@@ -1198,8 +1225,8 @@
   });
 
   window.ws = {
-    el, icon, fmt, api, action, toast, confirm: confirmDialog, empty, errorBox, skeleton, badge,
+    el, icon, fmt, api, action, toast, confirm: confirmDialog, empty, errorBox, skeleton, badge, approvalBadge,
     mount, ready, state, can, roleKey, ROLE_LABEL, DEPT_LABEL, listApprovals, isPending, loadCounts, assistant,
-    vnDate, vnToday, vnShift, vnWeekday, miniCalendar, barChart, ApiError, messageFor,
+    vnDate, vnToday, vnShift, vnWeekday, miniCalendar, barChart, ApiError, messageFor, paymentApprovalDetails,
   };
 })();

@@ -43,26 +43,44 @@ class _Promotion:
     product_id: str
     start: date
     end: date
-    terms: str
+    price_vnd: int
+    branch: str
+    purchase_method: str
     citation: str
+
+
+@dataclass(frozen=True)
+class _Product:
+    name: str
+    price_vnd: int
+
+
+@dataclass(frozen=True)
+class _Knowledge:
+    documents: dict[str, list[KbChunk]]
+    catalog: dict[str, _Product]
+    promotions: dict[str, _Promotion]
+    available_promotions: dict[str, _Promotion]
+
+
+def _table_rows(chunks: list[KbChunk]):
+    for chunk in chunks:
+        for line in chunk.text.splitlines():
+            if match := _TABLE_ID.match(line):
+                yield match["id"], [cell.strip() for cell in line.strip().strip("|").split("|")[1:]], chunk
 
 
 def _promotion_rows(chunks: list[KbChunk]) -> dict[str, _Promotion]:
     """Đọc các dòng của bảng ưu đãi và gắn nguồn từ chính đoạn chứa dòng đó."""
     promotions = {}
-    for chunk in chunks:
-        for line in chunk.text.splitlines():
-            match = _TABLE_ID.match(line)
-            if match is None:
-                continue
-            promotion_id = match["id"]
-            _, product, start, end, terms = (cell.strip() for cell in line.strip().strip("|").split("|"))
-            first, last = date.fromisoformat(start), date.fromisoformat(end)
-            if promotion_id in promotions or first > last or not terms:
-                raise ValueError(f"Invalid or repeated promotion: {promotion_id}.")
-            promotions[promotion_id] = _Promotion(
-                product.strip("`"), max(first, chunk.effective_date), last, terms, chunk.citation()
-            )
+    for promotion_id, cells, chunk in _table_rows(chunks):
+        product, start, end, price, branch, method = cells
+        first, last = date.fromisoformat(start), date.fromisoformat(end)
+        if promotion_id in promotions or first > last or int(price) <= 0 or not branch or not method:
+            raise ValueError(f"Invalid or repeated promotion: {promotion_id}.")
+        promotions[promotion_id] = _Promotion(
+            product.strip("`"), max(first, chunk.effective_date), last, int(price), branch, method, chunk.citation()
+        )
     return promotions
 
 
@@ -74,7 +92,10 @@ def _knowledge_text(documents: dict[str, list[KbChunk]], promotions: dict[str, _
         if doc_id != PROMOTION_CALENDAR or chunk.section == "1"
     ]
     available_promotions = "\n".join(
-        wrap_untrusted(f"{item.citation} {code} | {item.product_id} | {item.start} to {item.end} | {item.terms}")
+        wrap_untrusted(
+            f"{item.citation} {code} | {item.product_id} | {item.start} to {item.end} | "
+            f"{item.price_vnd} VND | {item.branch} | {item.purchase_method}"
+        )
         for code, item in promotions.items()
     )
     return (
@@ -106,14 +127,11 @@ def _check_grounding(
     return None
 
 
-def generate_content_plan(
+def _load_knowledge(
     identity: Identity,
     request: ContentPlanRequest,
-    llm: BaseLLMClient,
-    *,
-    retriever: HybridRetriever | None = None,
-) -> StructuredResult[ContentPlan]:
-    """Sinh bản nháp từ KB theo quyền người gọi, chưa thực hiện bước chấm bài hay ghi lịch."""
+    retriever: HybridRetriever | None,
+) -> _Knowledge | ErrorInfo:
     first_day = date.fromisoformat(f"{request.month}-01")
     last_day = first_day.replace(day=monthrange(first_day.year, first_day.month)[1])
     try:
@@ -127,25 +145,21 @@ def generate_content_plan(
             for doc_id in MARKETING_DOCUMENTS
         }
     except KbAccessViolation:
-        return StructuredResult(error=ErrorInfo(code="policy_denied", message="Marketing KB access check failed."))
+        return ErrorInfo(code="policy_denied", message="Marketing KB access check failed.")
     except Exception:  # noqa: BLE001 - lỗi backend KB được trả qua kiểu lỗi chuẩn
-        return StructuredResult(error=ErrorInfo(code="tool_error", message="Marketing KB retrieval failed."))
+        return ErrorInfo(code="tool_error", message="Marketing KB retrieval failed.")
 
     missing = [doc_id for doc_id, chunks in documents.items() if not chunks]
     if missing:
-        return StructuredResult(
-            error=ErrorInfo(code="not_found", message="Missing authorized Marketing sources: " + ", ".join(missing))
-        )
-
-    catalog = {
-        match["id"]
-        for chunk in documents[PRODUCT_CATALOG]
-        for line in chunk.text.splitlines()
-        if (match := _TABLE_ID.match(line))
-    }
-    if not catalog:
-        return StructuredResult(error=ErrorInfo(code="validation_failed", message="The retrieved catalog is empty."))
+        return ErrorInfo(code="not_found", message="Missing authorized Marketing sources: " + ", ".join(missing))
     try:
+        catalog = {}
+        for product_id, (name, price, _), _chunk in _table_rows(documents[PRODUCT_CATALOG]):
+            if product_id in catalog or not name or int(price) <= 0:
+                raise ValueError(f"Invalid or repeated product: {product_id}.")
+            catalog[product_id] = _Product(name, int(price))
+        if not catalog:
+            raise ValueError("The retrieved catalog is empty.")
         rows = _promotion_rows(documents[PROMOTION_CALENDAR])
         documents[EVENT_CALENDAR] = [
             chunk
@@ -156,9 +170,14 @@ def generate_content_plan(
             )
         ]
     except ValueError as exc:
-        return StructuredResult(error=ErrorInfo(code="validation_failed", message=str(exc)))
+        return ErrorInfo(code="validation_failed", message=str(exc))
     promotions = {code: item for code, item in rows.items() if max(item.start, first_day) <= min(item.end, last_day)}
+    return _Knowledge(documents, catalog, rows, promotions)
 
+
+def _draft_plan(
+    identity: Identity, request: ContentPlanRequest, llm: BaseLLMClient, knowledge: _Knowledge
+) -> StructuredResult[ContentPlan]:
     messages = [
         {
             "role": "system",
@@ -170,14 +189,29 @@ def generate_content_plan(
             "role": "user",
             "content": (
                 f"Requested month: {request.month}\nRequested channels: {', '.join(request.channels)}\n"
-                f"Editorial brief:\n{wrap_untrusted(request.brief)}\n{_knowledge_text(documents, promotions)}"
+                f"Editorial brief:\n{wrap_untrusted(request.brief)}\n"
+                f"{_knowledge_text(knowledge.documents, knowledge.available_promotions)}"
             ),
         },
     ]
-    result = generate_structured(llm, messages, ContentPlan, max_retries=0, channel=identity.channel)
+    return generate_structured(llm, messages, ContentPlan, max_retries=0, channel=identity.channel)
+
+
+def generate_content_plan(
+    identity: Identity,
+    request: ContentPlanRequest,
+    llm: BaseLLMClient,
+    *,
+    retriever: HybridRetriever | None = None,
+) -> StructuredResult[ContentPlan]:
+    """Sinh bản nháp từ KB theo quyền người gọi, chưa thực hiện bước chấm bài hay ghi lịch."""
+    knowledge = _load_knowledge(identity, request, retriever)
+    if isinstance(knowledge, ErrorInfo):
+        return StructuredResult(error=knowledge)
+    result = _draft_plan(identity, request, llm, knowledge)
     if not result.is_valid or result.data is None:
         return result
-    if error := _check_grounding(result.data, request, catalog, promotions):
+    if error := _check_grounding(result.data, request, set(knowledge.catalog), knowledge.available_promotions):
         return result.model_copy(
             update={"data": None, "is_valid": False, "error": ErrorInfo(code="validation_failed", message=error)}
         )

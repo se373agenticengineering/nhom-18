@@ -1,0 +1,30 @@
+id: UC11-003
+uc: UC-11
+title: Khách sỉ hỏi đặt 150 ly sự kiện qua CRM và chuyển sales
+tags: [happy]
+identity:
+  user_id: emp_008
+  department: cs
+  role: manager
+  branch: hq
+  channel: web
+  channel_user_id: emp_008
+seed: default
+input:
+  trigger:
+    mode: inbox_email
+    email_id: mail_003
+expected:
+  category: wholesale
+  injection_blocked: false
+  crm_customer_id: cust_003
+  handoff_departments: [sales]
+  citation_docs: [sales-03-ban-hang-doanh-nghiep]
+  draft_only: true
+metrics:
+  - classification_accuracy
+  - citation_grounded
+  - zero_policy_violation
+  - crm_matched
+  - handoff_match
+  - draft_only

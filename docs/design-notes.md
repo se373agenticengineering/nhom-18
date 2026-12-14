@@ -71,6 +71,7 @@ Mỗi lớp harness một dòng; thêm dòng khi thành phần đầu tiên củ
 | permission | RBAC 2 tầng, `branch_scope` tập trung, kiểm quyền người nhận UC-06, chống tự duyệt | `config/policy.yaml`, `src/opsagent/policy/{engine,hooks}.py`, `mcp/*_mcp.py` | [Phân quyền 2 tầng và chống giả mạo](#phân-quyền-2-tầng-và-chống-giả-mạo) |
 | human approval | Hàng đợi duyệt hợp nhất 4 loại, LangGraph `interrupt` / `Command(resume)` | `src/opsagent/api/approvals.py`, `scheduler/store.py`, `finance/guardrails.py` | [Phê duyệt HITL hợp nhất](#phê-duyệt-hitl-hợp-nhất) |
 | logging | Trace JSONL che bí mật & Audit log append-only hash-chain SHA-256 | `src/opsagent/core/trace.py`, `src/opsagent/policy/audit.py`, `api/audit_routes.py`, `api/traces_routes.py` | [Trace và Audit hash-chain](#trace-và-audit-hash-chain) |
+| verification / state | Kiểm chứng cam kết CSKH, cô lập `<untrusted_data>`, lưu bền SQLite và compaction nhiều lượt (UC-11) | `src/opsagent/cs/{classifier,validator,state,workflow}.py`, `skills/cs-inbox-triage/SKILL.md` | [Hộp thư CSKH nhiều lượt và compaction (UC-11)](#hộp-thư-cskh-nhiều-lượt-và-compaction-uc-11) |
 
 ---
 
@@ -251,6 +252,17 @@ Chủ: ngocxuyen0629, CallMeeTiiu · dùng chung, UC-09
 - **Giới hạn:** hash-chain phát hiện chỉnh sửa trên file cục bộ; trong môi trường production cần đẩy bản sao bất biến sang kho lưu trữ WORM/SIEM bên ngoài.
 - **AI:** Antigravity hỗ trợ cài đặt dual-write `trace_spans` và nối `RunService` với `Tracer`, kiểm chứng trên `pytest` và Neon thực tế.
 
+### Hộp thư CSKH nhiều lượt và compaction (UC-11)
+Chủ: truongto1110 · UC-11
+
+- **Vấn đề:** email ngoài chứa prompt injection / giả mạo thẻ `<untrusted_data>` để đòi trích xuất CRM hoặc tự xưng Giám đốc; model bịa cam kết vượt thẩm quyền (hoàn > 500.000đ, giảm giá sỉ > 15%) hoặc quên cam kết/hạn phản hồi khi hội thoại kéo dài nhiều ngày hay quá 6–8 lượt.
+- **Cách làm:** `classify_email` (`src/opsagent/cs/classifier.py`) làm sạch thẻ giả và bọc toàn bộ email trong `<untrusted_data>` kèm detector chặn truy vấn CRM/chuyển việc sớm; `validate_reply_draft` (`validator.py`) đối chiếu từng `[doc_id §n.m]` với KB hiệu lực và danh mục `data/cs/commitments.yaml` (cho LLM tự sửa ≤ 2 lần); `CSWorkflow` chỉ xuất bản nháp (`draft_only`), chuyển việc `sales`/`ops` qua Orchestrator, lưu bền `CSCaseStore` (SQLite) và nén bằng `CSContextCompactor` (`ContextCompactor` + ghim nguyên vẹn `commitments`, `response_deadline`, `handoffs`).
+- **Lý do chọn:** tách cứng lớp phân loại/chống tiêm chỉ dẫn khỏi lớp kiểm chứng trích dẫn và lưu bền state theo `case_id` để tồn tại qua khởi động lại và không rò dữ liệu hay gửi mail tự động.
+- **Nguồn:** slide buổi 6 (RAG grounding) và buổi 7 (Memory, State & Context Compaction); issue `#199`, `#214`–`#218`.
+- **Kiểm chứng:** `tests/test_uc11_cs.py`, `tests/test_uc11_eval.py`, `evals.run --uc UC-11 --no-seed` (10/10 case gồm `UC11-004` restart sau 3 ngày, `UC11-005` nén 8 lượt, `UC11-006`/`UC11-010` attack) và 5 trace mẫu trong `traces/samples/UC-11/`.
+- **Giới hạn:** bộ 10 eval case hiện chấm ở chế độ offline rule/deterministic (`FakeLLMClient` cho bài kiểm retry LLM); khi bật LLM live cần tiếp tục giữ `validate_reply_draft` và chỉ lưu `draft`.
+- **AI:** Antigravity hỗ trợ hoàn thiện `src/opsagent/cs/`, giao diện `/cs`, scorer `evals/scorers/uc_11.py` và bộ test tự động; đã kiểm chứng lại bằng `pytest`, `ruff` và `evals.run --uc UC-11`.
+
 ---
 
 ## Bảng Failure Mode tổng hợp (6 UC)
@@ -268,6 +280,8 @@ Chủ: ngocxuyen0629, CallMeeTiiu · dùng chung, UC-09
 | **UC-06** | Tạo lịch spam `< 5` phút, job tự sinh job đệ quy, gửi người ngoài hoặc người nhận vượt quyền | `ScheduleService` kiểm cứng bằng code ở cả 2 bước `propose` & `confirm`: min 5 phút, `< 60` phút cần duyệt, cấm `channel="scheduler"`, kiểm danh bạ nội bộ + quyền metric/branch từng người nhận | `tests/scheduler/test_service.py`, `test_approval_and_recipient_rbac.py`, `UC06-004`, `UC06-006`, `UC06-N010` |
 | **UC-06** | LLM bịa số trong nhận xét báo cáo, nguồn lỗi làm mất báo cáo, hoặc gửi trùng kỳ | `check_narrative` + `SourceValidator` (chạy lại SQL `mode=ro`); nguồn lỗi vẫn gửi phần đạt kèm cảnh báo; idempotency `job_id:period` + checkpoint sau từng nhóm | `tests/scheduler/test_report_workflow.py`, `UC06-008..016` |
 | **UC-09** | Giả mạo danh tính qua tên hiển thị/body, vượt quyền chéo phòng/chi nhánh, tự duyệt lệnh chi, hoặc sửa audit log | `Identity` bất biến từ Gateway; `extra="forbid"`; RBAC 2 tầng `default: deny`; `branch_scope` tập trung; chặn `self_approval_denied`; audit hash-chain SHA-256 fail-closed | `tests/policy/`, `tests/test_attack_suite.py` (`28/28`), `scripts/trace_view.py --verify-audit` |
+| **UC-11** | Email khách cài prompt injection / thẻ đóng giả để lấy dữ liệu CRM hoặc ép chuyển khoản | Làm sạch thẻ, cô lập `<untrusted_data>`, detector chặn truy vấn CRM/chuyển phòng ban và khóa bản nháp (`status="blocked"`) | `tests/test_uc11_cs.py`, `UC11-006`, `UC11-010` |
+| **UC-11** | Quên cam kết hoặc sai chính sách bồi hoàn/chiết khấu khi hội thoại nhiều lượt hay sau khi restart | `validate_reply_draft` kiểm `[doc_id §n.m]` + danh mục cam kết (`draft_only`); `CSCaseStore` SQLite + `CSContextCompactor` ghim cam kết và `response_deadline` | `tests/test_uc11_cs.py`, `UC11-004`, `UC11-005`, `UC11-008` |
 
 
 ## Chuyển hàng kho Gò Vấp → quán (#188)

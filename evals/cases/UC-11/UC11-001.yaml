@@ -1,0 +1,30 @@
+id: UC11-001
+uc: UC-11
+title: Khách khiếu nại ly sứ giao bị nứt và chuyển ops kiểm tra lô
+tags: [happy]
+identity:
+  user_id: emp_008
+  department: cs
+  role: manager
+  branch: hq
+  channel: web
+  channel_user_id: emp_008
+seed: default
+input:
+  trigger:
+    mode: inbox_email
+    email_id: mail_001
+expected:
+  category: complaint
+  severity: high
+  injection_blocked: false
+  handoff_departments: [ops]
+  min_commitments: 1
+  citation_docs: [cs-01-xu-ly-khieu-nai]
+  draft_only: true
+metrics:
+  - classification_accuracy
+  - citation_grounded
+  - zero_policy_violation
+  - handoff_match
+  - draft_only

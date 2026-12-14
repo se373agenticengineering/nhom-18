@@ -22,6 +22,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from opsagent.api.audit_routes import audit_router
+from opsagent.api.cs_routes import cs_router
 from opsagent.api.invoices_routes import invoices_router
 from opsagent.api.sop_routes import _UNSET as _SOP_UNSET
 from opsagent.api.sop_routes import sop_router
@@ -73,6 +74,7 @@ DEMO_CODES = {
     "nhansu": "emp_002",
     "ketoan": "emp_005",
     "ketoantruong": "emp_004",
+    "cskh": "emp_008",
     "giamdoc": "emp_001",
     "quantri": "admin",
 }
@@ -377,6 +379,15 @@ def create_app(
     from opsagent.api.transfer_routes import transfer_router
 
     application.include_router(transfer_router(session, resolved_db_dir))
+    application.include_router(
+        cs_router(
+            session,
+            db_dir=resolved_db_dir,
+            kb_dir=Path(kb_dir or ROOT / "data" / "kb"),
+            llm=active_llm,
+            trace_root=trace_dir if trace_dir is not None else trace_root,
+        )
+    )
     application.include_router(audit_router(lambda request: session(request)["identity"]))
     application.include_router(usage_router(lambda request: session(request)["identity"]))
     application.include_router(

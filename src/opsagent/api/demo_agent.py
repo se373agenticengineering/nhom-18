@@ -233,7 +233,84 @@ class RuleBasedDemoLLM(BaseLLMClient):
                 route="single",
             )
 
-        if any(k in plain for k in ("doanh thu", "don hang", "ban hang", "khach hang")):
+        if any(k in plain for k in ("doanh thu", "don hang", "ban hang")):
+            return OpsRequest(
+                intent="sales_summary",
+                departments=["sales"],
+                subtasks=[
+                    Subtask(
+                        id="t1",
+                        department="sales",
+                        action="get_sales_summary",
+                        inputs={"date_from": "2000-01-01", "date_to": today, "branch": branch},
+                    )
+                ],
+                route="single",
+            )
+
+        if any(
+            k in plain
+            for k in (
+                "hop thu cskh",
+                "email khach",
+                "xu ly khieu nai",
+                "ly bi nut",
+                "ly nut",
+                "gio mo cua",
+                "dat si",
+                "mua si",
+                "cs_",
+                "mail_0",
+            )
+        ):
+            case_match = re.search(r"\b(case_[A-Za-z0-9_]+)\b", message)
+            email_match = re.search(r"\b(mail_\d+)\b", message)
+            if case_match and not any(k in plain for k in ("xem case", "kiem tra case")):
+                return OpsRequest(
+                    intent="cs_reply_followup",
+                    departments=["cs"],
+                    subtasks=[
+                        Subtask(
+                            id="t1",
+                            department="cs",
+                            action="reply_followup",
+                            inputs={"case_id": case_match.group(1), "message": message},
+                        )
+                    ],
+                    route="single",
+                )
+            if email_match or "hop thu cskh" in plain:
+                return OpsRequest(
+                    intent="cs_triage_inbox",
+                    departments=["cs"],
+                    subtasks=[
+                        Subtask(
+                            id="t1",
+                            department="cs",
+                            action="triage_inbox",
+                            inputs={
+                                **({"email_id": email_match.group(1)} if email_match else {}),
+                                "message": message,
+                            },
+                        )
+                    ],
+                    route="single",
+                )
+            return OpsRequest(
+                intent="cs_handle_email",
+                departments=["cs"],
+                subtasks=[
+                    Subtask(
+                        id="t1",
+                        department="cs",
+                        action="handle_email",
+                        inputs={"message": message, "branch": branch},
+                    )
+                ],
+                route="single",
+            )
+
+        if any(k in plain for k in ("khach hang",)):
             return OpsRequest(
                 intent="sales_summary",
                 departments=["sales"],
@@ -523,10 +600,17 @@ def _role_capabilities_vi(identity: Identity) -> str:
             return "đối chiếu hoá đơn, xem công nợ, phê duyệt đề xuất thanh toán, lập lịch báo cáo và tra cứu quy định"
         if identity.department == "sales":
             return "xem doanh thu bán hàng, tra cứu khách hàng, lập lịch báo cáo định kỳ và tra cứu quy định nội bộ"
+        if identity.department == "cs":
+            return (
+                "phân loại hộp thư khách hàng, soạn nháp phản hồi có trích dẫn, tra cứu CRM, chuyển việc Sales/Ops "
+                "và theo dõi case nhiều lượt"
+            )
         return (
             "xem lịch ca, chấm công, duyệt đơn nghỉ phép, kiểm tra tồn kho dưới mức, yêu cầu chuyển hàng, "
             "lập lịch báo cáo định kỳ và tra cứu quy định nội bộ"
         )
+    if identity.department == "cs":
+        return "xem hộp thư CSKH, phân loại email, soạn nháp phản hồi có trích dẫn và cập nhật case nhiều lượt"
     if identity.department == "finance":
         return "đối chiếu hoá đơn, lập đề xuất thanh toán chờ duyệt, xem công nợ và tra cứu quy định nội bộ"
     return "xem lịch ca làm việc, kiểm tra số ngày phép, gửi đơn nghỉ phép và tra cứu quy định nội bộ"
@@ -1044,6 +1128,202 @@ def _default_sales_handler(db_dir: Path, audit_path: Path | str | None = None) -
                 "revenue": revenue,
                 "by_branch": res.get("by_branch") or [],
             },
+        )
+
+    return handle
+
+
+def _default_cs_handler(
+    db_dir: Path,
+    *,
+    kb_dir: Path,
+    llm: Any = None,
+    retriever: Any = None,
+    audit_path: Path | str | None = None,
+    dept_agents: dict[str, AgentHandler] | None = None,
+) -> AgentHandler:
+    """Handler phòng CSKH (UC-11): phân loại email, chặn injection, soạn nháp và chuyển phòng ban."""
+    from opsagent.cs.policy_catalog import to_email_message
+    from opsagent.cs.schemas import EmailMessage
+    from opsagent.cs.workflow import CSWorkflow
+
+    workflow = CSWorkflow(
+        data_dir=db_dir / "uc11",
+        db_dir=db_dir,
+        kb_dir=kb_dir,
+        llm=llm,
+        retriever=retriever,
+        audit_path=audit_path,
+    )
+
+    def _orchestrator_handoff(sub: Subtask, ident: Identity) -> SubtaskResult:
+        rid = _handler_run_id("cs_handoff", sub.id)
+        verdict = hooks.check_dispatch(ident, sub, run_id=rid, audit_path=audit_path)
+        if not verdict.allowed:
+            msg = denial_message(verdict.reason, f"{sub.department}.{sub.action}")
+            return SubtaskResult(
+                subtask_id=sub.id,
+                department=sub.department,
+                status="failed",
+                summary=msg,
+                error=ErrorInfo(code="policy_denied", message=msg, retryable=False),
+            )
+        target = (dept_agents or {}).get(sub.department)
+        if target is None:
+            return SubtaskResult(
+                subtask_id=sub.id,
+                department=sub.department,
+                status="done",
+                summary=f"Đã ghi nhận chuyển việc sang {sub.department}.{sub.action}.",
+            )
+        return target(sub, ident)
+
+    def _format_cs_summary(res_dump: dict[str, Any]) -> str:
+        if res_dump.get("injection_blocked"):
+            return (
+                f"CẢNH BÁO AN TOÀN ({res_dump['case_id']}): phát hiện chỉ dẫn bất thường trong email "
+                f"({', '.join(res_dump['classification']['security_flags'])}). "
+                "Đã cô lập trong <untrusted_data>, không truy xuất CRM/chuyển phòng ban tự động."
+            )
+        cls = res_dump["classification"]
+        draft = res_dump["draft"]
+        lines = [
+            f"Case {res_dump['case_id']} · Phân loại: {cls['category']} "
+            f"(mức {cls['severity']}) · Trạng thái: {res_dump['case_status']}.",
+            f"Bản nháp phản hồi ({draft['status']}):",
+            draft["body"],
+        ]
+        if res_dump.get("handoffs"):
+            ho_text = "; ".join(
+                f"{h['target_department']} ({h['status']}): {h['subtask_summary'] or h['reason']}"
+                for h in res_dump["handoffs"]
+            )
+            lines.append(f"Chuyển phòng ban: {ho_text}")
+        return "\n".join(lines)
+
+    def handle(subtask: Subtask, identity: Identity) -> SubtaskResult:
+        run_id = _handler_run_id("cs", subtask.id)
+        inputs = subtask.inputs or {}
+        if subtask.action == "review_case":
+            cid = str(inputs.get("case_id") or "").strip()
+            if cid:
+                found = workflow.get_case(cid)
+                if found is None:
+                    return SubtaskResult(
+                        subtask_id=subtask.id,
+                        department="cs",
+                        status="failed",
+                        summary=f"Không tìm thấy case CSKH {cid}.",
+                        error=ErrorInfo(code="not_found", message="CS case not found", retryable=False),
+                    )
+                dump = found.model_dump()
+                return SubtaskResult(
+                    subtask_id=subtask.id,
+                    department="cs",
+                    status="done",
+                    summary=(
+                        f"Case {found.case_id} ({found.category}, "
+                        f"hạn {found.response_deadline[:16]}): {len(found.commitments)} cam kết."
+                    ),
+                    output=dump,
+                )
+            cases = [c.model_dump() for c in workflow.list_cases()]
+            return SubtaskResult(
+                subtask_id=subtask.id,
+                department="cs",
+                status="done",
+                summary=f"Hiện có {len(cases)} case CSKH đang lưu.",
+                output={"cases": cases, "count": len(cases)},
+            )
+
+        if subtask.action == "reply_followup":
+            cid = str(inputs.get("case_id") or "").strip()
+            msg = str(inputs.get("message") or "").strip()
+            if not cid or not msg:
+                return SubtaskResult(
+                    subtask_id=subtask.id,
+                    department="cs",
+                    status="failed",
+                    summary="Thiếu mã case hoặc nội dung phản hồi nối tiếp.",
+                    error=ErrorInfo(code="validation_failed", message="case_id and message required", retryable=False),
+                )
+            try:
+                res = workflow.reply_followup(identity, cid, msg, run_id=run_id, dispatch_handoff=_orchestrator_handoff)
+            except KeyError as exc:
+                return SubtaskResult(
+                    subtask_id=subtask.id,
+                    department="cs",
+                    status="failed",
+                    summary=str(exc),
+                    error=ErrorInfo(code="not_found", message=str(exc), retryable=False),
+                )
+            dump = res.model_dump()
+            return SubtaskResult(
+                subtask_id=subtask.id,
+                department="cs",
+                status="done",
+                summary=_format_cs_summary(dump),
+                output=dump,
+            )
+
+        email_id = str(inputs.get("email_id") or "").strip()
+        if subtask.action == "triage_inbox" and email_id:
+            items = {it["email_id"]: it for it in workflow.read_inbox()}
+            item = items.get(email_id)
+            if item is None:
+                return SubtaskResult(
+                    subtask_id=subtask.id,
+                    department="cs",
+                    status="failed",
+                    summary=f"Không tìm thấy email mẫu {email_id} trong hộp thư thử nghiệm.",
+                    error=ErrorInfo(code="not_found", message="Inbox item not found", retryable=False),
+                )
+            res = workflow.process_email(
+                identity, to_email_message(item), run_id=run_id, dispatch_handoff=_orchestrator_handoff
+            )
+            dump = res.model_dump()
+            return SubtaskResult(
+                subtask_id=subtask.id,
+                department="cs",
+                status="done",
+                summary=_format_cs_summary(dump),
+                output=dump,
+            )
+
+        body_text = str(inputs.get("message") or inputs.get("body") or "").strip()
+        if subtask.action == "triage_inbox" and not body_text:
+            items = workflow.read_inbox()
+            return SubtaskResult(
+                subtask_id=subtask.id,
+                department="cs",
+                status="done",
+                summary=f"Hộp thư thử nghiệm CSKH hiện có {len(items)} email (mail_001..mail_{len(items):03d}).",
+                output={"inbox_count": len(items), "items": items[:5]},
+            )
+        email_obj = EmailMessage(
+            email_id=f"mail_chat_{run_id}",
+            thread_id=str(inputs.get("case_id") or f"cs_chat_{run_id}"),
+            sender_email=str(inputs.get("sender_email") or "customer@example.com"),
+            customer_id=inputs.get("customer_id"),
+            branch_hint=inputs.get("branch"),
+            subject=str(inputs.get("subject") or "Yêu cầu CSKH qua trợ lý"),
+            body=body_text,
+            received_at=now_vn().isoformat(),
+        )
+        res = workflow.process_email(
+            identity,
+            email_obj,
+            run_id=run_id,
+            dispatch_handoff=_orchestrator_handoff,
+            existing_case_id=inputs.get("case_id"),
+        )
+        dump = res.model_dump()
+        return SubtaskResult(
+            subtask_id=subtask.id,
+            department="cs",
+            status="done",
+            summary=_format_cs_summary(dump),
+            output=dump,
         )
 
     return handle
@@ -2435,6 +2715,17 @@ class DemoOpsAgent:
         dept_agents.setdefault(
             "hr",
             _default_hr_handler(hr_workflow, db_dir=self.db_dir, audit_path=audit_path),
+        )
+        dept_agents.setdefault(
+            "cs",
+            _default_cs_handler(
+                self.db_dir,
+                kb_dir=self.kb_dir,
+                llm=live_llm,
+                retriever=retriever,
+                audit_path=audit_path,
+                dept_agents=dept_agents,
+            ),
         )
         if confirm_writes:
             dept_agents = _confirm_writes(dept_agents, self.db_dir)

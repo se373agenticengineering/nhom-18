@@ -639,15 +639,16 @@ class HRRepository:
             observed = json.loads(db.execute("SELECT value FROM metadata WHERE key='observed_at'").fetchone()[0])
         return {"observed_at": observed, "records": [json.loads(r[0]) for r in rows]}
 
-    def context_version(self, employee_id, date_from, date_to):
+    def context_version(self, employee_id, date_from, date_to, *, include_manager: bool = False):
         employee = self.employee(employee_id)
         start, end = date.fromisoformat(date_from), date.fromisoformat(date_to)
         balances = [self.balances(employee_id, year) for year in range(start.year, end.year + 1)]
+        employee_payload = employee if include_manager else {k: v for k, v in employee.items() if k != "manager_id"}
         return digest(
             {
                 # Bàn giao quản lý đổi cả manager_id lẫn approver_user_id (kiểm ở apply_leave),
-                # nên bỏ manager_id khỏi hash để đơn đang chờ duyệt vẫn hợp lệ cho người kế nhiệm.
-                "employee": {k: v for k, v in employee.items() if k != "manager_id"},
+                # nên mặc định bỏ manager_id khỏi hash; giữ nhánh include_manager=True để tương thích đơn cũ.
+                "employee": employee_payload,
                 "balances": balances,
                 "shifts": self.shifts(employee["branch"], date_from, date_to, employee_id),
                 "policy": self.policy,
@@ -801,9 +802,16 @@ class HRRepository:
                     "policy_denied",
                     "Manager assignment changed; request approval again",
                 )
-            if payload.get("context_version") != self.context_version(
-                payload["employee_id"], payload["date_from"], payload["date_to"]
-            ):
+            expected_versions = {
+                self.context_version(payload["employee_id"], payload["date_from"], payload["date_to"]),
+                self.context_version(
+                    payload["employee_id"],
+                    payload["date_from"],
+                    payload["date_to"],
+                    include_manager=True,
+                ),
+            }
+            if payload.get("context_version") not in expected_versions:
                 raise HRFailure(
                     "validation_failed",
                     "HR data changed; a new review and approval is required",

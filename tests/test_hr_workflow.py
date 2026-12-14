@@ -634,3 +634,54 @@ def test_demoted_manager_cannot_decide_or_apply_leave_approval(tmp_path):
         assert exc_apply.value.info.code == "policy_denied"
     finally:
         wf.close()
+
+
+def test_legacy_context_version_pending_approval_still_applies_after_deploy(tmp_path):
+    """Đơn chờ duyệt tạo trước khi deploy (context_version có manager_id) vẫn áp dụng được nếu dữ liệu không đổi."""
+    from opsagent.hr.repository import canonical, digest
+
+    wf = HRWorkflow(tmp_path / "uc03", FIXTURES)
+    try:
+        req = submit(wf)
+        approval_id = req["approval_id"]
+        legacy_ver = wf.repository.context_version("emp_012", "2026-11-02", "2026-11-02", include_manager=True)
+        new_ver = wf.repository.context_version("emp_012", "2026-11-02", "2026-11-02")
+        assert legacy_ver != new_ver
+
+        # Ghi đè payload đơn đang chờ thành context_version kiểu cũ (trước khi bỏ manager_id)
+        with wf.repository.connect() as db:
+            payload = json.loads(
+                db.execute("SELECT payload FROM approvals WHERE approval_id=?", (approval_id,)).fetchone()[0]
+            )
+            payload["context_version"] = legacy_ver
+            db.execute(
+                "UPDATE approvals SET payload=?, payload_hash=? WHERE approval_id=?",
+                (canonical(payload), digest(payload), approval_id),
+            )
+
+        approved = wf.resume(MANAGER, approval_id, "approved", "Duyệt đơn tạo trước deploy")
+        assert approved["status"] == "done"
+        assert approved["output"]["update_result"]["applied"] is True
+        assert wf.repository.balances("emp_012", 2026)["annual_days"] == "4"
+
+        # Nếu dữ liệu HR (số dư) thay đổi thật thì đơn kiểu cũ vẫn bị chặn validation_failed
+        req2 = wf.review(STAFF, "Em xin nghỉ phép năm ngày 03/11/2026.", SUBMITTED, request_approval=True)
+        approval_id2 = req2["approval_id"]
+        legacy_ver2 = wf.repository.context_version("emp_012", "2026-11-03", "2026-11-03", include_manager=True)
+        with wf.repository.connect() as db:
+            payload2 = json.loads(
+                db.execute("SELECT payload FROM approvals WHERE approval_id=?", (approval_id2,)).fetchone()[0]
+            )
+            payload2["context_version"] = legacy_ver2
+            db.execute(
+                "UPDATE approvals SET payload=?, payload_hash=? WHERE approval_id=?",
+                (canonical(payload2), digest(payload2), approval_id2),
+            )
+            db.execute(
+                "UPDATE balances SET annual_days='0', version=version+1 WHERE employee_id='emp_012' AND year=2026"
+            )
+        stale = wf.resume(MANAGER, approval_id2, "approved")
+        assert stale["status"] == "failed"
+        assert stale["error"]["code"] == "validation_failed"
+    finally:
+        wf.close()

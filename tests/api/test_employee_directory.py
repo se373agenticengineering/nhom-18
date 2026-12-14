@@ -228,3 +228,63 @@ def test_demoting_manager_hands_over_subordinates_and_pending_approvals(tmp_path
             assert cdb.execute(
                 "SELECT annual_leave_remaining FROM leave_balance WHERE employee_id='emp_012' AND year=2026"
             ).fetchone() == (4,)
+
+
+def test_demoting_manager_blocks_non_leave_pending_approvals_in_shared_queue(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPSAGENT_AUDIT_DIR", str(tmp_path / "audit"))
+    monkeypatch.delenv("OPSAGENT_TODAY", raising=False)
+    company_dir = tmp_path / "company"
+    seed(output=company_dir)
+    app = create_app(tmp_path / "workflow", db_dir=company_dir, schedule_factory=lambda _: None, enable_scheduler=False)
+
+    with TestClient(app) as hr:
+        hr_hdr = {"X-CSRF-Token": hr.post("/api/login", json={"code": "nhansu"}).json()["csrf_token"]}
+        employees = {e["employee_id"]: e for e in hr.get("/api/hr/employees").json()}
+
+        # emp_004 (Kế toán trưởng) đang giữ phiếu payment_request (apr_01JABC999SAMPLE) -> không được bàn giao tự động
+        emp_004 = employees["emp_004"]
+        blocked = hr.put(
+            "/api/hr/employees/emp_004",
+            json={
+                "name": emp_004["name"],
+                "department": emp_004["department"],
+                "role": "staff",
+                "branch": emp_004["branch"],
+                "joined_date": emp_004["joined_date"],
+                "username": emp_004["username"] or "ketoantruong",
+                "handover_manager_id": "emp_011",
+            },
+            headers=hr_hdr,
+        )
+        assert blocked.status_code == 409, blocked.text
+        assert "payment_request" in blocked.json()["detail"]
+
+        # Kiểm tra phiếu payment_request và vai trò của emp_004 không hề bị thay đổi
+        with sqlite3.connect(company_dir / "approvals.db") as adb:
+            assert adb.execute(
+                "SELECT approver_user_id FROM approvals WHERE approval_id='apr_01JABC999SAMPLE'"
+            ).fetchone() == ("emp_004",)
+        refreshed = {e["employee_id"]: e for e in hr.get("/api/hr/employees").json()}
+        assert refreshed["emp_004"]["role"] == "manager"
+
+        # Ngược lại, emp_016 chỉ giữ phiếu leave_request (apr_leave_0001) trong approvals.db -> bàn giao bình thường
+        emp_016 = employees["emp_016"]
+        ok = hr.put(
+            "/api/hr/employees/emp_016",
+            json={
+                "name": emp_016["name"],
+                "department": emp_016["department"],
+                "role": "staff",
+                "branch": emp_016["branch"],
+                "joined_date": emp_016["joined_date"],
+                "username": emp_016["username"] or "",
+                "handover_manager_id": "emp_001",
+            },
+            headers=hr_hdr,
+        )
+        assert ok.status_code == 200, ok.text
+        assert ok.json()["handed_over_approvals"] >= 1
+        with sqlite3.connect(company_dir / "approvals.db") as adb:
+            assert adb.execute(
+                "SELECT approver_user_id FROM approvals WHERE approval_id='apr_leave_0001'"
+            ).fetchone() == ("emp_001",)

@@ -293,35 +293,72 @@ class EmployeeDirectory:
             for eid, e in sorted(employees.items())
             if eid != demoted_id and e.get("status") == "active" and e.get("manager_id") == demoted_id
         ]
-        pending_main = db.execute(
-            "SELECT COUNT(*) FROM main.approvals WHERE approver_user_id=? AND status='pending_approval'",
+        pending_main_rows = db.execute(
+            "SELECT approval_id, requested_by FROM main.approvals "
+            "WHERE approver_user_id=? AND status='pending_approval'",
             (demoted_id,),
-        ).fetchone()[0]
+        ).fetchall()
+        pending_main = len(pending_main_rows)
         dept_rows = (
             db.execute("SELECT COUNT(*) FROM company.departments WHERE manager_id=?", (demoted_id,)).fetchone()[0]
             if company
             and db.execute("SELECT 1 FROM company.sqlite_master WHERE type='table' AND name='departments'").fetchone()
             else 0
         )
-        pending_external = 0
-        external_targets: list[str] = []
+        # Chỉ tự động bàn giao phiếu nghỉ phép (leave_request); phiếu ngoài HR
+        # (payment_request, supplier_bank_change, stock_request, scheduled_job...) phải xử lý riêng
+        # để không chuyển quyền duyệt cho người không đủ thẩm quyền loại phiếu đó.
+        external_leave_ids: list[tuple[str, list[str], bool]] = []
+        external_leave_requesters: set[str] = set()
+        non_leave_kinds: set[str] = set()
         for schema in schemas:
             if schema in {"approvals", "schedule_approvals"}:
                 cols = {r["name"] for r in db.execute(f"PRAGMA {schema}.table_info(approvals)")}
-                if {"approver_user_id", "status"} <= cols:
-                    cnt = db.execute(
-                        f"SELECT COUNT(*) FROM {schema}.approvals "
-                        "WHERE approver_user_id=? AND status='pending_approval'",
+                if {"approval_id", "approver_user_id", "status"} <= cols:
+                    kind_expr = (
+                        "kind" if "kind" in cols else ("json_extract(body, '$.kind')" if "body" in cols else "''")
+                    )
+                    req_expr = (
+                        "requested_by"
+                        if "requested_by" in cols
+                        else ("json_extract(body, '$.requested_by')" if "body" in cols else "''")
+                    )
+                    rows = db.execute(
+                        f"SELECT approval_id, {kind_expr} AS kind, {req_expr} AS requested_by "
+                        f"FROM {schema}.approvals WHERE approver_user_id=? AND status='pending_approval'",
                         (demoted_id,),
-                    ).fetchone()[0]
-                    pending_external += cnt
-                    external_targets.append(schema)
+                    ).fetchall()
+                    leave_ids: list[str] = []
+                    for row in rows:
+                        row_kind = str(row["kind"] or "").strip()
+                        if row_kind == "leave_request":
+                            leave_ids.append(str(row["approval_id"]))
+                            if row["requested_by"]:
+                                external_leave_requesters.add(str(row["requested_by"]))
+                        else:
+                            non_leave_kinds.add(row_kind or "unknown")
+                    if leave_ids:
+                        external_leave_ids.append((schema, leave_ids, "body" in cols))
 
+        if non_leave_kinds:
+            raise HTTPException(
+                409,
+                "Không thể hạ vai trò vì còn phiếu chờ duyệt ngoài nghỉ phép ("
+                + ", ".join(sorted(non_leave_kinds))
+                + "). Vui lòng xử lý các phiếu này trước khi hạ vai trò.",
+            )
+
+        pending_external = sum(len(ids) for _, ids, _ in external_leave_ids)
         total_pending = pending_main + pending_external
         if not (subordinates or total_pending or dept_rows):
             return 0, 0
         if successor_id is None:
             raise HTTPException(409, "Cần có quản lý hoặc giám đốc đang hoạt động để bàn giao khi hạ vai trò.")
+
+        leave_requesters = {str(r["requested_by"]) for r in pending_main_rows if r["requested_by"]}
+        leave_requesters |= external_leave_requesters
+        if successor_id in leave_requesters:
+            raise HTTPException(409, "Không thể bàn giao đơn nghỉ phép cho chính người tạo đơn.")
 
         for sub in subordinates:
             updated_sub = sub | {"manager_id": successor_id}
@@ -340,12 +377,21 @@ class EmployeeDirectory:
                 "UPDATE main.approvals SET approver_user_id=? WHERE approver_user_id=? AND status='pending_approval'",
                 (successor_id, demoted_id),
             )
-        for schema in external_targets:
-            db.execute(
-                f"UPDATE {schema}.approvals SET approver_user_id=? "
-                "WHERE approver_user_id=? AND status='pending_approval'",
-                (successor_id, demoted_id),
-            )
+        for schema, leave_ids, has_body in external_leave_ids:
+            placeholders = ",".join("?" for _ in leave_ids)
+            if has_body:
+                db.execute(
+                    f"UPDATE {schema}.approvals "
+                    "SET approver_user_id=?, body=json_set(body, '$.approver_user_id', ?) "
+                    f"WHERE approval_id IN ({placeholders}) AND status='pending_approval'",
+                    (successor_id, successor_id, *leave_ids),
+                )
+            else:
+                db.execute(
+                    f"UPDATE {schema}.approvals SET approver_user_id=? "
+                    f"WHERE approval_id IN ({placeholders}) AND status='pending_approval'",
+                    (successor_id, *leave_ids),
+                )
         return len(subordinates), total_pending
 
     def save(self, current, employee_id=None, form=None, *, schedule_dir=None):

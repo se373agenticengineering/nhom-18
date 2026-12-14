@@ -133,11 +133,14 @@ class HRRepository:
             CREATE TABLE IF NOT EXISTS approvals (approval_id TEXT PRIMARY KEY, run_id TEXT NOT NULL UNIQUE,
                 requested_by TEXT NOT NULL, approver_user_id TEXT NOT NULL, status TEXT NOT NULL,
                 payload TEXT NOT NULL, payload_hash TEXT NOT NULL, created_at TEXT NOT NULL, decided_at TEXT,
-                decision_note TEXT, expires_at TEXT NOT NULL);
+                decision_note TEXT, expires_at TEXT NOT NULL, handed_over_from TEXT);
             CREATE TABLE IF NOT EXISTS leave_updates (record_id TEXT PRIMARY KEY,
                 approval_id TEXT NOT NULL UNIQUE, request_id TEXT NOT NULL UNIQUE, employee_id TEXT NOT NULL,
                 applied_at TEXT NOT NULL);
             """)
+            approval_cols = {r[1] for r in db.execute("PRAGMA table_info(approvals)").fetchall()}
+            if "handed_over_from" not in approval_cols:
+                db.execute("ALTER TABLE approvals ADD COLUMN handed_over_from TEXT")
             db.execute("BEGIN IMMEDIATE")
             if db.execute("SELECT value FROM metadata WHERE key='initialized'").fetchone():
                 return
@@ -639,11 +642,24 @@ class HRRepository:
             observed = json.loads(db.execute("SELECT value FROM metadata WHERE key='observed_at'").fetchone()[0])
         return {"observed_at": observed, "records": [json.loads(r[0]) for r in rows]}
 
-    def context_version(self, employee_id, date_from, date_to, *, include_manager: bool = False):
+    def context_version(
+        self,
+        employee_id,
+        date_from,
+        date_to,
+        *,
+        include_manager: bool = False,
+        manager_id_override: str | None = None,
+    ):
         employee = self.employee(employee_id)
         start, end = date.fromisoformat(date_from), date.fromisoformat(date_to)
         balances = [self.balances(employee_id, year) for year in range(start.year, end.year + 1)]
-        employee_payload = employee if include_manager else {k: v for k, v in employee.items() if k != "manager_id"}
+        if include_manager:
+            employee_payload = (
+                employee | {"manager_id": manager_id_override} if manager_id_override is not None else employee
+            )
+        else:
+            employee_payload = {k: v for k, v in employee.items() if k != "manager_id"}
         return digest(
             {
                 # Bàn giao quản lý đổi cả manager_id lẫn approver_user_id (kiểm ở apply_leave),
@@ -702,7 +718,10 @@ class HRRepository:
                 return self.approval_row(existing)
             approval_id = "apr_" + uuid4().hex
             db.execute(
-                "INSERT INTO approvals VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                """INSERT INTO approvals (
+                    approval_id, run_id, requested_by, approver_user_id, status,
+                    payload, payload_hash, created_at, decided_at, decision_note, expires_at
+                ) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
                 (
                     approval_id,
                     run_id,
@@ -811,6 +830,17 @@ class HRRepository:
                     include_manager=True,
                 ),
             }
+            handed_over_from = approval.get("handed_over_from")
+            if handed_over_from:
+                expected_versions.add(
+                    self.context_version(
+                        payload["employee_id"],
+                        payload["date_from"],
+                        payload["date_to"],
+                        include_manager=True,
+                        manager_id_override=handed_over_from,
+                    )
+                )
             if payload.get("context_version") not in expected_versions:
                 raise HRFailure(
                     "validation_failed",

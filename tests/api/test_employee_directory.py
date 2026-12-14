@@ -13,6 +13,8 @@ def test_employee_account_lifecycle(tmp_path, monkeypatch):
     monkeypatch.delenv("OPSAGENT_TODAY", raising=False)
     company_dir = tmp_path / "company"
     seed(output=company_dir)
+    with sqlite3.connect(company_dir / "hr.db") as cdb, cdb:
+        cdb.execute("UPDATE leave_balance SET annual_leave_remaining=5 WHERE employee_id='emp_012' AND year=2026")
     app = create_app(tmp_path / "workflow", db_dir=company_dir, schedule_factory=lambda _: None, enable_scheduler=False)
     original_password = "demo-staff-123"
     new_password = "demo-staff-456"
@@ -235,6 +237,8 @@ def test_demoting_manager_blocks_non_leave_pending_approvals_in_shared_queue(tmp
     monkeypatch.delenv("OPSAGENT_TODAY", raising=False)
     company_dir = tmp_path / "company"
     seed(output=company_dir)
+    with sqlite3.connect(company_dir / "hr.db") as cdb, cdb:
+        cdb.execute("UPDATE leave_balance SET annual_leave_remaining=5 WHERE employee_id='emp_012' AND year=2026")
     app = create_app(tmp_path / "workflow", db_dir=company_dir, schedule_factory=lambda _: None, enable_scheduler=False)
 
     with TestClient(app) as hr:
@@ -288,3 +292,103 @@ def test_demoting_manager_blocks_non_leave_pending_approvals_in_shared_queue(tmp
             assert adb.execute(
                 "SELECT approver_user_id FROM approvals WHERE approval_id='apr_leave_0001'"
             ).fetchone() == ("emp_001",)
+
+
+def test_legacy_context_version_leave_request_applies_after_handover_and_still_detects_balance_change(
+    tmp_path, monkeypatch
+):
+    import json
+
+    from opsagent.hr.repository import canonical, digest
+
+    monkeypatch.setenv("OPSAGENT_AUDIT_DIR", str(tmp_path / "audit"))
+    monkeypatch.delenv("OPSAGENT_TODAY", raising=False)
+    company_dir = tmp_path / "company"
+    seed(output=company_dir)
+    with sqlite3.connect(company_dir / "hr.db") as cdb, cdb:
+        cdb.execute("UPDATE leave_balance SET annual_leave_remaining=5 WHERE employee_id='emp_012' AND year=2026")
+    app = create_app(tmp_path / "workflow", db_dir=company_dir, schedule_factory=lambda _: None, enable_scheduler=False)
+
+    with TestClient(app) as emp, TestClient(app) as hr, TestClient(app) as successor:
+        emp_hdr = {"X-CSRF-Token": emp.post("/api/login", json={"code": "nhanvien-012"}).json()["csrf_token"]}
+        hr_hdr = {"X-CSRF-Token": hr.post("/api/login", json={"code": "nhansu"}).json()["csrf_token"]}
+        suc_hdr = {"X-CSRF-Token": successor.post("/api/login", json={"code": "giamdoc"}).json()["csrf_token"]}
+
+        # 1. Tạo đơn nghỉ phép mới cho emp_012 (quản lý hiện tại là emp_011)
+        submitted = emp.post(
+            "/api/leave",
+            json={
+                "message": "Em xin nghỉ phép năm ngày 02/11/2026 để giải quyết việc riêng.",
+                "submitted_at": "2026-10-28T09:00:00+07:00",
+                "request_approval": True,
+            },
+            headers=emp_hdr,
+        )
+        assert submitted.status_code == 200, submitted.text
+        approval_id = submitted.json()["approval_id"]
+
+        # Giả lập đơn cũ (legacy) có context_version tính kèm manager_id='emp_011'
+        repo = app.state.workflow.repository
+        with sqlite3.connect(tmp_path / "workflow" / "hr.db") as wdb, wdb:
+            raw_payload = wdb.execute("SELECT payload FROM approvals WHERE approval_id=?", (approval_id,)).fetchone()[0]
+            payload = json.loads(raw_payload)
+            legacy_ctx = repo.context_version(
+                payload["employee_id"], payload["date_from"], payload["date_to"], include_manager=True
+            )
+            payload["context_version"] = legacy_ctx
+            wdb.execute(
+                "UPDATE approvals SET payload=?, payload_hash=? WHERE approval_id=?",
+                (canonical(payload), digest(payload), approval_id),
+            )
+
+        # 2. Hạ vai trò emp_011 và bàn giao đơn sang emp_001 (giamdoc)
+        employees = {e["employee_id"]: e for e in hr.get("/api/hr/employees").json()}
+        emp_011 = employees["emp_011"]
+        demote = hr.put(
+            "/api/hr/employees/emp_011",
+            json={
+                "name": emp_011["name"],
+                "department": emp_011["department"],
+                "role": "staff",
+                "branch": emp_011["branch"],
+                "joined_date": emp_011["joined_date"],
+                "username": emp_011["username"],
+                "handover_manager_id": "emp_001",
+            },
+            headers=hr_hdr,
+        )
+        assert demote.status_code == 200, demote.text
+
+        # 3. Người kế nhiệm duyệt -> áp dụng thành công và trừ phép từ 5 xuống 4 ở cả 2 DB
+        approved = successor.post(
+            f"/api/approvals/{approval_id}/decision",
+            json={"decision": "approved", "note": "Duyệt đơn cũ sau bàn giao"},
+            headers=suc_hdr,
+        )
+        assert approved.status_code == 200, approved.text
+        assert approved.json()["output"]["update_result"]["applied"] is True
+        with sqlite3.connect(company_dir / "hr.db") as cdb:
+            assert cdb.execute(
+                "SELECT annual_leave_remaining FROM leave_balance WHERE employee_id='emp_012' AND year=2026"
+            ).fetchone() == (4,)
+
+        # 4. Kiểm tra khi số dư phép thay đổi thực sự sau bàn giao -> vẫn phải chặn 422
+        second = emp.post(
+            "/api/leave",
+            json={
+                "message": "Em xin nghỉ phép năm ngày 04/11/2026 để giải quyết việc riêng.",
+                "submitted_at": "2026-10-28T09:30:00+07:00",
+                "request_approval": True,
+            },
+            headers=emp_hdr,
+        )
+        assert second.status_code == 200, second.text
+        second_id = second.json()["approval_id"]
+        with sqlite3.connect(company_dir / "hr.db") as cdb, cdb:
+            cdb.execute("UPDATE leave_balance SET annual_leave_remaining=2 WHERE employee_id='emp_012' AND year=2026")
+        stale = successor.post(
+            f"/api/approvals/{second_id}/decision",
+            json={"decision": "approved", "note": "Thử duyệt khi số dư đổi"},
+            headers=suc_hdr,
+        )
+        assert stale.status_code == 422

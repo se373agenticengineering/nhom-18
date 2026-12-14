@@ -373,8 +373,13 @@ class EmployeeDirectory:
         if dept_rows:
             db.execute("UPDATE company.departments SET manager_id=? WHERE manager_id=?", (successor_id, demoted_id))
         if pending_main:
+            main_cols = {r[1] for r in db.execute("PRAGMA main.table_info(approvals)").fetchall()}
+            if "handed_over_from" not in main_cols:
+                db.execute("ALTER TABLE main.approvals ADD COLUMN handed_over_from TEXT")
             db.execute(
-                "UPDATE main.approvals SET approver_user_id=? WHERE approver_user_id=? AND status='pending_approval'",
+                "UPDATE main.approvals "
+                "SET approver_user_id=?, handed_over_from=COALESCE(handed_over_from, approver_user_id) "
+                "WHERE approver_user_id=? AND status='pending_approval'",
                 (successor_id, demoted_id),
             )
         for schema, leave_ids, has_body in external_leave_ids:

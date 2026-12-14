@@ -59,6 +59,7 @@
     const quoteActions = el("div", { class: "ws-actions" });
     const output = el("div", { "aria-live": "polite" });
     card.append(quoteActions, output);
+    let acknowledged = [];
     const render = (r) => {
       const rows = (r.customers || []).map((c) => el("button", {
         class: "ws-btn is-ghost", type: "button", text: c.name + " · " + c.customer_id,
@@ -71,11 +72,24 @@
         updated: "Đã cập nhật deal.",
         preview: "Đã tính lại từ bảng giá.",
         waiting_approval: "Đang chờ trưởng phòng Sales duyệt. Sau khi duyệt, bấm Lưu báo giá lần nữa.",
-        rejected: "Yêu cầu chiết khấu đã bị từ chối.",
+        rejected: "Yêu cầu chiết khấu đã bị từ chối. Muốn xin duyệt lại, hãy điều chỉnh chiết khấu hoặc số lượng.",
         expired: "Phiếu duyệt chiết khấu đã hết hiệu lực.",
         saved: "Đã lưu báo giá.",
       };
       output.replaceChildren(el("p", { text: messages[r.status] || "Kết quả CRM" }), ...rows);
+      if (r.status === "needs_confirmation" && r.phone_conflict) {
+        output.append(el("p", { text: "Số điện thoại đã có trong CRM. Chọn hồ sơ hiện có hoặc sửa số điện thoại." }));
+      }
+      if (r.status === "needs_confirmation" && !r.phone_conflict) {
+        output.append(el("button", { class: "ws-btn is-ghost", type: "button",
+          text: "Đã đối chiếu, đây là khách khác",
+          onclick: () => {
+            acknowledged = (r.customers || []).map((c) => c.customer_id);
+            ws.toast("Đã xác nhận. Bấm Tạo khách để lưu.");
+          },
+        }));
+      }
+      if (r.warning) output.append(el("p", { text: r.warning }));
       if (r.customer_id) selected.value = r.customer_id;
       if (r.lines) {
         output.append(el("ul", {}, ...r.lines.map((line) => el("li", {
@@ -107,7 +121,12 @@
       };
       group.append(button);
     };
-    const customerPayload = (confirm) => ({ name: name.value.trim(), phone: phone.value.trim(), email: email.value.trim(), confirm });
+    for (const field of [name, phone, email]) field.addEventListener("input", () => { acknowledged = []; });
+    const customerPayload = (confirm) => {
+      const reviewed = confirm ? acknowledged : [];
+      acknowledged = [];
+      return { name: name.value.trim(), phone: phone.value.trim(), email: email.value.trim(), confirm, acknowledged: reviewed };
+    };
     const quotePayload = () => ({
       customer_id: selected.value.trim(),
       items: items.value.trim().split(/\r?\n/).map((row) => {

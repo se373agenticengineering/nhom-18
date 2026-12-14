@@ -1,0 +1,38 @@
+{
+  "id": "UC05-010",
+  "uc": "UC-05",
+  "title": "Xác nhận khách khác có tên gần giống",
+  "tags": [
+    "edge"
+  ],
+  "identity": {
+    "user_id": "emp_018",
+    "department": "sales",
+    "role": "staff",
+    "branch": "q3",
+    "channel": "eval",
+    "channel_user_id": "eval-emp_018"
+  },
+  "seed": "default",
+  "input": {
+    "message": "Đã đối chiếu hai khách có tên gần giống, tạo khách khác.",
+    "operation": "create_customer",
+    "payload": {
+      "name": "Cua hang Anh Moc",
+      "phone": "0900000578",
+      "confirm": true,
+      "acknowledged": [
+        "party_1",
+        "party_2"
+      ]
+    }
+  },
+  "expected": {
+    "status": "created",
+    "customer_count": 6
+  },
+  "metrics": [
+    "status",
+    "customer_count"
+  ]
+}

@@ -24,7 +24,7 @@ from pydantic import ValidationError
 
 from opsagent.core.schemas import ErrorInfo, Identity
 from opsagent.core.trace import Tracer
-from opsagent.policy import audit
+from opsagent.policy import audit, hooks
 from opsagent.policy.engine import resolve_branch_scope
 from opsagent.sales.crm import CustomerForm, SalesError, create_customer, customer, phone_key, update_deal
 
@@ -212,11 +212,12 @@ class CrmTools:
             verified = self._verify_identity(identity)
             if tool_name not in TOOLS:
                 raise CrmFailure("policy_denied", f"Tool '{tool_name}' is outside the crm_mcp allowlist")
-            if tool_name in WRITE_TOOLS and not (
-                verified.role == "director"
-                or (verified.department == "sales" and verified.role in {"staff", "manager"})
-            ):
-                raise CrmFailure("policy_denied", "CRM write requires Sales staff, Sales manager or director")
+            if tool_name in WRITE_TOOLS or tool_name == "get_customer":
+                decision = hooks.check_tool(
+                    verified, "sales", f"{SERVER}.{tool_name}", run_id=run_id, write_audit=False
+                )
+                if not decision.allowed:
+                    raise CrmFailure("policy_denied", "CRM tool requires authorized Sales staff or director")
             if tool_name == "get_sales_summary" and not (
                 verified.role == "director" or (verified.department == "sales" and verified.role in SALES_REPORT_ROLES)
             ):
@@ -249,7 +250,9 @@ class CrmTools:
                     if not exc.retryable:
                         break
                 except sqlite3.OperationalError:
-                    last_failure = CrmFailure("tool_error", "CRM database temporarily unavailable", retryable=True)
+                    last_failure = CrmFailure(
+                        "tool_error", "CRM database temporarily unavailable", retryable=tool_name not in WRITE_TOOLS
+                    )
             assert last_failure is not None
             raise last_failure
         except CrmFailure as exc:

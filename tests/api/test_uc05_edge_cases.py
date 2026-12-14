@@ -236,3 +236,86 @@ def test_manager_cannot_approve_own_discount_without_another_manager(workspace):
     result = service.issue(MANAGER, sales_run_id(), QuoteForm.model_validate(RAW))
     assert result["error"]["code"] == "not_found"
     assert not (db / "quotes").exists()
+
+
+def test_confirm_distinct_customer_after_reviewing_all_name_matches(workspace):
+    _, service, _ = workspace
+    first = write_customer(service)
+    second = CUSTOMER | {"phone": "0900000589"}
+    candidates = write_customer(service, second)
+    assert candidates["status"] == "needs_confirmation"
+    assert candidates["phone_conflict"] is False
+    assert write_customer(service, second | {"acknowledged": ["wrong-id"]})["status"] == "needs_confirmation"
+    confirmed = write_customer(service, second | {"acknowledged": [first["customer_id"]]})
+    assert confirmed["status"] == "created"
+    duplicate = write_customer(service, second | {"acknowledged": [confirmed["customer_id"], first["customer_id"]]})
+    assert duplicate["status"] == "needs_confirmation"
+    assert duplicate["phone_conflict"] is True
+
+
+def test_resubmitting_quote_reassigns_ineligible_approver(workspace):
+    db, service, approvals = workspace
+    pending = issue(service)
+    successor = MANAGER.model_copy(update={"user_id": "emp_016", "branch": "q3"})
+    with closing(sqlite3.connect(db / "hr.db")) as conn, conn:
+        conn.execute("UPDATE employees SET role='staff' WHERE employee_id=?", (MANAGER.user_id,))
+        conn.execute("UPDATE employees SET department='sales',role='manager' WHERE employee_id=?", (successor.user_id,))
+    again = issue(service)
+    assert again["approval_id"] == pending["approval_id"]
+    with pytest.raises(ApprovalServiceError):
+        approvals.decide(MANAGER, pending["approval_id"], "approved")
+    approvals.decide(successor, pending["approval_id"], "approved")
+    assert issue(service)["status"] == "saved"
+    assert "reassign" in (db.parent / "audit.jsonl").read_text(encoding="utf8")
+
+
+def test_sales_tool_permissions_match_tier_one(workspace):
+    from opsagent.mcp.crm_mcp import CrmTools
+    from opsagent.policy.engine import get_engine
+    from opsagent.policy.hooks import check_tool
+
+    db, service, _ = workspace
+    for user in (CALLER.model_copy(update={"role": "admin"}), CALLER.model_copy(update={"department": "marketing"})):
+        rule = get_engine().actions["sales.preview_quote"]
+        assert not get_engine().check(user, rule.resource, rule.action).allowed
+        assert not check_tool(user, "sales", "crm_mcp.get_customer", run_id="denied", write_audit=False).allowed
+        direct = CrmTools(db).call("get_customer", user, customer_id="cust_001")
+        assert direct["error"]["code"] == "policy_denied"
+        assert service.preview(user, sales_run_id(), RAW)["error"]["code"] == "policy_denied"
+    assert service.preview(CALLER, sales_run_id(), RAW)["total"] == 408000
+
+
+def test_direct_mcp_writes_never_report_retryable_db_or_file_errors(workspace, monkeypatch):
+    from opsagent.mcp import sales_mcp
+    from opsagent.mcp.crm_mcp import CrmTools
+
+    db, _, _ = workspace
+
+    def fail_db(*_args, **_kwargs):
+        raise sqlite3.OperationalError("simulated DB I/O")
+
+    def fail_file(*_args, **_kwargs):
+        raise OSError("simulated file I/O")
+
+    tools = CrmTools(db, audit_path=db.parent / "audit.jsonl")
+    monkeypatch.setattr(tools, "_dispatch", fail_db)
+    assert tools.call("create_customer", CALLER, form=CUSTOMER)["error"]["retryable"] is False
+    args = CALLER.model_dump(), "sheets_mcp.save_quote", sales_run_id()
+    for operation in (fail_db, fail_file):
+        assert (
+            sales_mcp.sales_call(operation, *args, audit_path=db.parent / "audit.jsonl")["error"]["retryable"] is False
+        )
+
+
+def test_saved_quote_and_mail_draft_emit_audit_without_recipient(workspace):
+    import json
+
+    db, service, _ = workspace
+    result = issue(service, RAW | {"discount": 10})
+    assert result["draft"]["status"] == "draft"
+    rows = [json.loads(line) for line in (db.parent / "audit.jsonl").read_text(encoding="utf8").splitlines()]
+    for tool in ("sheets_mcp.save_quote", "mail_mcp.create_draft"):
+        item = next(row for row in rows if row["tool"] == tool and row["decision"] == "allow")
+        assert item["action"] == "write"
+        assert result["quote_id"] in item["reason"]
+        assert result["draft"]["to"] not in item["reason"]

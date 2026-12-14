@@ -10,6 +10,7 @@ from opsagent.core.trace import Tracer
 from opsagent.mcp.client import MCPClient
 from opsagent.mcp.crm_mcp import CrmTools, build_crm_server
 from opsagent.mcp.sales_mcp import build_mail_server, build_sheets_server
+from opsagent.policy import hooks
 from opsagent.sales.crm import SalesError
 from opsagent.sales.quote import QuoteForm, catalog, quote_amounts
 
@@ -21,11 +22,18 @@ class SalesService:
         self.audit_path = audit_path
 
     def call(self, server, tool, identity, run_id, **arguments):
+        if tool not in {"search_customer", "get_sales_summary"}:
+            verdict = hooks.check_tool(identity, "sales", f"{server}.{tool}", run_id=run_id, write_audit=False)
+            if not verdict.allowed:
+                hooks.check_tool(identity, "sales", f"{server}.{tool}", run_id=run_id, audit_path=self.audit_path)
+                return {
+                    "error": ErrorInfo(code="policy_denied", message="Không có quyền dùng công cụ Sales.").model_dump()
+                }
         trace = Tracer(run_id, root=self.trace_root)
         builders = {
             "crm_mcp": lambda: build_crm_server(CrmTools(self.db_dir, max_retries=0, audit_path=self.audit_path)),
-            "sheets_mcp": lambda: build_sheets_server(self.db_dir),
-            "mail_mcp": lambda: build_mail_server(self.db_dir),
+            "sheets_mcp": lambda: build_sheets_server(self.db_dir, audit_path=self.audit_path),
+            "mail_mcp": lambda: build_mail_server(self.db_dir, audit_path=self.audit_path),
         }
 
         writes = {"create_customer", "update_deal", "prepare_quote", "save_quote", "create_draft"}
@@ -78,7 +86,10 @@ class SalesService:
             if "error" in result:
                 return result
             policy["prices"][sku] = {"name": result["name"], "unit_price": result["unit_price"]}
-        return quote_amounts(form, buyer["tier"], policy) | {"status": "preview", "customer_name": buyer["name"]}
+        result = quote_amounts(form, buyer["tier"], policy) | {"status": "preview", "customer_name": buyer["name"]}
+        if not buyer["email"]:
+            result["warning"] = "Khách chưa có email. Bổ sung email trước khi gửi duyệt để tránh phải xin duyệt lại."
+        return result
 
     def issue(self, identity, run_id, form: QuoteForm):
         buyer = self.call("crm_mcp", "get_customer", identity, run_id, customer_id=form.customer_id)

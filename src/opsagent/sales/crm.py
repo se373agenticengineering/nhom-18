@@ -21,6 +21,7 @@ class CustomerForm(BaseModel):
     phone: str = Field(min_length=8, max_length=24)
     email: str = Field(default="", max_length=254)
     confirm: bool = False
+    acknowledged: list[str] = Field(default_factory=list, max_length=500)
 
 
 def normalize_name(name):
@@ -54,8 +55,10 @@ def create_customer(connect, form):
     with closing(connect()) as conn, conn:
         conn.execute("BEGIN IMMEDIATE")
         matches = candidates(conn, form.name, form.phone)
-        if matches:
-            return {"status": "needs_confirmation", "customers": matches}
+        if any(phone_key(row["phone"]) == phone_key(form.phone) for row in matches):
+            return {"status": "needs_confirmation", "customers": matches, "phone_conflict": True}
+        if matches and (not form.confirm or set(form.acknowledged) != {row["customer_id"] for row in matches}):
+            return {"status": "needs_confirmation", "customers": matches, "phone_conflict": False}
         if not form.confirm:
             return {"status": "proposed"}
         customer_id = "cus_" + uuid4().hex
@@ -70,11 +73,11 @@ def update_deal(connect, customer_id, stage, note):
     if stage not in {"lead", "qualified", "proposal", "won", "lost"} or not 1 <= len(note.strip()) <= 2000:
         raise SalesError("validation_failed", "Giai đoạn hoặc ghi chú không hợp lệ.")
     with closing(connect()) as conn, conn:
+        conn.execute("""CREATE TABLE IF NOT EXISTS sales_deals (
+            customer_id TEXT PRIMARY KEY, stage TEXT NOT NULL, note TEXT NOT NULL)""")
         conn.execute("BEGIN IMMEDIATE")
         if not conn.execute("SELECT 1 FROM customers WHERE customer_id=?", (customer_id,)).fetchone():
             raise SalesError("not_found", "Không tìm thấy mã khách hàng.")
-        conn.execute("""CREATE TABLE IF NOT EXISTS sales_deals (
-            customer_id TEXT PRIMARY KEY, stage TEXT NOT NULL, note TEXT NOT NULL)""")
         conn.execute(
             "INSERT INTO sales_deals VALUES (?,?,?) ON CONFLICT(customer_id) DO UPDATE "
             "SET stage=excluded.stage,note=excluded.note",

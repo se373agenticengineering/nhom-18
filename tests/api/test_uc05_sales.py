@@ -57,7 +57,7 @@ def test_sales_workspace_approval_and_draft(tmp_path, monkeypatch):
         assert [part.get_filename() for part in message.iter_attachments()] == [finished["filename"]]
         with ZipFile(db / "quotes" / finished["filename"]) as archive:
             content = archive.read("word/document.xml").decode()
-            assert "408000 VND" in content
+            assert "408,000 VND" in content
         assert len(list((db / "quotes").glob("*.docx"))) == 1
 
 

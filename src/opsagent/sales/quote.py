@@ -3,6 +3,7 @@
 import hashlib
 import json
 import sqlite3
+from contextlib import closing
 from decimal import ROUND_HALF_UP, Decimal
 from io import BytesIO
 from pathlib import Path
@@ -13,6 +14,7 @@ from zipfile import ZipFile
 from pydantic import BaseModel, Field
 
 from opsagent.core.schemas import ApprovalRequest
+from opsagent.policy import audit
 from opsagent.sales.crm import SalesError
 from opsagent.scheduler.store import ApprovalStore
 
@@ -63,7 +65,7 @@ def quote_amounts(form, tier, policy):
     }
 
 
-def prepare(db_dir, identity, run_id, form, customer, *, request_approval=True):
+def prepare(db_dir, identity, run_id, form, customer, *, request_approval=True, audit_path=None):
     policy = catalog()
     amounts = quote_amounts(form, customer["tier"], policy)
     quote = amounts | {"customer_id": form.customer_id, "customer_name": customer["name"]}
@@ -78,8 +80,8 @@ def prepare(db_dir, identity, run_id, form, customer, *, request_approval=True):
     if record is None:
         if not request_approval:
             raise SalesError("validation_failed", "Cần phê duyệt báo giá cho thông tin khách hiện tại.")
-        approver = sales_approver(db_dir, identity.user_id)
-        if approver is None:
+        managers = sales_managers(db_dir, identity.user_id)
+        if not managers:
             raise SalesError("not_found", "Chưa có trưởng phòng Sales đủ điều kiện duyệt.")
         try:
             approvals.add(
@@ -90,7 +92,7 @@ def prepare(db_dir, identity, run_id, form, customer, *, request_approval=True):
                     title=f"Duyệt chiết khấu báo giá {quote_id}",
                     payload=quote,
                     requested_by=identity.user_id,
-                    approver_user_id=approver,
+                    approver_user_id=managers[0],
                 )
             )
         except sqlite3.IntegrityError:
@@ -99,23 +101,39 @@ def prepare(db_dir, identity, run_id, form, customer, *, request_approval=True):
                 raise
         else:
             record = approvals.get(approval_id)
+    if record.status == "pending_approval" and request_approval:
+        managers = sales_managers(db_dir, identity.user_id)
+        if record.approver_user_id not in managers:
+            if not managers:
+                raise SalesError("not_found", "Chưa có trưởng phòng Sales thay thế để duyệt.")
+            if approvals.reassign_pending(approval_id, record.approver_user_id, managers[0]):
+                audit.append(
+                    run_id=run_id,
+                    user_id=identity.user_id,
+                    agent="sales",
+                    tool="sheets_mcp.prepare_quote",
+                    resource="sales.quote",
+                    action="reassign",
+                    decision="allow",
+                    reason=f"{approval_id}: {record.approver_user_id} -> {managers[0]}",
+                    path=audit_path,
+                )
+            record = approvals.get(approval_id)
     status = {"approved": "ready", "pending_approval": "waiting_approval"}.get(record.status, record.status)
     return quote | {"status": status, "approval_id": approval_id}
 
 
-def sales_approver(db_dir, requester):
+def sales_managers(db_dir, requester):
     path = Path(db_dir) / "hr.db"
     if not path.is_file():
-        return None
-    from contextlib import closing
-
+        return []
     with closing(sqlite3.connect(path)) as conn:
-        row = conn.execute(
+        rows = conn.execute(
             "SELECT employee_id FROM employees WHERE department='sales' AND role='manager' "
-            "AND status='active' AND employee_id<>? ORDER BY employee_id LIMIT 1",
+            "AND status='active' AND employee_id<>? ORDER BY employee_id",
             (requester,),
-        ).fetchone()
-    return row[0] if row else None
+        )
+        return [row[0] for row in rows]
 
 
 def docx(quote):

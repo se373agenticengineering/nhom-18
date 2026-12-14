@@ -1,6 +1,7 @@
 """Hai MCP server UC-05. Mail chỉ tạo nháp cục bộ."""
 
 import argparse
+import logging
 import sqlite3
 from email.message import EmailMessage
 from pathlib import Path
@@ -10,6 +11,7 @@ from pydantic import ValidationError
 from opsagent.core.schemas import ErrorInfo, Identity
 from opsagent.mcp.crm_mcp import CrmTools
 from opsagent.mcp.server import build_server
+from opsagent.policy import audit, hooks
 from opsagent.sales.crm import SalesError, customer
 from opsagent.sales.quote import QuoteForm, catalog, docx, prepare, save_file
 
@@ -24,22 +26,47 @@ def verify_sales(raw):
     return identity
 
 
-def sales_call(operation, identity, *args):
+def sales_call(operation, identity, tool, run_id, *args, audit_path=None):
+    write = tool != "sheets_mcp.get_price"
+    resource = "sales.quote" if write else "sales.catalog"
     try:
-        return operation(verify_sales(identity), *args)
+        ident = verify_sales(identity)
+        verdict = hooks.check_tool(ident, "sales", tool, run_id=run_id, write_audit=False)
+        if not verdict.allowed:
+            raise SalesError("policy_denied", "Không có quyền dùng công cụ Sales.")
+        result = operation(ident, *args)
     except SalesError as exc:
-        return {"error": ErrorInfo(code=exc.code, message=str(exc), retryable=False).model_dump()}
+        result = {"error": ErrorInfo(code=exc.code, message=str(exc)).model_dump()}
     except ValidationError:
-        return {"error": ErrorInfo(code="validation_failed", message="Dữ liệu báo giá không hợp lệ.").model_dump()}
+        result = {"error": ErrorInfo(code="validation_failed", message="Dữ liệu báo giá không hợp lệ.").model_dump()}
     except (sqlite3.OperationalError, OSError):
-        return {
+        result = {
             "error": ErrorInfo(
-                code="tool_error", message="Dữ liệu Sales tạm thời không truy cập được.", retryable=True
+                code="tool_error", message="Dữ liệu Sales tạm thời không truy cập được.", retryable=not write
             ).model_dump()
         }
+    if write:
+        reason = result.get("error", {}).get("code") or " ".join(
+            str(result[k]) for k in ("status", "quote_id", "approval_id") if result.get(k)
+        )
+        try:
+            audit.append(
+                run_id=run_id,
+                user_id=identity.get("user_id"),
+                agent="sales",
+                tool=tool,
+                resource=resource,
+                action="write",
+                decision="deny" if "error" in result else "allow",
+                reason=reason,
+                path=audit_path,
+            )
+        except (audit.AuditCorrupt, OSError):
+            logging.getLogger(__name__).warning("Không ghi được audit cho %s (run_id=%s)", tool, run_id)
+    return result
 
 
-def build_sheets_server(db_dir):
+def build_sheets_server(db_dir, *, audit_path=None):
     tools = CrmTools(db_dir)
 
     def get_price(identity: dict, run_id: str, sku: str) -> dict:
@@ -52,11 +79,11 @@ def build_sheets_server(db_dir):
                 raise SalesError("not_found", "SKU không có trong bảng giá.")
             return item | {"sku": sku.strip().upper(), "discounts": policy["discounts"]}
 
-        return sales_call(read, identity)
+        return sales_call(read, identity, "sheets_mcp.get_price", run_id)
 
     def quote_operation(ident, run_id, raw, should_save):
         form = QuoteForm.model_validate(raw)
-        quote = prepare(db_dir, ident, run_id, form, customer(tools._connect, form.customer_id))
+        quote = prepare(db_dir, ident, run_id, form, customer(tools._connect, form.customer_id), audit_path=audit_path)
         if should_save and quote["status"] == "ready":
             quote["filename"] = save_file(db_dir, quote["quote_id"] + ".docx", docx(quote))
             quote["status"] = "saved"
@@ -64,11 +91,15 @@ def build_sheets_server(db_dir):
 
     def prepare_quote(identity: dict, run_id: str, quote: dict) -> dict:
         """Recompute prices and request discount approval if needed."""
-        return sales_call(quote_operation, identity, run_id, quote, False)
+        return sales_call(
+            quote_operation, identity, "sheets_mcp.prepare_quote", run_id, run_id, quote, False, audit_path=audit_path
+        )
 
     def save_quote(identity: dict, run_id: str, quote: dict) -> dict:
         """Save a company DOCX quote after server-side validation."""
-        return sales_call(quote_operation, identity, run_id, quote, True)
+        return sales_call(
+            quote_operation, identity, "sheets_mcp.save_quote", run_id, run_id, quote, True, audit_path=audit_path
+        )
 
     return build_server(
         "sheets_mcp",
@@ -77,7 +108,7 @@ def build_sheets_server(db_dir):
     )
 
 
-def build_mail_server(db_dir):
+def build_mail_server(db_dir, *, audit_path=None):
     tools = CrmTools(db_dir)
 
     def create_draft(identity: dict, run_id: str, quote: dict) -> dict:
@@ -93,12 +124,15 @@ def build_mail_server(db_dir):
             if not recipient["email"] or any(c in recipient["email"] for c in "\r\n"):
                 raise SalesError("validation_failed", "Khách hàng chưa có email trong CRM.")
             data = {
+                "quote_id": output["quote_id"],
                 "to": recipient["email"],
                 "subject": f"Báo giá Cà phê Gỗ Mộc {output['quote_id']}",
                 "body": f"Chào {output['customer_name']},\nMình gửi kèm báo giá với tổng {output['total']:,} VND.",
                 "attachment": filename,
                 "status": "draft",
             }
+            if output.get("approval_id"):
+                data["approval_id"] = output["approval_id"]
             message = EmailMessage()
             message["To"] = data["to"]
             message["Subject"] = data["subject"]
@@ -113,7 +147,7 @@ def build_mail_server(db_dir):
             data["filename"] = save_file(db_dir, output["quote_id"] + ".eml", message.as_bytes())
             return data
 
-        return sales_call(draft, identity)
+        return sales_call(draft, identity, "mail_mcp.create_draft", run_id, audit_path=audit_path)
 
     return build_server("mail_mcp", [create_draft], instructions="Local email drafts only. No send tool.")
 

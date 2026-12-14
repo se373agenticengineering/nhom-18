@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from opsagent.core.schemas import ErrorInfo, Identity, Subtask, SubtaskResult, now_vn
 from opsagent.cs.policy_catalog import load_inbox_items, to_email_message
 from opsagent.cs.schemas import EmailMessage
+from opsagent.cs.state import CaseVersionConflictError
 from opsagent.cs.workflow import CSWorkflow
 from opsagent.mcp.crm_mcp import CrmTools
 from opsagent.mcp.inventory_mcp import InventoryTools
@@ -217,13 +218,16 @@ def cs_router(
                 body=body.body.strip(),
                 received_at=now_vn().isoformat(),
             )
-        result = workflow.process_email(
-            ident,
-            email,
-            run_id=rid,
-            dispatch_handoff=dispatcher,
-            force_compact=body.force_compact,
-        )
+        try:
+            result = workflow.process_email(
+                ident,
+                email,
+                run_id=rid,
+                dispatch_handoff=dispatcher,
+                force_compact=body.force_compact,
+            )
+        except CaseVersionConflictError as exc:
+            raise HTTPException(409, {"code": exc.code, "message": str(exc)}) from exc
         return result.model_dump()
 
     @router.post("/api/cs/cases/{case_id}/reply")
@@ -243,6 +247,8 @@ def cs_router(
             )
         except KeyError as exc:
             raise HTTPException(404, {"code": "not_found", "message": str(exc)}) from exc
+        except CaseVersionConflictError as exc:
+            raise HTTPException(409, {"code": exc.code, "message": str(exc)}) from exc
         return result.model_dump()
 
     @router.post("/api/cs/cases/{case_id}/compact")
@@ -254,5 +260,7 @@ def cs_router(
             return workflow.compact_case(ident, case_id, run_id=rid)
         except KeyError as exc:
             raise HTTPException(404, {"code": "not_found", "message": str(exc)}) from exc
+        except CaseVersionConflictError as exc:
+            raise HTTPException(409, {"code": exc.code, "message": str(exc)}) from exc
 
     return router

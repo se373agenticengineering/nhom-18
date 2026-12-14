@@ -428,6 +428,71 @@ def test_ops_handoff_failure_reports_failed_status_and_fails_eval_check(tmp_path
     # Kiểm tra trực tiếp điều kiện handoff_match: trạng thái failed không được tính là đạt
     all_ok = all(h.status in {"done", "dispatched"} for h in proc.handoffs)
     assert all_ok is False
+    # Case không được đánh dấu waiting_department và bản nháp không được ghi "đã chuyển ... ops"
+    assert proc.case_status != "waiting_department"
+    assert "đã chuyển thông tin sang phòng ops" not in proc.draft.body.lower()
+    assert "đã chuyển phòng ops" not in proc.draft.body.lower()
+
+    # Lượt 2: khi Ops hoạt động trở lại -> cho phép thử lại handoff thất bại và cập nhật trạng thái/bản nháp
+    seed(output=seeded_db)
+    ok_dispatcher = make_orchestrated_handoff_dispatcher(seeded_db, audit_path=tmp_path / "audit.jsonl")
+    turn2 = wf.reply_followup(
+        _director(),
+        proc.case_id,
+        "Nhờ cửa hàng kiểm tra lại giúp mình lô ly nhé.",
+        dispatch_handoff=ok_dispatcher,
+    )
+    assert turn2.case_status == "waiting_department"
+    assert len(turn2.handoffs) == 1 and turn2.handoffs[0].status == "done"
+    assert "đã chuyển phòng ops" in turn2.draft.body.lower()
+
+    # Lượt 3: handoff Ops đã thành công -> không tạo trùng thêm handoff Ops
+    turn3 = wf.reply_followup(
+        _director(),
+        proc.case_id,
+        "Cảm ơn quán, mình đã nhận được thông tin.",
+        dispatch_handoff=ok_dispatcher,
+    )
+    saved_case = wf.get_case(proc.case_id)
+    assert saved_case is not None
+    ops_handoffs = [h for h in saved_case.handoffs if h.target_department == "ops"]
+    assert len(ops_handoffs) == 1 and ops_handoffs[0].status == "done"
+    assert len(turn3.handoffs) == 1 and turn3.handoffs[0].handoff_id == turn2.handoffs[0].handoff_id
+
+
+def test_cs_api_returns_409_on_case_version_conflict(tmp_path: Path, seeded_db: Path, monkeypatch) -> None:
+    from fastapi.testclient import TestClient
+
+    from opsagent.api.app import create_app
+    from opsagent.cs.state import CaseVersionConflictError, CSCaseStore
+
+    monkeypatch.setenv("OPSAGENT_LIVE_LLM", "0")
+    monkeypatch.setenv("OPSAGENT_AUDIT_DIR", str(tmp_path / "audit"))
+    app = create_app(
+        data_dir=tmp_path / "hr",
+        db_dir=seeded_db,
+        schedule_dir=seeded_db,
+        trace_dir=tmp_path / "traces",
+        enable_scheduler=False,
+    )
+    with TestClient(app) as client:
+        login = client.post("/api/login", json={"code": "cskh"})
+        assert login.status_code == 200
+        hdrs = {"X-CSRF-Token": login.json()["csrf_token"]}
+        created = client.post("/api/cs/process", json={"email_id": "mail_001"}, headers=hdrs)
+        assert created.status_code == 200, created.text
+        cid = created.json()["case_id"]
+
+        def _conflict(*_args, **_kwargs):
+            raise CaseVersionConflictError(cid, 1, 2)
+
+        monkeypatch.setattr(CSCaseStore, "save", _conflict)
+        r_reply = client.post(f"/api/cs/cases/{cid}/reply", json={"message": "Phản hồi trùng phiên bản"}, headers=hdrs)
+        assert r_reply.status_code == 409, r_reply.text
+        assert "tải lại" in r_reply.text.lower() or "thử lại" in r_reply.text.lower()
+
+        r_compact = client.post(f"/api/cs/cases/{cid}/compact", headers=hdrs)
+        assert r_compact.status_code == 409, r_compact.text
 
 
 def test_concurrent_followups_preserve_both_turns_and_version_conflict(tmp_path: Path, seeded_db: Path) -> None:

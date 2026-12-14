@@ -63,6 +63,7 @@ class EmployeeForm(BaseModel):
     branch: str
     joined_date: date
     manager_id: str | None = Field(default=None, max_length=64)
+    handover_manager_id: str | None = Field(default=None, max_length=64)
     username: str = Field(default="", max_length=64, pattern=r"^[a-zA-Z0-9._-]*$")
     password: SecretStr | None = None
 
@@ -79,8 +80,8 @@ def matches_password(account, password):
 
 class EmployeeDirectory:
     def __init__(self, work_db, company_db, fixture_dir, fixtures, demo_codes):
-        self.repo = HRRepository(work_db, fixture_dir)
         self.company_db = Path(company_db)
+        self.repo = HRRepository(work_db, fixture_dir, company_db=self.company_db)
         self.fixtures = fixtures
         self.demo_codes = demo_codes
         self.codes_by_employee = {employee_id: code for code, employee_id in demo_codes.items()}
@@ -223,6 +224,130 @@ class EmployeeDirectory:
                 409, "Không thể xóa nhân viên vì còn liên quan đến " + ", ".join(sorted(blockers)) + "."
             )
 
+    def _prepare_pending_account(self, db, username: str, salt: str | None, hashed: str | None) -> dict | None:
+        uname = username.strip().lower()
+        if not uname:
+            if hashed:
+                raise HRFailure("validation_failed", "Nhập tên đăng nhập.")
+            return None
+        if uname in self.demo_codes:
+            raise HTTPException(409, "Tên đăng nhập đã được sử dụng.")
+        if db.execute("SELECT 1 FROM web_employee_accounts WHERE username=?", (uname,)).fetchone():
+            raise HTTPException(409, "Tên đăng nhập đã được sử dụng.")
+        for (raw_payload,) in db.execute("SELECT payload FROM employee_requests WHERE status='pending_approval'"):
+            acct = json.loads(raw_payload).get("account")
+            if isinstance(acct, dict) and str(acct.get("username") or "").lower() == uname:
+                raise HTTPException(409, "Tên đăng nhập đã được đăng ký trong phiếu chờ duyệt.")
+        if not hashed or not salt:
+            raise HRFailure("validation_failed", "Nhập mật khẩu khi cấp tài khoản.")
+        return {"username": uname, "salt": salt, "password_hash": hashed}
+
+    def _pick_handover_manager(
+        self,
+        employees: dict[str, dict],
+        demoted_id: str,
+        requested_successor: str | None,
+        fallback_manager_id: str | None,
+        target: dict,
+    ) -> str | None:
+        if requested_successor:
+            self._validate_manager(employees, demoted_id, requested_successor)
+            if employees.get(requested_successor, {}).get("manager_id") == demoted_id:
+                raise HRFailure("validation_failed", "Không thể bàn giao cho nhân sự đang là cấp dưới trực tiếp.")
+            return requested_successor
+
+        candidates = [
+            e
+            for eid, e in sorted(employees.items())
+            if eid != demoted_id
+            and e.get("status") == "active"
+            and e.get("role") in ("manager", "director")
+            and e.get("manager_id") != demoted_id
+        ]
+        if fallback_manager_id:
+            for e in candidates:
+                if e["employee_id"] == fallback_manager_id:
+                    return fallback_manager_id
+        for e in candidates:
+            if e.get("department") == target["department"] and e.get("branch") == target["branch"]:
+                return e["employee_id"]
+        for e in candidates:
+            if e.get("branch") == target["branch"]:
+                return e["employee_id"]
+        for e in candidates:
+            if e.get("role") == "director":
+                return e["employee_id"]
+        return candidates[0]["employee_id"] if candidates else None
+
+    def _apply_manager_handover(
+        self,
+        db,
+        company: bool,
+        schemas: tuple[str, ...],
+        employees: dict[str, dict],
+        demoted_id: str,
+        successor_id: str | None,
+    ) -> tuple[int, int]:
+        subordinates = [
+            e
+            for eid, e in sorted(employees.items())
+            if eid != demoted_id and e.get("status") == "active" and e.get("manager_id") == demoted_id
+        ]
+        pending_main = db.execute(
+            "SELECT COUNT(*) FROM main.approvals WHERE approver_user_id=? AND status='pending_approval'",
+            (demoted_id,),
+        ).fetchone()[0]
+        dept_rows = (
+            db.execute("SELECT COUNT(*) FROM company.departments WHERE manager_id=?", (demoted_id,)).fetchone()[0]
+            if company
+            and db.execute("SELECT 1 FROM company.sqlite_master WHERE type='table' AND name='departments'").fetchone()
+            else 0
+        )
+        pending_external = 0
+        external_targets: list[str] = []
+        for schema in schemas:
+            if schema in {"approvals", "schedule_approvals"}:
+                cols = {r["name"] for r in db.execute(f"PRAGMA {schema}.table_info(approvals)")}
+                if {"approver_user_id", "status"} <= cols:
+                    cnt = db.execute(
+                        f"SELECT COUNT(*) FROM {schema}.approvals "
+                        "WHERE approver_user_id=? AND status='pending_approval'",
+                        (demoted_id,),
+                    ).fetchone()[0]
+                    pending_external += cnt
+                    external_targets.append(schema)
+
+        total_pending = pending_main + pending_external
+        if not (subordinates or total_pending or dept_rows):
+            return 0, 0
+        if successor_id is None:
+            raise HTTPException(409, "Cần có quản lý hoặc giám đốc đang hoạt động để bàn giao khi hạ vai trò.")
+
+        for sub in subordinates:
+            updated_sub = sub | {"manager_id": successor_id}
+            db.execute(
+                "INSERT INTO main.employees VALUES (?,?) "
+                "ON CONFLICT(employee_id) DO UPDATE SET payload=excluded.payload",
+                (sub["employee_id"], canonical(updated_sub)),
+            )
+            if company:
+                self._sync_company(db, sub["employee_id"], updated_sub)
+
+        if dept_rows:
+            db.execute("UPDATE company.departments SET manager_id=? WHERE manager_id=?", (successor_id, demoted_id))
+        if pending_main:
+            db.execute(
+                "UPDATE main.approvals SET approver_user_id=? WHERE approver_user_id=? AND status='pending_approval'",
+                (successor_id, demoted_id),
+            )
+        for schema in external_targets:
+            db.execute(
+                f"UPDATE {schema}.approvals SET approver_user_id=? "
+                "WHERE approver_user_id=? AND status='pending_approval'",
+                (successor_id, demoted_id),
+            )
+        return len(subordinates), total_pending
+
     def save(self, current, employee_id=None, form=None, *, schedule_dir=None):
         self._require_manager(current["identity"])
         password = form.password.get_secret_value() if form and form.password else None
@@ -231,10 +356,48 @@ class EmployeeDirectory:
         salt = secrets.token_hex(16) if password else None
         hashed = _password_hash(password, salt) if password else None
 
+        if form is not None and employee_id is None:
+            with self.repo.connect() as db:
+                company = self._attach_company(db)
+                db.execute("BEGIN IMMEDIATE")
+                employees = self._employees(db, company)
+                accounts = self._accounts(db)
+                identity = self._identity(current, employees, accounts)
+                self._require_manager(identity)
+                name = " ".join(form.name.split())
+                if any(
+                    e.get("status", "active") == "active" and e["name"] == name and e["branch"] == form.branch
+                    for e in employees.values()
+                ):
+                    raise HTTPException(409, "Họ tên đã được sử dụng tại nơi làm việc này.")
+                pending_account = self._prepare_pending_account(db, form.username, salt, hashed)
+            created = self.repo.create_employee(
+                identity,
+                name,
+                form.department,
+                form.role,
+                form.branch,
+                form.joined_date.isoformat(),
+                form.manager_id,
+                account=pending_account,
+            )
+            audit.append(
+                run_id=f"employee:{uuid4().hex}",
+                user_id=identity["user_id"],
+                agent="hr",
+                tool="web_employee_directory",
+                resource="hr.employee",
+                action="request_create",
+                decision="allow",
+                reason=created["request_id"],
+                via="manual",
+            )
+            return created
+
         with self.repo.connect() as db:
             company = self._attach_company(db)
             dependencies = ()
-            if form is None:
+            if form is None or form.role not in ("manager", "director"):
                 dependencies = self._attach_dependencies(db, schedule_dir or self.company_db.parent)
             db.execute("BEGIN IMMEDIATE")
             employees = self._employees(db, company)
@@ -253,12 +416,14 @@ class EmployeeDirectory:
                 and not target.get("web_company_linked")
                 and (target.get("web_company_collision") or target["name"] != company_row["name"])
             )
-            if employee_id is not None:
-                if not target or target["status"] != "active":
-                    raise HTTPException(404, "Không tìm thấy nhân viên đang hoạt động.")
-                if target["role"] == "admin" or (target["role"] == "director" and identity["role"] != "director"):
-                    raise HTTPException(403, "Bạn không có quyền chỉnh sửa tài khoản này.")
+            if not target or target["status"] != "active":
+                raise HTTPException(404, "Không tìm thấy nhân viên đang hoạt động.")
+            if target["role"] == "admin" or (target["role"] == "director" and identity["role"] != "director"):
+                raise HTTPException(403, "Bạn không có quyền chỉnh sửa tài khoản này.")
 
+            handed_over_to = None
+            handed_employees = 0
+            handed_approvals = 0
             if form is None:
                 if employee_id == identity["user_id"] or target["role"] == "director":
                     raise HTTPException(403, "Không thể xóa tài khoản đang dùng hoặc tài khoản giám đốc.")
@@ -271,6 +436,24 @@ class EmployeeDirectory:
                     raise HTTPException(
                         409, "Mã hồ sơ cũ trùng danh bạ công ty. Cần xử lý mã trùng trước khi cấp tài khoản."
                     )
+                if target["role"] in ("manager", "director") and record["role"] not in ("manager", "director"):
+                    successor_id = self._pick_handover_manager(
+                        employees,
+                        employee_id,
+                        form.handover_manager_id,
+                        record.get("manager_id") or target.get("manager_id"),
+                        target,
+                    )
+                    handed_employees, handed_approvals = self._apply_manager_handover(
+                        db,
+                        company,
+                        dependencies,
+                        employees,
+                        employee_id,
+                        successor_id,
+                    )
+                    if handed_employees or handed_approvals:
+                        handed_over_to = successor_id
             if collision:
                 record["web_company_collision"] = True
             elif company:
@@ -287,25 +470,23 @@ class EmployeeDirectory:
                 )
             if company and not collision:
                 self._sync_company(db, employee_id, record)
-                if target is None:
-                    db.execute(
-                        """INSERT INTO company.leave_balance
-                           (employee_id,year,annual_leave_total,annual_leave_remaining)
-                           SELECT employee_id,year,annual_days,annual_days FROM main.balances WHERE employee_id=?""",
-                        (employee_id,),
-                    )
         audit.append(
             run_id=f"employee:{uuid4().hex}",
             user_id=identity["user_id"],
             agent="hr",
             tool="web_employee_directory",
             resource="hr.employee",
-            action="delete" if form is None else ("update" if target else "create"),
+            action="delete" if form is None else "update",
             decision="allow",
             reason=employee_id,
             via="manual",
         )
-        return {"employee_id": employee_id}
+        out = {"employee_id": employee_id}
+        if handed_over_to is not None:
+            out["handed_over_to"] = handed_over_to
+            out["handed_over_employees"] = handed_employees
+            out["handed_over_approvals"] = handed_approvals
+        return out
 
     def _save_profile(self, db, identity, employees, employee_id, target, form):
         name = " ".join(form.name.split())

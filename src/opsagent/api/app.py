@@ -240,11 +240,13 @@ def create_app(
     """Construct local demo, with injectable workflow and schedule service for isolated HTTP tests."""
     if not demo:
         raise ValueError("Production authentication adapter is not configured.")
+    has_custom_data_dir = data_dir is not None
     fixture_dir = Path(fixture_dir or ROOT / "data/hr")
     data_dir = Path(data_dir or ROOT / "var/uc03")
     active_llm = llm if llm is not None else (_resolve_live_llm() if workflow_factory is None else None)
     resolved_schedule_dir = Path(schedule_dir or ROOT / "var")
-    resolved_db_dir = Path(db_dir or os.getenv("DB_DIR", ROOT / "var"))
+    default_db_dir = data_dir / "_company" if has_custom_data_dir else ROOT / "var"
+    resolved_db_dir = Path(db_dir or os.getenv("DB_DIR") or default_db_dir)
     employees = _load_demo_employees(fixture_dir)
     directory = EmployeeDirectory(data_dir / "hr.db", resolved_db_dir / "hr.db", fixture_dir, employees, DEMO_CODES)
     app_mode = "live_llm" if active_llm is not None else "offline_rule_engine_demo"
@@ -693,7 +695,7 @@ def create_app(
 
     @application.put("/api/hr/employees/{employee_id}")
     def update_staff(employee_id: str, payload: EmployeeForm, current: Annotated[dict, Depends(session)]):
-        return directory.save(current, employee_id, payload)
+        return directory.save(current, employee_id, payload, schedule_dir=_schedule_data_dir())
 
     @application.delete("/api/hr/employees/{employee_id}")
     def remove_staff(employee_id: str, current: Annotated[dict, Depends(session)]):

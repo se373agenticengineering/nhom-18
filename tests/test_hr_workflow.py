@@ -550,3 +550,87 @@ def test_company_employees_and_leave_balances_work_end_to_end(tmp_path):
         assert blocked["status"] == "failed" and blocked["error"]["code"] == "validation_failed"
     finally:
         wf.close()
+
+
+def test_both_dbs_leave_balance_is_unified_and_synced_atomically(tmp_path):
+    """Khi nhân viên có dòng phép ở cả uc03/hr.db và var/hr.db: đọc nguồn thống nhất và trừ đồng bộ cả hai DB."""
+    from scripts.seed import seed
+
+    company_dir = tmp_path / "company"
+    seed(output=company_dir)
+    company_db = company_dir / "hr.db"
+
+    wf = HRWorkflow(tmp_path / "uc03", FIXTURES, company_db=company_db)
+    try:
+        # 1. Mặc định emp_012 có 5 ngày ở uc03/balances và 0 ngày ở company.leave_balance -> đọc 0, từ chối duyệt
+        assert wf.repository.balances("emp_012", 2026)["annual_days"] == "0"
+        blocked = wf.review(STAFF, "Em xin nghỉ phép năm ngày 02/11/2026 để giải quyết việc riêng.", SUBMITTED)
+        assert blocked["output"]["recommendation"] == "recommend_reject"
+
+        # 2. Khi cả hai DB đều có số dư (5 ngày): duyệt xong thì cả uc03/balances và company.leave_balance cùng về 4
+        with sqlite3.connect(company_db) as cdb:
+            cdb.execute(
+                "UPDATE leave_balance SET annual_leave_used=7, annual_leave_remaining=5 "
+                "WHERE employee_id='emp_012' AND year=2026"
+            )
+            cdb.commit()
+        assert wf.repository.balances("emp_012", 2026)["annual_days"] == "5"
+        req = wf.review(
+            STAFF,
+            "Em xin nghỉ phép năm ngày 02/11/2026 để giải quyết việc riêng.",
+            SUBMITTED,
+            request_approval=True,
+        )
+        assert req["status"] == "waiting_approval", req
+        approved = wf.resume(MANAGER, req["approval_id"], "approved")
+        assert approved["output"]["update_result"]["applied"] is True
+        assert wf.repository.balances("emp_012", 2026)["annual_days"] == "4"
+        with sqlite3.connect(tmp_path / "uc03" / "hr.db") as ldb:
+            assert ldb.execute(
+                "SELECT annual_days FROM balances WHERE employee_id='emp_012' AND year=2026"
+            ).fetchone() == ("4",)
+        with sqlite3.connect(company_db) as cdb:
+            assert cdb.execute(
+                "SELECT annual_leave_used, annual_leave_remaining "
+                "FROM leave_balance WHERE employee_id='emp_012' AND year=2026"
+            ).fetchone() == (8, 4)
+    finally:
+        wf.close()
+
+
+def test_demoted_manager_cannot_decide_or_apply_leave_approval(tmp_path):
+    """Dù phiếu cũ và manager_id còn trỏ tới người cũ, manager đã bị hạ xuống staff vẫn bị chặn lúc duyệt/áp dụng."""
+    from opsagent.hr.schemas import HRFailure
+
+    wf = HRWorkflow(tmp_path / "uc03", FIXTURES)
+    try:
+        req = submit(wf)
+        approval_id = req["approval_id"]
+
+        # Hạ trực tiếp vai trò của emp_011 từ manager xuống staff trong DB (chưa đổi manager_id của emp_012)
+        with wf.repository.connect() as db:
+            emp = json.loads(db.execute("SELECT payload FROM employees WHERE employee_id='emp_011'").fetchone()[0])
+            emp["role"] = "staff"
+            db.execute("UPDATE employees SET payload=? WHERE employee_id='emp_011'", (json.dumps(emp),))
+
+        with pytest.raises(HRFailure) as exc:
+            wf.repository.decide_approval(
+                approval_id,
+                identity("emp_011", "staff", "ops", "q1"),
+                "approved",
+            )
+        assert exc.value.info.code == "policy_denied"
+
+        # Phục hồi manager để duyệt xong rồi hạ xuống staff trước apply_leave -> apply_leave vẫn chặn
+        with wf.repository.connect() as db:
+            emp["role"] = "manager"
+            db.execute("UPDATE employees SET payload=? WHERE employee_id='emp_011'", (json.dumps(emp),))
+        wf.repository.decide_approval(approval_id, MANAGER, "approved")
+        with wf.repository.connect() as db:
+            emp["role"] = "staff"
+            db.execute("UPDATE employees SET payload=? WHERE employee_id='emp_011'", (json.dumps(emp),))
+        with pytest.raises(HRFailure) as exc_apply:
+            wf.repository.apply_leave(approval_id, STAFF)
+        assert exc_apply.value.info.code == "policy_denied"
+    finally:
+        wf.close()

@@ -178,6 +178,8 @@
     return f;
   }
 
+  let refreshStaff = null;
+
   // ---------------------------------------------------------------- đơn nghỉ phép (của tôi / chờ tôi duyệt)
   async function loadQueue() {
     const head = el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { id: "t-queue", text: "Đơn nghỉ phép" })),
@@ -244,6 +246,7 @@
           await ws.api("/api/approvals/" + encodeURIComponent(a.approval_id) + "/decision", { body: { decision, note: note.value.trim() } });
           ws.toast(decision === "approved" ? "Đã duyệt đơn." : "Đã từ chối đơn.");
           loadQueue();
+          if (a.kind === "employee_request" && refreshStaff) refreshStaff();
           ws.loadCounts && ws.loadCounts();
         } catch (e) {
           btn.removeAttribute("aria-busy");
@@ -429,7 +432,22 @@
         const result = await ws.api(target ? endpoint + "/" + encodeURIComponent(target.employee_id) : endpoint,
           { method: target ? "PUT" : "POST", body });
         dialog.close();
-        const message = target ? "Đã lưu thay đổi." : "Đã thêm nhân viên.";
+        if (!target && result.status === "pending_approval") {
+          const msgPending =
+            "Đã gửi yêu cầu tạo nhân viên " + body.name + " (mã phiếu " + result.request_id +
+            "), chờ giám đốc (" + result.approver_user_id + ") duyệt. " +
+            "Tài khoản đăng nhập chỉ hoạt động sau khi phiếu được phê duyệt.";
+          notice.append(el("p", { text: msgPending }));
+          await loadQueue();
+          add.focus();
+          return;
+        }
+        const message = target
+          ? (result.handed_over_to
+              ? "Đã lưu thay đổi và bàn giao " + result.handed_over_employees + " nhân sự, " +
+                result.handed_over_approvals + " phiếu chờ duyệt cho " + result.handed_over_to + "."
+              : "Đã lưu thay đổi.")
+          : "Đã thêm nhân viên.";
         notice.append(el("p", { text: message }));
         if (enteredPassword) {
           const saved = input("saved-password", { type: "password", readonly: true, value: enteredPassword });
@@ -531,6 +549,7 @@
       table.append(rows);
       list.replaceChildren(el("p", { class: "ws-sub", text: people.length + " / " + directory.length + " nhân viên" }), table);
     }
+    refreshStaff = loadStaff;
     loadStaff();
   }
 

@@ -291,7 +291,18 @@ class HRRepository:
         keep = ("employee_id", "name", "department", "role", "branch", "manager_id", "email", "status", "joined_date")
         return {"employees": [{k: e.get(k) for k in keep} for e in visible]}
 
-    def create_employee(self, identity, name, department, role, branch, joined_date=None, manager_id=None):
+    def create_employee(
+        self,
+        identity,
+        name,
+        department,
+        role,
+        branch,
+        joined_date=None,
+        manager_id=None,
+        *,
+        account: dict[str, Any] | None = None,
+    ):
         """Thêm hồ sơ nhân viên mới (dữ liệu hư cấu). Chỉ quản lý nhân sự hoặc giám đốc."""
         who = self.verify_identity(identity)
         if not self.hr_admin(who):
@@ -315,15 +326,34 @@ class HRRepository:
             manager = self.employee(manager_id)
             if manager.get("role") not in ("manager", "director") or manager.get("status") != "active":
                 raise HRFailure("validation_failed", "manager_id must be an active manager")
+        has_company_emp = self._company_table_exists("employees")
         with self.connect() as db:
+            if has_company_emp:
+                db.execute("ATTACH DATABASE ? AS company", (str(self.company_db),))
+            db.execute("BEGIN IMMEDIATE")
+            existing_rows: dict[str, dict[str, Any]] = {}
+            if has_company_emp:
+                for crow in db.execute(
+                    "SELECT employee_id, name, department, role, branch, status FROM company.employees"
+                ):
+                    existing_rows[crow[0]] = {
+                        "employee_id": crow[0],
+                        "name": crow[1],
+                        "department": crow[2],
+                        "role": crow[3],
+                        "branch": crow[4],
+                        "status": crow[5],
+                    }
+            for r in db.execute("SELECT employee_id, payload FROM employees"):
+                existing_rows[r[0]] = json.loads(r[1])
             duplicate = any(
-                json.loads(r[0]).get("name") == name and json.loads(r[0]).get("branch") == branch
-                for r in db.execute("SELECT payload FROM employees")
+                emp.get("status", "active") == "active" and emp.get("name") == name and emp.get("branch") == branch
+                for emp in existing_rows.values()
             )
             if duplicate:
                 raise HRFailure("validation_failed", "An employee with this name already exists in that branch")
-            approver = self._hr_approver(db, who["user_id"])
-            request = {
+            approver = self._hr_approver(db, who["user_id"], existing_rows)
+            request: dict[str, Any] = {
                 "name": name,
                 "department": department,
                 "role": role,
@@ -331,6 +361,8 @@ class HRRepository:
                 "manager_id": manager_id or None,
                 "joined_date": joined.isoformat(),
             }
+            if account:
+                request["account"] = account
             request_id = f"empreq_{uuid4().hex[:12]}"
             db.execute(
                 "INSERT INTO employee_requests VALUES (?,?,?,?,?,?,NULL,NULL)",
@@ -344,20 +376,27 @@ class HRRepository:
                 ),
             )
         # Chưa ghi hồ sơ: chờ người duyệt (giám đốc) chấp thuận, xem decide_employee_request.
-        return {
+        out = {
             "status": "pending_approval",
             "request_id": request_id,
             "approver_user_id": approver,
             "name": name,
             "branch": branch,
         }
+        if account and account.get("username"):
+            out["username"] = account["username"]
+        return out
 
-    def _hr_approver(self, db, requester_id):
-        rows = db.execute("SELECT payload FROM employees ORDER BY employee_id").fetchall()
-        for row in rows:
-            emp = json.loads(row[0])
-            if emp.get("role") == "director" and emp.get("status") == "active" and emp["employee_id"] != requester_id:
-                return emp["employee_id"]
+    def _hr_approver(self, db, requester_id, merged_employees: dict[str, dict[str, Any]] | None = None):
+        if merged_employees is None:
+            merged_employees = {
+                r[0]: json.loads(r[1])
+                for r in db.execute("SELECT employee_id, payload FROM employees ORDER BY employee_id")
+            }
+        for emp_id in sorted(merged_employees):
+            emp = merged_employees[emp_id]
+            if emp.get("role") == "director" and emp.get("status") == "active" and emp_id != requester_id:
+                return emp_id
         raise HRFailure("validation_failed", "No active director is available to approve this request")
 
     def employee_requests(self, identity, status="pending_approval"):
@@ -372,6 +411,10 @@ class HRRepository:
         for row in rows:
             if status is not None and row["status"] != status:
                 continue
+            raw_payload = json.loads(row["payload"])
+            acct = raw_payload.pop("account", None)
+            if isinstance(acct, dict) and acct.get("username"):
+                raw_payload["username"] = acct["username"]
             items.append(
                 {
                     "approval_id": row["request_id"],
@@ -380,8 +423,8 @@ class HRRepository:
                     "requested_by": row["requested_by"],
                     "approver_user_id": row["approver_user_id"],
                     "created_at": row["created_at"],
-                    "payload": json.loads(row["payload"]),
-                    "title": _employee_title(json.loads(row["payload"])),
+                    "payload": raw_payload,
+                    "title": _employee_title(raw_payload),
                 }
             )
         return items
@@ -396,12 +439,16 @@ class HRRepository:
         who = self.verify_identity(identity)
         if decision not in {"approved", "rejected"}:
             raise HRFailure("validation_failed", "Unsupported decision")
+        has_company_emp = self._company_table_exists("employees")
+        has_company_bal = self._company_table_exists("leave_balance")
         with self.connect() as db:
+            if has_company_emp or has_company_bal:
+                db.execute("ATTACH DATABASE ? AS company", (str(self.company_db),))
             db.execute("BEGIN IMMEDIATE")
             row = db.execute("SELECT * FROM employee_requests WHERE request_id=?", (request_id,)).fetchone()
             if row is None:
                 raise HRFailure("not_found", "Employee request not found")
-            if row["approver_user_id"] != who["user_id"]:
+            if who["role"] != "director" or row["approver_user_id"] != who["user_id"]:
                 raise HRFailure("policy_denied", "Only the designated director can decide")
             if row["status"] != "pending_approval":
                 if row["status"] == decision:
@@ -414,7 +461,14 @@ class HRRepository:
                 )
                 return {"request_id": request_id, "status": "rejected"}
             fields = json.loads(row["payload"])
-            record = self._insert_employee(db, fields, who, row["requested_by"])
+            record = self._insert_employee(
+                db,
+                fields,
+                who,
+                row["requested_by"],
+                has_company_emp=has_company_emp,
+                has_company_bal=has_company_bal,
+            )
             db.execute(
                 "UPDATE employee_requests SET status='approved',decided_at=?,decision_note=? WHERE request_id=?",
                 (datetime.now(UTC).isoformat(), note[:1000], request_id),
@@ -422,19 +476,32 @@ class HRRepository:
         public = {k: v for k, v in record.items() if k not in ("created_by", "status")}
         return {"request_id": request_id, "status": "approved", "employee_status": record["status"], **public}
 
-    def _insert_employee(self, db, fields, who, created_by):
+    def _insert_employee(
+        self,
+        db,
+        fields,
+        who,
+        created_by,
+        *,
+        has_company_emp: bool = False,
+        has_company_bal: bool = False,
+    ):
         # Kiểm lại trùng trong cùng transaction duyệt: hai phiếu cùng tên/chi nhánh có thể cùng đang chờ.
+        merged_rows: dict[str, dict[str, Any]] = {}
+        if has_company_emp:
+            for crow in db.execute("SELECT employee_id, name, branch, status FROM company.employees"):
+                merged_rows[crow[0]] = {"employee_id": crow[0], "name": crow[1], "branch": crow[2], "status": crow[3]}
+        for r in db.execute("SELECT employee_id, payload FROM employees"):
+            merged_rows[r[0]] = json.loads(r[1])
         if any(
-            json.loads(r[0]).get("name") == fields["name"] and json.loads(r[0]).get("branch") == fields["branch"]
-            for r in db.execute("SELECT payload FROM employees")
+            emp.get("status", "active") == "active"
+            and emp.get("name") == fields["name"]
+            and emp.get("branch") == fields["branch"]
+            for emp in merged_rows.values()
         ):
             raise HRFailure("validation_failed", "An employee with this name already exists in that branch")
         joined = date.fromisoformat(fields["joined_date"])
-        numbers = [
-            int(r[0][4:])
-            for r in db.execute("SELECT employee_id FROM employees WHERE employee_id LIKE 'emp_%'")
-            if r[0][4:].isdigit()
-        ]
+        numbers = [int(eid[4:]) for eid in merged_rows if eid.startswith("emp_") and eid[4:].isdigit()]
         number = max(numbers, default=0) + 1
         employee_id = f"emp_{number:03d}"
         record = {
@@ -450,26 +517,71 @@ class HRRepository:
             "created_by": created_by,
             "approved_by": who["user_id"],
         }
+        if has_company_emp:
+            record["web_company_linked"] = True
         try:
             db.execute("INSERT INTO employees VALUES (?,?)", (employee_id, canonical(record)))
         except sqlite3.IntegrityError as exc:
             raise HRFailure("conflict", "Mã nhân viên vừa bị trùng, vui lòng thử lại") from exc
+        if has_company_emp:
+            db.execute(
+                """INSERT INTO company.employees
+                   (employee_id,name,department,role,branch,email,phone,status,joined_date,manager_id)
+                   VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(employee_id) DO UPDATE SET
+                   name=excluded.name, department=excluded.department, role=excluded.role, branch=excluded.branch,
+                   status=excluded.status, joined_date=excluded.joined_date, manager_id=excluded.manager_id""",
+                (
+                    employee_id,
+                    record["name"],
+                    record["department"],
+                    record["role"],
+                    record["branch"],
+                    record["email"],
+                    "",
+                    record["status"],
+                    record["joined_date"],
+                    record["manager_id"],
+                ),
+            )
         # Phép năm tính theo tháng còn lại của năm vào làm (14 ngày/năm).
         days = max(1, round(self.ANNUAL_DAYS * (13 - joined.month) / 12))
         db.execute(
             "INSERT INTO balances(employee_id,year,annual_days) VALUES (?,?,?)",
             (employee_id, joined.year, str(days)),
         )
-        return record | {"annual_days": days}
+        if has_company_bal:
+            db.execute(
+                """INSERT INTO company.leave_balance
+                   (employee_id,year,annual_leave_total,annual_leave_used,annual_leave_remaining)
+                   VALUES (?,?,?,?,?) ON CONFLICT(employee_id,year) DO UPDATE SET
+                   annual_leave_total=excluded.annual_leave_total,
+                   annual_leave_used=excluded.annual_leave_used,
+                   annual_leave_remaining=excluded.annual_leave_remaining""",
+                (employee_id, joined.year, days, 0, days),
+            )
+        account = fields.get("account")
+        username = None
+        if isinstance(account, dict) and account.get("username"):
+            username = str(account["username"]).lower()
+            db.execute("""CREATE TABLE IF NOT EXISTS web_employee_accounts (
+                employee_id TEXT PRIMARY KEY REFERENCES employees(employee_id),
+                username TEXT NOT NULL UNIQUE,
+                salt TEXT NOT NULL,
+                password_hash TEXT NOT NULL,
+                revision INTEGER NOT NULL)""")
+            try:
+                db.execute(
+                    "INSERT INTO web_employee_accounts VALUES (?,?,?,?,1)",
+                    (employee_id, username, account["salt"], account["password_hash"]),
+                )
+            except sqlite3.IntegrityError as exc:
+                raise HRFailure("validation_failed", "Tên đăng nhập đã được sử dụng.") from exc
+        out = record | {"annual_days": days}
+        if username:
+            out["username"] = username
+        return out
 
     def balances(self, employee_id, year):
-        with self.connect() as db:
-            row = db.execute(
-                "SELECT * FROM balances WHERE employee_id=? AND year=?",
-                (employee_id, year),
-            ).fetchone()
-        if row is not None:
-            return dict(row)
         if self._company_table_exists("leave_balance"):
             with closing(sqlite3.connect(self.company_db, timeout=10)) as cdb:
                 cdb.row_factory = sqlite3.Row
@@ -485,6 +597,13 @@ class HRRepository:
                     "annual_days": str(crow["annual_leave_remaining"]),
                     "version": 1,
                 }
+        with self.connect() as db:
+            row = db.execute(
+                "SELECT * FROM balances WHERE employee_id=? AND year=?",
+                (employee_id, year),
+            ).fetchone()
+        if row is not None:
+            return dict(row)
         raise HRFailure("not_found", "Leave balance unavailable for that year")
 
     @staticmethod
@@ -526,7 +645,9 @@ class HRRepository:
         balances = [self.balances(employee_id, year) for year in range(start.year, end.year + 1)]
         return digest(
             {
-                "employee": employee,
+                # Bàn giao quản lý đổi cả manager_id lẫn approver_user_id (kiểm ở apply_leave),
+                # nên bỏ manager_id khỏi hash để đơn đang chờ duyệt vẫn hợp lệ cho người kế nhiệm.
+                "employee": {k: v for k, v in employee.items() if k != "manager_id"},
                 "balances": balances,
                 "shifts": self.shifts(employee["branch"], date_from, date_to, employee_id),
                 "policy": self.policy,
@@ -616,6 +737,8 @@ class HRRepository:
             approval = self.approval_row(row)
             if approval["approver_user_id"] != who["user_id"]:
                 raise HRFailure("policy_denied", "Only the designated direct manager can decide")
+            if who["role"] not in ("manager", "director"):
+                raise HRFailure("policy_denied", "Approver no longer holds manager or director role")
             if self.employee(approval["requested_by"]).get("manager_id") != who["user_id"]:
                 raise HRFailure("policy_denied", "The designated manager is no longer responsible")
             if approval["payload_hash"] != digest(approval["payload"]):
@@ -668,7 +791,12 @@ class HRRepository:
                     "already_applied": True,
                     "record_id": existing["record_id"],
                 }
-            if self.employee(approval["requested_by"]).get("manager_id") != approval["approver_user_id"]:
+            approver_emp = self.employee(approval["approver_user_id"])
+            if (
+                approver_emp.get("status") != "active"
+                or approver_emp.get("role") not in ("manager", "director")
+                or self.employee(approval["requested_by"]).get("manager_id") != approval["approver_user_id"]
+            ):
                 raise HRFailure(
                     "policy_denied",
                     "Manager assignment changed; request approval again",
@@ -709,6 +837,42 @@ class HRRepository:
                         "SELECT annual_days FROM balances WHERE employee_id=? AND year=?",
                         (payload["employee_id"], year),
                     ).fetchone()
+                    crow = (
+                        db.execute(
+                            "SELECT annual_leave_used, annual_leave_remaining FROM company.leave_balance "
+                            "WHERE employee_id=? AND year=?",
+                            (payload["employee_id"], year),
+                        ).fetchone()
+                        if has_company_balances
+                        else None
+                    )
+                    if crow is not None:
+                        remaining = Decimal(str(crow["annual_leave_remaining"]))
+                        if remaining < amount:
+                            raise HRFailure(
+                                "validation_failed",
+                                "Leave balance changed or is insufficient",
+                            )
+                        new_used = Decimal(str(crow["annual_leave_used"])) + amount
+                        new_remaining = remaining - amount
+                        db.execute(
+                            "UPDATE company.leave_balance SET annual_leave_used=?, annual_leave_remaining=? "
+                            "WHERE employee_id=? AND year=?",
+                            (
+                                _sql_balance_num(new_used),
+                                _sql_balance_num(new_remaining),
+                                payload["employee_id"],
+                                year,
+                            ),
+                        )
+                        db.execute(
+                            """INSERT INTO balances(employee_id, year, annual_days, version)
+                               VALUES (?, ?, ?, 1)
+                               ON CONFLICT(employee_id, year) DO UPDATE SET
+                               annual_days=excluded.annual_days, version=version+1""",
+                            (payload["employee_id"], year, str(_sql_balance_num(new_remaining))),
+                        )
+                        continue
                     if row is not None:
                         if Decimal(row[0]) < amount:
                             raise HRFailure(
@@ -720,32 +884,6 @@ class HRRepository:
                             (str(Decimal(row[0]) - amount), payload["employee_id"], year),
                         )
                         continue
-                    if has_company_balances:
-                        crow = db.execute(
-                            "SELECT annual_leave_used, annual_leave_remaining FROM company.leave_balance "
-                            "WHERE employee_id=? AND year=?",
-                            (payload["employee_id"], year),
-                        ).fetchone()
-                        if crow is not None:
-                            remaining = Decimal(str(crow["annual_leave_remaining"]))
-                            if remaining < amount:
-                                raise HRFailure(
-                                    "validation_failed",
-                                    "Leave balance changed or is insufficient",
-                                )
-                            new_used = Decimal(str(crow["annual_leave_used"])) + amount
-                            new_remaining = remaining - amount
-                            db.execute(
-                                "UPDATE company.leave_balance SET annual_leave_used=?, annual_leave_remaining=? "
-                                "WHERE employee_id=? AND year=?",
-                                (
-                                    _sql_balance_num(new_used),
-                                    _sql_balance_num(new_remaining),
-                                    payload["employee_id"],
-                                    year,
-                                ),
-                            )
-                            continue
                     raise HRFailure(
                         "validation_failed",
                         "Leave balance changed or is insufficient",

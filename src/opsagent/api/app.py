@@ -294,6 +294,8 @@ def create_app(
             from opsagent.hr.workflow import HRWorkflow
 
             application.state.workflow = HRWorkflow(data_dir, fixture_dir, llm=active_llm)
+        if hasattr(application.state.workflow, "repository"):
+            application.state.workflow.repository.company_db = resolved_db_dir / "hr.db"
         directory.seed()
         if schedule_factory is not None:
             application.state.schedule = schedule_factory(resolved_schedule_dir)

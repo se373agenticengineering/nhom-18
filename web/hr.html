@@ -429,23 +429,32 @@
         const result = await ws.api(target ? endpoint + "/" + encodeURIComponent(target.employee_id) : endpoint,
           { method: target ? "PUT" : "POST", body });
         dialog.close();
-        const message = target ? "Đã lưu thay đổi." : "Đã thêm nhân viên.";
-        notice.append(el("p", { text: message }));
-        if (enteredPassword) {
-          const saved = input("saved-password", { type: "password", readonly: true, value: enteredPassword });
-          const reveal = el("button", { class: "ws-btn ghost", type: "button", text: "Hiện mật khẩu", "aria-pressed": "false" });
-          reveal.onclick = () => setPasswordVisibility(saved, reveal, saved.type === "password");
-          const clear = el("button", { class: "ws-btn ghost", type: "button", text: "Đóng thông tin tài khoản" });
-          const details = el("div", { class: "ws-form-row" },
-            el("p", { text: "Tên đăng nhập · " + body.username }), field(saved, "Mật khẩu vừa lưu"), reveal, clear);
-          clear.onclick = () => details.remove();
-          notice.append(details);
-        }
-        if (result.employee_id === id.user_id && (enteredPassword || body.username !== target.username)) {
-          notice.append(el("a", { href: "/login?next=/hr", text: "Đăng nhập lại" }));
+        if (result.status === "pending_approval") {
+          notice.append(el("p", {
+            text: "Đã gửi yêu cầu tạo nhân viên chờ giám đốc duyệt (mã phiếu: " + result.approval_id +
+              "). Tài khoản " + body.username + " chỉ đăng nhập được sau khi phiếu được duyệt.",
+          }));
+          ws.loadCounts && ws.loadCounts();
+          add.focus();
         } else {
-          await loadStaff();
-          (target ? search : add).focus();
+          const message = target ? "Đã lưu thay đổi." : "Đã thêm nhân viên.";
+          notice.append(el("p", { text: message }));
+          if (enteredPassword) {
+            const saved = input("saved-password", { type: "password", readonly: true, value: enteredPassword });
+            const reveal = el("button", { class: "ws-btn ghost", type: "button", text: "Hiện mật khẩu", "aria-pressed": "false" });
+            reveal.onclick = () => setPasswordVisibility(saved, reveal, saved.type === "password");
+            const clear = el("button", { class: "ws-btn ghost", type: "button", text: "Đóng thông tin tài khoản" });
+            const details = el("div", { class: "ws-form-row" },
+              el("p", { text: "Tên đăng nhập · " + body.username }), field(saved, "Mật khẩu vừa lưu"), reveal, clear);
+            clear.onclick = () => details.remove();
+            notice.append(details);
+          }
+          if (result.employee_id === id.user_id && (enteredPassword || body.username !== target.username)) {
+            notice.append(el("a", { href: "/login?next=/hr", text: "Đăng nhập lại" }));
+          } else {
+            await loadStaff();
+            (target ? search : add).focus();
+          }
         }
       } catch (error) {
         formError.textContent = error.message;

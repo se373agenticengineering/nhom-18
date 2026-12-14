@@ -83,7 +83,31 @@ def parse_invoice_text_deterministic(text: str) -> Invoice:
 
     Thiếu trường nào sẽ giữ `None` và ghi vào `missing_fields`, không bịa dữ liệu giả.
     """
+
+    def _plain_no_accents(s: str) -> str:
+        s = s.lower().replace("đ", "d")
+        return "".join(c for c in unicodedata.normalize("NFD", s) if not unicodedata.combining(c))
+
     clean_text = sanitize_invoice_text(text)
+    plain_text = _plain_no_accents(clean_text)
+    party_headers = list(
+        re.finditer(
+            r"^[ \t]*(?:[0-9]+[.)][ \t]*)?"
+            r"(don vi ban hang|nguoi ban|seller|don vi mua hang|nguoi mua|buyer)\b",
+            plain_text,
+            re.M,
+        )
+    )
+    party_tax_codes: dict[str, set[str]] = {"seller": set(), "buyer": set()}
+    for index, header in enumerate(party_headers):
+        end = party_headers[index + 1].start() if index + 1 < len(party_headers) else len(plain_text)
+        codes = re.findall(
+            r"(?:\bma\s+s[oe]\s+th[ue]e?|\bmst|\btax\s*code)\s*(?:\([^)]*\))?\s*[:.]?\s*(\d[0-9A-Za-z-]*)",
+            plain_text[header.end() : end],
+        )
+        party = "seller" if header[1] in {"don vi ban hang", "nguoi ban", "seller"} else "buyer"
+        party_tax_codes[party].update(code.upper() for code in codes)
+    unique_tax_codes = {party: next(iter(codes)) for party, codes in party_tax_codes.items() if len(codes) == 1}
     missing_fields: list[str] = []
     assumptions: list[str] = []
 
@@ -104,7 +128,13 @@ def parse_invoice_text_deterministic(text: str) -> Invoice:
             clean_text,
             re.IGNORECASE | re.MULTILINE,
         )
-    invoice_no = inv_no_match.group(1).strip() if inv_no_match else None
+    if not inv_no_match:
+        inv_no_match = re.search(
+            r"(?:so hoa don|^\s*s[oe]\s*[:\.])\s*(?:\([^\)]*\))?\s*[:\.]?\s*([A-Za-z0-9_-]+)",
+            plain_text,
+            re.IGNORECASE | re.MULTILINE,
+        )
+    invoice_no = inv_no_match.group(1).strip().upper() if inv_no_match else None
     if not invoice_no:
         missing_fields.append("invoice_no")
 
@@ -112,6 +142,9 @@ def parse_invoice_text_deterministic(text: str) -> Invoice:
         r"(?:Ngày lập|Ngày|Date)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([0-9]{4}-[0-9]{2}-[0-9]{2})",
         clean_text,
         re.IGNORECASE,
+    ) or re.search(
+        r"(?:ngay lap|ngay|date)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([0-9]{4}-[0-9]{2}-[0-9]{2})",
+        plain_text,
     )
     invoice_date = date_match.group(1).strip() if date_match else None
     if not invoice_date:
@@ -121,18 +154,15 @@ def parse_invoice_text_deterministic(text: str) -> Invoice:
         r"(?:Đơn vị b[aá]n h[aà]ng|Người b[aá]n|Seller)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([^\n\r]+)",
         clean_text,
         re.IGNORECASE,
+    ) or re.search(
+        r"(?:don vi ban hang|nguoi ban|seller)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([^\n\r]+)",
+        plain_text,
     )
     supplier_name = seller_name_match.group(1).strip() if seller_name_match else None
     if not supplier_name:
         missing_fields.append("supplier_name")
 
-    seller_tc_match = re.search(
-        r"(?:Đơn vị b[aá]n h[aà]ng|Seller|Người b[aá]n).*?"
-        r"(?:Mã số thuế|Tax Code)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([0-9A-Za-z-]+)",
-        clean_text,
-        re.IGNORECASE | re.DOTALL,
-    )
-    supplier_tax_code = seller_tc_match.group(1).strip() if seller_tc_match else None
+    supplier_tax_code = unique_tax_codes.get("seller")
     if not supplier_tax_code:
         missing_fields.append("supplier_tax_code")
 
@@ -140,17 +170,15 @@ def parse_invoice_text_deterministic(text: str) -> Invoice:
         r"(?:Đơn vị mua hàng|Người mua|Buyer)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([^\n\r]+)",
         clean_text,
         re.IGNORECASE,
+    ) or re.search(
+        r"(?:don vi mua hang|nguoi mua|buyer)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([^\n\r]+)",
+        plain_text,
     )
     buyer_name = buyer_name_match.group(1).strip() if buyer_name_match else None
     if not buyer_name:
         missing_fields.append("buyer_name")
 
-    buyer_tc_match = re.search(
-        r"(?:Đơn vị mua hàng|Buyer|Người mua).*?(?:Mã số thuế|Tax Code)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([0-9A-Za-z-]+)",
-        clean_text,
-        re.IGNORECASE | re.DOTALL,
-    )
-    buyer_tax_code = buyer_tc_match.group(1).strip() if buyer_tc_match else None
+    buyer_tax_code = unique_tax_codes.get("buyer")
     if not buyer_tax_code:
         missing_fields.append("buyer_tax_code")
 
@@ -172,17 +200,16 @@ def parse_invoice_text_deterministic(text: str) -> Invoice:
         r"(?:Tham chiếu Đơn đặt hàng|Đơn đặt hàng|PO No\.?)\s*(?:\([^\)]*\))?\s*[:\.]\s*(PO-[A-Z0-9-]+)",
         clean_text,
         re.IGNORECASE,
+    ) or re.search(
+        r"(?:tham chieu don dat hang|don dat hang|po no\.?)\s*(?:\([^\)]*\))?\s*[:\.]?\s*(po-[a-z0-9-]+)",
+        plain_text,
     )
-    po_no = po_match.group(1).strip() if po_match else None
+    po_no = po_match.group(1).strip().upper() if po_match else None
 
     item_pattern = re.compile(
         r"^\s*(?:(\d+)\s+)?(.+?)\s+([A-Za-zÀ-ỹ]+)\s+([0-9.,]+)\s+([0-9.,]+)\s+([0-9.,]+)\s*$",
         re.MULTILINE,
     )
-
-    def _plain_no_accents(s: str) -> str:
-        s = s.lower().replace("đ", "d")
-        return "".join(c for c in unicodedata.normalize("NFD", s) if not unicodedata.combining(c))
 
     _SUMMARY_PREFIXES = ("cong", "tong", "thue", "vat", "subtotal", "total", "tien thue", "ten hang")
     raw_items = item_pattern.findall(clean_text)
@@ -265,7 +292,8 @@ def parse_invoice_text_deterministic(text: str) -> Invoice:
         clean_text,
         re.IGNORECASE,
     ) or re.search(
-        r"(?:tong cong thanh toan|tong thanh toan|tong cong|total)\s*(?:\([^\)]*\))?\s*[:\.]?\s*([0-9.,]+)",
+        r"(?:t[oe]ng c[oe]ng thanh toan|t[oe]ng thanh toan|t[oe]ng c[oe]ng|total)"
+        r"\s*(?:\([^\)]*\))?\s*[:\.]?\s*([0-9.,]+)",
         plain_text,
     )
     if total_match:

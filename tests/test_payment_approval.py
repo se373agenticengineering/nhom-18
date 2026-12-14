@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from opsagent.api.approvals import ApprovalService, ApprovalServiceError
 from opsagent.core.schemas import Identity
 from opsagent.finance.guardrails import (
     check_supplier_bank_and_injection,
@@ -125,6 +126,20 @@ def test_workflow_blocks_prompt_injection_pdf_and_flags_supplier_bank_change(wf_
     entries = [json.loads(line) for line in audit_path.read_text(encoding="utf-8").splitlines()]
     assert any(e["decision"] == "deny" and "supplier_bank_change" in e["reason"] for e in entries)
 
+    service = ApprovalService(approvals_db=db_dir / "approvals.db", audit_path=audit_path)
+    lead = wf_env["accountant_lead"]
+    with pytest.raises(ApprovalServiceError, match="kết quả kiểm tra"):
+        service.decide(lead, res["approval_id"], "approved", "  ")
+    assert service.get_approval(lead, res["approval_id"])["status"] == "pending_approval"
+    note = "Số tài khoản chưa xác minh, tiếp tục chặn thanh toán."
+    reviewed = service.decide(lead, res["approval_id"], "approved", note)["approval"]
+    assert reviewed["status"] == "approved"
+    assert reviewed["decision_note"] == note
+    with closing(sqlite3.connect(db_dir / "ledger.db")) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM payment_requests").fetchone()[0] == 0
+        account = conn.execute("SELECT bank_account FROM suppliers WHERE tax_code = '0000000001'").fetchone()[0]
+    assert account != "999988887777"
+
 
 def test_workflow_hitl_approval_and_audit_chain(wf_env: dict[str, Any]) -> None:
     """Kiểm tra tạo lệnh chi <= 20M (emp_004), chặn sai người duyệt, và resume duyệt thành công."""
@@ -150,6 +165,16 @@ def test_workflow_hitl_approval_and_audit_chain(wf_env: dict[str, Any]) -> None:
     assert res["security_flag"] is None
     assert res["approver_user_id"] == "emp_004"
     apr_id = res["approval_id"]
+    with closing(sqlite3.connect(db_dir / "approvals.db")) as conn:
+        payload_json = conn.execute("SELECT payload_json FROM approvals WHERE approval_id = ?", (apr_id,)).fetchone()[0]
+    payload = json.loads(payload_json)
+    assert payload["invoice_no"] == "INV-2026-001"
+    assert payload["po_no"] == "PO-2026-1001"
+    assert payload["receipt_no"] == res["reconciliation"]["receipt_no"]
+    assert payload["subtotal"] == 3_200_000
+    assert payload["vat_amount"] == 256_000
+    assert payload["amount"] == 3_456_000
+    assert payload["reconciliation_status"] == "matched"
 
     # Giám đốc không phải người duyệt được chỉ định cho lệnh <= 20M -> bị từ chối
     denied = wf.resume(director, apr_id, "approved", "Thử duyệt vượt cấp")

@@ -11,9 +11,11 @@ import pytest
 
 from opsagent.core.llm import FakeLLMClient
 from opsagent.core.schemas import Identity, Subtask, SubtaskResult
+from opsagent.core.trace import read_trace
 from opsagent.cs.classifier import classify_email, detect_injection, sanitize_email_text, wrap_untrusted_email
 from opsagent.cs.policy_catalog import load_commitment_catalog, load_inbox_items, to_email_message
 from opsagent.cs.schemas import CommitmentItem, EmailMessage
+from opsagent.cs.state import CSCaseStore
 from opsagent.cs.validator import validate_reply_draft
 from opsagent.cs.workflow import CSWorkflow
 from opsagent.rag.chunker import chunk_document
@@ -236,6 +238,133 @@ def test_live_llm_draft_retries_when_validator_rejects_and_handoffs(tmp_path: Pa
     r_cup = wf.process_email(_director(), to_email_message(items["mail_001"]), dispatch_handoff=stub_dispatch)
     assert [h.target_department for h in r_cup.handoffs] == ["ops"]
     assert dispatched == [("sales", "search_customer"), ("ops", "get_stock")]
+
+
+# ---- Sub-issue D: SQLite persistence qua restart & compaction ----
+
+
+def test_persistence_across_restart_and_3day_followup(tmp_path: Path, seeded_db: Path) -> None:
+    def stub_dispatch(sub: Subtask, ident: Identity) -> SubtaskResult:
+        return SubtaskResult(subtask_id=sub.id, department=sub.department, status="done", summary="OK")
+
+    data_dir = tmp_path / "uc11"
+    wf1 = CSWorkflow(data_dir=data_dir, db_dir=seeded_db, kb_dir=ROOT / "data" / "kb", trace_root=tmp_path / "traces")
+    items = {x["email_id"]: x for x in wf1.read_inbox()}
+    r1 = wf1.process_email(_director(), to_email_message(items["mail_001"]), dispatch_handoff=stub_dispatch)
+    assert [h.target_department for h in r1.handoffs] == ["ops"]
+    assert r1.handoffs[0].status == "done"
+
+    # Mô phỏng khởi động lại process hoàn toàn bằng instance mới
+    wf2 = CSWorkflow(data_dir=data_dir, db_dir=seeded_db, kb_dir=ROOT / "data" / "kb", trace_root=tmp_path / "traces")
+    saved = wf2.get_case(r1.case_id)
+    assert saved is not None
+    assert saved.response_deadline == r1.response_deadline
+    assert len(saved.commitments) == len(r1.draft.commitments)
+
+    r2 = wf2.reply_followup(
+        _cs_manager(),
+        r1.case_id,
+        "Đã 3 ngày rồi mình hỏi lại tình trạng đổi ly nứt và kiểm tra lô?",
+        received_at="2026-10-31T09:30:00+07:00",
+    )
+    assert r2.response_deadline == r1.response_deadline
+    assert len(r2.prior_commitments_recalled) >= len(r1.draft.commitments)
+    assert r1.response_deadline[:16].replace("T", " ") in r2.draft.body
+
+
+def test_eight_turn_compaction_preserves_commitments_and_deadline(tmp_path: Path, seeded_db: Path) -> None:
+    data_dir = tmp_path / "uc11"
+    trace_root = tmp_path / "traces"
+    wf = CSWorkflow(
+        data_dir=data_dir,
+        db_dir=seeded_db,
+        kb_dir=ROOT / "data" / "kb",
+        trace_root=trace_root,
+        compact_after_turns=6,
+    )
+    first = EmailMessage(
+        email_id="mail_long_1",
+        thread_id="th_long_8",
+        sender_name="Trần Hải Nam",
+        sender_email="nam.tran@example.com",
+        customer_id="cust_001",
+        subject="Ly sứ bị nứt miệng ở Quận 1",
+        body="Ly sứ của mình bị nứt miệng, nhờ đổi ly mới và kiểm tra lô giúp.",
+        received_at="2026-10-25T09:00:00+07:00",
+    )
+    r1 = wf.process_email(_cs_manager(), first)
+    deadline_init = r1.response_deadline
+    commitments_init = {c.code for c in r1.draft.commitments}
+    assert commitments_init
+
+    last = r1
+    for turn_idx in range(2, 9):
+        last = wf.reply_followup(
+            _cs_manager(),
+            r1.case_id,
+            f"Lượt hỏi thăm số {turn_idx}: cập nhật giúp mình tiến độ xử lý nhé.",
+            received_at=f"2026-10-2{min(9, turn_idx)}T10:00:00+07:00",
+        )
+
+    assert last.compacted is True
+    spans = read_trace(last.run_id, root=trace_root)
+    assert any(s.get("name") == "context.compact" for s in spans)
+
+    reopened = CSCaseStore(data_dir / "cs.db").get(r1.case_id)
+    assert reopened is not None
+    assert reopened.compaction_count >= 1
+    assert reopened.response_deadline == deadline_init
+    assert commitments_init <= {c.code for c in reopened.commitments}
+    assert deadline_init in reopened.compaction_checkpoint
+
+
+def test_concurrent_followups_preserve_both_turns_and_version_conflict(tmp_path: Path, seeded_db: Path) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from opsagent.cs.state import CaseVersionConflictError
+
+    wf = CSWorkflow(
+        data_dir=tmp_path / "uc11",
+        db_dir=seeded_db,
+        kb_dir=ROOT / "data" / "kb",
+        trace_root=tmp_path / "traces",
+    )
+    items = {x["email_id"]: x for x in wf.read_inbox()}
+    initial = wf.process_email(_cs_manager(), to_email_message(items["mail_001"]))
+    cid = initial.case_id
+
+    # 1. Hai phản hồi gửi đồng thời qua reply_followup phải được tuần tự hóa và lưu đủ cả 2 lượt
+    barrier = Barrier(2)
+
+    def send_followup(text: str):
+        barrier.wait(timeout=10)
+        return wf.reply_followup(_cs_manager(), cid, text)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f1 = pool.submit(send_followup, "Phản hồi song song 1: mình gửi thêm ảnh ly nứt.")
+        f2 = pool.submit(send_followup, "Phản hồi song song 2: mình cần nhận ly thay thế trước 17h.")
+        r1, r2 = f1.result(), f2.result()
+
+    assert r1.case_id == cid and r2.case_id == cid
+    final_state = wf.get_case(cid)
+    assert final_state is not None
+    customer_texts = [t.content for t in final_state.history if t.direction == "inbound"]
+    assert any("Phản hồi song song 1" in x for x in customer_texts)
+    assert any("Phản hồi song song 2" in x for x in customer_texts)
+    turn_nos = [t.turn_no for t in final_state.history]
+    assert len(turn_nos) == len(set(turn_nos))
+
+    # 2. Ghi trực tiếp với expected_version cũ phải báo CaseVersionConflictError rõ ràng để thử lại
+    loaded_a = wf.store.get_with_version(cid)
+    loaded_b = wf.store.get_with_version(cid)
+    assert loaded_a is not None and loaded_b is not None
+    state_a, ver_a = loaded_a
+    state_b, ver_b = loaded_b
+    assert ver_a == ver_b
+    wf.store.save(state_a, expected_version=ver_a)
+    with pytest.raises(CaseVersionConflictError, match="Xung đột phiên bản"):
+        wf.store.save(state_b, expected_version=ver_b)
 
 
 def test_crm_lookup_does_not_misattach_duplicate_name_customers(tmp_path: Path, seeded_db: Path) -> None:

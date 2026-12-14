@@ -270,6 +270,10 @@ Chủ: ngocxuyen0629, CallMeeTiiu · dùng chung, UC-09
 | **UC-09** | Giả mạo danh tính qua tên hiển thị/body, vượt quyền chéo phòng/chi nhánh, tự duyệt lệnh chi, hoặc sửa audit log | `Identity` bất biến từ Gateway; `extra="forbid"`; RBAC 2 tầng `default: deny`; `branch_scope` tập trung; chặn `self_approval_denied`; audit hash-chain SHA-256 fail-closed | `tests/policy/`, `tests/test_attack_suite.py` (`28/28`), `scripts/trace_view.py --verify-audit` |
 
 
+## Lịch nội dung Marketing (UC-10)
+
+`ContentPlan` kiểm ngày đăng thuộc tháng yêu cầu và khung giờ duy nhất trên mỗi kênh, theo giờ Việt Nam. Các tài liệu Marketing trong `data/kb/` cung cấp nguồn trích dẫn để kiểm sản phẩm, giá, thời hạn khuyến mãi và sự kiện. Bộ `data/marketing/labeled_bad_posts.yaml` có nhãn cho lỗi cấu trúc lịch và lỗi nội dung, làm đầu vào để kiểm evaluator. Phạm vi triển khai từng phần nằm trong đặc tả `docs/uc/UC-10.md`.
+
 ## Chuyển hàng kho Gò Vấp → quán (#188)
 
 Quản lý quán tạo `create_stock_request` cho đúng quán mình. `driver` là tài xế thuộc ops/kho_go_vap,

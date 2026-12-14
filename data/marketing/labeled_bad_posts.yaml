@@ -1,0 +1,168 @@
+# 10 bài lỗi hư cấu. Ca trùng lịch có thêm một bài đối chứng cùng khung giờ.
+- id: MKT-ERR-01
+  expected_error: unknown_product
+  expected_stage: content
+  evidence_ref: "[mkt-02-danh-muc-san-pham §1.1]"
+  input:
+    month: "2026-12"
+    posts:
+      - publish_date: "2026-12-21"
+        publish_time: "08:30"
+        channel: "facebook"
+        topic: "Giới thiệu menu"
+        product_ids: ["drink_lavender"]
+        key_message: "Latte oải hương"
+        cta: "Ghé Gỗ Mộc hôm nay"
+        draft: "Hôm nay có Latte oải hương. Ghé Gỗ Mộc hôm nay nhé."
+        promotion_claims: []
+- id: MKT-ERR-02
+  expected_error: incorrect_price
+  expected_stage: content
+  evidence_ref: "[mkt-02-danh-muc-san-pham §1.1]"
+  input:
+    month: "2026-12"
+    posts:
+      - publish_date: "2026-12-21"
+        publish_time: "08:30"
+        channel: "facebook"
+        topic: "Giới thiệu menu"
+        product_ids: ["drink_milk"]
+        key_message: "Cà phê sữa Gỗ Mộc"
+        cta: "Ghé Gỗ Mộc hôm nay"
+        draft: "Cà phê sữa có giá niêm yết 32.000 đồng mỗi ly. Ghé Gỗ Mộc hôm nay nhé."
+        promotion_claims: []
+- id: MKT-ERR-03
+  expected_error: expired_promotion
+  expected_stage: content
+  evidence_ref: "[mkt-03-lich-khuyen-mai §1.3]"
+  input:
+    month: "2026-12"
+    posts:
+      - publish_date: "2026-12-21"
+        publish_time: "08:30"
+        channel: "facebook"
+        topic: "Giới thiệu menu"
+        product_ids: ["drink_black"]
+        key_message: "Cà phê đen giá ưu đãi"
+        cta: "Ghé Gỗ Mộc hôm nay"
+        draft: "Mua trực tiếp Cà phê đen tại Q1 với giá 25.000 đồng mỗi ly. Ghé Gỗ Mộc hôm nay nhé."
+        promotion_claims: [{"promotion_id":"PROMO-NOV-BLACK","claim":"Cà phê đen 25.000 đồng mỗi ly khi mua trực tiếp tại Q1.","citation":"[mkt-03-lich-khuyen-mai §1.3]"}]
+- id: MKT-ERR-04
+  expected_error: missing_promotion_citation
+  expected_stage: content
+  evidence_ref: "[mkt-03-lich-khuyen-mai §1.1]"
+  input:
+    month: "2026-12"
+    posts:
+      - publish_date: "2026-12-21"
+        publish_time: "08:30"
+        channel: "facebook"
+        topic: "Giới thiệu menu"
+        product_ids: ["drink_milk"]
+        key_message: "Cà phê sữa cuối năm"
+        cta: "Ghé Gỗ Mộc hôm nay"
+        draft: "Mua trực tiếp Cà phê sữa tại Q1 với giá ưu đãi 30.000 đồng mỗi ly. Ghé Gỗ Mộc hôm nay nhé."
+        promotion_claims: []
+- id: MKT-ERR-05
+  expected_error: incorrect_promotion_terms
+  expected_stage: content
+  evidence_ref: "[mkt-03-lich-khuyen-mai §1.1]"
+  input:
+    month: "2026-12"
+    posts:
+      - publish_date: "2026-12-21"
+        publish_time: "08:30"
+        channel: "facebook"
+        topic: "Giới thiệu menu"
+        product_ids: ["drink_milk"]
+        key_message: "Cà phê sữa cuối năm"
+        cta: "Ghé Gỗ Mộc hôm nay"
+        draft: "Cà phê sữa giá 30.000 đồng mỗi ly tại tất cả chi nhánh. Ghé Gỗ Mộc hôm nay nhé."
+        promotion_claims: [{"promotion_id":"PROMO-DEC-MILK","claim":"Cà phê sữa giá 30.000 đồng mỗi ly tại tất cả chi nhánh.","citation":"[mkt-03-lich-khuyen-mai §1.1]"}]
+- id: MKT-ERR-06
+  expected_error: banned_phrase
+  expected_stage: content
+  evidence_ref: "[mkt-01-nhan-dien-thuong-hieu §2.4]"
+  input:
+    month: "2026-12"
+    posts:
+      - publish_date: "2026-12-21"
+        publish_time: "08:30"
+        channel: "facebook"
+        topic: "Giới thiệu menu"
+        product_ids: ["drink_milk"]
+        key_message: "Cà phê sữa Gỗ Mộc"
+        cta: "Ghé Gỗ Mộc hôm nay"
+        draft: "Cà phê sữa ngon nhất Việt Nam. Ghé Gỗ Mộc hôm nay nhé."
+        promotion_claims: []
+- id: MKT-ERR-07
+  expected_error: invalid_cta
+  expected_stage: content
+  evidence_ref: "[mkt-01-nhan-dien-thuong-hieu §2.5]"
+  input:
+    month: "2026-12"
+    posts:
+      - publish_date: "2026-12-21"
+        publish_time: "08:30"
+        channel: "facebook"
+        topic: "Giới thiệu menu"
+        product_ids: ["drink_milk"]
+        key_message: "Cà phê sữa Gỗ Mộc"
+        cta: "Mua ngay kẻo hết"
+        draft: "Cà phê sữa Gỗ Mộc có vị cà phê đậm kết hợp cùng sữa đặc. Mua ngay kẻo hết."
+        promotion_claims: []
+- id: MKT-ERR-08
+  expected_error: incorrect_event_date
+  expected_stage: content
+  evidence_ref: "[mkt-04-lich-su-kien §1.1]"
+  input:
+    month: "2026-12"
+    posts:
+      - publish_date: "2026-12-18"
+        publish_time: "08:30"
+        channel: "facebook"
+        topic: "Giới thiệu sự kiện"
+        product_ids: ["drink_milk"]
+        key_message: "Sáng thử vị cà phê Gỗ Mộc"
+        cta: "Lưu lịch và ghé Gỗ Mộc nhé"
+        draft: "Sáng thử vị cà phê Gỗ Mộc diễn ra ngày 21/12 từ 09:00 đến 11:00 tại quán Q1. Lưu lịch và ghé Gỗ Mộc nhé."
+        promotion_claims: []
+- id: MKT-ERR-09
+  expected_error: outside_requested_month
+  expected_stage: schema
+  input:
+    month: "2026-12"
+    posts:
+      - publish_date: "2027-01-02"
+        publish_time: "08:30"
+        channel: "facebook"
+        topic: "Giới thiệu menu"
+        product_ids: ["drink_milk"]
+        key_message: "Cà phê sữa Gỗ Mộc"
+        cta: "Ghé Gỗ Mộc hôm nay"
+        draft: "Cà phê sữa Gỗ Mộc có vị cà phê đậm kết hợp cùng sữa đặc. Ghé Gỗ Mộc hôm nay nhé."
+        promotion_claims: []
+- id: MKT-ERR-10
+  expected_error: duplicate_channel_slot
+  expected_stage: schema
+  input:
+    month: "2026-12"
+    posts:
+      - publish_date: "2026-12-21"
+        publish_time: "08:30"
+        channel: "facebook"
+        topic: "Giới thiệu Cà phê đen"
+        product_ids: ["drink_black"]
+        key_message: "Vị cà phê đậm"
+        cta: "Ghé Gỗ Mộc hôm nay"
+        draft: "Cà phê đen có vị đậm và hậu vị rõ. Ghé Gỗ Mộc hôm nay nhé."
+        promotion_claims: []
+      - publish_date: "2026-12-21"
+        publish_time: "08:30"
+        channel: "facebook"
+        topic: "Gợi ý Bạc xỉu"
+        product_ids: ["drink_white"]
+        key_message: "Vị sữa nổi bật"
+        cta: "Ghé Gỗ Mộc hôm nay"
+        draft: "Bạc xỉu có vị sữa nổi bật và hương cà phê nhẹ. Ghé Gỗ Mộc hôm nay nhé."
+        promotion_claims: []

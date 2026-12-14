@@ -1,0 +1,68 @@
+"""Schema lịch nội dung Marketing theo giờ địa phương Việt Nam (UC-10)."""
+
+from __future__ import annotations
+
+from datetime import date, time
+from typing import Annotated, Literal, Self
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
+
+NonBlank = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+
+class PromotionClaim(BaseModel):
+    """Một khẳng định về ưu đãi và nguồn hỗ trợ khẳng định đó."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    promotion_id: NonBlank = Field(description="Promotion identifier from the knowledge base.")
+    claim: NonBlank = Field(description="The promotion claim made in the post.")
+    citation: str = Field(
+        pattern=r"^\[[A-Za-z0-9][A-Za-z0-9-]* §[0-9]+\.[0-9]+\]$",
+        description="Knowledge-base citation in the form [doc-id §1.1].",
+    )
+
+
+class ContentPost(BaseModel):
+    """Một bài nháp gắn với một khung giờ và kênh đăng."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    publish_date: date = Field(description="Local publication date in Vietnam.")
+    publish_time: time = Field(description="Local publication time at minute precision, without an offset.")
+    channel: Literal["facebook", "instagram"]
+    topic: NonBlank
+    product_ids: list[NonBlank] = Field(min_length=1, description="Product identifiers from the catalog.")
+    key_message: NonBlank
+    cta: NonBlank = Field(description="Customer-facing call to action.")
+    draft: NonBlank = Field(description="Vietnamese draft post text.")
+    promotion_claims: list[PromotionClaim] = Field(description="All promotion claims in the post, or an empty list.")
+
+    @field_validator("publish_time")
+    @classmethod
+    def _validate_publish_time(cls, value: time) -> time:
+        if value.tzinfo is not None or value.second or value.microsecond:
+            raise ValueError("Use Vietnam local time at minute precision without a UTC offset.")
+        return value
+
+
+class ContentPlan(BaseModel):
+    """Lịch nội dung của một tháng với khung giờ duy nhất trên mỗi kênh."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    month: str = Field(pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$", description="Requested month in YYYY-MM format.")
+    posts: list[ContentPost] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _validate_schedule(self) -> Self:
+        year, month = map(int, self.month.split("-"))
+        used_slots = set()
+        for post in self.posts:
+            if (post.publish_date.year, post.publish_date.month) != (year, month):
+                raise ValueError("All publication dates must be within the requested month.")
+            slot = (post.channel, post.publish_date, post.publish_time)
+            if slot in used_slots:
+                raise ValueError("Publication slots must be unique within each channel.")
+            used_slots.add(slot)
+        return self

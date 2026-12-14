@@ -477,6 +477,28 @@ def test_validator_checks_approval_caveat_per_compensation_item() -> None:
     assert not same_sentence_adjacent.passed
     assert any("900,000" in v for v in same_sentence_adjacent.violations)
 
+    # Khoản đầu dưới ngưỡng (400.000đ) gắn điều kiện duyệt viết liền với khoản 900.000đ -> 900.000đ vẫn PHẢI bị chặn
+    under_threshold_adjacent = validate_reply_draft(
+        "Khoản 400.000đ cần chờ Giám đốc duyệt khoản 900.000đ sẽ bồi hoàn ngay [cs-02-doi-tra-hoan-tien §2.2].",
+        [],
+        chunks,
+        catalog,
+        category="refund_exchange",
+    )
+    assert not under_threshold_adjacent.passed
+    assert any("900,000" in v for v in under_threshold_adjacent.violations)
+    assert not any("400,000" in v for v in under_threshold_adjacent.violations)
+
+    # Ngược lại, khoản 400.000đ không cần duyệt viết liền khoản 900.000đ có chờ Giám đốc duyệt -> hợp lệ
+    under_threshold_adjacent_ok = validate_reply_draft(
+        "Khoản 400.000đ bồi hoàn ngay khoản 900.000đ cần chờ Giám đốc duyệt [cs-02-doi-tra-hoan-tien §2.2].",
+        [],
+        chunks,
+        catalog,
+        category="refund_exchange",
+    )
+    assert under_threshold_adjacent_ok.passed
+
 
 def test_classify_email_keeps_received_at_and_branch_hint_inside_untrusted_data() -> None:
     import json

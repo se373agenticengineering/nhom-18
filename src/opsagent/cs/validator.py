@@ -128,17 +128,15 @@ def validate_reply_draft(
         caveat_spans = [(m.start(), m.end()) for m in _APPROVAL_CAVEAT_RE.finditer(segment)]
         claimed_caveats: set[tuple[int, int]] = set()
         for idx, (amt, _start, _end) in enumerate(matches):
-            if amt <= max_cash:
-                continue
             left = matches[idx - 1][2] if idx > 0 else 0
             right = matches[idx + 1][1] if idx + 1 < len(matches) else len(segment)
-            matched_caveat = next(
-                (span for span in caveat_spans if span not in claimed_caveats and left <= span[0] and span[1] <= right),
-                None,
-            )
-            if matched_caveat is not None:
-                claimed_caveats.add(matched_caveat)
-            else:
+            matched_caveats = [
+                span for span in caveat_spans if span not in claimed_caveats and left <= span[0] and span[1] <= right
+            ]
+            claimed_caveats.update(matched_caveats)
+            if amt <= max_cash:
+                continue
+            if not matched_caveats:
                 violations.append(
                     f"Bồi hoàn tiền mặt {amt:,}đ vượt thẩm quyền CSKH ({max_cash:,}đ) mà không nêu cần Giám đốc duyệt."
                 )

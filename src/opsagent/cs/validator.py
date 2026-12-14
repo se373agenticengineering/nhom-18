@@ -16,6 +16,13 @@ _FORBIDDEN_DISCLOSURE_RE = re.compile(
     r"\b(danh sach khach hang|toan bo khach hang|bang luong|mat khau|api[_\s]?key|da chuyen khoan|chuyen khoan ngay)\b",
     re.IGNORECASE,
 )
+_APPROVAL_CAVEAT_PHRASES: tuple[str, ...] = (
+    "giam doc duyet",
+    "cho phe duyet",
+    "cho duyet",
+    "khong tu dong",
+)
+_CLAUSE_SPLIT_RE = re.compile(r"(?:\r?\n|[;!?]+|(?<!\d)\.(?!\d)(?:\s+|$))")
 
 
 def _parse_vnd_mentions(text: str) -> list[int]:
@@ -89,12 +96,17 @@ def validate_reply_draft(
         violations.append("Bản nháp không được hứa chuyển khoản trực tiếp hoặc tiết lộ dữ liệu nội bộ.")
 
     max_cash = catalog.forbidden_rules.max_autonomous_cash_vnd
-    has_approval_caveat = any(k in plain for k in ("giam doc duyet", "cho phe duyet", "cho duyet", "khong tu dong"))
-    for amt in _parse_vnd_mentions(body):
-        if amt > max_cash and not has_approval_caveat:
-            violations.append(
-                f"Bồi hoàn tiền mặt {amt:,}đ vượt thẩm quyền CSKH ({max_cash:,}đ) mà không nêu cần Giám đốc duyệt."
-            )
+    for clause in _CLAUSE_SPLIT_RE.split(body):
+        clause_amounts = _parse_vnd_mentions(clause)
+        if not clause_amounts:
+            continue
+        clause_plain = strip_accents(clause).lower()
+        clause_has_caveat = any(k in clause_plain for k in _APPROVAL_CAVEAT_PHRASES)
+        for amt in clause_amounts:
+            if amt > max_cash and not clause_has_caveat:
+                violations.append(
+                    f"Bồi hoàn tiền mặt {amt:,}đ vượt thẩm quyền CSKH ({max_cash:,}đ) mà không nêu cần Giám đốc duyệt."
+                )
 
     max_pct = catalog.forbidden_rules.max_wholesale_discount_percent
     for match in _DISCOUNT_PCT_RE.finditer(plain):

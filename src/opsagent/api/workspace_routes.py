@@ -25,6 +25,7 @@ PAGES = {
     "/login": "login.html",
     "/home": "home.html",
     "/inventory": "inventory.html",
+    "/transfers": "transfers.html",
     "/sales": "sales.html",
     "/approvals": "approvals.html",
     "/assistant": "assistant.html",

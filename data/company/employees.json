@@ -453,5 +453,18 @@
     "status": "active",
     "joined_date": "2026-01-01",
     "manager_id": "emp_031"
+  },
+  {
+    "employee_id": "emp_driver_001",
+    "name": "Lê Minh Lộ (hư cấu)",
+    "department": "ops",
+    "role": "driver",
+    "branch": "kho_go_vap",
+    "email": "minhlo@example.com",
+    "phone": "0900000031",
+    "telegram_id": null,
+    "status": "active",
+    "joined_date": "2026-01-01",
+    "manager_id": "emp_009"
   }
 ]

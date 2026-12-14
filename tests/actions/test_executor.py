@@ -132,7 +132,7 @@ def test_policy_error_fails_closed(env):
 def test_allowed_actions_follow_policy(env):
     ex, _ = env
     staff = set(ex.allowed_actions(OPS_STAFF))
-    assert "ops.create_stock_request" in staff and "finance.prepare_payment" not in staff
+    assert "ops.create_stock_request" not in staff and "finance.prepare_payment" not in staff
     assert "finance.prepare_payment" in ex.allowed_actions(OPS_MANAGER)
 
 

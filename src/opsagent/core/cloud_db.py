@@ -53,6 +53,16 @@ SEED_TABLE_ORDER: tuple[str, ...] = (
 
 # Các bảng bổ sung phục vụ UC-06 (scheduler) và UC-09 (audit log hash-chain trên cloud).
 EXTRA_CLOUD_TABLES: dict[str, str] = {
+    "stock_transfer_events": """
+        CREATE TABLE IF NOT EXISTS stock_transfer_events (
+            event_id VARCHAR(191) PRIMARY KEY,
+            request_id VARCHAR(191) NOT NULL,
+            action VARCHAR(64) NOT NULL,
+            user_id VARCHAR(191) NOT NULL,
+            created_at VARCHAR(64) NOT NULL,
+            payload_json LONGTEXT NOT NULL
+        )
+    """,
     "scheduled_jobs": """
         CREATE TABLE IF NOT EXISTS scheduled_jobs (
             job_id VARCHAR(191) PRIMARY KEY,
@@ -310,6 +320,17 @@ def ensure_tidb_schema(engine: Engine) -> list[str]:
                 conn.execute(text(stmt))
                 created.append(table)
 
+            # Nâng cấp bảng chuyển hàng có sẵn; schema mới tự chứa các cột này.
+            from sqlalchemy import inspect
+
+            from opsagent.stock_transfers import COLUMNS
+
+            existing_columns = {c["name"] for c in inspect(conn).get_columns("stock_requests")}
+            for name, ddl in COLUMNS.items():
+                if name not in existing_columns:
+                    cloud_ddl = ddl.replace("TEXT", "VARCHAR(191)").replace("INTEGER", "BIGINT") if is_mysql else ddl
+                    conn.execute(text(f"ALTER TABLE stock_requests ADD COLUMN {name} {cloud_ddl}"))
+
             for table, mysql_ddl in EXTRA_CLOUD_TABLES.items():
                 if is_mysql:
                     conn.execute(text(mysql_ddl))
@@ -410,6 +431,7 @@ def migrate_runtime_to_tidb(
         "items": resolved_db / "inventory.db",
         "stocks": resolved_db / "inventory.db",
         "stock_requests": resolved_db / "inventory.db",
+        "stock_transfer_events": resolved_db / "inventory.db",
         "products": resolved_db / "inventory.db",
         "suppliers": resolved_db / "ledger.db",
         "purchase_orders": resolved_db / "ledger.db",

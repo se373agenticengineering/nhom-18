@@ -64,6 +64,8 @@ def _is_direct_local_request(request: Request) -> bool:
 ROOT = Path(__file__).resolve().parents[3]
 COOKIE = "gomoc_demo_session"
 DEMO_CODES = {
+    "taixe": "emp_driver_001",
+    "nhanvien-kho": "emp_010",
     "nhanvien-012": "emp_012",
     "nhanvien-014": "emp_014",
     "nhanvien-015": "emp_015",
@@ -376,6 +378,9 @@ def create_app(
                 raise HTTPException(403, "CSRF token không hợp lệ.")
         return current
 
+    from opsagent.api.transfer_routes import transfer_router
+
+    application.include_router(transfer_router(session, resolved_db_dir))
     application.include_router(audit_router(lambda request: session(request)["identity"]))
     application.include_router(usage_router(lambda request: session(request)["identity"]))
     application.include_router(

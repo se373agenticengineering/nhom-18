@@ -349,3 +349,17 @@ def test_don_nghi_can_bo_sung_hien_ly_do_cua_hr():
     task = Subtask(id="t1", department="hr", action="review_leave", inputs={"message": "xin nghỉ"})
     res = _default_hr_handler(Workflow())(task, ME)
     assert (res.status, res.summary) == ("done", "Thiếu lịch ca.")
+
+
+def test_reject_handler_overrides_default_answer():
+    seen: dict = {}
+
+    def custom_reject(message, identity, request):
+        seen["message"] = message
+        seen["user_id"] = identity.user_id
+        seen["route"] = request.route
+        return "Mình khoẻ, cảm ơn bạn đã hỏi thăm!"
+
+    state, _ = run([req(intent="smalltalk", route="reject")], reject_handler=custom_reject)
+    assert state["final_answer"] == "Mình khoẻ, cảm ơn bạn đã hỏi thăm!"
+    assert seen == {"message": "kho q1 còn bao nhiêu sữa", "user_id": ME.user_id, "route": "reject"}

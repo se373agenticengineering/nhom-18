@@ -58,11 +58,25 @@ def _approvals_summary(out: dict[str, Any]) -> str:
     return f"Có {len(items)} đơn/phiếu trong hàng đợi phê duyệt." if items else "Hiện không có đơn/phiếu nào cần duyệt."
 
 
+_LEAVE_FIELD_LABELS = {
+    "date_from": "ngày bắt đầu",
+    "date_to": "ngày kết thúc",
+    "leave_type": "loại phép",
+    "session": "buổi nghỉ",
+    "shift_schedule": "lịch ca",
+}
+
+
 def _leave_summary(out: dict[str, Any]) -> str:
     rec = out.get("recommendation")
-    reasons = " ".join(out.get("reasons") or [])
+    reasons = out.get("reasons") or []
     if rec == "needs_info":
-        return ("Đơn chưa gửi: cần bổ sung thông tin. " + reasons).strip()
+        labels = [_LEAVE_FIELD_LABELS[field] for field in out.get("missing_info", []) if field in _LEAVE_FIELD_LABELS]
+        detail = [reason for reason in reasons if not reason.startswith("Cần làm rõ:")]
+        if labels:
+            detail.insert(0, "Cần bổ sung " + ", ".join(labels) + ".")
+        return " ".join(["Đơn chưa gửi.", *detail])
+    reasons = " ".join(reasons)
     if rec == "recommend_reject":
         return ("Đơn chưa gửi: không đủ điều kiện. " + reasons).strip()
     return "Đã gửi đơn nghỉ phép, chờ quản lý duyệt."

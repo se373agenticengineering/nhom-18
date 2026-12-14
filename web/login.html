@@ -18,6 +18,7 @@
   .acc:hover { background: var(--bg); }
   .acc[aria-pressed="true"] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); background: var(--accent-soft); }
   .acc .ws-avatar { grid-row: span 2; width: 40px; height: 40px; }
+  .acc .employee-id { display: block; overflow-wrap: anywhere; }
   .login .ws-card { width: min(560px, 100%); }
   .form { display: grid; gap: 14px; margin-top: 20px; }
   .pw { position: relative; }
@@ -152,10 +153,14 @@
     if (!entries.length) continue;
     list.append(el("div", { class: "acc-group", text: group }));
     const grid = el("div", { class: "accs" });
-    for (const { code, name, note, demo_password: demoPassword } of entries) {
+    for (const { code, employee_id: employeeId, name, note, demo_password: demoPassword } of entries) {
+      const details = el("span", { class: "ws-sub", text: note ? note + " · " + code : code });
+      if (employeeId) {
+        details.append(el("span", { class: "employee-id", text: "Mã nhân sự: " + employeeId }));
+      }
       const b = el("button", { class: "acc", type: "button", title: "Chọn " + code },
         el("span", { class: "ws-avatar", "aria-hidden": "true", text: name[0] }),
-        el("strong", { text: name }), el("span", { class: "ws-sub", text: note ? note + " · " + code : code }));
+        el("strong", { text: name }), details);
       b.onclick = () => pick(code, demoPassword);
       grid.append(b);
     }

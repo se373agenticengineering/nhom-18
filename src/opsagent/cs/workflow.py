@@ -370,15 +370,21 @@ class CSWorkflow:
     def _lookup_customer(self, identity: Identity, email: EmailMessage, run_id: str) -> dict[str, Any] | None:
         if self.crm_tools is None or not (self.crm_tools.crm_db).is_file():
             return None
-        for q in (email.customer_id, email.sender_email, email.sender_name):
-            if not q or not str(q).strip():
+        for field, raw in (("customer_id", email.customer_id), ("email", email.sender_email)):
+            q = str(raw or "").strip()
+            if not q:
                 continue
-            res = self.crm_tools.call("search_customer", identity, run_id=run_id, query=str(q).strip())
+            res = self.crm_tools.call("search_customer", identity, run_id=run_id, query=q)
             if "error" in res:
                 return None
             rows = res.get("customers") or []
-            if rows:
-                return dict(rows[0])
+            if field == "customer_id":
+                exact = [r for r in rows if str(r.get("customer_id") or "").strip() == q]
+            else:
+                target = q.casefold()
+                exact = [r for r in rows if str(r.get("email") or "").strip().casefold() == target]
+            if len(exact) == 1:
+                return dict(exact[0])
         return None
 
     def _record_audit(self, run_id: str, identity: Identity, tool: str, decision: str, reason: str) -> None:

@@ -155,11 +155,12 @@
   };
 
   class ApiError extends Error {
-    constructor(status, code, message, field) {
+    constructor(status, code, message, field, outcome) {
       super(message);
       this.status = status;
       this.code = code;
       this.field = field;
+      this.outcome = outcome;
     }
   }
 
@@ -696,15 +697,24 @@
       this.draftSlot.replaceChildren();
       if (this.activeDraft) this.draftSlot.append(draftCard(this.activeDraft, (d) => this.cancelDraft(d)));
     },
+    // Còn đang xem đúng bản nháp (cùng hội thoại, cùng draft, cùng revision) đã chụp lúc bấm nút hay không.
+    isViewingDraft(meta) {
+      return Boolean(
+        meta && this.threadId === meta.thread_id && this.activeDraft
+          && this.activeDraft.draft_id === meta.draft_id && this.activeDraft.revision === meta.revision
+      );
+    },
     async cancelDraft(draft) {
       if (!this.threadId || !draft || !draft.draft_id || !draft.revision) return;
+      // Chụp ngữ cảnh lúc bấm: phản hồi đến muộn không được tác động lên hội thoại khác.
+      const meta = { thread_id: this.threadId, draft_id: draft.draft_id, revision: draft.revision };
       const card = this.draftSlot && this.draftSlot.querySelector(".ws-draft");
       if (card) card.querySelectorAll("button").forEach((button) => { button.disabled = true; });
       try {
-        await api("/api/assistant/threads/" + encodeURIComponent(this.threadId) + "/draft/cancel", {
-          body: { draft_id: draft.draft_id, revision: draft.revision },
+        await api("/api/assistant/threads/" + encodeURIComponent(meta.thread_id) + "/draft/cancel", {
+          body: { draft_id: meta.draft_id, revision: meta.revision },
         });
-        this.setActiveDraft(null);
+        if (this.isViewingDraft(meta)) this.setActiveDraft(null);
         toast("Đã hủy bản nháp.");
       } catch (err) {
         if (card) card.querySelectorAll("button").forEach((button) => { button.disabled = false; });
@@ -1113,14 +1123,16 @@
       if (onCancel) box.querySelectorAll(".ws-actions button").forEach((button) => { button.disabled = true; });
       status.textContent = "";
       const body = Object.fromEntries(Object.entries(values).filter(([, v]) => v !== "" && v != null));
+      // Chụp hội thoại, draft và revision ngay lúc bấm; chỉ cập nhật giao diện chung nếu người dùng vẫn đang xem đúng bản nháp đó.
+      const draftMeta = draft.draft_id && draft.revision != null
+        ? { draft_id: draft.draft_id, thread_id: assistant.threadId, revision: draft.revision }
+        : null;
+      const stillViewing = () => !draftMeta || assistant.isViewingDraft(draftMeta);
       try {
-        const draftMeta = draft.draft_id && draft.revision != null
-          ? { draft_id: draft.draft_id, thread_id: assistant.threadId, revision: draft.revision }
-          : null;
         const r = await action(draft.action, body, draftMeta);
-        if (r.status === "failed") throw new ApiError(0, r.error && r.error.code, r.message || r.summary);
+        if (r.status === "failed") throw new ApiError(0, r.error && r.error.code, r.message || r.summary, r.field, r.outcome);
         setEditing(false);
-        if (draftMeta) assistant.setActiveDraft(null);
+        if (draftMeta && stillViewing()) assistant.setActiveDraft(null);
         create.remove();
         edit.remove();
         box.classList.add("is-done");
@@ -1134,7 +1146,7 @@
           const notice = el("div", { class: "ws-msg bot" }, richText(r.summary));
           notice.append(el("p", { class: "ws-acts" }, el("a", { class: "ws-btn is-ghost", href: approvalHref, text: detailLabel })));
           if (standalone) status.append(el("a", { href: approvalHref, text: detailLabel }));
-          else {
+          else if (stillViewing()) {
             assistant.chat.append(notice);
             assistant.chat.scrollTop = assistant.chat.scrollHeight;
           }
@@ -1143,13 +1155,19 @@
         loadCounts();
       } catch (e) {
         status.textContent = e.message;
-        if (!standalone && e.code === "validation_failed") {
+        if (!standalone && e.code === "validation_failed" && stillViewing()) {
           const notice = el("div", { class: "ws-msg bot" }, richText(e.message));
           assistant.chat.append(notice);
           assistant.chat.scrollTop = assistant.chat.scrollHeight;
           if (draft.draft_id && assistant.threadId) {
             assistant.openThread(assistant.threadId).catch(() => {});
           }
+        }
+        if (e.outcome === "unknown") {
+          // Chưa rõ phiếu đã được ghi hay chưa: giữ thẻ để hiện thông báo nhưng khóa mọi nút, không cho gửi lại.
+          box.querySelectorAll(".ws-actions button").forEach((button) => { button.hidden = true; });
+          status.textContent = e.message + " Hãy kiểm tra mục Phê duyệt trước khi gửi lại.";
+          return;
         }
         create.disabled = edit.disabled = false;
         if (onCancel) box.querySelectorAll(".ws-actions button").forEach((button) => { button.disabled = false; });

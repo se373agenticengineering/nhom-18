@@ -301,6 +301,8 @@ Trang `/marketing` và trợ lý dùng cùng luồng tạo bản nháp. Chỉ nh
 
 Phiếu lịch Marketing trên Telegram dẫn tới bản nháp trong Web Workspace qua URL HTTPS cấu hình bằng `OPSAGENT_WEB_URL`. Nếu thiếu URL phù hợp, bot hiển thị mã bản nháp và hướng dẫn mở Lịch Marketing. `ApprovalService` chỉ nhận quyết định cho loại phiếu này qua Web, nên nút Telegram từ thông báo cũ cũng không thể thay đổi phiếu.
 
+Bộ eval UC-10 thu mã lỗi theo số thứ tự bài ngay sau lượt kiểm đầu để đối chiếu cả khi một lịch có nhiều bài cần viết lại.
+
 Khi phòng Tiếp thị đổi trưởng phòng, người gửi có thể chuyển phiếu còn chờ sang trưởng phòng đang hoạt động từ trang Lịch Marketing. Luồng gửi lại giữ nguyên mã phiếu và bản nháp đã lưu. Khi quyết định phiếu còn chờ, dịch vụ kiểm cả người được chỉ định lẫn trưởng phòng hiện tại trong danh bạ.
 
 ## Chuyển hàng kho Gò Vấp → quán (#188)

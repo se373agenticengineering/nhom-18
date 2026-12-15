@@ -8,6 +8,7 @@
 """
 
 import logging
+import threading
 from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, Any
@@ -41,6 +42,9 @@ ASSETS = {
 class ActionBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     inputs: dict[str, Any] = Field(default_factory=dict)
+    draft_id: str | None = Field(default=None, max_length=80)
+    thread_id: str | None = Field(default=None, max_length=120)
+    revision: int | None = Field(default=None, ge=1)
 
 
 def build_executor(db_dir: Path, hr_workflow: Any = None, approvals: Any = None, cs: Any = None) -> ActionExecutor:
@@ -71,10 +75,12 @@ def workspace_router(
     *,
     root: Path,
     executor_factory: Callable[[], ActionExecutor],
+    draft_store_provider: Callable[[], Any] | None = None,
 ) -> APIRouter:
     router = APIRouter()
     web = root / "web"
     state: dict[str, ActionExecutor] = {}
+    draft_submit_lock = threading.RLock()
 
     def executor() -> ActionExecutor:
         if "ex" not in state:
@@ -113,7 +119,119 @@ def workspace_router(
 
     @router.post("/api/actions/{name}")
     def run_action(name: str, body: ActionBody, current: Annotated[dict, Depends(session)]) -> dict[str, Any]:
-        result = executor().run(identity(current), name, body.inputs, via="manual")
+        viewer = identity(current)
+        if body.draft_id is None and body.thread_id is None and body.revision is None:
+            result = executor().run(viewer, name, body.inputs, via="manual")
+            return result.model_dump(mode="json")
+        if not body.draft_id or not body.thread_id or body.revision is None or draft_store_provider is None:
+            raise HTTPException(422, "Thiếu thông tin bản nháp để gửi.")
+        store = draft_store_provider()
+        if store is None:
+            raise HTTPException(409, "Không thể kiểm tra trạng thái bản nháp.")
+        with draft_submit_lock:
+            state_before = store.get_draft_state(viewer.user_id, body.thread_id)
+            draft_before = (state_before or {}).get("draft")
+            if (
+                not draft_before
+                or draft_before.get("draft_id") != body.draft_id
+                or state_before.get("revision") != body.revision
+                or draft_before.get("action") != name
+            ):
+                raise HTTPException(409, "Bản nháp đã thay đổi hoặc không còn hoạt động. Hãy tải bản mới nhất.")
+            closed_revision = store.close_active_draft(
+                viewer.user_id,
+                body.thread_id,
+                body.draft_id,
+                expected_revision=body.revision,
+                status="created",
+            )
+            if closed_revision is None:
+                raise HTTPException(409, "Bản nháp đã được gửi, hủy hoặc cập nhật ở nơi khác.")
+            result = executor().run(viewer, name, body.inputs, via="manual")
+            unknown_outcome = result.error is not None and (
+                result.outcome == "unknown"
+                or (result.outcome is None and result.error.code in {"tool_error", "tool_timeout", "internal"})
+            )
+            if unknown_outcome:
+                # Chưa rõ tool đã ghi hay chưa (timeout, ngoại lệ giữa chừng): giữ draft đã đóng, đánh dấu
+                # `outcome_unknown` để đối soát; không mở lại vì gửi lại có thể tạo phiếu trùng.
+                store.mark_draft_outcome_unknown(
+                    viewer.user_id,
+                    body.thread_id,
+                    body.draft_id,
+                    expected_revision=closed_revision,
+                    run_id=result.run_id,
+                )
+                store.record_turn(
+                    thread_id=body.thread_id,
+                    user_id=viewer.user_id,
+                    run_id=result.run_id,
+                    user_message="",
+                    assistant_answer=(
+                        "Chưa xác định được yêu cầu đã được ghi hay chưa. Hãy kiểm tra mục Phê duyệt "
+                        f"trước khi gửi lại (mã chạy {result.run_id})."
+                    ),
+                    route="action",
+                    intent="draft_submit_unknown",
+                    meta={"action": name, "unknown_run_id": result.run_id},
+                )
+            elif result.error is not None:
+                # Chắc chắn chưa ghi gì (thiếu dữ liệu, bị từ chối quyền, dịch vụ chưa sẵn sàng): mở lại draft.
+                reopened = store.reopen_active_draft(
+                    viewer.user_id,
+                    body.thread_id,
+                    body.draft_id,
+                    expected_revision=closed_revision,
+                    previous_revision=body.revision,
+                )
+                if reopened and result.error.code == "validation_failed":
+                    current_state = store.get_draft_state(viewer.user_id, body.thread_id)
+                    current_draft = (current_state or {}).get("draft") or draft_before
+                    current_inputs = dict(current_draft.get("inputs") or {})
+                    allowed_fields = set(current_inputs) | set(current_draft.get("missing", []))
+                    submitted = {key: value for key, value in body.inputs.items() if key in allowed_fields}
+                    current_inputs.update(submitted)
+                    missing = [
+                        key
+                        for key in current_draft.get("missing", [])
+                        if submitted.get(key) in (None, "") and current_inputs.get(key) in (None, "")
+                    ]
+                    if result.field in allowed_fields and current_inputs.get(result.field) in (None, ""):
+                        missing = sorted(set(missing) | {result.field})
+                    restored_draft = {
+                        **current_draft,
+                        "inputs": current_inputs,
+                        "missing": missing,
+                        "status": "active",
+                    }
+                    restored_revision = store.save_active_draft(
+                        viewer.user_id,
+                        body.thread_id,
+                        restored_draft,
+                        expected_revision=body.revision,
+                    )
+                    if restored_revision is not None:
+                        store.record_turn(
+                            thread_id=body.thread_id,
+                            user_id=viewer.user_id,
+                            run_id=result.run_id,
+                            user_message="",
+                            assistant_answer=result.summary,
+                            route="action",
+                            intent="draft_submit_needs_info",
+                            meta={"active_draft": {**restored_draft, "revision": restored_revision}},
+                        )
+            elif result.approval_id:
+                store.record_turn(
+                    thread_id=body.thread_id,
+                    user_id=viewer.user_id,
+                    run_id=result.run_id,
+                    user_message="",
+                    assistant_answer=result.summary,
+                    route="action",
+                    intent="draft_submit",
+                    meta={"approval_id": result.approval_id, "action": name},
+                )
         return result.model_dump(mode="json")
 
     return router
@@ -158,6 +276,7 @@ def mount_assistant(
             upload_dir=upload_dir,
             confirm_writes=True,
         )
+        application.state.chat_threads = agent.threads
         service = RunService(agent=agent, trace_dir=trace_dir)
         schedule = agent.schedule_service
         on_resume = finance_resume(db_dir)

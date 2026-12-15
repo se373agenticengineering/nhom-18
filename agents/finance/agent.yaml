@@ -13,7 +13,32 @@ actions:                # danh sách action orchestrator được giao (contract
   - name: list_payables_due   # cùng tên tool đề xuất ở UC-06
     inputs: {date_to: str, supplier_id: str | None}
   - name: prepare_payment
-    inputs: {file: str | None, supplier_id: str | None, amount: int | None, ref: str | None}
+    inputs: {file: str | None, supplier_id: str | None, amount: int | None, ref: str | None, reason: str | None, field_evidence: dict | None}
+    fields:
+      supplier_id:
+        label_vi: Mã số thuế nhà cung cấp
+        help_vi: Mã số thuế của nhà cung cấp nhận thanh toán.
+        ask_vi: Bạn cho biết mã số thuế nhà cung cấp nhé.
+        required: true
+        explicit_only: true
+      amount:
+        label_vi: Số tiền
+        help_vi: Số tiền đề nghị thanh toán, tính bằng đồng.
+        ask_vi: Bạn muốn đề nghị thanh toán số tiền bao nhiêu?
+        required: true
+        explicit_only: true
+      ref:
+        label_vi: Số PO
+        help_vi: Mã đơn đặt hàng liên quan; có thể để trống nếu chưa có.
+        ask_vi: Có mã PO liên quan không? Trường này có thể để trống.
+        required: false
+        explicit_only: true
+      reason:
+        label_vi: Lý do thanh toán
+        help_vi: Nội dung ngắn gọn về khoản thanh toán.
+        ask_vi: Khoản thanh toán này dùng cho việc gì?
+        required: true
+        explicit_only: true
 tools: [ocr_invoice, ledger_mcp.get_po, ledger_mcp.get_receipt, ledger_mcp.find_invoice, ledger_mcp.get_supplier, ledger_mcp.create_entry, ledger_mcp.create_payment_request, hr_mcp.get_payroll, kb_search]
 approval_tools: [ledger_mcp.create_payment_request]
 skills: [invoice-reconciliation]

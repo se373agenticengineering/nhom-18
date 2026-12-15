@@ -492,6 +492,7 @@ def create_app(
             session,
             root=ROOT,
             executor_factory=lambda: build_executor(resolved_db_dir, application.state.workflow),
+            draft_store_provider=lambda: getattr(application.state, "chat_threads", None),
         )
     )
     try:

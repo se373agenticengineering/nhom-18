@@ -5,18 +5,19 @@ Chạy `python -m evals.run --uc UC-10 --no-seed` từ gốc repo. Runner lưu b
 
 ## Kết quả chạy mẫu
 
-Lần chạy ngày 14/12/2026 đạt 5/5 ca. Bốn ca lịch tháng dùng KB tiếp thị thực tế
+Lần chạy ngày 15/12/2026 đạt 6/6 ca. Năm ca lịch tháng dùng KB tiếp thị thực tế
 của repo, schema, validator và luồng viết lại. Phản hồi của model viết bài và
 model chấm giọng văn được giả lập. Số token lấy từ model giả lập, độ trễ đo trên
 máy chạy eval. Ca đầu gồm chi phí khởi tạo và nạp KB vào bộ nhớ.
 
 | Ca | Điều kiện kiểm | Token vào | Token ra | Độ trễ |
 |---|---|---:|---:|---:|
-| UC10-001 | Lịch giữ đúng ngày, giờ và địa điểm của một sự kiện | 200 | 100 | 1.901 ms |
-| UC10-002 | Giữ đúng giá và nguồn của hai ưu đãi trùng thời gian | 300 | 150 | 102 ms |
-| UC10-003 | Phát hiện sản phẩm ngoài danh mục, viết lại đúng một vòng | 300 | 150 | 131 ms |
-| UC10-004 | Phát hiện ưu đãi hết hạn, viết lại đúng một vòng | 300 | 150 | 106 ms |
-| UC10-005 | Đối chiếu 10 bài gắn nhãn qua schema và validator | 0 | 0 | 78 ms |
+| UC10-001 | Lịch giữ đúng ngày, giờ và địa điểm của một sự kiện | 200 | 100 | 650 ms |
+| UC10-002 | Giữ đúng giá và nguồn của hai ưu đãi trùng thời gian | 300 | 150 | 41 ms |
+| UC10-003 | Phát hiện sản phẩm ngoài danh mục, viết lại đúng một vòng | 300 | 150 | 35 ms |
+| UC10-004 | Phát hiện ưu đãi hết hạn, viết lại đúng một vòng | 300 | 150 | 46 ms |
+| UC10-005 | Đối chiếu 10 bài gắn nhãn qua schema và validator | 0 | 0 | 37 ms |
+| UC10-006 | Sinh lịch tháng 11 có ưu đãi và không đưa sự kiện tháng 12 vào prompt | 200 | 100 | 40 ms |
 
 - **Phát hiện lỗi** đạt **10/10 (100%)**. Một ca được tính khi hệ thống trả ít nhất một mã lỗi.
 - **Khớp nhãn** đạt **10/10 (100%)**. Một ca được tính khi đúng tầng kiểm và tập mã lỗi

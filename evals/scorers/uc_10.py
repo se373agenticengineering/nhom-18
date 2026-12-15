@@ -87,6 +87,7 @@ def _monthly(
     responses = [json.dumps(original, ensure_ascii=False)]
     for replacement in scenario.get("rewrites", []):
         responses.append(json.dumps(replacement, ensure_ascii=False))
+    writer = FakeLLMClient(responses)
     with tracer.timed(
         "node",
         "generate_reviewed_content_plan",
@@ -96,7 +97,7 @@ def _monthly(
         result = generate_reviewed_content_plan(
             identity,
             request,
-            FakeLLMClient(responses),
+            writer,
             judge_llm=FakeLLMClient(default_response=JUDGE_PASS),
             retriever=retriever,
         )
@@ -107,6 +108,7 @@ def _monthly(
     posts = result.draft.posts if result.draft else []
     contents = "\n".join(post.draft for post in posts)
     promotions = sorted(claim.promotion_id for post in posts for claim in post.promotion_claims)
+    prompt = writer.calls[0]["messages"][-1].content if writer.calls else ""
     expected_posts = scenario.get("rewrites", original["posts"])
     scores = {
         "initial_labels_match": initial_labels == set(expected.get("initial_labels", [])),
@@ -114,7 +116,9 @@ def _monthly(
         "rewrites_match": result.rewrite_rounds == expected["rewrite_rounds"],
         "posts_match": bool(posts) and posts == [ContentPost.model_validate(post) for post in expected_posts],
         "evidence_match": all(fragment in contents for fragment in expected.get("text", []))
-        and promotions == sorted(expected.get("promotions", [])),
+        and promotions == sorted(expected.get("promotions", []))
+        and all(fragment in prompt for fragment in expected.get("prompt_includes", []))
+        and all(fragment not in prompt for fragment in expected.get("prompt_excludes", [])),
     }
     return {"passed": all(scores.values()), "scores": scores, **usage}
 

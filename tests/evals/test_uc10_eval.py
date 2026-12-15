@@ -13,13 +13,14 @@ def test_uc10_eval_runs_monthly_cases_and_labeled_benchmark(tmp_path):
     cases = [{**case, "_trace_dir": str(tmp_path)} for case in loaded.cases]
     results = run_cases(cases)
 
-    assert len(results) == 5
+    assert len(results) == 6
     assert all(row["passed"] for row in results), results
     for row in results:
         ok, reason = check_file(Path(row["trace_path"]))
         assert ok, reason
         assert row["latency_ms"] >= 0
-    monthly, benchmark = results[:4], results[4]
+    monthly = [row for row in results if row["case_id"] != "UC10-005"]
+    benchmark = next(row for row in results if row["case_id"] == "UC10-005")
     assert all(row["tokens_in"] > 0 and row["tokens_out"] > 0 for row in monthly)
     assert benchmark["tokens_in"] == benchmark["tokens_out"] == 0
     assert len(benchmark["scores"]["labels"]) == 10

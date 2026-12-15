@@ -94,7 +94,14 @@ class MarketingPlans:
         return plan_id, ReviewedPlan.model_validate_json(saved["review_json"])
 
     def list(self, identity: Identity, plan_id: str | None = None) -> list[dict]:
-        scope = " WHERE (p.owner = ? OR a.approver_user_id = ?)"
+        manager = current_marketing_manager(self.db)
+        is_current_manager = (
+            identity.department == "marketing" and identity.role == "manager" and manager == identity.user_id
+        )
+        access = "p.owner = ? OR a.approver_user_id = ?"
+        if is_current_manager:
+            access += " OR (a.status = 'approved' AND p.calendar_status != 'synced')"
+        scope = f" WHERE ({access})"
         params = [identity.user_id, identity.user_id]
         if plan_id:
             scope += " AND p.plan_id = ?"
@@ -111,9 +118,15 @@ class MarketingPlans:
             if item["owner"] == identity.user_id and item["approval_status"] == "pending_approval"
         ]
         if pending:
-            manager = current_marketing_manager(self.db)
             for item in pending:
                 item["can_reassign"] = bool(manager and manager not in {item["owner"], item["approver_user_id"]})
+        for item in items:
+            item["can_retry_sync"] = (
+                is_current_manager
+                and item["owner"] != identity.user_id
+                and item["approval_status"] == "approved"
+                and item["calendar_status"] != "synced"
+            )
         return items
 
     def submit(self, identity: Identity, plan_id: str) -> str:
@@ -168,7 +181,12 @@ class MarketingPlans:
         with closing(self._connect()) as conn, conn:
             conn.execute("BEGIN IMMEDIATE")
             row = conn.execute(_SELECT + " WHERE p.approval_id = ?", (approval_id,)).fetchone()
-            if row is None or row["approver_user_id"] != identity.user_id or row["owner"] == identity.user_id:
+            if (
+                row is None
+                or row["owner"] == identity.user_id
+                or current_marketing_manager(self.db) != identity.user_id
+                or (row["approval_status"] != "approved" and row["approver_user_id"] != identity.user_id)
+            ):
                 raise MarketingPlanError("Bạn không có quyền đồng bộ phiếu này.", 403)
             if row["approval_status"] != "approved":
                 raise MarketingPlanError("Phiếu phải được duyệt trước khi ghi lịch.", 409)

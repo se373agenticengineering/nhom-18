@@ -100,7 +100,7 @@
       reject.classList.add("is-ghost");
       approve.classList.remove("is-ghost");
     }
-    if (authorizedApprover && item.approval_status === "approved" && item.calendar_status !== "synced") {
+    if (item.can_retry_sync) {
       action("Thử ghi lịch lại", "/api/marketing/approvals/" + encodeURIComponent(item.approval_id) + "/sync");
     }
 

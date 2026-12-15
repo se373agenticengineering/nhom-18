@@ -257,7 +257,7 @@ class AnthropicLLMClient(BaseLLMClient):
             )
             stop = getattr(res, "stop_reason", None)
             if stop == "refusal":
-                raise LLMRefusalError("Model từ chối xử lý yêu cầu này (stop_reason=refusal).")
+                raise LLMRefusalError("Model từ chối xử lý yêu cầu này (stop_reason=refusal).", usage=total)
             if stop == "max_tokens":
                 if attempt == 1:
                     max_tokens *= 2  # thinking + câu trả lời hết chỗ: thử lại một lần với gấp đôi

@@ -77,6 +77,10 @@ _QWEN_THINKING: dict[str, tuple[bool, int | None]] = {
 class LLMRefusalError(RuntimeError):
     """Model từ chối trả lời (stop_reason == "refusal"). Không phải câu trả lời, không được hiển thị như vậy."""
 
+    def __init__(self, message: str, usage: Usage | None = None):
+        super().__init__(message)
+        self.usage = usage
+
 
 class LLMTruncatedError(RuntimeError):
     """Câu trả lời bị cắt vì hết max_tokens, kể cả sau khi đã thử lại với giới hạn gấp đôi."""

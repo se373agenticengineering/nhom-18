@@ -169,6 +169,37 @@ def test_validates_event_hours_and_venue_on_correct_date(knowledge, post, hours,
     assert {issue.code for issue in validate_post(ContentPost.model_validate(post), knowledge)} == errors
 
 
+@pytest.mark.parametrize(
+    ("hours", "errors"),
+    [
+        ("9 giờ", set()),
+        ("9 giờ sáng", set()),
+        ("9 gio sang", set()),
+        ("10 giờ", {"incorrect_event_time"}),
+        ("3 giờ chiều", {"incorrect_event_time"}),
+        ("8 giờ tối", {"incorrect_event_time"}),
+        ("09:00-11:00", set()),
+        ("9h-11h", set()),
+        ("09:00–11:00", set()),
+    ],
+)
+def test_checks_event_time_without_mistaking_a_range_for_a_date(knowledge, post, hours, errors):
+    post["topic"] = "Sáng thử vị cà phê Gỗ Mộc"
+    post["draft"] = f"Hẹn bạn ngày 20/12 lúc {hours} tại Quán Gỗ Mộc Q1. Ghé Gỗ Mộc hôm nay nhé."
+    assert {issue.code for issue in validate_post(ContentPost.model_validate(post), knowledge)} == errors
+
+
+@pytest.mark.parametrize("offer", ["Mua một tặng một ly cà phê sữa", "Tặng miễn phí cà phê sữa"])
+def test_blocks_unsupported_offer_without_judge_extraction(retrieval, post, offer):
+    bad = {**post, "draft": f"{offer}. Ghé Gỗ Mộc hôm nay nhé."}
+    result, writer, judge = _review(retrieval, [_plan(bad), json.dumps(bad), json.dumps(bad)], [PASSED_JUDGE])
+    assert not judge.calls
+    assert result.status == "needs_review"
+    assert result.rewrite_rounds == 2
+    assert "missing_promotion_citation" in writer.calls[1]["messages"][-1].content
+    assert {issue.code for issue in result.reviews[0].issues} == {"missing_promotion_citation"}
+
+
 def test_rewrites_unknown_product_extracted_from_visible_copy(retrieval, post):
     bad = {**post, "draft": "Mời bạn thử Matcha xoài. Ghé Gỗ Mộc hôm nay nhé."}
     judge_bad = json.dumps({**json.loads(PASSED_JUDGE), "product_mentions": ["Matcha xoài"]})

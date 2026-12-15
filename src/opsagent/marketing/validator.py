@@ -16,7 +16,9 @@ _DISCOUNT = r"giam\s+(?:\d+|mot nua|phan nua|\w+ phan tram)|nua gia|gia mot nua"
 _OFFER = re.compile(
     rf"\b(?:uu dai|khuyen mai|giam gia|{_DISCOUNT}|tang kem|dong gia|gia dac biet|deal|chi con|mua \d+ tang \d+)\b"
 )
-_UNSUPPORTED_OFFER = re.compile(rf"\d\s*%|\b(?:mua \d+ tang \d+|tang kem|{_DISCOUNT})\b")
+_UNSUPPORTED_OFFER = re.compile(
+    rf"\d\s*%|\b(?:mua \d+ tang \d+|mot tang mot|tang kem|tang\b[^.!?;\n]*?\bmien phi|{_DISCOUNT})\b"
+)
 _OUT_OF_SCOPE = re.compile(
     r"\b(tat ca(?: cac)? (?:chi nhanh|cua hang|quan)|moi (?:chi nhanh|cua hang|quan)|toan he thong|"
     r"bat ky chi nhanh|online|truc tuyen|giao hang|cong don|mien phi)\b"
@@ -24,7 +26,11 @@ _OUT_OF_SCOPE = re.compile(
 _BRANCH = re.compile(r"\b(?:q|quan|chi nhanh)\s*(\d+)\b")
 _SHORT_DATE = re.compile(r"(?<!\d)(\d{1,2})[/-](\d{1,2})(?:[/-](\d{4}))?(?!\d)")
 _ISO_DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
-_CLOCK = re.compile(r"\b(\d{1,2})(?::(\d{2})|h(?:\s*(\d{2})\b)?)(?!\w)")
+_CLOCK = re.compile(
+    r"\b(?P<hour>\d{1,2})(?::(?P<minute>\d{2})|[ \t]*(?:h|giờ|gio)(?:[ \t]*(?P<word_minute>\d{2})\b)?)"
+    r"(?:[ \t]+(?P<period>sáng|sang|chiều|chieu|tối|toi)\b)?(?!\w)",
+    re.IGNORECASE,
+)
 _VENUE = re.compile(r"\b(?:tai|dia diem\s*:)\s+([a-z][^.!?;,\n]*)")
 _QUOTED = re.compile(r"“([^”]+)”")
 
@@ -48,6 +54,7 @@ def _prices(text: str) -> set[int]:
 
 
 def _dates(text: str, default_year: int) -> list[tuple[int, ...]]:
+    text = _CLOCK.sub(" ", text)
     iso_dates = [tuple(map(int, value.split("-"))) for value in _ISO_DATE.findall(text)]
     short_dates = _SHORT_DATE.findall(_ISO_DATE.sub("", text))
     return iso_dates + [(int(year or default_year), int(month), int(day)) for day, month, year in short_dates]
@@ -78,7 +85,16 @@ def _matches_terms(text: str, promotion: _Promotion, publish_date: date, *, requ
 
 
 def _times(text: str) -> list[tuple[int, int]]:
-    return [(int(hour), int(minute or h_minute or 0)) for hour, minute, h_minute in _CLOCK.findall(text)]
+    times = []
+    for clock in _CLOCK.finditer(text):
+        hour = int(clock["hour"])
+        period = _plain(clock["period"] or "")
+        if period == "sang" and hour == 12:
+            hour = 0
+        elif period in {"chieu", "toi"} and 1 <= hour < 12:
+            hour += 12
+        times.append((hour, int(clock["minute"] or clock["word_minute"] or 0)))
+    return times
 
 
 def _event_issues(text: str, post: ContentPost, knowledge: _Knowledge) -> list[ContentIssue]:

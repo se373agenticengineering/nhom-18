@@ -289,6 +289,10 @@ Chủ: truongto1110 · UC-11
 | **UC-11** | Quên cam kết hoặc sai chính sách bồi hoàn/chiết khấu khi hội thoại nhiều lượt hay sau khi restart | `validate_reply_draft` kiểm `[doc_id §n.m]` + danh mục cam kết (`draft_only`); `CSCaseStore` SQLite + `CSContextCompactor` ghim cam kết và `response_deadline` | `tests/test_uc11_cs.py`, `UC11-004`, `UC11-005`, `UC11-008` |
 
 
+## Lịch nội dung Marketing (UC-10)
+
+`ContentPlan` kiểm ngày đăng thuộc tháng yêu cầu và khung giờ duy nhất trên mỗi kênh, theo giờ Việt Nam. Các tài liệu Marketing trong `data/kb/` cung cấp nguồn trích dẫn để kiểm sản phẩm, giá, thời hạn khuyến mãi và sự kiện. Bộ `data/marketing/labeled_bad_posts.yaml` có nhãn cho lỗi cấu trúc lịch và lỗi nội dung, làm đầu vào để kiểm evaluator. Phạm vi triển khai từng phần nằm trong đặc tả `docs/uc/UC-10.md`.
+
 ## Chuyển hàng kho Gò Vấp → quán (#188)
 
 Quản lý quán tạo `create_stock_request` cho đúng quán mình. `driver` là tài xế thuộc ops/kho_go_vap,

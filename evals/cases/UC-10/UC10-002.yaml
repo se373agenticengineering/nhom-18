@@ -1,0 +1,37 @@
+id: UC10-002
+uc: UC-10
+identity: {user_id: emp_007, department: marketing, role: manager, branch: hq}
+seed: default
+title: Lịch tháng có hai ưu đãi trùng thời gian
+tags: [happy]
+input:
+  trigger:
+    request:
+      month: "2026-12"
+      channels: [facebook, instagram]
+      brief: "Giới thiệu riêng hai ưu đãi cùng diễn ra ở Q1."
+    posts:
+      - publish_date: "2026-12-21"
+        publish_time: "08:30"
+        channel: "facebook"
+        topic: "Giới thiệu menu"
+        product_ids: ["drink_milk"]
+        key_message: "Cà phê sữa"
+        cta: "Ghé Gỗ Mộc hôm nay"
+        draft: "Cà phê sữa giá ưu đãi 30.000 đ khi mua trực tiếp tại quán Q1. Ghé Gỗ Mộc hôm nay nhé."
+        promotion_claims: [{"promotion_id":"PROMO-DEC-MILK","claim":"Cà phê sữa giá ưu đãi 30.000 đ khi mua trực tiếp tại quán Q1.","citation":"[mkt-03-lich-khuyen-mai §1.1]"}]
+      - publish_date: "2026-12-21"
+        publish_time: "08:30"
+        channel: "instagram"
+        topic: "Giới thiệu menu"
+        product_ids: ["drink_white"]
+        key_message: "Bạc xỉu"
+        cta: "Ghé Gỗ Mộc hôm nay"
+        draft: "Bạc xỉu giá ưu đãi 35.000 đ khi mua trực tiếp tại quán Q1. Ghé Gỗ Mộc hôm nay nhé."
+        promotion_claims: [{"promotion_id":"PROMO-DEC-WHITE","claim":"Bạc xỉu giá ưu đãi 35.000 đ khi mua trực tiếp tại quán Q1.","citation":"[mkt-03-lich-khuyen-mai §1.2]"}]
+expected:
+  status: ready_for_approval
+  rewrite_rounds: 0
+  text: ["Cà phê sữa giá ưu đãi 30.000", "Bạc xỉu giá ưu đãi 35.000"]
+  promotions: [PROMO-DEC-MILK, PROMO-DEC-WHITE]
+metrics: [initial_labels_match, status_match, rewrites_match, posts_match, evidence_match]

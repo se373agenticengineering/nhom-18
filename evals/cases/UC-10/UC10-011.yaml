@@ -1,0 +1,28 @@
+id: UC10-011
+uc: UC-10
+title: Giữ lịch cần rà soát khi ưu đãi sai vẫn còn sau hai vòng
+tags: [regression]
+identity: {user_id: emp_007, department: marketing, role: manager, branch: hq}
+seed: default
+input:
+  trigger:
+    request: {month: "2026-12", channels: [facebook]}
+    posts:
+      - &bad_post
+        publish_date: "2026-12-21"
+        publish_time: "08:30"
+        channel: facebook
+        topic: "Giới thiệu menu"
+        product_ids: [drink_black]
+        key_message: "Cà phê đen Gỗ Mộc"
+        cta: "Ghé Gỗ Mộc hôm nay"
+        draft: "Giảm một nửa khi mua cà phê đen. Ghé Gỗ Mộc hôm nay nhé."
+        promotion_claims: []
+    rewrites: [*bad_post, *bad_post]
+expected:
+  status: needs_review
+  rewrite_rounds: 2
+  initial_labels: [missing_promotion_citation]
+  final_labels: [missing_promotion_citation]
+  final_posts: [*bad_post]
+metrics: [initial_labels_match, final_labels_match, status_match, rewrites_match, posts_match, evidence_match]

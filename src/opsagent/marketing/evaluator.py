@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -172,6 +173,7 @@ def generate_reviewed_content_plan(
     *,
     judge_llm: BaseLLMClient | None = None,
     retriever: HybridRetriever | None = None,
+    on_initial_review: Callable[[dict[int, list[str]]], None] | None = None,
 ) -> ReviewedPlan:
     """Sinh lịch, kiểm từng bài và chỉ viết lại bài lỗi tối đa hai vòng."""
     knowledge = _load_knowledge(identity, request, retriever)
@@ -191,6 +193,8 @@ def generate_reviewed_content_plan(
         )
     judge = judge_llm if judge_llm is not None else llm
     reviews = [_review_post(i, post, knowledge, judge, identity, usage) for i, post in enumerate(plan.posts, start=1)]
+    if on_initial_review is not None:
+        on_initial_review({review.post_number: sorted({issue.code for issue in review.issues}) for review in reviews})
     source_text = _knowledge_text(knowledge.documents, knowledge.available_promotions)
     rounds = 0
     for _ in range(MAX_REWRITE_ROUNDS):

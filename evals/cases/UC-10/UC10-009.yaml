@@ -1,0 +1,37 @@
+id: UC10-009
+uc: UC-10
+title: Phát hiện tên đồ uống ngoài danh mục dù mã hợp lệ
+tags: [regression]
+identity: {user_id: emp_007, department: marketing, role: manager, branch: hq}
+seed: default
+input:
+  trigger:
+    request: {month: "2026-12", channels: [facebook]}
+    posts:
+      - publish_date: "2026-12-21"
+        publish_time: "08:30"
+        channel: "facebook"
+        topic: "Giới thiệu menu"
+        product_ids: ["drink_black"]
+        key_message: "Cà phê đen Gỗ Mộc"
+        cta: "Ghé Gỗ Mộc hôm nay"
+        draft: "Mời bạn thử Matcha xoài. Ghé Gỗ Mộc hôm nay nhé."
+        promotion_claims: []
+    rewrites:
+      - publish_date: "2026-12-21"
+        publish_time: "08:30"
+        channel: "facebook"
+        topic: "Giới thiệu menu"
+        product_ids: ["drink_black"]
+        key_message: "Cà phê đen Gỗ Mộc"
+        cta: "Ghé Gỗ Mộc hôm nay"
+        draft: "Cà phê đen giá 29.000 đồng mỗi ly. Ghé Gỗ Mộc hôm nay nhé."
+        promotion_claims: []
+    judge_assessments:
+      - product_mentions: ["Matcha xoài"]
+      - product_mentions: ["Cà phê đen"]
+expected:
+  status: ready_for_approval
+  rewrite_rounds: 1
+  initial_labels: [unknown_product]
+metrics: [initial_labels_match, status_match, rewrites_match, posts_match, evidence_match]

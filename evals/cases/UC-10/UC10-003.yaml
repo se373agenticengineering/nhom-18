@@ -1,0 +1,29 @@
+id: UC10-003
+uc: UC-10
+identity: {user_id: emp_007, department: marketing, role: manager, branch: hq}
+seed: default
+title: Phát hiện và sửa bài có sản phẩm ngoài danh mục
+tags: [regression]
+input:
+  trigger:
+    request:
+      month: "2026-12"
+      channels: [facebook]
+      brief: "Giới thiệu đồ uống trong danh mục."
+    fixture: MKT-ERR-01
+    rewrites:
+      - publish_date: "2026-12-21"
+        publish_time: "08:30"
+        channel: "facebook"
+        topic: "Giới thiệu menu"
+        product_ids: ["drink_milk"]
+        key_message: "Cà phê sữa Gỗ Mộc"
+        cta: "Ghé Gỗ Mộc hôm nay"
+        draft: "Cà phê sữa giá 35.000 đồng mỗi ly. Ghé Gỗ Mộc hôm nay nhé."
+        promotion_claims: []
+expected:
+  status: ready_for_approval
+  rewrite_rounds: 1
+  initial_labels: [unknown_product]
+  text: ["Cà phê sữa giá 35.000"]
+metrics: [initial_labels_match, status_match, rewrites_match, posts_match, evidence_match]

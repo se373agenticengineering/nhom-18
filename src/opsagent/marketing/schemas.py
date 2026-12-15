@@ -6,6 +6,7 @@ from datetime import date, time
 from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
+from pydantic_core import PydanticCustomError
 
 NonBlank = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 MarketingChannel = Literal["facebook", "instagram"]
@@ -81,9 +82,13 @@ class ContentPlan(BaseModel):
         used_slots = set()
         for post in self.posts:
             if (post.publish_date.year, post.publish_date.month) != (year, month):
-                raise ValueError("All publication dates must be within the requested month.")
+                raise PydanticCustomError(
+                    "outside_requested_month", "All publication dates must be within the requested month."
+                )
             slot = (post.channel, post.publish_date, post.publish_time)
             if slot in used_slots:
-                raise ValueError("Publication slots must be unique within each channel.")
+                raise PydanticCustomError(
+                    "duplicate_channel_slot", "Publication slots must be unique within each channel."
+                )
             used_slots.add(slot)
         return self

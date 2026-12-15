@@ -11,7 +11,7 @@ from opsagent.core.llm import BaseLLMClient
 from opsagent.core.schemas import ErrorInfo, Identity, Usage
 from opsagent.core.structured import generate_structured
 from opsagent.marketing.schemas import ContentPlan, ContentPlanRequest, ContentPost, NonBlank
-from opsagent.marketing.validator import ContentIssue, validate_post
+from opsagent.marketing.validator import ContentIssue, validate_extracted_claims, validate_post
 from opsagent.marketing.workflow import BRAND_GUIDELINE, _draft_plan, _Knowledge, _knowledge_text, _load_knowledge
 from opsagent.rag.retriever import HybridRetriever
 from opsagent.rag.tool import wrap_untrusted
@@ -19,8 +19,11 @@ from opsagent.rag.tool import wrap_untrusted
 MAX_REWRITE_ROUNDS = 2
 
 _JUDGE_PROMPT = """Evaluate one Go Moc Coffee social post using the supplied brand guideline.
-Always reply to the user in Vietnamese. Return exactly a JSON object with voice, clarity and cta (booleans)
-and feedback (a non-empty English string for the rewriting model).
+Always reply to the user in Vietnamese. Return one JSON object matching the supplied schema.
+Copy every specific product name offered to readers, even if it is not in the menu or product IDs.
+Omit generic descriptions such as coffee or drinks. Copy each promotional statement verbatim with its product,
+price or benefit and any stated conditions. Include offers written in words or implied by the copy.
+Extract from topic, key_message, cta and draft only. Return empty lists only when there is nothing to extract.
 Voice passes when the copy is natural Vietnamese, warm and consistent with the channel and brand.
 Clarity passes when the message is easy to understand, specific and free of unsupported superlatives or health claims.
 CTA passes when there is one appropriate, non-pressuring call to action and the draft conveys the declared CTA.
@@ -45,6 +48,13 @@ class BrandAssessment(BaseModel):
     clarity: bool
     cta: bool
     feedback: NonBlank
+
+
+class _PostAssessment(BrandAssessment):
+    """Kết quả chấm kèm các trích đoạn cần xác minh bằng code."""
+
+    product_mentions: list[NonBlank]
+    offer_statements: list[NonBlank]
 
 
 class PostReview(BaseModel):
@@ -81,13 +91,16 @@ def _review_post(
     checked = generate_structured(
         llm,
         [
-            {"role": "system", "content": _JUDGE_PROMPT},
+            {
+                "role": "system",
+                "content": _JUDGE_PROMPT + "\nJSON schema:\n" + json.dumps(_PostAssessment.model_json_schema()),
+            },
             {
                 "role": "user",
                 "content": f"Brand guideline:\n{guideline}\nDraft:\n{wrap_untrusted(post.model_dump_json())}",
             },
         ],
-        BrandAssessment,
+        _PostAssessment,
         max_retries=0,
         channel=identity.channel,
     )
@@ -99,12 +112,14 @@ def _review_post(
                 ContentIssue(code="judge_unavailable", message="Brand assessment did not return a valid rubric result.")
             ],
         )
-    brand: BrandAssessment = checked.data
+    assessment: _PostAssessment = checked.data
     issues = [
-        ContentIssue(code=f"brand_{criterion}", message=brand.feedback)
+        ContentIssue(code=f"brand_{criterion}", message=assessment.feedback)
         for criterion in ("voice", "clarity", "cta")
-        if not getattr(brand, criterion)
+        if not getattr(assessment, criterion)
     ]
+    issues.extend(validate_extracted_claims(post, knowledge, assessment.product_mentions, assessment.offer_statements))
+    brand = BrandAssessment.model_validate(assessment.model_dump(include=set(BrandAssessment.model_fields)))
     return PostReview(post_number=number, issues=issues, brand=brand)
 
 

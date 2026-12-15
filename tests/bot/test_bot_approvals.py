@@ -111,6 +111,7 @@ def approval_env(tmp_path: Path) -> dict[str, Any]:
                     "1001": "emp_001",  # director (không phải approver của apr_01JABC999SAMPLE)
                     "1004": "emp_004",  # finance manager — approver của payment_request apr_01JABC999SAMPLE
                     "1005": "emp_005",  # finance staff — requester của apr_01JABC999SAMPLE
+                    "1007": "emp_007",  # trưởng phòng Marketing
                     "1016": "emp_016",  # approver của leave_request apr_leave_0001
                     "1017": "emp_017",  # requester của leave_request apr_leave_0001
                 }
@@ -183,6 +184,48 @@ def test_approvals_command_renders_inline_buttons_only_for_approver(approval_env
         assert apr_msg.replies[0].reply_markup is not None
 
     asyncio.run(_run())
+
+
+@pytest.mark.parametrize("web_url", ["https://workspace.example.test", "https://127.0.0.1:8000"])
+def test_marketing_approval_redirects_to_draft_and_blocks_old_callbacks(approval_env, monkeypatch, web_url):
+    monkeypatch.setenv("OPSAGENT_WEB_URL", web_url)
+    db_dir = approval_env["db_dir"]
+    approval_id = "apr_mkt_test"
+    plan_id = "mkt_" + "a" * 32
+    with closing(sqlite3.connect(db_dir / "approvals.db")) as conn:
+        conn.execute(
+            """INSERT INTO approvals (approval_id, run_id, kind, title, payload_json, requested_by,
+                approver_user_id, status, created_at)
+                VALUES (?, 'mkt_test', 'marketing_content_plan', 'Lịch Marketing', ?, 'emp_036',
+                'emp_007', 'pending_approval', '2026-12-15T12:00:00+07:00')""",
+            (approval_id, json.dumps({"plan_id": plan_id})),
+        )
+        conn.commit()
+
+    async def _run():
+        handlers = approval_env["handlers"]
+        manager = FakeUser(1007)
+        message = FakeIncomingMessage("/approvals")
+        await handlers.approvals_command(FakeUpdate(effective_user=manager, effective_message=message), FakeContext())
+        card = next(reply for reply in message.replies if approval_id in reply.text)
+        if "127.0.0.1" in web_url:
+            assert card.reply_markup is None
+            assert "Mở mục Lịch Marketing" in card.text
+        else:
+            (button,) = card.reply_markup.inline_keyboard[0]
+            assert button.url == f"{web_url}/marketing?plan={plan_id}"
+            assert button.callback_data is None
+        for action in ("a", "r"):
+            callback = FakeCallbackQuery(data=f"apr:{action}:{approval_id}", from_user=manager)
+            await handlers.handle_approval_callback(FakeUpdate(callback_query=callback), FakeContext())
+            assert callback.answers[-1][1] is True
+            assert "xem bản nháp và quyết định" in callback.answers[-1][0]
+
+    asyncio.run(_run())
+    assert approval_env["resumed"] == []
+    with closing(sqlite3.connect(db_dir / "approvals.db")) as conn:
+        row = conn.execute("SELECT status FROM approvals WHERE approval_id = ?", (approval_id,)).fetchone()
+        assert row == ("pending_approval",)
 
 
 def test_non_approver_or_stranger_click_rejected_without_changing_db(approval_env: dict[str, Any]) -> None:
@@ -483,3 +526,32 @@ def test_payload_json_cannot_override_table_approver_user_id(tmp_path: Path) -> 
     with pytest.raises(ApprovalServiceError) as exc_info:
         svc.decide(spoof_caller, "apr_spoof_01", "approved")
     assert exc_info.value.code == "policy_denied"
+
+
+def test_supplier_bank_change_telegram_directs_to_web_without_inline_decision_buttons(monkeypatch):
+    from opsagent.bot.notify import build_approval_keyboard, format_approval_text
+
+    apr = {
+        "approval_id": "apr_bank_01",
+        "kind": "supplier_bank_change",
+        "title": "Xác minh đổi STK NCC",
+        "requested_by": "emp_005",
+        "approver_user_id": "emp_004",
+        "status": "pending_approval",
+        "payload": {
+            "supplier_name": "Công ty Sữa Đồng Xanh",
+            "invoice_no": "INV-2026-015",
+            "registered_bank_account": "FICTIONAL-0000000001",
+            "invoice_bank_account": "999988887777",
+        },
+    }
+    monkeypatch.delenv("OPSAGENT_WEB_URL", raising=False)
+    assert "tìm mã phiếu" in format_approval_text(apr)
+    assert build_approval_keyboard("apr_bank_01", kind="supplier_bank_change") is None
+    monkeypatch.setenv("OPSAGENT_WEB_URL", "https://127.0.0.1:8000")
+    assert "127.0.0.1" not in format_approval_text(apr)
+    monkeypatch.setenv("OPSAGENT_WEB_URL", "https://workspace.example.test/")
+    url = "https://workspace.example.test/approvals#apr_bank_01"
+    assert url in format_approval_text(apr)
+    keyboard = build_approval_keyboard("apr_bank_01", kind="supplier_bank_change")
+    assert keyboard.inline_keyboard[0][0].url == url

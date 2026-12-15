@@ -12,7 +12,7 @@
 | `ops` | Tồn kho, phiếu nhập/xuất | `get_stock`, `list_below_min`, `create_stock_request` | `inventory_mcp`, skill `weekly-ops-report` | 01, 06 | Đã khai báo `actions` và có `inventory_mcp` (`src/opsagent/mcp/inventory_mcp.py`) |
 | `sales` | CRM, thống kê bán hàng | `get_sales_summary`, `search_customer` | `crm_mcp` | 01, 06 | Đã khai báo `actions` và có `crm_mcp` (`src/opsagent/mcp/crm_mcp.py`) |
 | `marketing` | Lập lịch nội dung và kiểm bản nháp | `generate_content_plan` | `kb_search` | 10 | Bản nháp trình duyệt qua Web. `ApprovalService` gọi Google Calendar thử nghiệm sau khi trưởng phòng duyệt. |
-| `cs` | (ngoài phạm vi UC đã nộp) | — | — | — | Khung chờ |
+| `cs` | CSKH, xử lý hộp thư nhiều lượt | `triage_inbox`, `handle_email`, `reply_followup`, `review_case` | `kb_search`, `crm_mcp` (`search_customer`), `cs_inbox` (`read_inbox`, `get_case`, `draft_reply`, `save_case`), skill `cs-inbox-triage` | 11 | Hoàn chỉnh `src/opsagent/cs/`, `agent.yaml`, `prompt.md`, UI `/cs`, trace mẫu & scorer UC-11 |
 
 > Quy ước tên MCP server: mã nguồn và `docs/contracts.md §6` dùng `hr_mcp`, `ledger_mcp`, `inventory_mcp`, `crm_mcp` (`src/opsagent/mcp/`). Mọi tool trong allowlist đều kiểm danh tính phía server; **không có tool chi tiền**.
 

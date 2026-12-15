@@ -109,6 +109,18 @@ rules:
     allow:
       - {departments: [sales], roles: [staff, manager, director]}
       - {roles: [director]}
+  - id: cs-inbox-read
+    resource: cs.inbox
+    actions: [read]
+    allow:
+      - {departments: [cs], roles: [staff, manager, director]}
+      - {roles: [director]}
+  - id: cs-case-access
+    resource: cs.case
+    actions: [read, write]
+    allow:
+      - {departments: [cs], roles: [staff, manager, director]}
+      - {roles: [director]}
   - id: kb-document-read
     resource: kb.document
     actions: [read]                   # kb_search tự lọc access_level theo identity
@@ -174,6 +186,10 @@ actions:
   sales.get_sales_summary: {resource: sales.report, action: read}
   sales.search_customer: {resource: sales.crm, action: read}
   marketing.generate_content_plan: {resource: marketing.content_plan, action: create}
+  cs.triage_inbox: {resource: cs.inbox, action: read}
+  cs.handle_email: {resource: cs.case, action: write}
+  cs.reply_followup: {resource: cs.case, action: write}
+  cs.review_case: {resource: cs.case, action: read}
 
 # Tầng 2: tool → tài nguyên + hành động, kèm allowlist agent được gọi (contracts §6).
 tools:
@@ -195,8 +211,12 @@ tools:
   inventory_mcp.get_stock: {resource: ops.inventory, action: read, agents: [ops, orchestrator]}
   inventory_mcp.list_below_min: {resource: ops.inventory, action: read, agents: [ops]}
   inventory_mcp.create_stock_request: {resource: ops.inventory, action: request, agents: [ops]}
-  crm_mcp.search_customer: {resource: sales.crm, action: read, agents: [sales]}
+  crm_mcp.search_customer: {resource: sales.crm, action: read, agents: [sales, cs]}
   crm_mcp.get_sales_summary: {resource: sales.report, action: read, agents: [sales]}
+  cs_inbox.read_inbox: {resource: cs.inbox, action: read, agents: [cs]}
+  cs_inbox.get_case: {resource: cs.case, action: read, agents: [cs]}
+  cs_inbox.save_case: {resource: cs.case, action: write, agents: [cs]}
+  cs_inbox.draft_reply: {resource: cs.case, action: write, agents: [cs]}
   kb_search: {resource: kb.document, action: read, agents: [orchestrator, hr, finance, ops, sales, marketing, cs]}
   ocr_invoice: {resource: finance.invoice, action: read, agents: [finance]}
   send_chat_message: {resource: chat.message, action: send, agents: [orchestrator]}

@@ -454,6 +454,19 @@ class ApprovalService:
                 )
                 raise ApprovalServiceError("policy_denied", "Chỉ trưởng phòng Tiếp thị được quyết định phiếu này.", 403)
 
+            if kind == "marketing_content_plan" and identity.channel != "web":
+                conn.rollback()
+                self._audit(
+                    run_id=run_id,
+                    user_id=identity.user_id,
+                    kind=kind,
+                    decision="deny",
+                    reason="marketing_review_requires_web",
+                )
+                raise ApprovalServiceError(
+                    "policy_denied", "Hãy mở Lịch Marketing trên Web để xem bản nháp và quyết định.", 403
+                )
+
             if approval["status"] != "pending_approval":
                 conn.rollback()
                 if approval["status"] == decision:
@@ -465,6 +478,8 @@ class ApprovalService:
                 )
 
             decided_at = now_vn().isoformat(timespec="seconds")
+            if kind == "supplier_bank_change" and not note.strip():
+                raise ApprovalServiceError("validation_failed", "Hãy ghi kết quả kiểm tra cảnh báo.", 422)
             clean_note = note[:1000]
             cols = self._table_columns(conn, "approvals")
             if "decided_at" in cols and "decision_note" in cols:

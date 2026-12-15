@@ -58,11 +58,25 @@ def _approvals_summary(out: dict[str, Any]) -> str:
     return f"Có {len(items)} đơn/phiếu trong hàng đợi phê duyệt." if items else "Hiện không có đơn/phiếu nào cần duyệt."
 
 
+_LEAVE_FIELD_LABELS = {
+    "date_from": "ngày bắt đầu",
+    "date_to": "ngày kết thúc",
+    "leave_type": "loại phép",
+    "session": "buổi nghỉ",
+    "shift_schedule": "lịch ca",
+}
+
+
 def _leave_summary(out: dict[str, Any]) -> str:
     rec = out.get("recommendation")
-    reasons = " ".join(out.get("reasons") or [])
+    reasons = out.get("reasons") or []
     if rec == "needs_info":
-        return ("Đơn chưa gửi: cần bổ sung thông tin. " + reasons).strip()
+        labels = [_LEAVE_FIELD_LABELS[field] for field in out.get("missing_info", []) if field in _LEAVE_FIELD_LABELS]
+        detail = [reason for reason in reasons if not reason.startswith("Cần làm rõ:")]
+        if labels:
+            detail.insert(0, "Cần bổ sung " + ", ".join(labels) + ".")
+        return " ".join(["Đơn chưa gửi.", *detail])
+    reasons = " ".join(reasons)
     if rec == "recommend_reject":
         return ("Đơn chưa gửi: không đủ điều kiện. " + reasons).strip()
     return "Đã gửi đơn nghỉ phép, chờ quản lý duyệt."
@@ -208,6 +222,44 @@ _SPECS = [
             d, name="full_name", department="department", role="role", branch="branch", joined_date="joined_date"
         ),
         summarize=lambda out: f"Đã tạo hồ sơ {out.get('name', '')} ({out.get('employee_id', '')}).",
+    ),
+    ActionSpec(
+        "cs.triage_inbox",
+        "cs",
+        "triage_inbox",
+        map_inputs=lambda d: _pick(d, email_id="email_id", message="message"),
+        summarize=lambda out: str(out.get("summary") or "Đã phân loại hộp thư CSKH."),
+    ),
+    ActionSpec(
+        "cs.handle_email",
+        "cs",
+        "handle_email",
+        required=("message",),
+        map_inputs=lambda d: _pick(
+            d,
+            message="message",
+            subject="subject",
+            sender_email="sender_email",
+            customer_id="customer_id",
+            branch="branch",
+            case_id="case_id",
+        ),
+        summarize=lambda out: str(out.get("summary") or "Đã soạn nháp phản hồi CSKH."),
+    ),
+    ActionSpec(
+        "cs.reply_followup",
+        "cs",
+        "reply_followup",
+        required=("case_id", "message"),
+        map_inputs=lambda d: _pick(d, case_id="case_id", message="message"),
+        summarize=lambda out: str(out.get("summary") or "Đã cập nhật lượt phản hồi CSKH."),
+    ),
+    ActionSpec(
+        "cs.review_case",
+        "cs",
+        "review_case",
+        map_inputs=lambda d: _pick(d, case_id="case_id"),
+        summarize=lambda out: str(out.get("summary") or f"Có {len(out.get('cases') or [])} case CSKH."),
     ),
 ]
 

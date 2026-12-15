@@ -1,10 +1,19 @@
 name: cs
-description: TODO
+description: "Xử lý hộp thư chăm sóc khách hàng nhiều lượt (UC-11): phân loại, chặn prompt injection, tra chính sách & CRM, soạn nháp có trích dẫn, chuyển việc qua Orchestrator và nén ngữ cảnh giữ cam kết."
 department: cs
 model: ${LLM_MODEL}
 prompt_file: prompt.md
-tools: []          # allowlist, kiểm bởi config/policy.yaml
-skills: []
+actions:
+  - name: triage_inbox
+    inputs: {email_id: str | None, message: str | None}
+  - name: handle_email
+    inputs: {message: str, subject: str | None, sender_email: str | None, customer_id: str | None, branch: str | None, case_id: str | None}
+  - name: reply_followup
+    inputs: {case_id: str, message: str}
+  - name: review_case
+    inputs: {case_id: str | None}
+tools: [kb_search, crm_mcp.search_customer, cs_inbox.read_inbox, cs_inbox.get_case, cs_inbox.save_case, cs_inbox.draft_reply]
+skills: [cs-inbox-triage]
 scope:
-  read: []
-  write: []
+  read: [cs.inbox, cs.case, sales.crm, kb.document]
+  write: [cs.case, cs.draft_reply]

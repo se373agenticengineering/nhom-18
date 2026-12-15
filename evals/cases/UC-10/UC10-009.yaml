@@ -33,6 +33,5 @@ input:
 expected:
   status: ready_for_approval
   rewrite_rounds: 1
-  initial_labels: []
-  rewrite_issues: [unknown_product]
+  initial_labels: [unknown_product]
 metrics: [initial_labels_match, status_match, rewrites_match, posts_match, evidence_match]

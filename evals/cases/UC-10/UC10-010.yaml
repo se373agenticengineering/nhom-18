@@ -31,5 +31,4 @@ expected:
   status: ready_for_approval
   rewrite_rounds: 1
   initial_labels: ["missing_promotion_citation"]
-  rewrite_issues: [missing_promotion_citation]
 metrics: [initial_labels_match, status_match, rewrites_match, posts_match, evidence_match]

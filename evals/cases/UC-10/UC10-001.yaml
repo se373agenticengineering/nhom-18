@@ -23,5 +23,6 @@ input:
 expected:
   status: ready_for_approval
   rewrite_rounds: 0
+  prompt_includes: ["EVENT-DEC-TASTING", "2026-12-20", "09:00–11:00", "Quán Gỗ Mộc Q1"]
   text: ["20/12/2026", "09:00–11:00", "quán Gỗ Mộc Q1"]
 metrics: [initial_labels_match, status_match, rewrites_match, posts_match, evidence_match]

@@ -5,23 +5,28 @@ Chạy `python -m evals.run --uc UC-10 --no-seed` từ gốc repo. Runner lưu b
 
 ## Kết quả chạy mẫu
 
-Lần chạy ngày 15/12/2026 đạt 10/10 ca. Chín ca lịch tháng dùng KB tiếp thị thực tế
+Lần chạy ngày 15/12/2026 đạt 11/11 ca. Mười ca lịch tháng dùng KB tiếp thị thực tế
 của repo, schema, validator và luồng viết lại. Phản hồi của model viết bài và
 model chấm giọng văn được giả lập. Số token lấy từ model giả lập, độ trễ đo trên
 máy chạy eval. Ca đầu gồm chi phí khởi tạo và nạp KB vào bộ nhớ.
 
 | Ca | Điều kiện kiểm | Token vào | Token ra | Độ trễ |
 |---|---|---:|---:|---:|
-| UC10-001 | Lịch giữ đúng ngày, giờ và địa điểm của một sự kiện | 200 | 100 | 1.102 ms |
-| UC10-002 | Giữ đúng giá và nguồn của hai ưu đãi trùng thời gian | 300 | 150 | 116 ms |
-| UC10-003 | Phát hiện sản phẩm ngoài danh mục, viết lại đúng một vòng | 300 | 150 | 110 ms |
-| UC10-004 | Phát hiện ưu đãi hết hạn, viết lại đúng một vòng | 300 | 150 | 118 ms |
-| UC10-005 | Đối chiếu 10 bài gắn nhãn qua schema và validator | 0 | 0 | 113 ms |
-| UC10-006 | Sinh lịch tháng 11 có ưu đãi và không đưa sự kiện tháng 12 vào prompt | 200 | 100 | 108 ms |
-| UC10-007 | Phát hiện và sửa giờ sự kiện sai | 300 | 150 | 110 ms |
-| UC10-008 | Phát hiện và sửa chi nhánh sự kiện sai | 300 | 150 | 113 ms |
-| UC10-009 | Xác minh và sửa tên sản phẩm ngoài danh mục dù mã hợp lệ | 400 | 200 | 224 ms |
-| UC10-010 | Phát hiện và bỏ ưu đãi viết bằng chữ khi chưa khai báo | 300 | 150 | 62 ms |
+| UC10-001 | Lịch giữ đúng ngày, giờ và địa điểm của một sự kiện | 200 | 100 | 1.876 ms |
+| UC10-002 | Giữ đúng giá và nguồn của hai ưu đãi trùng thời gian | 300 | 150 | 115 ms |
+| UC10-003 | Phát hiện sản phẩm ngoài danh mục, viết lại đúng một vòng | 300 | 150 | 115 ms |
+| UC10-004 | Phát hiện ưu đãi hết hạn, viết lại đúng một vòng | 300 | 150 | 126 ms |
+| UC10-005 | Đối chiếu 10 bài gắn nhãn qua schema và validator | 0 | 0 | 85 ms |
+| UC10-006 | Sinh lịch tháng 11 có ưu đãi và không đưa sự kiện tháng 12 vào prompt | 200 | 100 | 72 ms |
+| UC10-007 | Phát hiện và sửa giờ sự kiện sai | 300 | 150 | 92 ms |
+| UC10-008 | Phát hiện và sửa chi nhánh sự kiện sai | 300 | 150 | 98 ms |
+| UC10-009 | Xác minh và sửa tên sản phẩm ngoài danh mục dù mã hợp lệ | 400 | 200 | 106 ms |
+| UC10-010 | Phát hiện và bỏ ưu đãi viết bằng chữ khi chưa khai báo | 300 | 150 | 97 ms |
+| UC10-011 | Giữ trạng thái cần rà soát sau hai vòng khi lỗi ưu đãi vẫn còn | 300 | 150 | 115 ms |
+
+Với các ca viết lại, scorer đọc mã lỗi từ kết quả kiểm bài được gửi vào prompt
+viết lại đầu tiên. Báo cáo cũng lưu mã lỗi cuối để đối chiếu với trạng thái
+`ready_for_approval` hoặc `needs_review`.
 
 - **Phát hiện lỗi** đạt **10/10 (100%)**. Một ca được tính khi hệ thống trả ít nhất một mã lỗi.
 - **Khớp nhãn** đạt **10/10 (100%)**. Một ca được tính khi đúng tầng kiểm và tập mã lỗi

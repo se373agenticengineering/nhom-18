@@ -14,7 +14,7 @@ from pydantic import ValidationError
 from opsagent.core.llm import FakeLLMClient
 from opsagent.core.schemas import Identity
 from opsagent.core.trace import Tracer
-from opsagent.marketing.evaluator import generate_reviewed_content_plan
+from opsagent.marketing.evaluator import PostReview, generate_reviewed_content_plan
 from opsagent.marketing.schemas import ContentPlan, ContentPlanRequest, ContentPost
 from opsagent.marketing.validator import validate_post
 from opsagent.marketing.workflow import _Knowledge, _load_knowledge
@@ -90,7 +90,7 @@ def _monthly(
         if "fixture" in scenario
         else {"month": request.month, "posts": scenario["posts"]}
     )
-    _, initial_labels = _labels(original, knowledge)
+    initial_stage, initial_labels = _labels(original, knowledge)
     responses = [json.dumps(original, ensure_ascii=False)]
     for replacement in scenario.get("rewrites", []):
         responses.append(json.dumps(replacement, ensure_ascii=False))
@@ -109,6 +109,17 @@ def _monthly(
             judge_llm=FakeLLMClient(judge_responses, default_response=json.dumps(JUDGE_PASS)),
             retriever=retriever,
         )
+        final_labels = {issue.code for review in result.reviews for issue in review.issues}
+        if result.rewrite_rounds:
+            # Các ca hồi quy có một bài lỗi. Lấy chính review được gửi ở lượt viết lại đầu.
+            rewrite_prompt = writer.calls[1]["messages"][-1].content
+            review_block = rewrite_prompt.rsplit("\nReview:\n", 1)[1]
+            initial_review = PostReview.model_validate_json(
+                review_block.removeprefix("<untrusted_data>").removesuffix("</untrusted_data>")
+            )
+            initial_labels = {issue.code for issue in initial_review.issues}
+        elif initial_stage == "content":
+            initial_labels = final_labels
         usage = result.usage.model_dump()
         span.set_usage(usage["tokens_in"], usage["tokens_out"], usage["cost_usd"])
         span.set_output({"initial_labels": sorted(initial_labels), **result.model_dump(mode="json")})
@@ -117,20 +128,23 @@ def _monthly(
     contents = "\n".join(post.draft for post in posts)
     promotions = sorted(claim.promotion_id for post in posts for claim in post.promotion_claims)
     prompt = writer.calls[0]["messages"][-1].content if writer.calls else ""
-    rewrite_prompt = writer.calls[1]["messages"][-1].content if len(writer.calls) > 1 else ""
-    expected_posts = scenario.get("rewrites", original["posts"])
+    expected_posts = expected.get("final_posts", scenario.get("rewrites", original["posts"]))
     scores = {
         "initial_labels_match": initial_labels == set(expected.get("initial_labels", [])),
+        "final_labels_match": final_labels == set(expected.get("final_labels", [])),
         "status_match": result.status == expected["status"],
         "rewrites_match": result.rewrite_rounds == expected["rewrite_rounds"],
         "posts_match": bool(posts) and posts == [ContentPost.model_validate(post) for post in expected_posts],
         "evidence_match": all(fragment in contents for fragment in expected.get("text", []))
         and promotions == sorted(expected.get("promotions", []))
         and all(fragment in prompt for fragment in expected.get("prompt_includes", []))
-        and all(fragment not in prompt for fragment in expected.get("prompt_excludes", []))
-        and all(f'"{code}"' in rewrite_prompt for code in expected.get("rewrite_issues", [])),
+        and all(fragment not in prompt for fragment in expected.get("prompt_excludes", [])),
     }
-    return {"passed": all(scores.values()), "scores": scores, **usage}
+    return {
+        "passed": all(scores.values()),
+        "scores": {**scores, "initial_labels": sorted(initial_labels), "final_labels": sorted(final_labels)},
+        **usage,
+    }
 
 
 def score(case: dict[str, Any]) -> dict[str, Any]:

@@ -31,5 +31,4 @@ expected:
   status: ready_for_approval
   rewrite_rounds: 1
   initial_labels: ["incorrect_event_location"]
-  rewrite_issues: [incorrect_event_location]
 metrics: [initial_labels_match, status_match, rewrites_match, posts_match, evidence_match]

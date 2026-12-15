@@ -1130,9 +1130,10 @@
       const stillViewing = () => !draftMeta || assistant.isViewingDraft(draftMeta);
       try {
         const r = await action(draft.action, body, draftMeta);
+        const viewing = stillViewing(); // kiểm một lần: setActiveDraft(null) bên dưới làm phép kiểm này luôn sai
         if (r.status === "failed") throw new ApiError(0, r.error && r.error.code, r.message || r.summary, r.field, r.outcome);
         setEditing(false);
-        if (draftMeta && stillViewing()) assistant.setActiveDraft(null);
+        if (draftMeta && viewing) assistant.setActiveDraft(null);
         create.remove();
         edit.remove();
         box.classList.add("is-done");
@@ -1146,7 +1147,7 @@
           const notice = el("div", { class: "ws-msg bot" }, richText(r.summary));
           notice.append(el("p", { class: "ws-acts" }, el("a", { class: "ws-btn is-ghost", href: approvalHref, text: detailLabel })));
           if (standalone) status.append(el("a", { href: approvalHref, text: detailLabel }));
-          else if (stillViewing()) {
+          else if (viewing) {
             assistant.chat.append(notice);
             assistant.chat.scrollTop = assistant.chat.scrollHeight;
           }

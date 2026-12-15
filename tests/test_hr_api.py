@@ -218,7 +218,7 @@ def test_public_hostname_is_not_supported(client):
 
 
 def test_real_workflow_web_pending_approval_and_manager_decision(tmp_path):
-    application = create_app(tmp_path, FIXTURES)
+    application = create_app(tmp_path, FIXTURES, db_dir=tmp_path / "company")
     with TestClient(application) as client:
         headers = login(client)
         response = client.post(
@@ -272,7 +272,7 @@ def test_real_workflow_web_pending_approval_and_manager_decision(tmp_path):
 
 
 def test_real_workflow_web_rejection_does_not_update_hr(tmp_path):
-    application = create_app(tmp_path, FIXTURES)
+    application = create_app(tmp_path, FIXTURES, db_dir=tmp_path / "company")
     with TestClient(application) as client:
         headers = login(client)
         proposal = client.post(
@@ -297,7 +297,7 @@ def test_real_workflow_web_rejection_does_not_update_hr(tmp_path):
 
 
 def test_real_workflow_web_hr_attendance_report(tmp_path):
-    application = create_app(tmp_path, FIXTURES)
+    application = create_app(tmp_path, FIXTURES, db_dir=tmp_path / "company")
     with TestClient(application) as client:
         headers = login(client, "nhansu")
         response = client.post(

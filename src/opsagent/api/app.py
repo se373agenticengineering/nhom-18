@@ -436,6 +436,16 @@ def create_app(
     from opsagent.api.transfer_routes import transfer_router
 
     application.include_router(transfer_router(session, resolved_db_dir))
+    from opsagent.api.notification_routes import notification_router
+
+    application.include_router(
+        notification_router(
+            session,
+            resolved_db_dir,
+            hr_workflow=_LazyState(application, "workflow"),
+            reports=lambda user_id: get_report_inbox().list(user_id, limit=50),
+        )
+    )
     application.include_router(
         marketing_router(
             session,

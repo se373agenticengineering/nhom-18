@@ -12,10 +12,11 @@ from opsagent.marketing.workflow import BRAND_GUIDELINE, EVENT_CALENDAR, _Knowle
 from opsagent.rag.bm25 import strip_accents
 
 _PRICE = re.compile(r"(?<![\d.,])(\d{1,3}(?:[., ]\d{3})+|\d+)\s*(đồng|vnđ|vnd|₫|đ|k)(?!\w)", re.IGNORECASE)
+_DISCOUNT = r"giam\s+(?:\d+|mot nua|phan nua|\w+ phan tram)|nua gia|gia mot nua"
 _OFFER = re.compile(
-    r"\b(uu dai|khuyen mai|giam gia|giam \d+|tang kem|dong gia|gia dac biet|deal|chi con|mua \d+ tang \d+)\b"
+    rf"\b(?:uu dai|khuyen mai|giam gia|{_DISCOUNT}|tang kem|dong gia|gia dac biet|deal|chi con|mua \d+ tang \d+)\b"
 )
-_UNSUPPORTED_OFFER = re.compile(r"\d\s*%|\b(mua \d+ tang \d+|tang kem|giam \d+)\b")
+_UNSUPPORTED_OFFER = re.compile(rf"\d\s*%|\b(?:mua \d+ tang \d+|tang kem|{_DISCOUNT})\b")
 _OUT_OF_SCOPE = re.compile(
     r"\b(tat ca(?: cac)? (?:chi nhanh|cua hang|quan)|moi (?:chi nhanh|cua hang|quan)|toan he thong|"
     r"bat ky chi nhanh|online|truc tuyen|giao hang|cong don|mien phi)\b"
@@ -23,6 +24,8 @@ _OUT_OF_SCOPE = re.compile(
 _BRANCH = re.compile(r"\b(?:q|quan|chi nhanh)\s*(\d+)\b")
 _SHORT_DATE = re.compile(r"(?<!\d)(\d{1,2})[/-](\d{1,2})(?:[/-](\d{4}))?(?!\d)")
 _ISO_DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
+_CLOCK = re.compile(r"\b(\d{1,2})(?::(\d{2})|h(?:\s*(\d{2})\b)?)(?!\w)")
+_VENUE = re.compile(r"\b(?:tai|dia diem\s*:)\s+([a-z][^.!?;,\n]*)")
 _QUOTED = re.compile(r"“([^”]+)”")
 
 
@@ -74,16 +77,35 @@ def _matches_terms(text: str, promotion: _Promotion, publish_date: date, *, requ
     return branch_mentioned and method_mentioned
 
 
-def _event_date_conflicts(text: str, post: ContentPost, knowledge: _Knowledge) -> bool:
+def _times(text: str) -> list[tuple[int, int]]:
+    return [(int(hour), int(minute or h_minute or 0)) for hour, minute, h_minute in _CLOCK.findall(text)]
+
+
+def _event_issues(text: str, post: ContentPost, knowledge: _Knowledge) -> list[ContentIssue]:
     plain = _plain(text)
+    issues = []
     for event_id, cells, chunk in _table_rows(knowledge.documents[EVENT_CALENDAR]):
         title = re.sub(r"^\d+(?:\.\d+)*\s+", "", chunk.heading_path[-1])
         if _plain(event_id) not in plain and _plain(title) not in plain:
             continue
-        event_date = date.fromisoformat(cells[0])
+        raw_date, time_range, venue = cells
+        event_date = date.fromisoformat(raw_date)
         if any(day != event_date.timetuple()[:3] for day in _dates(text, post.publish_date.year)):
-            return True
-    return False
+            issues.append(ContentIssue(code="incorrect_event_date", message="Use the event date from the calendar."))
+        stated_times = list(dict.fromkeys(_times(text.lower())))
+        expected_times = _times(time_range.lower())
+        if stated_times and stated_times not in (expected_times, expected_times[:1]):
+            issues.append(ContentIssue(code="incorrect_event_time", message="Use the event hours from the calendar."))
+        branches = set(_BRANCH.findall(plain))
+        expected_venue = _plain(venue)
+        locations = _VENUE.findall(strip_accents(text).lower())
+        if (branches and branches != set(_BRANCH.findall(expected_venue))) or any(
+            not location.startswith(expected_venue) and _BRANCH.match(location) is None for location in locations
+        ):
+            issues.append(
+                ContentIssue(code="incorrect_event_location", message="Use the event venue from the calendar.")
+            )
+    return issues
 
 
 def _claim_issues(post: ContentPost, knowledge: _Knowledge) -> tuple[list[ContentIssue], list[_Promotion]]:
@@ -120,11 +142,11 @@ def _claim_issues(post: ContentPost, knowledge: _Knowledge) -> tuple[list[Conten
 
 
 def _statement_issue(
-    statement: str, post: ContentPost, cited: list[_Promotion], knowledge: _Knowledge
+    statement: str, post: ContentPost, cited: list[_Promotion], knowledge: _Knowledge, *, extracted_offer: bool = False
 ) -> ContentIssue | None:
     plain = _plain(statement)
     amounts = _prices(statement)
-    has_offer = bool(_OFFER.search(plain))
+    has_offer = extracted_offer or bool(_OFFER.search(plain) or _UNSUPPORTED_OFFER.search(plain))
     products = {
         product_id for product_id, product in knowledge.catalog.items() if _plain(product.name) in plain
     } or set(post.product_ids)
@@ -150,7 +172,8 @@ def _statement_issue(
         and (has_offer or off_list_prices)
         and not any(
             (not offer_prices or offer_prices == {promo.price_vnd})
-            and _matches_terms(statement, promo, post.publish_date, require_scope=bool(offer_prices))
+            and _matches_terms(statement, promo, post.publish_date, require_scope=bool(offer_prices) or extracted_offer)
+            and (not extracted_offer or bool(offer_prices))
             for promo in offers
         )
     ):
@@ -158,6 +181,28 @@ def _statement_issue(
             code="incorrect_promotion_terms", message="State the cited promotion's location and purchase method."
         )
     return None
+
+
+def validate_extracted_claims(
+    post: ContentPost, knowledge: _Knowledge, product_mentions: list[str], offer_statements: list[str]
+) -> list[ContentIssue]:
+    """Đối chiếu các trích đoạn do model nhận diện với nội dung bài và KB."""
+    text = _plain("\n".join((post.topic, post.key_message, post.cta, post.draft)))
+    product_names = {
+        _plain(product.name) for product_id, product in knowledge.catalog.items() if product_id in post.product_ids
+    }
+    issues = []
+    if any(_plain(name) not in product_names or _plain(name) not in text for name in product_mentions):
+        issues.append(
+            ContentIssue(code="unknown_product", message="Replace unverified product names with catalog names.")
+        )
+    cited = [knowledge.promotions[claim.promotion_id] for claim in post.promotion_claims]
+    for statement in offer_statements:
+        if _plain(statement) not in text:
+            issues.append(ContentIssue(code="unverified_offer", message="Use only a verifiable promotion from the KB."))
+        elif issue := _statement_issue(statement, post, cited, knowledge, extracted_offer=True):
+            issues.append(issue)
+    return list({issue.code: issue for issue in issues}.values())
 
 
 def _product_statements(text: str, knowledge: _Knowledge) -> list[str]:
@@ -198,13 +243,7 @@ def validate_post(post: ContentPost, knowledge: _Knowledge) -> list[ContentIssue
     allowed_ctas = {_plain(match[1]) for match in re.finditer(r"(?m)^-\s+“([^”]+)”", brand.get("2.5", ""))}
     if _plain(post.cta).rstrip(".!?") not in allowed_ctas:
         issues.append(ContentIssue(code="invalid_cta", message="Use an allowed CTA from the guideline."))
-    if any(
-        _event_date_conflicts(statement, post, knowledge)
-        for text in texts
-        for statement in re.split(r"(?<=[.!?])\s+|\n+", text)
-    ):
-        issues.append(ContentIssue(code="incorrect_event_date", message="Use the event date from the event calendar."))
-
+    issues.extend(_event_issues("\n".join(texts), post, knowledge))
     for text in texts:
         for statement in _product_statements(text, knowledge):
             if issue := _statement_issue(statement, post, cited, knowledge):

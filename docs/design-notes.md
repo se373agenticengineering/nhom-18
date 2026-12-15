@@ -276,7 +276,7 @@ Chủ: ngocxuyen0629, CallMeeTiiu · dùng chung, UC-09
 
 Luồng sinh lịch lấy đủ các mục của bốn tài liệu Marketing theo mã qua `HybridRetriever.get_document` và bộ lọc quyền KB dùng chung. Nó lọc sự kiện theo tháng và ưu đãi theo khoảng hiệu lực, bọc dữ liệu nguồn trước khi gọi structured output, rồi kiểm lại tháng, kênh, mã sản phẩm và trích dẫn ưu đãi theo ngày đăng.
 
-`generate_reviewed_content_plan` dùng cùng dữ liệu nguồn qua tất cả các vòng. Validator kiểm giá và điều kiện ưu đãi trong bản nháp lẫn `promotion_claims`. Bài qua validator mới được chấm giọng văn, độ rõ và CTA. Chỉ viết lại bài lỗi, tối đa hai vòng và giữ nguyên khung đăng. Nếu không có kết quả rubric hợp lệ hoặc còn lỗi, trả `needs_review` để nhân viên rà soát trước khi trình duyệt. Bộ quy tắc văn bản tập trung vào cách ghi giá, ngày, chi nhánh và hình thức áp dụng trong dữ liệu Marketing demo.
+`generate_reviewed_content_plan` dùng cùng dữ liệu nguồn qua tất cả các vòng. Validator kiểm giá và điều kiện ưu đãi trong bản nháp lẫn `promotion_claims`, đồng thời đối chiếu ngày, giờ và địa điểm với dòng sự kiện tương ứng trong KB. Khi bài qua validator, model chấm giọng văn, độ rõ và CTA, rồi trích tên sản phẩm và câu quảng bá ưu đãi từ nội dung. Code xác minh các trích đoạn dựa trên bản nháp, danh mục và nguồn ưu đãi. Chỉ viết lại bài lỗi, tối đa hai vòng và giữ nguyên khung đăng. Nếu không có kết quả chấm hợp lệ hoặc còn lỗi, trả `needs_review` để nhân viên rà soát trước khi trình duyệt.
 
 ## Chuyển hàng kho Gò Vấp → quán (#188)
 

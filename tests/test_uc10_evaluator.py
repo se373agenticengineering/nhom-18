@@ -27,7 +27,9 @@ IDENTITY = Identity(
     user_id="emp_007", department="marketing", role="manager", branch="hq", channel="web", channel_user_id="emp_007"
 )
 REQUEST = ContentPlanRequest(month="2026-12", channels=["facebook"])
-PASSED_JUDGE = '{"voice":true,"clarity":true,"cta":true,"feedback":"Meets the brand guideline."}'
+PASSED_JUDGE = json.dumps(
+    {"voice": True, "clarity": True, "cta": True, "feedback": "Pass.", "product_mentions": [], "offer_statements": []}
+)
 
 
 @pytest.fixture(scope="module")
@@ -125,7 +127,7 @@ def test_rewrites_only_failing_post_and_keeps_accepted_post(retrieval, post):
 
 def test_brand_rubric_can_require_a_rewrite(retrieval, post):
     weak = {**post, "draft": "Thông báo: Cà phê sữa giá 35.000 đ. Ghé Gỗ Mộc hôm nay."}
-    brand_failed = '{"voice":false,"clarity":true,"cta":true,"feedback":"Use a warmer voice."}'
+    brand_failed = json.dumps({**json.loads(PASSED_JUDGE), "voice": False, "feedback": "Use a warmer voice."})
     result, writer, judge = _review(retrieval, [_plan(weak), json.dumps(post)], [brand_failed, PASSED_JUDGE])
     assert result.status == "ready_for_approval"
     assert result.rewrite_rounds == 1
@@ -151,3 +153,54 @@ def test_invalid_judge_result_never_marks_plan_ready(retrieval, post):
     assert result.status == "needs_review"
     assert result.rewrite_rounds == 0 and len(writer.calls) == len(judge.calls) == 1
     assert result.reviews[0].issues[0].code == "judge_unavailable"
+
+
+@pytest.mark.parametrize(
+    ("hours", "venue", "errors"),
+    [
+        ("09:00–11:00", "quán Gỗ Mộc Q1", set()),
+        ("15:00–17:00", "quán Gỗ Mộc Q1", {"incorrect_event_time"}),
+        ("09:00–11:00", "quán Gỗ Mộc Q3", {"incorrect_event_location"}),
+    ],
+)
+def test_validates_event_hours_and_venue_on_correct_date(knowledge, post, hours, venue, errors):
+    post["topic"] = "Sáng thử vị cà phê Gỗ Mộc"
+    post["draft"] = f"Hẹn gặp bạn 20/12/2026, {hours} tại {venue}. Ghé Gỗ Mộc hôm nay nhé."
+    assert {issue.code for issue in validate_post(ContentPost.model_validate(post), knowledge)} == errors
+
+
+def test_rewrites_unknown_product_extracted_from_visible_copy(retrieval, post):
+    bad = {**post, "draft": "Mời bạn thử Matcha xoài. Ghé Gỗ Mộc hôm nay nhé."}
+    judge_bad = json.dumps({**json.loads(PASSED_JUDGE), "product_mentions": ["Matcha xoài"]})
+    judge_fixed = json.dumps({**json.loads(PASSED_JUDGE), "product_mentions": ["Cà phê sữa"]})
+    result, writer, judge = _review(retrieval, [_plan(bad), json.dumps(post)], [judge_bad, judge_fixed])
+    assert result.status == "ready_for_approval"
+    assert result.rewrite_rounds == 1 and len(judge.calls) == 2
+    assert "unknown_product" in writer.calls[-1]["messages"][-1].content
+    assert result.draft.posts == [ContentPost.model_validate(post)]
+
+
+def test_promotion_written_in_words_without_claim_stays_blocked_after_two_rounds(retrieval, post):
+    bad = {
+        **post,
+        "product_ids": ["drink_black"],
+        "key_message": "Cà phê đen Gỗ Mộc",
+        "draft": "Giảm một nửa khi mua cà phê đen. Ghé Gỗ Mộc hôm nay nhé.",
+    }
+    result, writer, judge = _review(retrieval, [_plan(bad), json.dumps(bad), json.dumps(bad)], [])
+    assert result.status == "needs_review"
+    assert result.rewrite_rounds == 2 and len(writer.calls) == 3 and not judge.calls
+    assert {issue.code for issue in result.reviews[0].issues} == {"missing_promotion_citation"}
+
+
+def test_validates_extracted_offer_against_cited_promotion(retrieval, post):
+    statement = "Cà phê sữa giá ưu đãi 30.000 đ khi mua trực tiếp tại quán Q1."
+    post["draft"] = statement + " Ghé Gỗ Mộc hôm nay nhé."
+    post["promotion_claims"] = [
+        {"promotion_id": "PROMO-DEC-MILK", "claim": statement, "citation": "[mkt-03-lich-khuyen-mai §1.1]"}
+    ]
+    judge_result = json.dumps(
+        {**json.loads(PASSED_JUDGE), "product_mentions": ["Cà phê sữa"], "offer_statements": [statement]}
+    )
+    result, _, _ = _review(retrieval, [_plan(post)], [judge_result])
+    assert result.status == "ready_for_approval" and result.rewrite_rounds == 0

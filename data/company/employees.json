@@ -455,6 +455,19 @@
     "manager_id": "emp_031"
   },
   {
+    "employee_id": "emp_036",
+    "name": "Nhân vật Hà Mộc",
+    "department": "marketing",
+    "role": "staff",
+    "branch": "hq",
+    "email": "emp036@gomoc.example",
+    "phone": "FICTIONAL-emp_036",
+    "telegram_id": null,
+    "status": "active",
+    "joined_date": "2026-01-01",
+    "manager_id": "emp_007"
+  },
+  {
     "employee_id": "emp_driver_001",
     "name": "Lê Minh Lộ (hư cấu)",
     "department": "ops",

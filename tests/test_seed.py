@@ -48,7 +48,7 @@ def test_seed_hr_data_integrity(isolated_db_dir: Path):
 
     # 1. Đúng 35 nhân viên
     cur.execute("SELECT COUNT(*) FROM employees;")
-    assert cur.fetchone()[0] == 36
+    assert cur.fetchone()[0] == 37
 
     # 2. Đủ 6 phòng ban theo Glossary
     cur.execute("SELECT DISTINCT department FROM employees;")

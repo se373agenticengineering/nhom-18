@@ -10,8 +10,11 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-# Tool chưa có server / truy vấn: liệt kê để test biết còn thiếu, không đăng ký handler.
-MISSING = frozenset({"hr.list_approved_leave", "hr.get_payroll", "finance.list_payables_due"})
+# Action không đăng ký handler ở đây: tool chưa có server / truy vấn, hoặc do handler riêng của agent xử lý
+# (marketing.generate_content_plan chạy qua marketing_handler và phiếu duyệt riêng).
+MISSING = frozenset(
+    {"hr.list_approved_leave", "hr.get_payroll", "finance.list_payables_due", "marketing.generate_content_plan"}
+)
 
 
 @dataclass(frozen=True)

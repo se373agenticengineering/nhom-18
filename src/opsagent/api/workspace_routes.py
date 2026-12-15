@@ -30,6 +30,7 @@ PAGES = {
     "/sales": "sales.html",
     "/cs": "cs.html",
     "/approvals": "approvals.html",
+    "/marketing": "marketing.html",
     "/assistant": "assistant.html",
 }
 ASSETS = {
@@ -218,6 +219,7 @@ def mount_assistant(
     hr_workflow: Any,
     schedule_service: Any = None,
     trace_dir: Path | str | None = None,
+    marketing_calendar: Any = None,
 ) -> None:
     """Gắn API run của trợ lý vào `/api/assistant`, danh tính lấy từ phiên web (kèm kiểm CSRF)."""
     from opsagent.api.approvals import ApprovalService
@@ -259,6 +261,7 @@ def mount_assistant(
         hr_workflow=hr_workflow,
         schedule_service=schedule,
         on_resume=on_resume,
+        marketing_calendar=marketing_calendar,
     )
     sub = create_runs_app(
         service,

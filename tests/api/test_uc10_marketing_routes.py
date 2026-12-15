@@ -1,6 +1,8 @@
 """Kiểm luồng Web, Orchestrator và Google Calendar thử nghiệm của UC-10."""
 
 import json
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import httpx
@@ -209,6 +211,52 @@ def test_designated_approver_without_marketing_manager_role_is_audited(env):
         and row["reason"] == "not_marketing_manager"
         for row in records
     )
+
+
+@pytest.mark.parametrize("former_status", ["inactive", "active"])
+def test_owner_can_transfer_pending_approval_after_manager_changes(env, former_status):
+    client, llm, calendar, db_dir = env
+    staff = _login(client, "marketing")
+    plan_id = _draft(client, llm, staff)
+    path = f"/api/marketing/plans?plan_id={plan_id}"
+    original = client.get(path).json()["items"][0]["review"]
+    approval_id = _submit(client, plan_id, staff)
+    assert client.get(path).json()["items"][0]["can_reassign"] is False
+    decision = f"/api/assistant/approvals/{approval_id}/decision"
+
+    former = _login(client, "marketingtruong")
+    with closing(sqlite3.connect(db_dir / "hr.db")) as hr, hr:
+        hr.execute("UPDATE employees SET department = 'marketing', role = 'manager' WHERE employee_id = 'emp_008'")
+        hr.execute("UPDATE departments SET manager_id = 'emp_008' WHERE department_id = 'marketing'")
+        hr.execute("UPDATE employees SET status = ? WHERE employee_id = 'emp_007'", (former_status,))
+    blocked = client.post(decision, headers=former, json={"decision": "approved"})
+    assert blocked.status_code == (401 if former_status == "inactive" else 403)
+    assert calendar["requests"] == []
+
+    staff = _login(client, "marketing")
+    assert client.get(path).json()["items"][0]["can_reassign"] is True
+    assert _submit(client, plan_id, staff) == approval_id
+    assert _submit(client, plan_id, staff) == approval_id
+    moved = client.get(path).json()["items"][0]
+    assert moved["approval_status"] == "pending_approval"
+    assert moved["approver_user_id"] == "emp_008"
+    assert moved["can_reassign"] is False
+    assert moved["review"] == original
+    assert calendar["requests"] == []
+
+    new_lead = _login(client, "cskh")
+    assert client.get(path).json()["items"][0]["review"] == original
+    approved = client.post(decision, headers=new_lead, json={"decision": "approved"})
+    assert approved.status_code == 200, approved.text
+    assert len(calendar["events"]) == 1
+
+    with closing(sqlite3.connect(db_dir / "hr.db")) as hr, hr:
+        hr.execute("UPDATE employees SET status = 'active' WHERE employee_id = 'emp_007'")
+        hr.execute("UPDATE departments SET manager_id = 'emp_007' WHERE department_id = 'marketing'")
+    staff = _login(client, "marketing")
+    assert _submit(client, plan_id, staff) == approval_id
+    final = client.get(path).json()["items"][0]
+    assert (final["approval_status"], final["approver_user_id"]) == ("approved", "emp_008")
 
 
 @pytest.mark.parametrize(

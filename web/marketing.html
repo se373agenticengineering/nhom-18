@@ -84,8 +84,10 @@
       return button;
     }
     const approvalPath = "/api/assistant/approvals/" + encodeURIComponent(item.approval_id) + "/decision";
-    if (!item.approval_id && item.owner === identity.user_id && identity.role === "staff" && review.status === "ready_for_approval") {
-      action("Gửi trưởng phòng duyệt", "/api/marketing/plans/" + encodeURIComponent(item.plan_id) + "/submit", {}, "Gửi lịch này để duyệt?");
+    if (item.owner === identity.user_id && identity.role === "staff" && review.status === "ready_for_approval") {
+      const submitPath = "/api/marketing/plans/" + encodeURIComponent(item.plan_id) + "/submit";
+      if (!item.approval_id) action("Gửi trưởng phòng duyệt", submitPath, {}, "Gửi lịch này để duyệt?");
+      if (item.can_reassign) action("Chuyển người duyệt", submitPath, {}, "Chuyển phiếu đang chờ sang trưởng phòng hiện tại?");
     }
     if (authorizedApprover && item.approval_status === "pending_approval") {
       const note = el("input", { type: "text", maxlength: "1000", placeholder: "Ghi chú quyết định", "aria-label": "Ghi chú quyết định" });

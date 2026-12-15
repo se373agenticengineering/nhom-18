@@ -28,12 +28,14 @@ from opsagent.bot.notify import (
     ChatMessenger,
     SendError,
     approval_card_keyboard,
+    approval_web_url,
     format_approval_text,
     parse_approval_callback,
     split_telegram_text,
 )
 from opsagent.core.schemas import Identity
 from opsagent.gateway.telegram import TelegramGateway, UnknownIdentityError
+from opsagent.gateway.telegram_links import LINK_PREFIX, LinkError, TelegramLinks
 
 log = logging.getLogger("opsagent.bot")
 NETWORK_BUSY_MSG = "Hệ thống đang bận, vui lòng thử lại sau."
@@ -134,9 +136,23 @@ class TelegramBotHandlers:
         return self.gateway.resolve(uid, profile=profile, message=message_text)
 
     async def start_command(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-        _ = context
         msg = update.effective_message
         if msg is None:
+            return
+        args = getattr(context, "args", None) or []
+        if len(args) == 1 and args[0].startswith(LINK_PREFIX) and (msg.text or "").startswith("/start"):
+            chat = update.effective_chat
+            user = update.effective_user
+            if chat is None or chat.type != "private" or user is None:
+                await msg.reply_text("Hãy mở liên kết trong cuộc trò chuyện riêng với bot.")
+                return
+            try:
+                links = TelegramLinks(self.gateway, self.gateway.db_path)
+                await asyncio.to_thread(links.redeem, args[0], user.id)
+            except LinkError as exc:
+                await msg.reply_text(str(exc))
+                return
+            await msg.reply_text("Đã liên kết Telegram với hồ sơ nhân viên của bạn.")
             return
         try:
             identity = self._resolve_user(update.effective_user, msg.text)
@@ -330,11 +346,22 @@ class TelegramBotHandlers:
             raw = await self.api.decide_approval(identity.channel_user_id, approval_id, decision)
         except ApiError as exc:
             await query.answer(exc.message, show_alert=True)
-            if exc.status_code in (409, 422) and query.message is not None:
+            if exc.status_code == 409 and query.message is not None:
                 await _safe_edit(
                     query.message,
                     f"{getattr(query.message, 'text', '')}\n\nℹ️ {exc.message}".strip(),
                     reply_markup=None,
+                )
+            elif exc.status_code == 422 and query.message is not None:
+                web_url = approval_web_url(approval_id)
+                destination = (
+                    f"Mở trên Web: {web_url}" if web_url else f"Mở mục Phê duyệt trên Web và tìm {approval_id}."
+                )
+                msg_text = (f"{getattr(query.message, 'text', '')}\n\n⚠️ {exc.message} {destination}").strip()
+                await _safe_edit(
+                    query.message,
+                    msg_text,
+                    reply_markup=getattr(query.message, "reply_markup", None),
                 )
             return
         except httpx.HTTPError:

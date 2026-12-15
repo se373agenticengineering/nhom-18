@@ -1,0 +1,17 @@
+{
+  "case_id": "case_cs_thr_001",
+  "category": "complaint",
+  "subject": "Re: Phản ánh ly cà phê bị nứt ở quán Quận 1",
+  "body": "Chào Trần Nam, cảm ơn bạn đã liên hệ Cà phê Gỗ Mộc.\n- Đổi đồ uống mới / bù ly nguyên vẹn miễn phí khi ly bị nứt hoặc rò rỉ và chuyển Kho/Vận hành kiểm tra lô ly [cs-02-doi-tra-hoan-tien §1.1].\nBộ phận CSKH đã chuyển thông tin sang phòng ops để kiểm tra lô ly giấy tại chi nhánh q1.\nThời hạn phản hồi cam kết: trước 2026-10-29 09:15 [cs-01-xu-ly-khieu-nai §2.1].",
+  "citations": [
+    "[cs-02-doi-tra-hoan-tien §1.1]",
+    "[cs-01-xu-ly-khieu-nai §2.1]"
+  ],
+  "commitments": [
+    {
+      "code": "replace_cracked_cup_and_check_batch",
+      "policy_ref": "[cs-02-doi-tra-hoan-tien §1.1]"
+    }
+  ],
+  "status": "draft"
+}

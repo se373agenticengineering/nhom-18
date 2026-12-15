@@ -34,6 +34,8 @@ RULES = [
     ("approval-queue-read", "approval.queue", "read", Ident("ops", "staff"), Ident("ops", "admin")),
     ("sales-crm-read", "sales.crm", "read", Ident("cs", "staff"), Ident("finance", "manager")),
     ("sales-report-read", "sales.report", "read", Ident("sales", "manager"), Ident("finance", "manager")),
+    ("cs-inbox-read", "cs.inbox", "read", Ident("cs", "staff"), Ident("sales", "manager")),
+    ("cs-case-access", "cs.case", "write", Ident("cs", "manager"), Ident("ops", "admin")),
     ("kb-document-read", "kb.document", "read", Ident("ops", "staff"), None),
     ("chat-message-send", "chat.message", "send", Ident("ops", "staff"), None),
     ("scheduler-job-create", "scheduler.job", "create", Ident("ops", "manager"), Ident("sales", "staff")),

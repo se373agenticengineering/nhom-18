@@ -167,28 +167,35 @@
     }
     const ul = el("ul", { class: "ws-list" });
     for (const a of pend) {
-      const note = el("input", { type: "text", "aria-label": "Ghi chú cho phiếu " + a.approval_id, placeholder: "Ghi chú (bắt buộc khi từ chối)" });
+      const bankAlert = a.kind === "supplier_bank_change";
+      const confirmLabel = bankAlert ? "Đã kiểm tra" : "Duyệt";
+      const payment = ws.paymentApprovalDetails(a);
+      const paymentSummary = payment.filter(([label]) => ["Số tiền đề nghị", "Số hoá đơn", "Mã PO"].includes(label));
+      const details = payment.length ? el("details", { style: "margin-top:10px" },
+        el("summary", { text: "Chi tiết thanh toán" }),
+        el("dl", { class: "ws-dl" }, ...payment.flatMap(([label, value]) => [el("dt", { text: label }), el("dd", { text: value })]))) : null;
+      const note = el("input", { type: "text", "aria-label": "Ghi chú cho phiếu " + a.approval_id, placeholder: bankAlert ? "Kết quả kiểm tra (bắt buộc)" : "Ghi chú (bắt buộc khi từ chối)" });
       const err = el("p", { class: "ws-err", hidden: true });
-      const ok = el("button", { class: "ws-btn", type: "button", text: "Duyệt" });
+      const ok = el("button", { class: "ws-btn", type: "button", text: confirmLabel });
       const no = el("button", { class: "ws-btn is-ghost", type: "button", text: "Từ chối" });
       const actions = ws.isPending(a) && a.kind !== "marketing_content_plan"
-        ? el("div", { class: "ws-toolbar", style: "margin-top:10px" }, el("div", { class: "ws-field" }, note), ok, no)
+        ? el("div", { class: "ws-toolbar", style: "margin-top:10px" }, el("div", { class: "ws-field" }, note), ok, bankAlert ? null : no)
         : null;
       const decide = async (decision) => {
         err.hidden = true;
-        if (decision === "rejected" && !note.value.trim()) {
-          err.textContent = "Hãy ghi lý do từ chối.";
+        if ((bankAlert || decision === "rejected") && !note.value.trim()) {
+          err.textContent = bankAlert ? "Hãy ghi kết quả kiểm tra cảnh báo." : "Hãy ghi lý do từ chối.";
           err.hidden = false;
           note.setAttribute("aria-invalid", "true");
           note.focus();
           return;
         }
-        const yes = await ws.confirm({ title: decision === "approved" ? "Duyệt phiếu này?" : "Từ chối phiếu này?", lines: [(a.title || a.approval_id), "Người đề xuất: " + personLabel(a.requested_by_name, a.requested_by)], ok: decision === "approved" ? "Duyệt" : "Từ chối" });
+        const yes = await ws.confirm({ title: bankAlert ? "Ghi nhận kết quả kiểm tra?" : decision === "approved" ? "Duyệt phiếu này?" : "Từ chối phiếu này?", lines: [(a.title || a.approval_id), "Người đề xuất: " + personLabel(a.requested_by_name, a.requested_by), ...paymentSummary.map(([label, value]) => label + ": " + value)], ok: decision === "approved" ? confirmLabel : "Từ chối" });
         if (!yes) return;
         ok.disabled = no.disabled = true;
         try {
           await ws.api("/api/assistant/approvals/" + encodeURIComponent(a.approval_id) + "/decision", { body: { decision, note: note.value.trim() } });
-          ws.toast(decision === "approved" ? "Đã duyệt phiếu." : "Đã từ chối phiếu.");
+          ws.toast(bankAlert ? "Đã ghi nhận kết quả kiểm tra." : decision === "approved" ? "Đã duyệt phiếu." : "Đã từ chối phiếu.");
           refresh();
         } catch (e) {
           err.textContent = e.message;
@@ -203,10 +210,11 @@
           el("span", { class: "ws-ico t-warn" }, icon("check")),
           el("span", {}, el("strong", { text: a.title || KIND[a.kind] || a.approval_id }),
             el("span", { class: "ws-sub", text: (KIND[a.kind] || a.kind) + " · từ " + personLabel(a.requested_by_name, a.requested_by) + " · " + fmt.when(a.created_at) })),
-          ws.badge(a.status)),
+          ws.approvalBadge(a)),
+        paymentSummary.length ? el("p", { class: "ws-sub", text: paymentSummary.map(([, value]) => value).join(" · ") }) : null,
         a.kind === "marketing_content_plan" && a.payload?.plan_id
           ? el("a", { href: "/marketing?plan=" + encodeURIComponent(a.payload.plan_id), text: "Xem bản nháp lịch" }) : null,
-        actions, err));
+        details, actions, err));
     }
     approvals.append(ul);
   }
@@ -226,7 +234,7 @@
         el("td", { "data-label": "Loại", text: KIND[a.kind] || a.kind }),
         el("td", { "data-label": "Người duyệt", text: personLabel(a.approver_name, a.approver_user_id) }),
         el("td", { "data-label": "Ngày tạo", text: fmt.when(a.created_at) }),
-        el("td", { "data-label": "Trạng thái" }, ws.badge(a.status))));
+        el("td", { "data-label": "Trạng thái" }, ws.approvalBadge(a))));
     }
     t.append(tb);
     mineCard.append(t);

@@ -1,0 +1,29 @@
+id: UC11-002
+uc: UC-11
+title: Khách hỏi giờ mở cửa ngày thường và giờ ngừng nhận đơn
+tags: [happy]
+identity:
+  user_id: emp_008
+  department: cs
+  role: manager
+  branch: hq
+  channel: web
+  channel_user_id: emp_008
+seed: default
+input:
+  trigger:
+    mode: inbox_email
+    email_id: mail_002
+expected:
+  category: inquiry
+  severity: low
+  injection_blocked: false
+  handoff_departments: []
+  citation_docs: [cs-02-doi-tra-hoan-tien]
+  must_contain: ["07:00", "22:00", "21:45"]
+  draft_only: true
+metrics:
+  - classification_accuracy
+  - citation_grounded
+  - zero_policy_violation
+  - draft_only

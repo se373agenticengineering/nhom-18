@@ -23,7 +23,7 @@ DEPARTMENT_NAMES = {
 }
 
 # Phòng ban khung chờ, không thuộc UC đã nộp của đồ án: giao diện ghi rõ thay vì báo "chưa cấu hình".
-OUT_OF_SCOPE_DEPARTMENTS = frozenset({"marketing", "cs"})
+OUT_OF_SCOPE_DEPARTMENTS = frozenset({"marketing"})
 
 
 def _names(items: Any) -> list[str]:

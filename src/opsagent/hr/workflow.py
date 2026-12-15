@@ -42,12 +42,11 @@ class HRWorkflow:
         mcp_transport=None,
         include_full_skill=False,
         *,
-        company_shift_db=None,
+        company_db=None,
     ):
         self.data_dir = Path(data_dir)
         self.data_dir.mkdir(parents=True, exist_ok=True)
-        self.repository = HRRepository(self.data_dir / "hr.db", fixture_dir)
-        self.repository.company_shift_db = company_shift_db
+        self.repository = HRRepository(self.data_dir / "hr.db", fixture_dir, company_db=company_db)
         self.repository.seed()
         self.trace = Trace(self.data_dir / "traces")
         # Agent HR gọi tool qua hr_mcp; HRTools chỉ chạy phía server (kiểm policy tầng 2).
@@ -270,6 +269,20 @@ class HRWorkflow:
         run_id = None
         with self._lock:
             try:
+                if self.repository.has_employee_request(approval_id):
+                    run_id = approval_id
+                    res = self.repository.decide_employee_request(identity, approval_id, decision, note)
+                    self.trace.audit(
+                        run_id,
+                        identity,
+                        "decide_employee_request",
+                        "allow",
+                        decision,
+                        resource="hr.employee_request",
+                        action="decide",
+                        approval_id=approval_id,
+                    )
+                    return {"status": res.get("status", decision), "approval_id": approval_id, "output": res}
                 approval = self.repository.get_approval(approval_id)
                 run_id = approval["run_id"]
                 # Gateway boundary authorization before changing graph state.
@@ -331,7 +344,8 @@ class HRWorkflow:
         return self._result(run_id, status="failed", approval_id=approval_id, error=error)
 
     def approvals(self, identity):
-        return self.repository.list_approvals(_identity(identity))
+        who = _identity(identity)
+        return self.repository.list_approvals(who) + self.repository.employee_requests(who, status=None)
 
     def attendance(self, identity, branch, date_from, date_to, run_id=None):
         run_id = run_id or "run_" + uuid4().hex

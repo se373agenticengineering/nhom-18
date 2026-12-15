@@ -375,9 +375,11 @@ Các schema dùng chung đặt tại `src/opsagent/core/schemas.py` và đặc t
 
 ---
 
-### UC dự phòng mở rộng (nếu còn thời gian): UC-11 — Chăm sóc khách hàng (`K3 + K4`)
+### UC-11 — Chăm sóc khách hàng: xử lý hộp thư nhiều lượt (`K3 + K4`)
 
-Theo [docs/plan.md](plan.md#L33), `UC-11` (phòng `cs`) là phương án mở rộng thứ 7 nếu nhóm còn quỹ thời gian, nhằm bổ sung lớp phủ cho hai mảng đơn UC là `K3` (RAG) và `K4` (Memory, state, context). Hiện `agents/cs/agent.yaml` đang ở trạng thái khung chờ, chưa nằm trong phạm vi nộp bắt buộc.
+**Trạng thái đặc tả:** `approved` ([docs/uc/UC-11.md](uc/UC-11.md)) · **Chủ UC:** `truongto1110` · **Mảng K:** `K3, K4`.
+
+`UC-11` (`agents/cs/`) xử lý luồng email khách hàng nhiều lượt qua `CSWorkflow` (`src/opsagent/cs/`): phân loại 5 nhãn (`complaint`, `inquiry`, `wholesale`, `refund_exchange`, `spam`), cô lập và chặn prompt injection trong `<untrusted_data>`, tra KB chính sách CS/Sales kèm hồ sơ CRM, soạn bản nháp (`draft_only`) có validator trích dẫn & danh mục cam kết (`data/cs/commitments.yaml`), chuyển việc `sales`/`ops` qua Orchestrator, lưu bền state SQLite (`CSCaseStore`) qua restart và nén ngữ cảnh qua `CSContextCompactor` (`context.compact`) khi hội thoại dài ≥ 6 lượt mà vẫn ghim đầy đủ cam kết và `response_deadline`. Tập kiểm định: 10 eval case trong `evals/cases/UC-11/` và 5 trace mẫu trong `traces/samples/UC-11/`.
 
 ---
 

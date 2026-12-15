@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 
 SAMPLES_DIR = Path("traces/samples")
-REQUIRED_UCS = ("UC-01", "UC-02", "UC-03", "UC-04", "UC-06", "UC-09")
+REQUIRED_UCS = ("UC-01", "UC-02", "UC-03", "UC-04", "UC-06", "UC-09", "UC-11")
 REQUIRED_FIELDS = ("ts", "run_id", "span_id", "kind", "name")
 NOT_TRACE = {"audit.jsonl"}  # audit log hash chain, khác schema span nên không kiểm như trace
 

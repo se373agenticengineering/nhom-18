@@ -44,6 +44,7 @@ class ActionExecutor:
         hr: Any = None,
         finance: Any = None,
         approvals: Any = None,
+        cs: Any = None,
         policy_engine: Any = None,
         audit_path: Path | str | None = None,
     ) -> None:
@@ -54,6 +55,7 @@ class ActionExecutor:
             "hr": hr,
             "finance": finance,
             "approvals": approvals,
+            "cs": cs,
         }
         self.policy_engine = policy_engine
         self.audit_path = audit_path
@@ -179,6 +181,45 @@ class ActionExecutor:
             kind_val = str(kwargs.get("kind") or "").strip() or None
             items = service.list_approvals(identity, status=status_val, kind=kind_val)
             return {"items": items, "count": len(items), "status": status_val or "all", "kind": kind_val}
+        if spec.service == "cs":
+            if spec.tool == "review_case":
+                cid = str(kwargs.get("case_id") or "").strip()
+                if cid:
+                    found = service.get_case(cid)
+                    if found is None:
+                        return {
+                            "error": {"code": "not_found", "message": "Không tìm thấy case CSKH.", "retryable": False}
+                        }
+                    return {"case": found.model_dump(), "summary": f"Case {found.case_id} ({found.status})."}
+                cases = [c.model_dump() for c in service.list_cases()]
+                return {"cases": cases, "count": len(cases), "summary": f"Có {len(cases)} case CSKH đang lưu."}
+            if spec.tool == "reply_followup":
+                res = service.reply_followup(identity, kwargs["case_id"], kwargs["message"], run_id=rid)
+                return {**res.model_dump(), "summary": f"Đã soạn nháp cho case {res.case_id} (lượt {res.turn_no})."}
+            if spec.tool == "triage_inbox" and kwargs.get("email_id"):
+                from opsagent.cs.policy_catalog import to_email_message
+
+                items = {it["email_id"]: it for it in service.read_inbox()}
+                item = items.get(str(kwargs["email_id"]))
+                if item is None:
+                    return {"error": {"code": "not_found", "message": "Không tìm thấy email mẫu.", "retryable": False}}
+                res = service.process_email(identity, to_email_message(item), run_id=rid)
+                return {**res.model_dump(), "summary": f"Đã xử lý {item['email_id']} ({res.classification.category})."}
+            from opsagent.core.schemas import now_vn
+            from opsagent.cs.schemas import EmailMessage
+
+            email = EmailMessage(
+                email_id=f"mail_act_{rid}",
+                thread_id=str(kwargs.get("case_id") or f"cs_act_{rid}"),
+                sender_email=str(kwargs.get("sender_email") or "customer@example.com"),
+                customer_id=kwargs.get("customer_id"),
+                branch_hint=kwargs.get("branch"),
+                subject=str(kwargs.get("subject") or "Yêu cầu CSKH"),
+                body=str(kwargs.get("message") or ""),
+                received_at=now_vn().isoformat(),
+            )
+            res = service.process_email(identity, email, run_id=rid, existing_case_id=kwargs.get("case_id"))
+            return {**res.model_dump(), "summary": f"Case {res.case_id} ({res.classification.category}, bản nháp)."}
         if spec.service == "inventory" and "branch" not in kwargs and spec.tool != "list_below_min":
             kwargs["branch"] = identity.branch
         return service.call(spec.tool, identity, run_id=rid, **kwargs)

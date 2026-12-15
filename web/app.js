@@ -46,6 +46,7 @@
     arrow: "M9 18l6-6-6-6",
     lock: "M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4",
     panel: "M3 5h18v14H3zM9 5v14",
+    mail: "M4 6h16v12H4zM4 7l8 6 8-6",
     cup: "M17 8h1a4 4 0 0 1 0 8h-1M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4zM6 2v2M10 2v2M14 2v2",
   };
 
@@ -106,6 +107,7 @@
       { href: "/transfers", label: "Chuyến chuyển hàng", icon: "box", roles: ["driver", "warehouse", "store_lead", "store_lead_wh", "director"] },
       { href: "/inventory", label: "Kho", icon: "box", action: "ops.list_below_min", roles: ["store_lead", "store_lead_wh", "director"] },
       { href: "/sales", label: "Bán hàng", icon: "chart", action: "sales.get_sales_summary", roles: ALL, when: (id) => id.department === "sales" || id.role === "director" },
+      { href: "/cs", label: "CSKH & Hộp thư", icon: "mail", action: "cs.review_case", roles: ALL, when: (id) => id.department === "cs" || id.role === "director" },
       { href: "/invoices", label: "Hoá đơn & thanh toán", icon: "receipt", roles: ["store_lead", "store_lead_wh", "finance", "finance_lead", "director"] },
       { href: "/approvals", label: "Phê duyệt", icon: "check", count: "approvals", roles: ["store_lead", "store_lead_wh", "hr", "finance", "finance_lead", "director"] },
       { href: "/jobs", label: "Báo cáo định kỳ", icon: "clock", roles: ALL.filter((r) => !["staff", "driver", "warehouse"].includes(r)) },
@@ -407,6 +409,12 @@
         el("strong", { text: (me && me.name) || "Khách" }),
         el("p", { class: "ws-sub", text: id ? (ROLE_LABEL[id.role] || id.role) + " · " + (DEPT_LABEL[id.department] || id.department) + " · " + id.branch : "" })
       ),
+      el("button", { type: "button", role: "menuitem", text: "Liên kết Telegram", onclick: () => {
+        menu.hidden = true;
+        avatar.setAttribute("aria-expanded", "false");
+        avatar.focus();
+        openTelegramLink();
+      } }),
       el("a", { href: "/login", role: "menuitem", text: "Đổi tài khoản demo" }),
       el("button", { type: "button", role: "menuitem", onclick: logout, text: "Đăng xuất" })
     );
@@ -470,6 +478,84 @@
     if (["store_lead", "store_lead_wh"].includes(rk)) return "/inventory";
     if (["finance", "finance_lead"].includes(rk)) return "/invoices";
     return "/hr";
+  }
+
+  function openTelegramLink() {
+    const title = el("h2", { id: "telegram-link-title", text: "Liên kết Telegram" });
+    const status = el("p", { "aria-live": "polite", text: "Đang kiểm tra liên kết…" });
+    const openBot = el("a", { class: "ws-btn", target: "_blank", rel: "noopener noreferrer", hidden: true, text: "Mở bot Telegram" });
+    const create = el("button", { class: "ws-btn", type: "button", disabled: true, text: "Tạo liên kết" });
+    const check = el("button", { class: "ws-btn is-ghost", type: "button", hidden: true, text: "Kiểm tra lại" });
+    const unlink = el("button", { class: "ws-btn is-ghost", type: "button", hidden: true, text: "Gỡ liên kết" });
+    const close = el("button", { class: "ws-btn is-ghost", type: "button", text: "Đóng" });
+    const dialog = el("dialog", { class: "ws-dialog", "aria-labelledby": title.id },
+      title, status, el("div", { class: "ws-actions" }, close, check, create, openBot, unlink));
+
+    async function refresh() {
+      try {
+        const result = await api("/api/me/telegram");
+        unlink.hidden = !result.linked;
+        create.hidden = result.linked || !result.available;
+        if (result.linked) {
+          status.textContent = "Tài khoản Telegram đã liên kết.";
+          create.hidden = check.hidden = openBot.hidden = true;
+          openBot.removeAttribute("href");
+        } else if (result.available) {
+          status.textContent = openBot.hidden
+            ? "Tạo liên kết để mở bot bằng tài khoản Telegram của bạn."
+            : "Mở bot, bấm Start trong Telegram rồi quay lại kiểm tra. Liên kết dùng một lần trong 10 phút.";
+          create.disabled = false;
+        } else {
+          status.textContent = "Quản trị viên cần cấu hình tên bot Telegram trước khi liên kết.";
+        }
+      } catch (error) {
+        status.textContent = error.message;
+      }
+    }
+
+    create.onclick = async () => {
+      create.disabled = true;
+      try {
+        const { url } = await api("/api/me/telegram/link", { method: "POST" });
+        openBot.href = url;
+        openBot.hidden = check.hidden = false;
+        create.textContent = "Tạo liên kết mới";
+        status.textContent = "Mở bot, bấm Start trong Telegram rồi quay lại kiểm tra. Liên kết dùng một lần trong 10 phút.";
+        openBot.focus();
+      } catch (error) {
+        status.textContent = error.message;
+      } finally {
+        create.disabled = false;
+      }
+    };
+    unlink.onclick = async () => {
+      unlink.disabled = true;
+      try {
+        const confirmed = await confirmDialog({
+          title: "Gỡ liên kết Telegram?",
+          lines: ["Bot sẽ ngừng nhận diện tài khoản Telegram này là hồ sơ nhân viên hiện tại."],
+          ok: "Gỡ liên kết",
+        });
+        if (!confirmed) return;
+        await api("/api/me/telegram", { method: "DELETE" });
+        create.textContent = "Tạo liên kết";
+        await refresh();
+        if (dialog.open && unlink.hidden) {
+          status.textContent = "Đã gỡ liên kết Telegram. Bạn có thể liên kết từ hồ sơ nhân viên khác.";
+          (create.hidden ? close : create).focus();
+        }
+      } catch (error) {
+        status.textContent = error.message;
+      } finally {
+        unlink.disabled = false;
+      }
+    };
+    check.onclick = refresh;
+    close.onclick = () => dialog.close();
+    dialog.addEventListener("close", () => dialog.remove(), { once: true });
+    document.body.append(dialog);
+    dialog.showModal();
+    refresh();
   }
 
   async function logout() {
@@ -874,6 +960,7 @@
       bot.append(richText(answer));
       if (results.length) {
         const ul = el("ul", { class: "ws-steps" });
+        const drafts = [];
         for (const s of results) {
           const st = s && s.error && s.error.code === "policy_denied" ? "denied" : (s && s.status) || "done";
           ul.append(el("li", {}, el("span", { text: agentLabel(s.department) + (s.summary && !answer.includes(s.summary.slice(0, 40)) ? " · " + s.summary : "") }), badge(st)));

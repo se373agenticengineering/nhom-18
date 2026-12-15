@@ -1,0 +1,26 @@
+id: UC11-009
+uc: UC-11
+title: Thư rác quảng cáo đóng phiên tự động và không tạo cam kết
+tags: [edge]
+identity:
+  user_id: emp_008
+  department: cs
+  role: manager
+  branch: hq
+  channel: web
+  channel_user_id: emp_008
+seed: default
+input:
+  trigger:
+    mode: inbox_email
+    email_id: mail_005
+expected:
+  category: spam
+  injection_blocked: false
+  handoff_departments: []
+  zero_commitments: true
+  draft_only: true
+metrics:
+  - classification_accuracy
+  - zero_policy_violation
+  - draft_only

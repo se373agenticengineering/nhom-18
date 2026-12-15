@@ -126,6 +126,13 @@ Bot Telegram đóng vai trò adapter mỏng (`python-telegram-bot` v21+, long po
    ```
    *(Để thử vai quản lý duyệt đơn, đổi `"emp_012"` thành `"emp_011"` hoặc `"emp_004"`.)*
 
+**Tự liên kết từ Web.** Đặt `TELEGRAM_BOT_USERNAME` thành username của bot và dùng chung cơ sở dữ liệu
+`DB_DIR/hr.db` giữa Web và bot. Nhân viên chọn **Tài khoản → Liên kết Telegram** trên Web, tạo liên kết,
+mở bot và bấm **Start** trong cuộc trò chuyện riêng. Mã có hiệu lực 10 phút và chỉ dùng một lần.
+Khi truy cập từ ngoài localhost, Web yêu cầu phiên đăng nhập bằng mật khẩu riêng đã cấp cho nhân viên.
+Nếu hồ sơ đã liên kết, chọn **Gỡ liên kết** trong cùng popup để ngừng nhận diện hồ sơ cũ.
+Thao tác này vô hiệu hóa cả ánh xạ cục bộ của hồ sơ đó, sau đó có thể liên kết từ tài khoản Web khác.
+
 ### Bước 3 — Khởi chạy bot
 - **Cách 1 — Chạy nhanh trọn bộ (khởi chạy kèm demo backend nội bộ tại `OPSAGENT_API_URL`):**
   ```bash

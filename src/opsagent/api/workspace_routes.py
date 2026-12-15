@@ -28,6 +28,7 @@ PAGES = {
     "/inventory": "inventory.html",
     "/transfers": "transfers.html",
     "/sales": "sales.html",
+    "/cs": "cs.html",
     "/approvals": "approvals.html",
     "/assistant": "assistant.html",
 }
@@ -45,9 +46,10 @@ class ActionBody(BaseModel):
     revision: int | None = Field(default=None, ge=1)
 
 
-def build_executor(db_dir: Path, hr_workflow: Any = None, approvals: Any = None) -> ActionExecutor:
+def build_executor(db_dir: Path, hr_workflow: Any = None, approvals: Any = None, cs: Any = None) -> ActionExecutor:
     """Executor nối các tool nghiệp vụ đọc cùng CSDL demo với phần còn lại của app."""
     from opsagent.api.approvals import ApprovalService
+    from opsagent.cs.workflow import CSWorkflow
     from opsagent.mcp.crm_mcp import CrmTools
     from opsagent.mcp.inventory_mcp import InventoryTools
     from opsagent.mcp.ledger_mcp import LedgerTools
@@ -56,12 +58,14 @@ def build_executor(db_dir: Path, hr_workflow: Any = None, approvals: Any = None)
         approvals_db=db_dir / "approvals.db",
         hr_workflow=hr_workflow,
     )
+    cs_wf = cs or CSWorkflow(data_dir=db_dir / "uc11", db_dir=db_dir)
     return ActionExecutor(
         inventory=InventoryTools(db_dir),
         ledger=LedgerTools(db_dir),
         crm=CrmTools(db_dir),
         hr=hr_workflow,
         approvals=approval_svc,
+        cs=cs_wf,
     )
 
 

@@ -2769,6 +2769,57 @@ body.ws {
   background: var(--card);
 }
 
+@supports (appearance: base-select) and selector(select::picker(select)) {
+  .ws select:where(:not([multiple]):is(:not([size]), [size="1"])) {
+    appearance: base-select;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 10px 14px;
+    border: 1px solid var(--line-strong);
+    border-radius: 14px;
+    background: var(--card);
+    color: var(--ink);
+    font: inherit;
+
+    &::picker(select) {
+      appearance: base-select;
+      box-sizing: border-box;
+      min-inline-size: anchor-size(width);
+      max-inline-size: calc(100vw - 24px);
+      max-block-size: min(20rem, 55dvh);
+      margin-block: 5px;
+      padding: 5px;
+      overflow: auto;
+      border: 1px solid var(--line-strong);
+      border-radius: 16px;
+      background: var(--card);
+      color: var(--ink);
+      box-shadow: 0 8px 28px rgba(31, 29, 54, 0.13);
+    }
+
+    & option {
+      gap: 8px;
+      min-block-size: 40px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+
+    & option:checked {
+      background: var(--accent);
+      color: var(--accent-ink);
+      font-weight: 600;
+    }
+
+    & option:enabled:is(:hover, :focus-visible) {
+      background: var(--lavender-soft);
+      outline-offset: -2px;
+    }
+  }
+}
+
 .ws-search {
   background: var(--card);
 }

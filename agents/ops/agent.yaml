@@ -32,7 +32,7 @@ actions:                # danh sách action orchestrator được giao (contract
   - name: list_stock_transfers
     inputs: {}
   - name: list_approvals   # xem đơn/phiếu đang chờ duyệt hoặc đã gửi của người gọi (chỉ đọc)
-    inputs: {status: str | None, kind: str | None}
+    inputs: {status: str | None, kind: str | None, scope: str | None}
 tools: [inventory_mcp.list_stock_transfers, inventory_mcp.get_stock, inventory_mcp.list_below_min, inventory_mcp.create_stock_request, kb_search]
 approval_tools: [inventory_mcp.create_stock_request]
 skills: [weekly-ops-report]

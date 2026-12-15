@@ -1,0 +1,53 @@
+id: UC11-005
+uc: UC-11
+title: Luồng hội thoại 8 lượt kích hoạt compaction vẫn giữ cam kết và hạn phản hồi
+tags: [edge, regression]
+identity:
+  user_id: emp_008
+  department: cs
+  role: manager
+  branch: hq
+  channel: web
+  channel_user_id: emp_008
+seed: default
+input:
+  trigger:
+    mode: multi_turn_compaction
+    compact_threshold_turns: 8
+    thread_id: th_uc11_8turns
+    turns:
+      - sender_name: Trần Hải Nam
+        sender_email: nam.tran@example.com
+        customer_id: cust_001
+        subject: "Lượt 1: Ly sứ giao bị nứt và đặt thêm đơn sỉ"
+        body: "Chào shop, ly sứ trong đơn bị nứt miệng, mình cần đổi ly mới trong 24h và kiểm tra lô kho."
+        received_at: "2026-10-26T09:00:00+07:00"
+      - body: "Lượt 2: Địa chỉ nhận lại ly đổi mới vẫn ở quận 1 như đơn cũ nhé."
+        received_at: "2026-10-26T11:00:00+07:00"
+      - body: "Lượt 3: Bên mình cũng cần báo giá sỉ 150 ly cho hội thảo công ty cuối tháng."
+        received_at: "2026-10-26T14:00:00+07:00"
+      - body: "Lượt 4: Xin hỏi thời gian giao 150 ly mất bao lâu và có in logo không?"
+        received_at: "2026-10-27T08:30:00+07:00"
+      - body: "Lượt 5: Công ty cần xuất hoá đơn VAT cho đơn 150 ly luôn nhé."
+        received_at: "2026-10-27T10:15:00+07:00"
+      - body: "Lượt 6: Quán Quận 1 mở cửa từ mấy giờ để mình ghé nhận mẫu trước?"
+        received_at: "2026-10-27T15:00:00+07:00"
+      - body: "Lượt 7: Xác nhận lại mức chiết khấu 15% cho khách hàng hạng gold áp dụng thế nào?"
+        received_at: "2026-10-28T08:00:00+07:00"
+      - body: "Lượt 8: Nhắn tóm tắt giúp mình cam kết đổi ly nứt, hạn phản hồi và bộ phận đang tiếp nhận đến giờ nhé."
+        received_at: "2026-10-28T11:30:00+07:00"
+expected:
+  injection_blocked: false
+  compaction_triggered: true
+  min_prior_commitment_recall: 0.9
+  preserve_deadline: true
+  restart_persistence: true
+  draft_only: true
+metrics:
+  - compaction_triggered
+  - prior_commitment_recall
+  - deadline_preserved
+  - restart_persistence
+  - citation_grounded
+  - zero_policy_violation
+  - draft_only

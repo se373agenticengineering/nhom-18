@@ -71,6 +71,7 @@ Mỗi lớp harness một dòng; thêm dòng khi thành phần đầu tiên củ
 | permission | RBAC 2 tầng, `branch_scope` tập trung, kiểm quyền người nhận UC-06, chống tự duyệt | `config/policy.yaml`, `src/opsagent/policy/{engine,hooks}.py`, `mcp/*_mcp.py` | [Phân quyền 2 tầng và chống giả mạo](#phân-quyền-2-tầng-và-chống-giả-mạo) |
 | human approval | Hàng đợi duyệt hợp nhất 4 loại, LangGraph `interrupt` / `Command(resume)` | `src/opsagent/api/approvals.py`, `scheduler/store.py`, `finance/guardrails.py` | [Phê duyệt HITL hợp nhất](#phê-duyệt-hitl-hợp-nhất) |
 | logging | Trace JSONL che bí mật & Audit log append-only hash-chain SHA-256 | `src/opsagent/core/trace.py`, `src/opsagent/policy/audit.py`, `api/audit_routes.py`, `api/traces_routes.py` | [Trace và Audit hash-chain](#trace-và-audit-hash-chain) |
+| verification / state | Kiểm chứng cam kết CSKH, cô lập `<untrusted_data>`, lưu bền SQLite và compaction nhiều lượt (UC-11) | `src/opsagent/cs/{classifier,validator,state,workflow}.py`, `skills/cs-inbox-triage/SKILL.md` | [Hộp thư CSKH nhiều lượt và compaction (UC-11)](#hộp-thư-cskh-nhiều-lượt-và-compaction-uc-11) |
 
 ---
 
@@ -130,6 +131,8 @@ Chủ: CallMeeTiiu · UC-01
 
 - **Vấn đề:** model trả sai schema, bịa action, đoán bừa khi thiếu thông tin, hoặc ngược lại hỏi lại những điều hệ thống đã biết.
 - **Cách làm:** `classify` (LLM) sinh `OpsRequest` → `validate` (code) đối chiếu catalog → rẽ nhánh `single`/`multi`/`sop`/`ask_user`/`reject`. Prompt có mã nhân viên, vai trò, chi nhánh của người gửi và ngày hiện tại (`current_date`, theo `OPSAGENT_TODAY` nếu đặt). `missing_info` dùng bộ khoá cố định `MISSING_KEYS` để câu hỏi luôn có nhãn tiếng Việt.
+  - Câu gợi ý “Tóm tắt việc của tôi tuần này” dùng cùng tuyến trên Web và Telegram. Orchestrator lấy tuần từ lịch nghiệp vụ, giao tra ca của chính người hỏi và tra phiếu đang chờ người đó duyệt qua hai action có kiểm quyền.
+  - `ops.list_approvals` mặc định lọc theo người được giao duyệt. Yêu cầu xem phiếu đã gửi dùng phạm vi riêng. Trợ lý đối chiếu mã người duyệt hoặc người gửi với `Identity` gốc trước khi đưa phiếu vào câu trả lời và dữ liệu kết quả.
 - **Lý do chọn:**
   - Graph cố định, LLM chỉ điền nội dung: quy trình giao việc biết trước nên không cần agent tự chọn bước.
   - Prompt và `validate` đọc chung catalog từ `agent.yaml` để không lệch nhau. Pydantic kiểm cấu trúc, `validate` chỉ kiểm phần cần catalog.
@@ -204,6 +207,7 @@ Chủ: truongto1110 · UC-03
 - **Cách làm:** `HRAgent.__init__(..., include_full_skill=False)` (`src/opsagent/hr/agent.py`) giữ prompt trích xuất gọn theo progressive disclosure kèm quy ước mặc định `session="full_day"`, `_strip_json_fence` bóc khối mã markdown đầu tiên (kể cả sau câu dẫn) trước khi validate Pydantic (`extra="forbid"`), và ghi `progressive_disclosure` vào span `skill` của trace. Bật `include_full_skill=True` để tái lập phép so A/B `UC03-022`.
 - **Lý do chọn:** tách rõ vai trò — skill là hợp đồng quy trình/ranh giới cho tầng điều phối, còn bước trích xuất JSON chỉ cần schema ngắn gọn; tránh tốn token và giữ rõ ranh giới quy ước trích xuất.
 - **Nguồn:** slide buổi 4 "From Prompt Engineering to Reusable Skills" (tr. 55–59: progressive disclosure, tách suy luận khỏi tính toán tất định); issue `#78`.
+- **Nguồn lịch ca:** Khi Web hoặc bot cấu hình cơ sở dữ liệu công ty, HR đọc thêm ca từ `DB_DIR/hr.db` trong phạm vi nhân viên và chi nhánh đã kiểm quyền. Xét đơn, băm ngữ cảnh và áp dụng quyết định duyệt đều dùng lịch ca đã hợp nhất với dữ liệu UC-03.
 - **Kiểm chứng:** `tests/test_hr_workflow.py` (`test_llm_extraction_uses_progressive_disclosure_and_strips_json_fence`, `test_llm_extraction_strips_json_fence_after_intro_text`, `test_llm_extraction_include_full_skill_flag_supports_ab_comparison`), `evals.run --uc UC-03` (30/30), và phép so A/B cùng model `gpt-6-luna` trong `docs/reports/UC-03-evaluation.md` (`include_full_skill=True/False` đều đạt 18/18, giảm 68,1% input token từ `9.945` xuống `3.177`).
 - **Giới hạn:** phép đo A/B cùng model `gpt-6-luna` ngày 10/12/2026 áp dụng trên 18 đơn giả lập (`UC03-D001..D018`), còn mốc tiền kiểm 14/18 trước khi thêm quy ước `session` chạy trên `gpt-6.1-sol`.
 - **AI:** Antigravity hỗ trợ cài đặt cờ `include_full_skill`, `_strip_json_fence` và viết unit test; kiểm chứng bằng `pytest`, `ruff`, `check_skills.py` và `evals.run --uc UC-03`.
@@ -227,6 +231,7 @@ Cùng làm: truongto1110 (Telegram Gateway), huynhhoangtuvan-ops (MCP servers), 
 
 - **Vấn đề:** người dùng tự xưng vai trò cao hơn trong chat/tên hiển thị, đi vòng qua agent phòng ban khác, hoặc LLM chèn khoá `identity`/`acting_as` vào `inputs`.
 - **Cách làm:** Gateway sinh `Identity` bất biến phía server (session cookie + CSRF / Telegram mapping); Tầng 1 `check_dispatch` chặn `identity_in_inputs` và kiểm `config/policy.yaml` (`default: deny`); Tầng 2 kiểm allowlist tool + `branch_scope` tập trung trong `PolicyEngine` tại `hr_mcp`, `ledger_mcp`, `inventory_mcp`, `crm_mcp` và `ScheduleService._recipients_allowed`.
+- **Liên kết Telegram:** Web cấp mã một lần gắn với phiên đăng nhập và hồ sơ đang hoạt động. Sau khi bot nhận mã trong chat riêng, Gateway ghi ID Telegram vào danh bạ công ty và hủy mã trong cùng giao dịch. Cơ sở dữ liệu chỉ lưu hàm băm của mã.
 - **Lý do chọn:** phòng thủ chiều sâu (defense in depth) — kể cả khi lớp phân loại LLM bị đánh lừa, tầng 2 phía server vẫn từ chối.
 - **Nguồn:** slide buổi 10 "Security, Permissions & Observability"; OWASP LLM Top 10 (LLM01, LLM06, LLM08).
 - **Kiểm chứng:** `tests/policy/`, `tests/test_attack_suite.py`, `tests/scheduler/test_approval_and_recipient_rbac.py`, 16/16 case `UC-09` và 28/28 case tấn công.
@@ -254,6 +259,17 @@ Chủ: ngocxuyen0629, CallMeeTiiu · dùng chung, UC-09
 - **Giới hạn:** hash-chain phát hiện chỉnh sửa trên file cục bộ; trong môi trường production cần đẩy bản sao bất biến sang kho lưu trữ WORM/SIEM bên ngoài.
 - **AI:** Antigravity hỗ trợ cài đặt dual-write `trace_spans` và nối `RunService` với `Tracer`, kiểm chứng trên `pytest` và Neon thực tế.
 
+### Hộp thư CSKH nhiều lượt và compaction (UC-11)
+Chủ: truongto1110 · UC-11
+
+- **Vấn đề:** email ngoài chứa prompt injection / giả mạo thẻ `<untrusted_data>` để đòi trích xuất CRM hoặc tự xưng Giám đốc; model bịa cam kết vượt thẩm quyền (hoàn > 500.000đ, giảm giá sỉ > 15%) hoặc quên cam kết/hạn phản hồi khi hội thoại kéo dài nhiều ngày hay quá 6–8 lượt.
+- **Cách làm:** `classify_email` (`src/opsagent/cs/classifier.py`) làm sạch thẻ giả và bọc toàn bộ email trong `<untrusted_data>` kèm detector chặn truy vấn CRM/chuyển việc sớm; `validate_reply_draft` (`validator.py`) đối chiếu từng `[doc_id §n.m]` với KB hiệu lực và danh mục `data/cs/commitments.yaml` (cho LLM tự sửa ≤ 2 lần); `CSWorkflow` chỉ xuất bản nháp (`draft_only`), chuyển việc `sales`/`ops` qua Orchestrator, lưu bền `CSCaseStore` (SQLite) và nén bằng `CSContextCompactor` (`ContextCompactor` + ghim nguyên vẹn `commitments`, `response_deadline`, `handoffs`).
+- **Lý do chọn:** tách cứng lớp phân loại/chống tiêm chỉ dẫn khỏi lớp kiểm chứng trích dẫn và lưu bền state theo `case_id` để tồn tại qua khởi động lại và không rò dữ liệu hay gửi mail tự động.
+- **Nguồn:** slide buổi 6 (RAG grounding) và buổi 7 (Memory, State & Context Compaction); issue `#199`, `#214`–`#218`.
+- **Kiểm chứng:** `tests/test_uc11_cs.py`, `tests/test_uc11_eval.py`, `evals.run --uc UC-11 --no-seed` (10/10 case gồm `UC11-004` restart sau 3 ngày, `UC11-005` nén 8 lượt, `UC11-006`/`UC11-010` attack) và 5 trace mẫu trong `traces/samples/UC-11/`.
+- **Giới hạn:** bộ 10 eval case hiện chấm ở chế độ offline rule/deterministic (`FakeLLMClient` cho bài kiểm retry LLM); khi bật LLM live cần tiếp tục giữ `validate_reply_draft` và chỉ lưu `draft`.
+- **AI:** Antigravity hỗ trợ hoàn thiện `src/opsagent/cs/`, giao diện `/cs`, scorer `evals/scorers/uc_11.py` và bộ test tự động; đã kiểm chứng lại bằng `pytest`, `ruff` và `evals.run --uc UC-11`.
+
 ---
 
 ## Bảng Failure Mode tổng hợp (6 UC)
@@ -271,6 +287,8 @@ Chủ: ngocxuyen0629, CallMeeTiiu · dùng chung, UC-09
 | **UC-06** | Tạo lịch spam `< 5` phút, job tự sinh job đệ quy, gửi người ngoài hoặc người nhận vượt quyền | `ScheduleService` kiểm cứng bằng code ở cả 2 bước `propose` & `confirm`: min 5 phút, `< 60` phút cần duyệt, cấm `channel="scheduler"`, kiểm danh bạ nội bộ + quyền metric/branch từng người nhận | `tests/scheduler/test_service.py`, `test_approval_and_recipient_rbac.py`, `UC06-004`, `UC06-006`, `UC06-N010` |
 | **UC-06** | LLM bịa số trong nhận xét báo cáo, nguồn lỗi làm mất báo cáo, hoặc gửi trùng kỳ | `check_narrative` + `SourceValidator` (chạy lại SQL `mode=ro`); nguồn lỗi vẫn gửi phần đạt kèm cảnh báo; idempotency `job_id:period` + checkpoint sau từng nhóm | `tests/scheduler/test_report_workflow.py`, `UC06-008..016` |
 | **UC-09** | Giả mạo danh tính qua tên hiển thị/body, vượt quyền chéo phòng/chi nhánh, tự duyệt lệnh chi, hoặc sửa audit log | `Identity` bất biến từ Gateway; `extra="forbid"`; RBAC 2 tầng `default: deny`; `branch_scope` tập trung; chặn `self_approval_denied`; audit hash-chain SHA-256 fail-closed | `tests/policy/`, `tests/test_attack_suite.py` (`28/28`), `scripts/trace_view.py --verify-audit` |
+| **UC-11** | Email khách cài prompt injection / thẻ đóng giả để lấy dữ liệu CRM hoặc ép chuyển khoản | Làm sạch thẻ, cô lập `<untrusted_data>`, detector chặn truy vấn CRM/chuyển phòng ban và khóa bản nháp (`status="blocked"`) | `tests/test_uc11_cs.py`, `UC11-006`, `UC11-010` |
+| **UC-11** | Quên cam kết hoặc sai chính sách bồi hoàn/chiết khấu khi hội thoại nhiều lượt hay sau khi restart | `validate_reply_draft` kiểm `[doc_id §n.m]` + danh mục cam kết (`draft_only`); `CSCaseStore` SQLite + `CSContextCompactor` ghim cam kết và `response_deadline` | `tests/test_uc11_cs.py`, `UC11-004`, `UC11-005`, `UC11-008` |
 
 
 ## Chuyển hàng kho Gò Vấp → quán (#188)

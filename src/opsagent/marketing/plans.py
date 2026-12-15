@@ -28,6 +28,20 @@ class MarketingPlanError(Exception):
         self.status = status
 
 
+def current_marketing_manager(approvals_db: Path) -> str | None:
+    """Lấy người đang giữ chức trưởng phòng Tiếp thị từ danh bạ đang hoạt động."""
+    hr_db = approvals_db.with_name("hr.db")
+    if not hr_db.is_file():
+        return None
+    with closing(sqlite3.connect(hr_db)) as hr:
+        manager = hr.execute("""
+            SELECT e.employee_id FROM departments d JOIN employees e ON e.employee_id = d.manager_id
+            WHERE d.department_id = 'marketing' AND e.department = 'marketing'
+                AND e.role = 'manager' AND e.status = 'active'
+        """).fetchone()
+    return manager[0] if manager else None
+
+
 class MarketingPlans:
     def __init__(self, approvals_db: Path):
         self.db = approvals_db
@@ -90,31 +104,42 @@ class MarketingPlans:
                 _SELECT + scope + " ORDER BY p.created_at DESC LIMIT 50",
                 params,
             ).fetchall()
-        return [self._item(row) for row in rows]
+        items = [self._item(row) for row in rows]
+        pending = [
+            item
+            for item in items
+            if item["owner"] == identity.user_id and item["approval_status"] == "pending_approval"
+        ]
+        if pending:
+            manager = current_marketing_manager(self.db)
+            for item in pending:
+                item["can_reassign"] = bool(manager and manager not in {item["owner"], item["approver_user_id"]})
+        return items
 
     def submit(self, identity: Identity, plan_id: str) -> str:
         hr_db = self.db.with_name("hr.db")
         if not hr_db.is_file():
             raise MarketingPlanError("Chưa có danh bạ để xác định trưởng phòng Tiếp thị.", 503)
-        with closing(sqlite3.connect(hr_db)) as hr:
-            manager = hr.execute("""
-                SELECT e.employee_id FROM departments d JOIN employees e ON e.employee_id = d.manager_id
-                WHERE d.department_id = 'marketing' AND e.department = 'marketing'
-                    AND e.role = 'manager' AND e.status = 'active'
-            """).fetchone()
         with closing(self._connect()) as conn, conn:
             conn.execute("BEGIN IMMEDIATE")
-            row = conn.execute(
-                "SELECT * FROM marketing_plans WHERE plan_id = ? AND owner = ?", (plan_id, identity.user_id)
-            ).fetchone()
+            row = conn.execute(_SELECT + " WHERE p.plan_id = ? AND p.owner = ?", (plan_id, identity.user_id)).fetchone()
             if row is None:
                 raise MarketingPlanError("Không tìm thấy bản nháp của bạn.", 404)
-            if row["approval_id"]:
+            if row["approval_id"] and row["approval_status"] != "pending_approval":
                 return row["approval_id"]
+            manager = current_marketing_manager(self.db)
             if manager is None:
                 raise MarketingPlanError("Chưa có trưởng phòng Tiếp thị đang hoạt động.", 409)
-            if manager[0] == identity.user_id:
+            if manager == identity.user_id:
                 raise MarketingPlanError("Trưởng phòng không thể tự trình duyệt bản nháp của mình.", 403)
+            if row["approval_id"]:
+                if row["approver_user_id"] != manager:
+                    conn.execute(
+                        "UPDATE approvals SET approver_user_id = ? "
+                        "WHERE approval_id = ? AND status = 'pending_approval'",
+                        (manager, row["approval_id"]),
+                    )
+                return row["approval_id"]
             review = ReviewedPlan.model_validate_json(row["review_json"])
             if review.status != "ready_for_approval" or review.draft is None:
                 raise MarketingPlanError("Bản nháp còn lỗi cần xử lý trước khi trình duyệt.", 409)
@@ -130,7 +155,7 @@ class MarketingPlans:
                     f"Lịch nội dung Marketing tháng {draft.month}",
                     json.dumps({"plan_id": plan_id, "month": draft.month, "post_count": len(draft.posts)}),
                     identity.user_id,
-                    manager[0],
+                    manager,
                     now_vn().isoformat(),
                 ),
             )

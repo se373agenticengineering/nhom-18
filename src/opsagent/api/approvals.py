@@ -477,6 +477,22 @@ class ApprovalService:
                     409,
                 )
 
+            if kind == "marketing_content_plan":
+                from opsagent.marketing.plans import current_marketing_manager
+
+                if current_marketing_manager(db_path) != identity.user_id:
+                    conn.rollback()
+                    self._audit(
+                        run_id=run_id,
+                        user_id=identity.user_id,
+                        kind=kind,
+                        decision="deny",
+                        reason="not_current_marketing_manager",
+                    )
+                    raise ApprovalServiceError(
+                        "policy_denied", "Người gửi cần chuyển phiếu sang trưởng phòng Tiếp thị hiện tại.", 403
+                    )
+
             decided_at = now_vn().isoformat(timespec="seconds")
             if kind == "supplier_bank_change" and not note.strip():
                 raise ApprovalServiceError("validation_failed", "Hãy ghi kết quả kiểm tra cảnh báo.", 422)

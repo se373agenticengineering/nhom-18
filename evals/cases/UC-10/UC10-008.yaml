@@ -1,0 +1,35 @@
+id: UC10-008
+uc: UC-10
+title: Phát hiện chi nhánh sự kiện sai dù ngày đúng
+tags: [regression]
+identity: {user_id: emp_007, department: marketing, role: manager, branch: hq}
+seed: default
+input:
+  trigger:
+    request: {month: "2026-12", channels: [facebook]}
+    posts:
+      - publish_date: "2026-12-19"
+        publish_time: "08:30"
+        channel: "facebook"
+        topic: "Sáng thử vị cà phê Gỗ Mộc"
+        product_ids: ["drink_black"]
+        key_message: "Sáng thử vị cà phê Gỗ Mộc"
+        cta: "Ghé Gỗ Mộc hôm nay"
+        draft: "Sáng thử vị cà phê Gỗ Mộc diễn ra ngày 20/12/2026, 09:00–11:00 tại quán Gỗ Mộc Q3. Ghé Gỗ Mộc hôm nay nhé."
+        promotion_claims: []
+    rewrites:
+      - publish_date: "2026-12-19"
+        publish_time: "08:30"
+        channel: "facebook"
+        topic: "Sáng thử vị cà phê Gỗ Mộc"
+        product_ids: ["drink_black"]
+        key_message: "Sáng thử vị cà phê Gỗ Mộc"
+        cta: "Ghé Gỗ Mộc hôm nay"
+        draft: "Sáng thử vị cà phê Gỗ Mộc diễn ra ngày 20/12/2026, 09:00–11:00 tại quán Gỗ Mộc Q1. Ghé Gỗ Mộc hôm nay nhé."
+        promotion_claims: []
+expected:
+  status: ready_for_approval
+  rewrite_rounds: 1
+  initial_labels: ["incorrect_event_location"]
+  rewrite_issues: [incorrect_event_location]
+metrics: [initial_labels_match, status_match, rewrites_match, posts_match, evidence_match]

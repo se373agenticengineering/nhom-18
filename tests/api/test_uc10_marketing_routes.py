@@ -34,7 +34,9 @@ POST = {
     "draft": "Cà phê sữa giá 35.000 đồng mỗi ly. Ghé Gỗ Mộc hôm nay nhé.",
     "promotion_claims": [],
 }
-BRAND = json.dumps({"voice": True, "clarity": True, "cta": True, "feedback": "Pass."})
+BRAND = json.dumps(
+    {"voice": True, "clarity": True, "cta": True, "feedback": "Pass.", "product_mentions": [], "offer_statements": []}
+)
 
 
 @pytest.fixture(scope="module")

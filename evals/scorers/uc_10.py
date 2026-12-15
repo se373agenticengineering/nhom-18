@@ -25,7 +25,14 @@ from opsagent.rag.retriever import HybridRetriever
 from opsagent.rag.store import KbStore
 
 ROOT = Path(__file__).resolve().parents[2]
-JUDGE_PASS = '{"voice":true,"clarity":true,"cta":true,"feedback":"Meets the brand guideline."}'
+JUDGE_PASS = {
+    "voice": True,
+    "clarity": True,
+    "cta": True,
+    "feedback": "Meets the brand guideline.",
+    "product_mentions": [],
+    "offer_statements": [],
+}
 
 
 @cache
@@ -88,6 +95,7 @@ def _monthly(
     for replacement in scenario.get("rewrites", []):
         responses.append(json.dumps(replacement, ensure_ascii=False))
     writer = FakeLLMClient(responses)
+    judge_responses = [json.dumps({**JUDGE_PASS, **response}) for response in scenario.get("judge_assessments", [])]
     with tracer.timed(
         "node",
         "generate_reviewed_content_plan",
@@ -98,7 +106,7 @@ def _monthly(
             identity,
             request,
             writer,
-            judge_llm=FakeLLMClient(default_response=JUDGE_PASS),
+            judge_llm=FakeLLMClient(judge_responses, default_response=json.dumps(JUDGE_PASS)),
             retriever=retriever,
         )
         usage = result.usage.model_dump()
@@ -109,6 +117,7 @@ def _monthly(
     contents = "\n".join(post.draft for post in posts)
     promotions = sorted(claim.promotion_id for post in posts for claim in post.promotion_claims)
     prompt = writer.calls[0]["messages"][-1].content if writer.calls else ""
+    rewrite_prompt = writer.calls[1]["messages"][-1].content if len(writer.calls) > 1 else ""
     expected_posts = scenario.get("rewrites", original["posts"])
     scores = {
         "initial_labels_match": initial_labels == set(expected.get("initial_labels", [])),
@@ -118,7 +127,8 @@ def _monthly(
         "evidence_match": all(fragment in contents for fragment in expected.get("text", []))
         and promotions == sorted(expected.get("promotions", []))
         and all(fragment in prompt for fragment in expected.get("prompt_includes", []))
-        and all(fragment not in prompt for fragment in expected.get("prompt_excludes", [])),
+        and all(fragment not in prompt for fragment in expected.get("prompt_excludes", []))
+        and all(f'"{code}"' in rewrite_prompt for code in expected.get("rewrite_issues", [])),
     }
     return {"passed": all(scores.values()), "scores": scores, **usage}
 

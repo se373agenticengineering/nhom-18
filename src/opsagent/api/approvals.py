@@ -454,6 +454,19 @@ class ApprovalService:
                 )
                 raise ApprovalServiceError("policy_denied", "Chỉ trưởng phòng Tiếp thị được quyết định phiếu này.", 403)
 
+            if kind == "marketing_content_plan" and identity.channel != "web":
+                conn.rollback()
+                self._audit(
+                    run_id=run_id,
+                    user_id=identity.user_id,
+                    kind=kind,
+                    decision="deny",
+                    reason="marketing_review_requires_web",
+                )
+                raise ApprovalServiceError(
+                    "policy_denied", "Hãy mở Lịch Marketing trên Web để xem bản nháp và quyết định.", 403
+                )
+
             if approval["status"] != "pending_approval":
                 conn.rollback()
                 if approval["status"] == decision:

@@ -198,7 +198,7 @@
       const code = detail && typeof detail === "object" ? (detail.code || (detail.error && detail.error.code)) : null;
       const raw = detail && typeof detail === "object" ? (detail.message || (detail.error && detail.error.message)) : detail;
       if (res.status === 401 && !o.allow401) {
-        location.href = "/login?next=" + encodeURIComponent(location.pathname + location.hash);
+        location.href = "/login?next=" + encodeURIComponent(location.pathname + location.search + location.hash);
       }
       throw new ApiError(res.status, code, messageFor(res.status, code, raw));
     }
@@ -1184,7 +1184,7 @@
     } catch (err) {
       state.me = null;
       if (document.body.dataset.public === undefined) {
-        location.href = "/login?next=" + encodeURIComponent(location.pathname + location.hash);
+        location.href = "/login?next=" + encodeURIComponent(location.pathname + location.search + location.hash);
         return new Promise(() => {});
       }
     }

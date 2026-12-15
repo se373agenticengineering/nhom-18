@@ -280,6 +280,8 @@ Luồng sinh lịch lấy đủ các mục của bốn tài liệu Marketing the
 
 Trang `/marketing` và trợ lý dùng cùng luồng tạo bản nháp. Chỉ nhân viên sở hữu bản nháp đạt kiểm tra mới trình duyệt. Bản nháp và liên kết phiếu được lưu trong `approvals.db`. `ApprovalService` kiểm trưởng phòng được chỉ định rồi commit quyết định trước khi gọi Google Calendar. Việc ghi lịch dùng ID sự kiện ổn định và giữ nguyên ID lịch đích giữa các lần thử, để tiếp tục sau lỗi ghi một phần. Lỗi đồng bộ giữ nguyên quyết định và chỉ được thử lại bằng thao tác của trưởng phòng.
 
+Phiếu lịch Marketing trên Telegram dẫn tới bản nháp trong Web Workspace qua URL HTTPS cấu hình bằng `OPSAGENT_WEB_URL`. Nếu thiếu URL phù hợp, bot hiển thị mã bản nháp và hướng dẫn mở Lịch Marketing. `ApprovalService` chỉ nhận quyết định cho loại phiếu này qua Web, nên nút Telegram từ thông báo cũ cũng không thể thay đổi phiếu.
+
 ## Chuyển hàng kho Gò Vấp → quán (#188)
 
 Quản lý quán tạo `create_stock_request` cho đúng quán mình. `driver` là tài xế thuộc ops/kho_go_vap,

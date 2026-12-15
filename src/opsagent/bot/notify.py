@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import logging
+import os
 import re
 import threading
 import time
@@ -22,6 +23,7 @@ from collections import deque
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
@@ -120,6 +122,37 @@ def parse_approval_callback(data: str) -> tuple[str, str] | None:
     return decision, approval_id
 
 
+def _marketing_review_url(approval: dict[str, Any]) -> str | None:
+    plan_id = (approval.get("payload") or {}).get("plan_id")
+    if not isinstance(plan_id, str) or not re.fullmatch(r"mkt_[0-9a-f]{32}", plan_id):
+        return None
+    base = os.getenv("OPSAGENT_WEB_URL", "").strip().rstrip("/")
+    try:
+        parts = urlsplit(base)
+        host = (parts.hostname or "").rstrip(".")
+    except ValueError:
+        return None
+    if (
+        parts.scheme != "https"
+        or not host
+        or host in {"localhost", "::1", "0.0.0.0", "::"}
+        or host.startswith("127.")
+        or parts.username is not None
+        or parts.query
+        or parts.fragment
+    ):
+        return None
+    return f"{base}/marketing?plan={plan_id}"
+
+
+def approval_card_keyboard(approval: dict[str, Any]) -> InlineKeyboardMarkup | None:
+    """Phiếu Marketing mở bản nháp trên Web. Các loại khác dùng nút quyết định inline."""
+    if approval.get("kind") == "marketing_content_plan":
+        url = _marketing_review_url(approval)
+        return InlineKeyboardMarkup([[InlineKeyboardButton("Xem bản nháp trên Web", url=url)]]) if url else None
+    return build_approval_keyboard(approval["approval_id"])
+
+
 def format_approval_text(approval: dict[str, Any]) -> str:
     """Định dạng nội dung tiếng Việt dạng văn bản thuần cho `ApprovalRequest` hiển thị trong chat."""
     kind = approval.get("kind", "leave_request")
@@ -133,6 +166,16 @@ def format_approval_text(approval: dict[str, Any]) -> str:
         f"• Người duyệt chỉ định: {approval.get('approver_user_id', '')}",
         f"• Trạng thái: {approval.get('status', 'pending_approval')}",
     ]
+    if kind == "marketing_content_plan":
+        plan_id = payload.get("plan_id")
+        if plan_id:
+            lines.append(f"• Mã bản nháp: {plan_id}")
+        url = _marketing_review_url(approval)
+        lines.append(
+            f"• Xem bản nháp và quyết định trên Web: {url}"
+            if url
+            else "• Mở mục Lịch Marketing trên Web Workspace để xem bản nháp và quyết định."
+        )
     if kind == "stock_request":
         lines.append(f"Từ: Kho Gò Vấp → Đến: Quán {payload.get('branch', '')}")
         lines.append(f"Trạng thái chuyến: {payload.get('status', 'pending_approval')}")
@@ -491,7 +534,7 @@ class ChatMessenger:
         """Gửi thẻ phê duyệt kèm nút Duyệt / Từ chối inline CHỈ tới `approver_user_id`."""
         approver_id = str(approval["approver_user_id"])
         text = format_approval_text(approval)
-        keyboard = build_approval_keyboard(approval["approval_id"])
+        keyboard = approval_card_keyboard(approval)
         return self.send(
             identity,
             approver_id,

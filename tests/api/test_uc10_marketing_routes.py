@@ -8,11 +8,13 @@ import pytest
 from fastapi.testclient import TestClient
 
 from opsagent.api.app import create_app
+from opsagent.api.approvals import ApprovalService, ApprovalServiceError
 from opsagent.api.demo_agent import DemoOpsAgent
 from opsagent.core.llm import FakeLLMClient
 from opsagent.core.schemas import Identity, OpsRequest, Subtask
 from opsagent.core.trace import Tracer
 from opsagent.marketing.calendar import GoogleCalendar
+from opsagent.policy.audit import audit_path
 from opsagent.rag.embeddings import HashEmbedder
 from opsagent.rag.ingest import ingest
 from opsagent.rag.rerank import NoRerank
@@ -35,7 +37,14 @@ POST = {
     "promotion_claims": [],
 }
 BRAND = json.dumps(
-    {"voice": True, "clarity": True, "cta": True, "feedback": "Pass.", "product_mentions": [], "offer_statements": []}
+    {
+        "voice": True,
+        "clarity": True,
+        "cta": True,
+        "feedback": "Pass.",
+        "product_mentions": ["Cà phê sữa"],
+        "offer_statements": [],
+    }
 )
 
 
@@ -179,7 +188,38 @@ def test_needs_review_cannot_be_submitted(env):
     assert calendar["requests"] == []
 
 
-def test_orchestrator_creates_only_a_draft(env, retrieval):
+def test_designated_approver_without_marketing_manager_role_is_audited(env):
+    client, llm, calendar, db_dir = env
+    staff = _login(client, "marketing")
+    approval_id = _submit(client, _draft(client, llm, staff), staff)
+    service = ApprovalService(approvals_db=db_dir / "approvals.db")
+    designated = Identity(
+        user_id="emp_007", department="marketing", role="staff", branch="hq", channel="web", channel_user_id="mkt"
+    )
+    with pytest.raises(ApprovalServiceError) as error:
+        service.decide(designated, approval_id, "approved")
+    assert error.value.status_code == 403
+    assert service.get_approval(designated, approval_id)["status"] == "pending_approval"
+    assert calendar["requests"] == []
+    records = [json.loads(line) for line in audit_path().read_text(encoding="utf-8").splitlines()]
+    assert any(
+        row["user_id"] == designated.user_id
+        and row["tool"] == "approval:marketing_content_plan"
+        and row["decision"] == "deny"
+        and row["reason"] == "not_marketing_manager"
+        for row in records
+    )
+
+
+@pytest.mark.parametrize(
+    ("channels", "expected"),
+    [
+        ("facebook", ["facebook"]),
+        (" Facebook , ", ["facebook"]),
+        ([" Facebook ", "", "Instagram"], ["facebook", "instagram"]),
+    ],
+)
+def test_orchestrator_creates_only_a_draft(env, retrieval, channels, expected):
     _, _, calendar, db_dir = env
     request = OpsRequest(
         intent="marketing.generate_content_plan",
@@ -190,11 +230,14 @@ def test_orchestrator_creates_only_a_draft(env, retrieval):
                 id="t1",
                 department="marketing",
                 action="generate_content_plan",
-                inputs={"month": "2026-12", "channels": "facebook", "brief": "Giới thiệu Cà phê sữa"},
+                inputs={"month": "2026-12", "channels": channels, "brief": "Giới thiệu Cà phê sữa"},
             )
         ],
     )
-    llm = FakeLLMClient([request.model_dump_json(), json.dumps({"month": "2026-12", "posts": [POST]}), BRAND])
+    posts = [{**POST, "channel": channel} for channel in expected]
+    llm = FakeLLMClient(
+        [request.model_dump_json(), json.dumps({"month": "2026-12", "posts": posts}), *([BRAND] * len(posts))]
+    )
     identity = Identity(
         user_id="emp_036", department="marketing", role="staff", branch="hq", channel="web", channel_user_id="mkt"
     )

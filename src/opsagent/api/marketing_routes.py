@@ -43,9 +43,18 @@ def marketing_handler(db_dir: Path, llm, retriever=None):
     def handle(subtask: Subtask, identity: Identity) -> SubtaskResult:
         try:
             values = subtask.inputs
+            channels = values.get("channels")
+            if isinstance(channels, str):
+                channels = channels.split(",")
+            if isinstance(channels, list):
+                channels = [
+                    channel.strip().lower() if isinstance(channel, str) else channel
+                    for channel in channels
+                    if not isinstance(channel, str) or channel.strip()
+                ]
             request = ContentPlanRequest(
                 month=values.get("month"),
-                channels=[channel.strip().lower() for channel in str(values.get("channels", "")).split(",")],
+                channels=channels,
                 brief=values.get("brief") or "",
             )
             run_id = current_run_id() or f"mkt_{uuid4().hex}"

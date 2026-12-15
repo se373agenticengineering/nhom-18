@@ -444,6 +444,14 @@ class ApprovalService:
                 )
 
             if kind == "marketing_content_plan" and (identity.department != "marketing" or identity.role != "manager"):
+                conn.rollback()
+                self._audit(
+                    run_id=run_id,
+                    user_id=identity.user_id,
+                    kind=kind,
+                    decision="deny",
+                    reason="not_marketing_manager",
+                )
                 raise ApprovalServiceError("policy_denied", "Chỉ trưởng phòng Tiếp thị được quyết định phiếu này.", 403)
 
             if approval["status"] != "pending_approval":

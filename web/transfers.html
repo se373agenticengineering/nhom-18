@@ -11,12 +11,27 @@
   ws.mount({title, content});
   const labels = {pending_approval: "Chờ duyệt", ready: "Chờ soạn", handed_over: "Chờ tài xế nhận", in_transit: "Đang giao", delivered: "Đã giao, chờ quán nhận", received: "Đã nhận", rejected: "Đã từ chối"};
   const branches = {q1:"Quán Quận 1",q3:"Quán Quận 3",binh_thanh:"Quán Bình Thạnh",phu_nhuan:"Quán Phú Nhuận",thu_duc:"Quán Thủ Đức"};
-  async function load() {
-    content.replaceChildren(ws.skeleton(3));
+  // Số request đang chạy (tải danh sách hoặc bấm một bước); tự tải lại không được chen vào.
+  let busy = 0;
+  async function tracked(fn) { busy++; try { return await fn(); } finally { busy--; } }
+  const reload = () => load(false);
+  // Tự tải lại chỉ khi người dùng không đang nhập: không giữ focus, không có chữ đã gõ, không có hộp thoại mở.
+  function userIsEditing() {
+    const a = document.activeElement;
+    if (a && ["INPUT", "SELECT", "TEXTAREA"].includes(a.tagName)) return true;
+    if (document.querySelector("dialog[open]")) return true;
+    return [...content.querySelectorAll("textarea, input, select")].some((f) => f.value !== "" && f.value !== f.defaultValue);
+  }
+  async function load(auto) {
+    if (auto && (busy || userIsEditing())) return;
+    if (!auto) content.replaceChildren(ws.skeleton(3));
     try {
-      const trips = (await ws.api("/api/transfers")).items;
-      const drivers = warehouse ? (await ws.api("/api/transfers/drivers")).items : [];
-      content.replaceChildren(el("button", {class:"ws-btn is-ghost", text:"Làm mới", onclick:load}));
+      const [trips, drivers] = await tracked(async () => [
+        (await ws.api("/api/transfers")).items,
+        warehouse ? (await ws.api("/api/transfers/drivers")).items : [],
+      ]);
+      if (auto && userIsEditing()) return;
+      content.replaceChildren(el("button", {class:"ws-btn is-ghost", text:"Làm mới", onclick:reload}));
       if (!trips.length) content.append(ws.empty("Chưa có chuyến chuyển hàng."));
       for (const t of trips) {
         const box = el("section", {class:"ws-card"});
@@ -34,7 +49,7 @@
           b.onclick = async () => {
             if (!await ws.confirm({title:text + "?", lines:[t.sku + " · " + t.quantity, "Kho Gò Vấp → " + (branches[t.branch] || t.branch)], ok:"Xác nhận"})) return;
             b.disabled = true; error.textContent = "";
-            try { await ws.api("/api/transfers/" + encodeURIComponent(t.request_id) + "/step", {body:{action, ...data()}}); await load(); }
+            try { await tracked(() => ws.api("/api/transfers/" + encodeURIComponent(t.request_id) + "/step", {body:{action, ...data()}})); await load(false); }
             catch (e) { error.textContent=e.message; b.disabled=false; }
           };
           controls.append(b);
@@ -57,8 +72,10 @@
         }
         content.append(box);
       }
-    } catch(e) { content.replaceChildren(ws.errorBox(e,load)); }
+    } catch(e) { if (!auto) content.replaceChildren(ws.errorBox(e,reload)); }
   }
-  await load();
+  await load(false);
+  // Tự tải lại mỗi 30 giây khi tab đang hiển thị, để tài xế thấy chuyến mới mà không phải bấm "Làm mới".
+  setInterval(() => { if (document.visibilityState === "visible") load(true); }, 30000);
 })();
 </script></body></html>

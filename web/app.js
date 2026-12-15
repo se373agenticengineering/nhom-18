@@ -446,7 +446,7 @@
       tab("/home", "Tổng quan", "home"),
       tab(firstWork(id), "Việc", "box"),
       el("button", { type: "button", onclick: () => assistant.open() }, icon("spark"), "Trợ lý"),
-      showApprovalShortcuts ? tab("/approvals", roleKey(id) === "finance" ? "Ph? duy?t" : "Duy?t", "check") : null,
+      showApprovalShortcuts ? tab("/approvals", roleKey(id) === "finance" ? "Phê duyệt" : "Duyệt", "check") : null,
       el("button", { type: "button", "aria-label": "Mở toàn bộ menu", onclick: () => (sheet.hidden = false) }, icon("menu"), "Thêm")
     );
 

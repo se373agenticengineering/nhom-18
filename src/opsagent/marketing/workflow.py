@@ -122,7 +122,7 @@ def generate_content_plan(
             doc_id: [
                 chunk
                 for chunk in kb.get_document(identity, doc_id)
-                if chunk.status == "active" and chunk.effective_date <= last_day
+                if chunk.status == "active" and (doc_id == EVENT_CALENDAR or chunk.effective_date <= last_day)
             ]
             for doc_id in MARKETING_DOCUMENTS
         }

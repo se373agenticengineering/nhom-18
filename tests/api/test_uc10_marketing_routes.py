@@ -157,11 +157,15 @@ def test_web_draft_submit_and_human_approval_publish_only_once(env):
     assert len(calendar["requests"]) == 1
 
 
-def test_failed_calendar_save_retries_without_duplicate_and_rejection_never_writes(env):
-    client, llm, calendar, _ = env
+@pytest.mark.parametrize("change_manager", [False, True])
+def test_failed_calendar_save_retries_without_duplicate_and_rejection_never_writes(env, change_manager):
+    client, llm, calendar, db_dir = env
     staff = _login(client, "marketing")
     first = _submit(client, _draft(client, llm, staff), staff)
-    second = _submit(client, _draft(client, llm, staff, [POST, {**POST, "publish_time": "12:30"}]), staff)
+    plan = _draft(client, llm, staff, [POST, {**POST, "publish_time": "12:30"}])
+    second = _submit(client, plan, staff)
+    plan_path = f"/api/marketing/plans?plan_id={plan}"
+    original = client.get(plan_path).json()["items"][0]["review"]
     lead = _login(client, "marketingtruong")
     path = "/api/assistant/approvals"
     rejected = client.post(
@@ -174,10 +178,31 @@ def test_failed_calendar_save_retries_without_duplicate_and_rejection_never_writ
     assert approved["approval"]["status"] == "approved"
     assert approved["workflow_result"]["calendar_status"] == "sync_failed"
     assert len(calendar["events"]) == 1
-    synced = client.post(f"/api/marketing/approvals/{second}/sync", headers=lead)
+    sync_path = f"/api/marketing/approvals/{second}/sync"
+    if change_manager:
+        with closing(sqlite3.connect(db_dir / "hr.db")) as hr, hr:
+            hr.execute("UPDATE employees SET department = 'marketing', role = 'manager' WHERE employee_id = 'emp_008'")
+            hr.execute("UPDATE departments SET manager_id = 'emp_008' WHERE department_id = 'marketing'")
+        assert client.post(sync_path, headers=lead).status_code == 403
+        with closing(sqlite3.connect(db_dir / "hr.db")) as hr, hr:
+            hr.execute("UPDATE employees SET status = 'inactive' WHERE employee_id = 'emp_007'")
+        staff = _login(client, "marketing")
+        assert client.post(sync_path, headers=staff).status_code == 403
+        lead = _login(client, "cskh")
+        assert client.post(f"{path}/{second}/decision", headers=lead, json={"decision": "approved"}).status_code == 403
+    item = client.get(plan_path).json()["items"][0]
+    assert item["approval_id"] == second and item["approver_user_id"] == "emp_007"
+    assert item["review"] == original and item["can_retry_sync"] is True
+    synced = client.post(sync_path, headers=lead)
     assert synced.json()["calendar_status"] == "synced", synced.text
     assert len(calendar["events"]) == 2
     assert [req.method for req in calendar["requests"]] == ["POST", "POST", "POST", "GET", "POST"]
+    assert client.post(sync_path, headers=lead).json()["calendar_status"] == "synced"
+    assert len(calendar["requests"]) == 5
+    staff = _login(client, "marketing")
+    item = client.get(plan_path).json()["items"][0]
+    assert item["calendar_status"] == "synced" and item["approval_status"] == "approved"
+    assert item["approver_user_id"] == "emp_007" and item["review"] == original
 
 
 def test_needs_review_cannot_be_submitted(env):

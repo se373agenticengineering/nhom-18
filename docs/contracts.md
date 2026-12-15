@@ -136,7 +136,7 @@ Luồng duyệt:
 4. Node sau `interrupt` kiểm lại `decision` và quyền của người bấm, sau đó mới thực thi.
 5. Mọi bước 1–4 đều ghi audit.
 
-UC-10 liên kết bản nháp đã qua evaluator bằng `payload.plan_id` trong phiếu `marketing_content_plan`. Người gửi bấm trình duyệt trên Web, máy chủ lấy trưởng phòng Tiếp thị đang hoạt động từ danh bạ. `ApprovalService` ghi quyết định trước khi gọi tích hợp Google Calendar. Trạng thái ghi lịch được lưu riêng để người duyệt có thể thử lại khi lỗi. Agent chỉ tạo bản nháp và không được gọi công cụ ghi Google Calendar.
+UC-10 liên kết bản nháp đã qua evaluator bằng `payload.plan_id` trong phiếu `marketing_content_plan`. Người gửi bấm trình duyệt trên Web, máy chủ lấy trưởng phòng Tiếp thị đang hoạt động từ danh bạ. `ApprovalService` ghi quyết định trước khi gọi tích hợp Google Calendar. Trạng thái ghi lịch được lưu riêng để trưởng phòng hiện tại có thể thử lại đúng bản nháp đã duyệt khi lỗi. Lịch sử giữ nguyên người đã duyệt. Agent chỉ tạo bản nháp và không được gọi công cụ ghi Google Calendar.
 
 ## 6. Tool và MCP server
 

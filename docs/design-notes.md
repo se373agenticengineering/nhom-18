@@ -303,6 +303,8 @@ Phiếu lịch Marketing trên Telegram dẫn tới bản nháp trong Web Worksp
 
 Khi phòng Tiếp thị đổi trưởng phòng, người gửi có thể chuyển phiếu còn chờ sang trưởng phòng đang hoạt động từ trang Lịch Marketing. Luồng gửi lại giữ nguyên mã phiếu và bản nháp đã lưu. Khi quyết định phiếu còn chờ, dịch vụ kiểm cả người được chỉ định lẫn trưởng phòng hiện tại trong danh bạ.
 
+Trưởng phòng hiện tại có thể mở phiếu đã duyệt còn chờ đồng bộ và thử ghi lại đúng bản nháp, kể cả khi người duyệt ban đầu đã rời vai trò. Luồng thử lại giữ nguyên lịch sử quyết định, lịch đích và ID sự kiện.
+
 ## Chuyển hàng kho Gò Vấp → quán (#188)
 
 Quản lý quán tạo `create_stock_request` cho đúng quán mình. `driver` là tài xế thuộc ops/kho_go_vap,

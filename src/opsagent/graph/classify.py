@@ -48,6 +48,9 @@ How to fill inputs:
 - Products, suppliers and people: copy the name from the message into the id field; the department looks it up.
 - For a value that another subtask will produce, write "from:<subtask id>" and add it to depends_on.
 - hr.review_leave: message is the employee's message as is.
+- marketing.generate_content_plan: use for monthly social content calendars. Set month to YYYY-MM,
+  channels to a comma-separated list of facebook and/or instagram (use both if unspecified), and brief to the request.
+  Use the current month if no month is implied. This action creates a draft for review.
 - ops.list_approvals: use when asking about pending or submitted approval requests ("đơn cần duyệt",
   "phiếu chờ duyệt", "có gì cần tôi duyệt"). Set inputs.scope to "assigned" for requests the caller
   is asked to approve, "submitted" for requests the caller sent, and "both" only when the caller asks for both.

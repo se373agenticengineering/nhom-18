@@ -92,11 +92,12 @@
     if (id.role === "director") return "director";
     if (id.department === "hr") return "hr";
     if (id.department === "finance") return id.role === "manager" ? "finance_lead" : "finance";
+    if (id.department === "marketing") return id.role === "manager" ? "marketing_lead" : "marketing";
     if (id.department === "ops" && id.role === "manager") return id.branch === "kho_go_vap" ? "store_lead_wh" : "store_lead";
     return "staff";
   }
 
-  const ALL = ["driver", "warehouse", "staff", "store_lead", "store_lead_wh", "hr", "finance", "finance_lead", "director", "admin"];
+  const ALL = ["driver", "warehouse", "staff", "store_lead", "store_lead_wh", "hr", "finance", "finance_lead", "marketing", "marketing_lead", "director", "admin"];
   const NAV_RULES = [
     { group: null, items: [
       { href: "/home", label: "Tổng quan", icon: "home", roles: ALL },
@@ -109,8 +110,9 @@
       { href: "/sales", label: "Bán hàng", icon: "chart", action: "sales.get_sales_summary", roles: ALL, when: (id) => id.department === "sales" || id.role === "director" },
       { href: "/cs", label: "CSKH & Hộp thư", icon: "mail", action: "cs.review_case", roles: ALL, when: (id) => id.department === "cs" || id.role === "director" },
       { href: "/invoices", label: "Hoá đơn & thanh toán", icon: "receipt", roles: ["store_lead", "store_lead_wh", "finance", "finance_lead", "director"] },
-      { href: "/approvals", label: "Phê duyệt", icon: "check", count: "approvals", roles: ["store_lead", "store_lead_wh", "hr", "finance", "finance_lead", "director"] },
-      { href: "/jobs", label: "Báo cáo định kỳ", icon: "clock", roles: ALL.filter((r) => !["staff", "driver", "warehouse"].includes(r)) },
+      { href: "/marketing", label: "Lịch Marketing", icon: "clock", roles: ["marketing", "marketing_lead"] },
+      { href: "/approvals", label: "Phê duyệt", icon: "check", count: "approvals", roles: ["store_lead", "store_lead_wh", "hr", "finance", "finance_lead", "marketing_lead", "director"] },
+      { href: "/jobs", label: "Báo cáo định kỳ", icon: "clock", roles: ALL.filter((r) => !["staff", "driver", "warehouse", "marketing"].includes(r)) },
     ] },
     { group: "Tra cứu", items: [{ href: "/sop", label: "Quy định nội bộ", icon: "book", roles: ALL }] },
     { group: "Quản trị", items: [
@@ -198,7 +200,7 @@
       const code = detail && typeof detail === "object" ? (detail.code || (detail.error && detail.error.code)) : null;
       const raw = detail && typeof detail === "object" ? (detail.message || (detail.error && detail.error.message)) : detail;
       if (res.status === 401 && !o.allow401) {
-        location.href = "/login?next=" + encodeURIComponent(location.pathname + location.hash);
+        location.href = "/login?next=" + encodeURIComponent(location.pathname + location.search + location.hash);
       }
       throw new ApiError(res.status, code, messageFor(res.status, code, raw));
     }
@@ -396,7 +398,8 @@
     const title = o.title || document.title.split("·")[0].trim();
     document.title = title + " · Gỗ Mộc";
     const hello = el("h1", { class: "ws-title", text: o.greeting || title });
-    const bell = el("a", { class: "ws-iconbtn", href: "/approvals", "aria-label": "Phiếu chờ duyệt" }, icon("bell"), el("span", { class: "ws-dot", "data-count": "approvals", hidden: true }));
+    const showApprovalShortcuts = roleKey(id) !== "marketing";
+    const bell = showApprovalShortcuts ? el("a", { class: "ws-iconbtn", href: "/approvals", "aria-label": "Phiếu chờ duyệt" }, icon("bell"), el("span", { class: "ws-dot", "data-count": "approvals", hidden: true })) : null;
     const avatar = el("button", { class: "ws-avatar", type: "button", "aria-haspopup": "true", "aria-expanded": "false", "aria-label": "Tài khoản" }, initials(me && me.name));
     const menu = el(
       "div",
@@ -443,7 +446,7 @@
       tab("/home", "Tổng quan", "home"),
       tab(firstWork(id), "Việc", "box"),
       el("button", { type: "button", onclick: () => assistant.open() }, icon("spark"), "Trợ lý"),
-      tab("/approvals", roleKey(id) === "finance" ? "Phê duyệt" : "Duyệt", "check"),
+      showApprovalShortcuts ? tab("/approvals", roleKey(id) === "finance" ? "Ph? duy?t" : "Duy?t", "check") : null,
       el("button", { type: "button", "aria-label": "Mở toàn bộ menu", onclick: () => (sheet.hidden = false) }, icon("menu"), "Thêm")
     );
 
@@ -934,6 +937,11 @@
       }
       const ids = new Set([r.approval_id, ...results.map((s) => s && s.approval_id), ...(r.pending_approvals || []).map((p) => (typeof p === "string" ? p : p && p.approval_id))].filter(Boolean));
       const acts = el("div", { class: "ws-acts" });
+      for (const s of results) {
+        if (s?.department === "marketing" && /^mkt_[0-9a-f]{32}$/.test(s.output?.plan_id || "")) {
+          acts.append(el("a", { class: "ws-btn is-ghost", href: "/marketing?plan=" + s.output.plan_id, text: "Xem bản nháp lịch" }));
+        }
+      }
       const sr = r.schedule_result && typeof r.schedule_result === "object" ? r.schedule_result : null;
       if (sr && sr.outcome === "needs_confirmation" && sr.confirmation_id) {
         const cid = sr.confirmation_id;
@@ -1308,7 +1316,7 @@
     } catch (err) {
       state.me = null;
       if (document.body.dataset.public === undefined) {
-        location.href = "/login?next=" + encodeURIComponent(location.pathname + location.hash);
+        location.href = "/login?next=" + encodeURIComponent(location.pathname + location.search + location.hash);
         return new Promise(() => {});
       }
     }

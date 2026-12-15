@@ -111,7 +111,14 @@ Dùng chung cho UC-03 (nghỉ phép), UC-04 (lệnh chi), UC-06 (job tần suấ
 class ApprovalRequest(BaseModel):
     approval_id: str  # "apr_<ulid>"
     run_id: str
-    kind: Literal["leave_request", "payment_request", "scheduled_job", "supplier_bank_change"]
+    kind: Literal[
+        "leave_request",
+        "payment_request",
+        "scheduled_job",
+        "supplier_bank_change",
+        "stock_request",
+        "marketing_content_plan",
+    ]
     title: str  # hiển thị trên nút/thẻ
     payload: dict  # dữ liệu cần duyệt (đã ẩn trường nhạy cảm)
     requested_by: str  # user_id gốc
@@ -128,6 +135,8 @@ Luồng duyệt:
 3. Khi người duyệt bấm, gọi `Command(resume={"approval_id", "decision": "approved"|"rejected", "note"})` trên `thread_id = run_id`.
 4. Node sau `interrupt` kiểm lại `decision` và quyền của người bấm, sau đó mới thực thi.
 5. Mọi bước 1–4 đều ghi audit.
+
+UC-10 liên kết bản nháp đã qua evaluator bằng `payload.plan_id` trong phiếu `marketing_content_plan`. Người gửi bấm trình duyệt trên Web, máy chủ lấy trưởng phòng Tiếp thị đang hoạt động từ danh bạ. `ApprovalService` ghi quyết định trước khi gọi tích hợp Google Calendar. Trạng thái ghi lịch được lưu riêng để trưởng phòng hiện tại có thể thử lại đúng bản nháp đã duyệt khi lỗi. Lịch sử giữ nguyên người đã duyệt. Agent chỉ tạo bản nháp và không được gọi công cụ ghi Google Calendar.
 
 ## 6. Tool và MCP server
 

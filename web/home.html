@@ -155,7 +155,7 @@
   todayCard.append(todo);
 
   // ---------- hàng đợi duyệt
-  const KIND = { leave_request: "Nghỉ phép", payment_request: "Đề nghị thanh toán", stock_request: "Yêu cầu chuyển hàng", scheduled_job: "Báo cáo định kỳ", supplier_bank_change: "Đổi tài khoản NCC", employee_request: "Hồ sơ nhân viên mới" };
+  const KIND = { leave_request: "Nghỉ phép", payment_request: "Đề nghị thanh toán", stock_request: "Yêu cầu chuyển hàng", scheduled_job: "Báo cáo định kỳ", supplier_bank_change: "Đổi tài khoản NCC", employee_request: "Hồ sơ nhân viên mới", marketing_content_plan: "Lịch Marketing" };
   const personLabel = (name, uid) => (name && uid && name !== uid ? name + " (" + uid + ")" : (name || uid || "—"));
   function renderApprovals(items) {
     approvals.replaceChildren(el("div", { class: "ws-card-head" },
@@ -178,7 +178,7 @@
       const err = el("p", { class: "ws-err", hidden: true });
       const ok = el("button", { class: "ws-btn", type: "button", text: confirmLabel });
       const no = el("button", { class: "ws-btn is-ghost", type: "button", text: "Từ chối" });
-      const actions = ws.isPending(a)
+      const actions = ws.isPending(a) && a.kind !== "marketing_content_plan"
         ? el("div", { class: "ws-toolbar", style: "margin-top:10px" }, el("div", { class: "ws-field" }, note), ok, bankAlert ? null : no)
         : null;
       const decide = async (decision) => {
@@ -212,6 +212,8 @@
             el("span", { class: "ws-sub", text: (KIND[a.kind] || a.kind) + " · từ " + personLabel(a.requested_by_name, a.requested_by) + " · " + fmt.when(a.created_at) })),
           ws.approvalBadge(a)),
         paymentSummary.length ? el("p", { class: "ws-sub", text: paymentSummary.map(([, value]) => value).join(" · ") }) : null,
+        a.kind === "marketing_content_plan" && a.payload?.plan_id
+          ? el("a", { href: "/marketing?plan=" + encodeURIComponent(a.payload.plan_id), text: "Xem bản nháp lịch" }) : null,
         details, actions, err));
     }
     approvals.append(ul);

@@ -2795,6 +2795,9 @@ class DemoOpsAgent:
         )
         live_llm = None if getattr(self.llm, "provider", "") in {"fake", "demo"} else self.llm
         dept_agents = dict(agents or {})
+        from opsagent.api.marketing_routes import marketing_handler
+
+        dept_agents.setdefault("marketing", marketing_handler(self.db_dir, self.llm, retriever))
         dept_agents.setdefault(
             "ops",
             _default_ops_handler(self.db_dir, audit_path=audit_path, approval_service=self.approval_service),

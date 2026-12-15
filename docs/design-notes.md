@@ -297,6 +297,14 @@ Luồng sinh lịch lấy đủ các mục của bốn tài liệu Marketing the
 
 `generate_reviewed_content_plan` dùng cùng dữ liệu nguồn qua tất cả các vòng. Validator kiểm giá và điều kiện ưu đãi trong bản nháp lẫn `promotion_claims`, đồng thời đối chiếu ngày, giờ và địa điểm với dòng sự kiện tương ứng trong KB. Khi đọc ngày sự kiện, validator bỏ qua các mốc giờ đã nhận diện, kể cả giờ viết bằng chữ. Các lời chào ưu đãi mua một tặng một hoặc tặng miễn phí được kiểm bằng quy tắc trước bước chấm. Khi bài qua validator, model chấm giọng văn, độ rõ và CTA, rồi trích tên sản phẩm và câu quảng bá ưu đãi từ nội dung. Code xác minh các trích đoạn dựa trên bản nháp, danh mục và nguồn ưu đãi. Chỉ viết lại bài lỗi, tối đa hai vòng và giữ nguyên khung đăng. Nếu không có kết quả chấm hợp lệ hoặc còn lỗi, trả `needs_review` để nhân viên rà soát trước khi trình duyệt.
 
+Trang `/marketing` và trợ lý dùng cùng luồng tạo bản nháp. Chỉ nhân viên sở hữu bản nháp đạt kiểm tra mới trình duyệt. Bản nháp và liên kết phiếu được lưu trong `approvals.db`. `ApprovalService` kiểm trưởng phòng được chỉ định rồi commit quyết định trước khi gọi Google Calendar. Việc ghi lịch dùng ID sự kiện ổn định và giữ nguyên ID lịch đích giữa các lần thử, để tiếp tục sau lỗi ghi một phần. Lỗi đồng bộ giữ nguyên quyết định và chỉ được thử lại bằng thao tác của trưởng phòng.
+
+Phiếu lịch Marketing trên Telegram dẫn tới bản nháp trong Web Workspace qua URL HTTPS cấu hình bằng `OPSAGENT_WEB_URL`. Nếu thiếu URL phù hợp, bot hiển thị mã bản nháp và hướng dẫn mở Lịch Marketing. `ApprovalService` chỉ nhận quyết định cho loại phiếu này qua Web, nên nút Telegram từ thông báo cũ cũng không thể thay đổi phiếu.
+
+Khi phòng Tiếp thị đổi trưởng phòng, người gửi có thể chuyển phiếu còn chờ sang trưởng phòng đang hoạt động từ trang Lịch Marketing. Luồng gửi lại giữ nguyên mã phiếu và bản nháp đã lưu. Khi quyết định phiếu còn chờ, dịch vụ kiểm cả người được chỉ định lẫn trưởng phòng hiện tại trong danh bạ.
+
+Trưởng phòng hiện tại có thể mở phiếu đã duyệt còn chờ đồng bộ và thử ghi lại đúng bản nháp, kể cả khi người duyệt ban đầu đã rời vai trò. Luồng thử lại giữ nguyên lịch sử quyết định, lịch đích và ID sự kiện.
+
 ## Chuyển hàng kho Gò Vấp → quán (#188)
 
 Quản lý quán tạo `create_stock_request` cho đúng quán mình. `driver` là tài xế thuộc ops/kho_go_vap,

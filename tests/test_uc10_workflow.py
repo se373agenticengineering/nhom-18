@@ -8,7 +8,7 @@ import pytest
 from opsagent.core.llm import FakeLLMClient
 from opsagent.core.schemas import Identity
 from opsagent.marketing.schemas import ContentPlanRequest
-from opsagent.marketing.workflow import BRAND_GUIDELINE, generate_content_plan
+from opsagent.marketing.workflow import BRAND_GUIDELINE, EVENT_CALENDAR, generate_content_plan
 from opsagent.rag.chunker import chunk_document
 from opsagent.rag.embeddings import HashEmbedder
 from opsagent.rag.ingest import ingest
@@ -73,6 +73,24 @@ def test_generates_event_and_overlapping_promotions_from_authorized_kb(retriever
     assert "[mkt-02-danh-muc-san-pham §1.1]" in prompt
     assert "PROMO-DEC-MILK" in prompt and "PROMO-DEC-WHITE" in prompt
     assert "PROMO-NOV-BLACK" not in prompt
+    assert "EVENT-DEC-TASTING" in prompt
+
+
+def test_november_with_promotion_and_no_events_allows_generation(retriever):
+    claim = _claim("PROMO-NOV-BLACK", "1.3", "Cà phê đen giá 25.000 đồng/ly khi mua trực tiếp tại quán Q1.")
+    post = {
+        **_post(day="2026-11-15", product="drink_black", claims=[claim]),
+        "topic": "Ưu đãi Cà phê đen",
+        "key_message": claim["claim"],
+        "draft": claim["claim"],
+    }
+    result, llm = _generate(retriever, [post], month="2026-11")
+    assert result.is_valid, result.error
+    assert len(llm.calls) == 1
+    prompt = llm.calls[0]["messages"][1].content
+    assert "PROMO-NOV-BLACK" in prompt
+    assert EVENT_CALENDAR not in prompt
+    assert "EVENT-DEC-TASTING" not in prompt
 
 
 def test_month_without_promotions_or_events_still_allows_regular_posts(retriever):
@@ -112,23 +130,24 @@ def test_model_cannot_replace_requested_month(retriever):
     assert result.error is not None and "differs from the requested month" in result.error.message
 
 
-def test_missing_authorized_document_stops_before_model_call(tmp_path):
+@pytest.mark.parametrize(("restricted_doc", "month"), [(BRAND_GUIDELINE, "2026-12"), (EVENT_CALENDAR, "2026-11")])
+def test_missing_authorized_document_stops_before_model_call(tmp_path, restricted_doc, month):
     store = KbStore(tmp_path / "chroma", HashEmbedder())
     for document in load_kb(KB_DIR):
         if document.department != "marketing":
             continue
-        if document.doc_id == BRAND_GUIDELINE:
+        if document.doc_id == restricted_doc:
             document = document.model_copy(update={"access_level": "confidential"})
         store.upsert_document(document.doc_id, chunk_document(document))
     reader = MARKETER.model_copy(update={"role": "staff"})
     retrieval = HybridRetriever(store, NoRerank())
-    assert retrieval.get_document(reader, BRAND_GUIDELINE) == []
-    assert retrieval.get_document(MARKETER, BRAND_GUIDELINE)
+    assert retrieval.get_document(reader, restricted_doc) == []
+    assert retrieval.get_document(MARKETER, restricted_doc)
     assert retrieval.get_document(MARKETER, "hr-05-khung-luong-2026") == []
 
     llm = FakeLLMClient()
-    request = ContentPlanRequest(month="2026-12", channels=["facebook"])
+    request = ContentPlanRequest(month=month, channels=["facebook"])
     result = generate_content_plan(reader, request, llm, retriever=retrieval)
     assert result.error is not None and result.error.code == "not_found"
-    assert BRAND_GUIDELINE in result.error.message
+    assert restricted_doc in result.error.message
     assert llm.calls == []

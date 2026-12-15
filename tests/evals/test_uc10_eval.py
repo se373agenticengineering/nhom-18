@@ -13,7 +13,7 @@ def test_uc10_eval_runs_monthly_cases_and_labeled_benchmark(tmp_path):
     cases = [{**case, "_trace_dir": str(tmp_path)} for case in loaded.cases]
     results = run_cases(cases)
 
-    assert len(results) == 11
+    assert len(results) == 15
     assert all(row["passed"] for row in results), results
     for row in results:
         ok, reason = check_file(Path(row["trace_path"]))

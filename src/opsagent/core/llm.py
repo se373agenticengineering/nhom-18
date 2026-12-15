@@ -1,7 +1,7 @@
 """LLM Client Wrapper cho Business Ops Agent.
 
 Tuân thủ contracts.md & yêu cầu Issue #14:
-- Hỗ trợ đổi provider qua .env (openai, gemini, local, fake).
+- Hỗ trợ đổi provider qua .env (openai, gemini, local, fake, anthropic; client Claude nằm ở llm_anthropic.py).
 - Hỗ trợ Tool Calling: nhận tools, parse arguments sang dict an toàn (JSON hỏng không crash).
 - Lấy token từ `usage` thật của provider và log `cached_tokens`.
 - Tính chi phí (USD) linh hoạt từ cấu hình môi trường, provider local/fake luôn = 0.
@@ -15,7 +15,8 @@ import json
 import os
 import warnings
 from abc import ABC, abstractmethod
-from typing import Any
+from typing import Any, Literal
+from urllib.parse import urlparse
 
 from opsagent.core.schemas import (
     AssistantTurn,
@@ -49,6 +50,49 @@ DEFAULT_PRICING: dict[str, tuple[float, float, float]] = {
     "decision-model": (0.042, 0.0, 0.042),
 }
 
+# Giá theo bậc độ dài prompt (USD/1M token: input, output, đọc cache, ghi cache 5 phút).
+# Claude Haiku 5.5: prompt <= 100.000 token tính bậc thấp; vượt ngưỡng thì CẢ lượt tính bậc cao.
+# Ngưỡng đếm mọi token input, kể cả phần đọc/ghi cache (tức `tokens_in` của dự án).
+TIERED_PRICING: dict[str, tuple[int, tuple[float, float, float, float], tuple[float, float, float, float]]] = {
+    "claude-haiku-5-5": (100_000, (0.10, 0.50, 0.01, 0.125), (0.50, 2.50, 0.05, 0.625)),
+}
+
+# Mức suy nghĩ của một lượt gọi. `off` và `low` giống nhau (Claude không tắt hẳn thinking, chỉ hạ effort).
+Effort = Literal["off", "low", "medium", "high"]
+DEFAULT_EFFORT: Effort = "low"
+
+# Timeout mỗi lượt và số lần SDK tự thử lại khi lỗi mạng/429/5xx (dùng chung cho cả hai client).
+LLM_TIMEOUT_SECONDS = 60.0
+LLM_MAX_RETRIES = 2
+
+# Qwen (DashScope): effort -> (enable_thinking, thinking_budget)
+_QWEN_THINKING: dict[str, tuple[bool, int | None]] = {
+    "off": (False, None),
+    "low": (False, None),
+    "medium": (True, 1024),
+    "high": (True, 2048),
+}
+
+
+class LLMRefusalError(RuntimeError):
+    """Model từ chối trả lời (stop_reason == "refusal"). Không phải câu trả lời, không được hiển thị như vậy."""
+
+
+class LLMTruncatedError(RuntimeError):
+    """Câu trả lời bị cắt vì hết max_tokens, kể cả sau khi đã thử lại với giới hạn gấp đôi."""
+
+    def __init__(self, message: str, usage: Usage | None = None):
+        super().__init__(message)
+        self.usage = usage  # token/chi phí của các lượt đã tốn, để người gọi vẫn ghi sổ được
+
+
+def is_dashscope(provider: str = "", base_url: str | None = None) -> bool:
+    """Nhận ra DashScope theo provider hoặc theo host `*.aliyuncs.com` (cấu hình `openai` trỏ sang DashScope)."""
+    if (provider or "").lower().strip() == "dashscope":
+        return True
+    host = (urlparse(base_url or "").hostname or "").lower()
+    return host == "aliyuncs.com" or host.endswith(".aliyuncs.com")
+
 
 def calculate_cost(
     model: str,
@@ -56,32 +100,45 @@ def calculate_cost(
     tokens_out: int,
     cached_tokens: int = 0,
     provider: str = "",
+    cache_write_tokens: int = 0,
 ) -> float:
-    """Tính toán chi phí dựa trên cấu hình môi trường hoặc bảng giá mặc định."""
+    """Tính chi phí dựa trên cấu hình môi trường hoặc bảng giá mặc định.
+
+    `tokens_in` là TỔNG token input, đã gồm cả phần đọc cache (`cached_tokens`) lẫn phần ghi cache
+    (`cache_write_tokens`); phần input thường = tokens_in - cached_tokens - cache_write_tokens.
+    """
     if provider.lower() in ("local", "fake", "mock"):
         return 0.0
 
     env_in = os.getenv("LLM_PRICE_IN")
     env_out = os.getenv("LLM_PRICE_OUT")
     env_cached = os.getenv("LLM_PRICE_CACHED")
+    env_write = os.getenv("LLM_PRICE_CACHE_WRITE")
 
     if env_in is not None and env_out is not None:
         try:
             rate_in = float(env_in)
             rate_out = float(env_out)
             rate_cached = float(env_cached) if env_cached is not None else (rate_in * 0.25)
+            rate_write = float(env_write) if env_write is not None else (rate_in * 1.25)
         except ValueError as e:
             warnings.warn(
                 f"Lỗi parse cấu hình đơn giá LLM_PRICE_*: {e}. Gán cost_usd = 0.0",
                 stacklevel=2,
             )
-            rate_in, rate_out, rate_cached = (0.0, 0.0, 0.0)
+            rate_in, rate_out, rate_cached, rate_write = (0.0, 0.0, 0.0, 0.0)
     else:
         # Tra cứu bảng giá mặc định khớp chính xác theo tên model (không khớp chuỗi con)
-        pricing = DEFAULT_PRICING.get(model.lower())
+        key = model.lower()
+        tiered = TIERED_PRICING.get(key)
+        pricing = DEFAULT_PRICING.get(key)
 
-        if pricing:
+        if tiered:
+            threshold, low, high = tiered
+            rate_in, rate_out, rate_cached, rate_write = high if tokens_in > threshold else low
+        elif pricing:
             rate_in, rate_out, rate_cached = pricing
+            rate_write = rate_in * 1.25
         else:
             warnings.warn(
                 f"Chưa cấu hình đơn giá LLM_PRICE_IN/OUT cho provider '{provider}' "
@@ -90,10 +147,11 @@ def calculate_cost(
             )
             return 0.0
 
-    non_cached_in = max(0, tokens_in - cached_tokens)
+    plain_in = max(0, tokens_in - cached_tokens - cache_write_tokens)
     cost = (
-        (non_cached_in / 1_000_000) * rate_in
+        (plain_in / 1_000_000) * rate_in
         + (cached_tokens / 1_000_000) * rate_cached
+        + (cache_write_tokens / 1_000_000) * rate_write
         + (tokens_out / 1_000_000) * rate_out
     )
     return round(cost, 6)
@@ -126,8 +184,12 @@ class BaseLLMClient(ABC):
         temperature: float = 0.0,
         response_format: dict[str, Any] | None = None,
         channel: str | None = None,
+        effort: Effort = DEFAULT_EFFORT,
     ) -> LLMResponse:
-        """Thực thi gọi LLM và trả về LLMResponse thống nhất."""
+        """Thực thi gọi LLM và trả về LLMResponse thống nhất.
+
+        `effort` là tham số tuỳ chọn: nơi gọi không cần thì KHÔNG truyền (nhiều client giả/legacy chưa có tham số này).
+        """
 
 
 class FakeLLMClient(BaseLLMClient):
@@ -152,6 +214,7 @@ class FakeLLMClient(BaseLLMClient):
         temperature: float = 0.0,
         response_format: dict[str, Any] | None = None,
         channel: str | None = None,
+        effort: Effort = DEFAULT_EFFORT,
     ) -> LLMResponse:
         self.calls.append(
             {
@@ -160,6 +223,7 @@ class FakeLLMClient(BaseLLMClient):
                 "temperature": temperature,
                 "response_format": response_format,
                 "channel": channel,
+                "effort": effort,
             }
         )
 
@@ -252,7 +316,8 @@ class OpenAILLMClient(BaseLLMClient):
         self.client = openai.OpenAI(
             api_key=self.api_key or "local-key",
             base_url=self.base_url,
-            max_retries=5,
+            timeout=LLM_TIMEOUT_SECONDS,
+            max_retries=LLM_MAX_RETRIES,
         )
 
     def generate(
@@ -262,6 +327,7 @@ class OpenAILLMClient(BaseLLMClient):
         temperature: float = 0.0,
         response_format: dict[str, Any] | None = None,
         channel: str | None = None,
+        effort: Effort = DEFAULT_EFFORT,
     ) -> LLMResponse:
         # Cố định temperature = 0 khi chạy ở chế độ eval
         is_eval = channel == "eval" or os.getenv("OPSAGENT_CHANNEL") == "eval" or os.getenv("OPSAGENT_MODE") == "eval"
@@ -305,14 +371,20 @@ class OpenAILLMClient(BaseLLMClient):
             "messages": formatted_messages,
             "temperature": effective_temp,
         }
+        extra_body: dict[str, Any] | None = None
+        if is_dashscope(self.provider, self.base_url):
+            # qwen3.x trên DashScope mặc định bật thinking (tốn token): luôn gửi tường minh theo effort.
+            enable, budget = _QWEN_THINKING.get(effort, _QWEN_THINKING[DEFAULT_EFFORT])
+            extra_body = {"enable_thinking": enable}
+            if budget is not None:
+                extra_body["thinking_budget"] = budget
+            kwargs["extra_body"] = extra_body
         reasoning_effort = os.getenv("LLM_REASONING_EFFORT", "").strip()
-        if reasoning_effort:
+        # Không gửi reasoning_effort cùng thinking_budget cho Qwen (hai cơ chế chồng nhau)
+        if reasoning_effort and not (extra_body and "thinking_budget" in extra_body):
             kwargs["reasoning_effort"] = reasoning_effort
         if response_format:
             kwargs["response_format"] = response_format
-        if self.provider == "dashscope" and os.getenv("LLM_ENABLE_THINKING", "0") != "1":
-            # qwen3.x trên DashScope mặc định bật thinking (tốn token); tắt cho luồng xử lý thường
-            kwargs["extra_body"] = {"enable_thinking": False}
         tool_name_map: dict[str, str] = {}
         if tools:
             normalized_tools: list[dict[str, Any]] = []
@@ -424,6 +496,10 @@ def get_llm(
         if b:
             warnings.warn("Provider 'fake' không sử dụng base_url.", stacklevel=2)
         return FakeLLMClient(model=m or "fake-model")
+    elif p in ("anthropic", "claude"):
+        from opsagent.core.llm_anthropic import DEFAULT_MODEL, AnthropicLLMClient
+
+        return AnthropicLLMClient(model=m or DEFAULT_MODEL, api_key=k, base_url=b)
     elif p == "gemini":
         return OpenAILLMClient(
             model=m,

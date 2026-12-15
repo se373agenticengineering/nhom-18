@@ -355,7 +355,16 @@ class AgentLoop:
                 span.update(turn.usage.model_dump())
                 span["model"] = getattr(self.llm, "model", None)
                 span["provider"] = getattr(self.llm, "provider", None)
-                state.messages.append(Message(role="assistant", content=turn.content or "", tool_calls=turn.tool_calls))
+                # `provider_blocks` (khối thinking của Claude...) gắn lại nguyên vẹn để gửi kèm kết quả tool;
+                # trường này không vào trace hay DB (exclude=True ở schema).
+                state.messages.append(
+                    Message(
+                        role="assistant",
+                        content=turn.content or "",
+                        tool_calls=turn.tool_calls,
+                        provider_blocks=getattr(turn, "provider_blocks", None),
+                    )
+                )
 
                 if turn.tool_calls:
                     # 03 + 04: harness chạy tool, ghi ToolMessage theo tool_call_id

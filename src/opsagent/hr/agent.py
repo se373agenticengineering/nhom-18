@@ -202,8 +202,14 @@ class HRAgent:
             r"(?<![\d/-])(?:ngay\s+)?(\d{1,2})\s+(?:va|den(?:\s+het)?)\s+(\d{1,2})[/-](\d{1,2})[/-](\d{4})",
             text,
         )
+        form_dates = re.search(
+            r"(?m)^ngay bat dau: (\d{4}-\d{2}-\d{2})\s*\nngay ket thuc: (\d{4}-\d{2}-\d{2})$",
+            text,
+        )
         try:
-            if natural_range or short_range:
+            if form_dates:
+                dates = [date.fromisoformat(value) for value in form_dates.groups()]
+            elif natural_range or short_range:
                 first, last, month, year = map(int, (natural_range or short_range).groups())
                 dates = [date(year, month, first), date(year, month, last)]
             else:

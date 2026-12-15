@@ -213,6 +213,8 @@ Chủ: truongto1110 · UC-03
 - **AI:** Antigravity hỗ trợ cài đặt cờ `include_full_skill`, `_strip_json_fence` và viết unit test; kiểm chứng bằng `pytest`, `ruff`, `check_skills.py` và `evals.run --uc UC-03`.
 
 ### State và Checkpoint bền vững
+
+- Trợ lý lưu một bản nháp hiện hành theo chủ sở hữu và đoạn chat. Máy chủ kiểm tra phiên bản khi cập nhật hoặc gửi để tránh ghi đè hay gửi trùng. Trợ lý dùng kết quả lịch ca đã lưu để xác định ngày người dùng nhắc tới. Sau khi gửi đơn, lịch sử lưu mã phiếu để mở đúng chi tiết phê duyệt.
 Chủ: truongto1110, huynhhoangtuvan-ops, ngocxuyen0629 · UC-01, UC-03, UC-04, UC-06
 
 - **Vấn đề:** tiến trình khởi động lại khi đang chờ người duyệt hoặc giữa chừng chạy báo cáo nhiều phòng ban làm mất trạng thái hoặc gửi/trừ phép lặp.

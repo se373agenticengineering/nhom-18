@@ -11,13 +11,16 @@ from typing import Any
 from uuid import uuid4
 
 from opsagent.actions.registry import REGISTRY, ActionSpec
-from opsagent.actions.schemas import ActionResult, Via
+from opsagent.actions.schemas import ActionResult, Via, WriteOutcome
 from opsagent.core.schemas import ErrorInfo, Identity, Subtask
 from opsagent.graph.classify import current_time
 from opsagent.policy import audit
 from opsagent.policy.hooks import check_dispatch
 
 DENIED_MESSAGE = "Bạn không có quyền thực hiện việc này."
+
+# Mã lỗi do tool trả về mà chắc chắn chưa ghi gì (từ chối quyền, sai tham số, không tìm thấy).
+_NOT_WRITTEN_CODES = {"policy_denied", "validation_failed", "not_found"}
 
 INVOICE_DIR = Path(__file__).resolve().parents[3] / "data" / "invoices"
 
@@ -98,12 +101,18 @@ class ActionExecutor:
         inputs = dict(inputs or {})
         spec = REGISTRY.get(action)
         if spec is None:
-            return self._fail(action, rid, via, "validation_failed", f"Không có thao tác {action}.")
+            return self._fail(
+                action, rid, via, "validation_failed", f"Không có thao tác {action}.", outcome="not_written"
+            )
         if "identity" in inputs:
-            return self._fail(action, rid, via, "validation_failed", "Không được gửi danh tính trong dữ liệu.")
+            return self._fail(
+                action, rid, via, "validation_failed", "Không được gửi danh tính trong dữ liệu.", outcome="not_written"
+            )
         for key in spec.required:
             if inputs.get(key) in (None, ""):
-                return self._fail(action, rid, via, "validation_failed", f"Thiếu {key}.", field=key)
+                return self._fail(
+                    action, rid, via, "validation_failed", f"Thiếu {key}.", field=key, outcome="not_written"
+                )
 
         subtask = Subtask(id="t1", department=spec.department, action=spec.action, inputs=inputs)
         try:
@@ -114,15 +123,17 @@ class ActionExecutor:
         except Exception:  # noqa: BLE001 - lỗi kiểm quyền coi như từ chối (fail closed)
             allowed = False
         if not allowed:
-            return self._fail(action, rid, via, "policy_denied", DENIED_MESSAGE)
+            return self._fail(action, rid, via, "policy_denied", DENIED_MESSAGE, outcome="not_written")
 
         service = self.services.get(spec.service)
         if service is None:
-            return self._fail(action, rid, via, "tool_error", "Dịch vụ chưa sẵn sàng.")
+            # Chưa gọi tool nào nên chắc chắn chưa ghi gì.
+            return self._fail(action, rid, via, "tool_error", "Dịch vụ chưa sẵn sàng.", outcome="not_written")
         try:
             raw = self._call(spec, service, identity, inputs, rid)
         except Exception as exc:  # noqa: BLE001 - lỗi tool không được làm sập request
-            return self._fail(action, rid, via, "tool_error", f"Lỗi khi thực hiện: {exc}")
+            # Ngoại lệ giữa lúc gọi tool: có thể đã ghi một phần, không thể khẳng định.
+            return self._fail(action, rid, via, "tool_error", f"Lỗi khi thực hiện: {exc}", outcome="unknown")
         return self._normalize(spec, raw, rid, via)
 
     # ----------------------------------------------------------------- helpers
@@ -237,6 +248,8 @@ class ActionExecutor:
                 error=ErrorInfo(code=info.code, message=message, retryable=info.retryable),
                 run_id=rid,
                 via=via,
+                # Tool tự từ chối/kiểm tra tham số thì chưa ghi; các lỗi còn lại (tool_timeout, tool_error...) chưa rõ.
+                outcome="not_written" if info.code in _NOT_WRITTEN_CODES else "unknown",
             )
         # workflow HR / finance bọc kết quả trong {"status", "output", "approval_id"}
         output = raw.get("output") if isinstance(raw.get("output"), dict) else raw
@@ -253,6 +266,7 @@ class ActionExecutor:
                 error=ErrorInfo(code="validation_failed", message=summary, retryable=False),
                 run_id=rid,
                 via=via,
+                outcome="not_written",
             )
         status = "waiting_approval" if approval_id else "done"
         return ActionResult(
@@ -266,7 +280,15 @@ class ActionExecutor:
         )
 
     @staticmethod
-    def _fail(action: str, rid: str, via: Via, code: str, message: str, field: str | None = None) -> ActionResult:
+    def _fail(
+        action: str,
+        rid: str,
+        via: Via,
+        code: str,
+        message: str,
+        field: str | None = None,
+        outcome: WriteOutcome | None = None,
+    ) -> ActionResult:
         return ActionResult(
             action=action,
             status="failed",
@@ -275,4 +297,5 @@ class ActionExecutor:
             run_id=rid,
             via=via,
             field=field,
+            outcome=outcome,
         )

@@ -306,3 +306,107 @@ def test_formal_reason_is_saved_only_when_reason_is_explicit(tmp_path):
     current = agent.threads.get_draft_state(ME.user_id, "leave_thread")["draft"]
     assert current["revision"] == 2
     assert current["inputs"]["reason"] == supported.updates["reason"]
+
+
+# --- Kết cục khi executor lỗi: chưa ghi gì thì khôi phục draft, chưa rõ thì chặn gửi lại ---
+
+_LEAVE_INPUTS = {
+    "reason": "Kính đề nghị được nghỉ phép để đi khám bệnh.",
+    "date_from": "2026-12-16",
+    "date_to": "2026-12-16",
+    "leave_type": "annual",
+    "session": "full_day",
+}
+
+
+def _submit_setup(tmp_path, executor):
+    from opsagent.actions.executor import ActionExecutor  # noqa: F401  (đảm bảo import được)
+
+    store = ChatThreadStore(tmp_path / "var")
+    store.ensure_thread("leave_thread", ME.user_id, title="Leave")
+    draft = {
+        "draft_id": "leave_draft",
+        "action": "hr.review_leave",
+        "title": "Leave request",
+        "inputs": dict(_LEAVE_INPUTS),
+        "missing": [],
+        "status": "active",
+    }
+    revision = store.save_active_draft(ME.user_id, "leave_thread", draft, expected_revision=0)
+
+    def session(_request: Request):
+        return {"identity": ME.model_dump(mode="json")}
+
+    app = FastAPI()
+    app.include_router(
+        workspace_router(
+            session,
+            root=tmp_path,
+            executor_factory=lambda: executor,
+            draft_store_provider=lambda: store,
+        )
+    )
+    payload = {"inputs": dict(_LEAVE_INPUTS), "draft_id": "leave_draft", "thread_id": "leave_thread"}
+    return store, app, payload, revision
+
+
+def test_hr_service_not_ready_keeps_draft_and_resubmit_is_not_409(tmp_path):
+    from opsagent.actions.executor import ActionExecutor
+
+    executor = ActionExecutor(hr=None, audit_path=tmp_path / "audit.jsonl")
+    store, app, payload, revision = _submit_setup(tmp_path, executor)
+    with TestClient(app) as client:
+        first = client.post("/api/actions/hr.review_leave", json={**payload, "revision": revision})
+        assert first.status_code == 200, first.text
+        assert first.json()["status"] == "failed"
+        assert first.json()["outcome"] == "not_written"
+        # tải lại trang: draft vẫn còn, revision về đúng bản trước khi gửi
+        state = store.get_draft_state(ME.user_id, "leave_thread")
+        assert state["draft"] is not None and state["draft"]["status"] == "active"
+        assert state["draft"]["inputs"] == _LEAVE_INPUTS and state["revision"] == revision
+        second = client.post("/api/actions/hr.review_leave", json={**payload, "revision": state["revision"]})
+    assert second.status_code == 200, second.text
+
+
+def test_policy_denied_restores_draft(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from opsagent.actions import executor as executor_module
+    from opsagent.actions.executor import ActionExecutor
+
+    monkeypatch.setattr(executor_module, "check_dispatch", lambda *_args, **_kwargs: SimpleNamespace(allowed=False))
+    executor = ActionExecutor(hr=object(), audit_path=tmp_path / "audit.jsonl")
+    store, app, payload, revision = _submit_setup(tmp_path, executor)
+    with TestClient(app) as client:
+        response = client.post("/api/actions/hr.review_leave", json={**payload, "revision": revision})
+    body = response.json()
+    assert response.status_code == 200 and body["error"]["code"] == "policy_denied"
+    assert body["outcome"] == "not_written"
+    state = store.get_draft_state(ME.user_id, "leave_thread")
+    assert state["draft"]["status"] == "active" and state["revision"] == revision
+
+
+def test_unknown_outcome_blocks_resubmit_and_creates_no_second_ticket(tmp_path):
+    from opsagent.actions.executor import ActionExecutor
+
+    calls = []
+
+    class _Hr:
+        def review(self, *_args, **_kwargs):
+            calls.append(1)
+            raise TimeoutError("mất kết nối giữa chừng")
+
+    executor = ActionExecutor(hr=_Hr(), audit_path=tmp_path / "audit.jsonl")
+    store, app, payload, revision = _submit_setup(tmp_path, executor)
+    with TestClient(app) as client:
+        first = client.post("/api/actions/hr.review_leave", json={**payload, "revision": revision})
+        assert first.status_code == 200 and first.json()["outcome"] == "unknown"
+        # draft không còn active nên tải lại không hiện form để gửi lại
+        state = store.get_draft_state(ME.user_id, "leave_thread")
+        assert state["draft"] is None
+        second = client.post("/api/actions/hr.review_leave", json={**payload, "revision": state["revision"]})
+        stale = client.post("/api/actions/hr.review_leave", json={**payload, "revision": revision})
+    assert second.status_code == 409 and stale.status_code == 409
+    assert len(calls) == 1  # tool chỉ được gọi một lần, không tạo phiếu thứ hai
+    turns = store.get_thread(ME.user_id, "leave_thread")["turns"]
+    assert turns[-1]["intent"] == "draft_submit_unknown"

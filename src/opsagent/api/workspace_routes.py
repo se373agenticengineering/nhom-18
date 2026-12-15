@@ -148,7 +148,35 @@ def workspace_router(
             if closed_revision is None:
                 raise HTTPException(409, "Bản nháp đã được gửi, hủy hoặc cập nhật ở nơi khác.")
             result = executor().run(viewer, name, body.inputs, via="manual")
-            if result.error is not None and result.error.code not in {"tool_error", "internal_error"}:
+            unknown_outcome = result.error is not None and (
+                result.outcome == "unknown"
+                or (result.outcome is None and result.error.code in {"tool_error", "tool_timeout", "internal"})
+            )
+            if unknown_outcome:
+                # Chưa rõ tool đã ghi hay chưa (timeout, ngoại lệ giữa chừng): giữ draft đã đóng, đánh dấu
+                # `outcome_unknown` để đối soát; không mở lại vì gửi lại có thể tạo phiếu trùng.
+                store.mark_draft_outcome_unknown(
+                    viewer.user_id,
+                    body.thread_id,
+                    body.draft_id,
+                    expected_revision=closed_revision,
+                    run_id=result.run_id,
+                )
+                store.record_turn(
+                    thread_id=body.thread_id,
+                    user_id=viewer.user_id,
+                    run_id=result.run_id,
+                    user_message="",
+                    assistant_answer=(
+                        "Chưa xác định được yêu cầu đã được ghi hay chưa. Hãy kiểm tra mục Phê duyệt "
+                        f"trước khi gửi lại (mã chạy {result.run_id})."
+                    ),
+                    route="action",
+                    intent="draft_submit_unknown",
+                    meta={"action": name, "unknown_run_id": result.run_id},
+                )
+            elif result.error is not None:
+                # Chắc chắn chưa ghi gì (thiếu dữ liệu, bị từ chối quyền, dịch vụ chưa sẵn sàng): mở lại draft.
                 reopened = store.reopen_active_draft(
                     viewer.user_id,
                     body.thread_id,

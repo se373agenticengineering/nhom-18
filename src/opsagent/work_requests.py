@@ -251,3 +251,99 @@ class WorkRequests:
         extra = approver if pending and t.get("emergency") and status != "pending_approval" else None
         state = "done" if status in TRANSFER_DONE else "open"
         return state, label, holder, extra, done + todo
+
+
+# ---------------------------------------------------------------------------------------------------------
+# Lịch sử từng hồ sơ: chỉ hiện người làm, việc đã làm (nhãn cố định), thời điểm, và việc do người bấm hay trợ lý.
+# Không trả dòng audit thô, không trả `reason` (có thể chứa payload JSON), không trả run_id.
+SOURCE_LABELS = {"manual": "Người bấm trực tiếp", "assistant": "Qua trợ lý", "schedule": "Lịch chạy"}
+TRANSFER_ACTIONS = {
+    "create": "Gửi yêu cầu chuyển hàng",
+    "approval_approved": "Duyệt phiếu",
+    "approval_rejected": "Từ chối phiếu",
+    "handover": "Kho giao cho tài xế",
+    "pickup": "Tài xế nhận hàng từ kho",
+    "deliver": "Tài xế báo đã giao",
+    "receive": "Quản lý quán xác nhận đã nhận",
+    "reset": "Huỷ giao hoặc báo hàng sai, thiếu",
+}
+
+
+def _source(record: dict[str, Any] | None) -> str:
+    via = (record or {}).get("via")
+    return SOURCE_LABELS.get(via, "Không rõ")
+
+
+class History:
+    """`get(identity, approval_id)`: lịch sử của một phiếu, chỉ khi người gọi được xem chính phiếu đó."""
+
+    def __init__(self, db_dir: Path | str, *, approvals: Any = None, audit_path: Path | str | None = None) -> None:
+        self.db_dir = Path(db_dir)
+        self._approvals = approvals
+        self.audit_path = audit_path
+
+    def get(self, ident: Identity, approval_id: str) -> list[dict[str, Any]]:
+        from opsagent.api.approvals import ApprovalService
+        from opsagent.policy import audit
+
+        service = self._approvals or ApprovalService(approvals_db=self.db_dir / "approvals.db")
+        # get_approval kiểm quyền xem: người gửi, người duyệt, giám đốc, quản trị; lỗi thì ném ApprovalServiceError.
+        approval = service.get_approval(ident, approval_id)
+        people = WorkRequests(self.db_dir)._people()
+
+        def name(uid):
+            p = people.get(str(uid or ""))
+            return (p and (p["name"] or ROLE_LABELS.get(p["role"], p["role"]))) or "Không rõ"
+
+        events: list[dict[str, Any]] = []
+        if approval.get("kind") == "stock_request":
+            payload = approval.get("payload") or {}
+            request_id = payload.get("request_id")
+            for r in audit.query(run_id=request_id, path=self.audit_path) if request_id else []:
+                label = TRANSFER_ACTIONS.get(r.get("action")) if r.get("resource") == "ops.transfer" else None
+                if label and r.get("decision") == "allow":
+                    events.append(
+                        {
+                            "actor": name(r.get("user_id")),
+                            "action": label,
+                            "at": _iso(r.get("ts")),
+                            "source": _source(r),
+                        }
+                    )
+        else:
+            records = audit.query(run_id=approval.get("run_id"), path=self.audit_path) if approval.get("run_id") else []
+            made = next(
+                (r for r in records if r.get("resource") == "hr.approval" and r.get("action") == "create"), None
+            )
+            events.append(
+                {
+                    "actor": name(approval.get("requested_by")),
+                    "action": "Gửi yêu cầu",
+                    "at": _iso(approval.get("created_at")),
+                    "source": _source(made),
+                }
+            )
+            decided_at = _parse(approval.get("decided_at"))
+            if decided_at and approval.get("status") in {"approved", "rejected"}:
+                match = None
+                for r in records:
+                    when = _parse(r.get("ts"))
+                    if (
+                        str(r.get("tool", "")).startswith("approval:")
+                        and r.get("decision") == "allow"
+                        and r.get("user_id") == approval.get("approver_user_id")
+                        and when
+                        and abs((when - decided_at).total_seconds()) <= 10
+                    ):
+                        match = r
+                events.append(
+                    {
+                        "actor": name(approval.get("approver_user_id")),
+                        "action": "Duyệt phiếu" if approval["status"] == "approved" else "Từ chối phiếu",
+                        "at": decided_at.isoformat(),
+                        "source": _source(match),
+                    }
+                )
+        events = [e for e in events if e["at"]]
+        events.sort(key=lambda e: e["at"][:19])
+        return events

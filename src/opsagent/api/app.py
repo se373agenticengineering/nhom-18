@@ -438,9 +438,18 @@ def create_app(
     application.include_router(transfer_router(session, resolved_db_dir))
     from opsagent.api.notification_routes import notification_router
     from opsagent.api.request_routes import request_router
+    from opsagent.api.search_routes import search_router
 
     application.include_router(
         request_router(session, resolved_db_dir, hr_workflow=_LazyState(application, "workflow"))
+    )
+    application.include_router(
+        search_router(
+            session,
+            resolved_db_dir,
+            hr_workflow=_LazyState(application, "workflow"),
+            employees=lambda current: directory.list(current),
+        )
     )
 
     application.include_router(

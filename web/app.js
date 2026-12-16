@@ -387,6 +387,36 @@
     return (parts.length > 1 ? parts[parts.length - 1][0] : parts[0][0] || "?").toUpperCase();
   }
 
+  // ---------------------------------------------------------------- lịch sử một phiếu
+  /** Nút "Lịch sử" kèm khối danh sách: ai làm gì lúc nào, do người bấm hay qua trợ lý. Chỉ dùng textContent. */
+  function historyToggle(approvalId) {
+    const panel = el("div", { class: "ws-history", hidden: true, "aria-live": "polite", style: "margin-top:10px" });
+    const btn = el("button", { class: "ws-btn is-ghost", type: "button", "aria-expanded": "false", text: "Lịch sử" });
+    let seq = 0;
+    async function load() {
+      const mine = ++seq;
+      panel.replaceChildren(el("p", { class: "ws-sub", text: "Đang tải lịch sử…" }));
+      try {
+        const data = await api("/api/history/" + encodeURIComponent(approvalId));
+        if (mine !== seq) return;
+        const events = (data && data.events) || [];
+        panel.replaceChildren(events.length
+          ? el("ol", { style: "margin:0;padding-left:20px" }, ...events.map((e) =>
+            el("li", {}, el("strong", { text: e.actor }), " " + e.action + " · " + fmt.when(e.at) + " · ", el("span", { class: "ws-sub", text: e.source }))))
+          : el("p", { class: "ws-sub", text: "Chưa có lịch sử." }));
+      } catch (e) {
+        if (mine === seq) panel.replaceChildren(errorBox(e, load));
+      }
+    }
+    btn.onclick = () => {
+      const open = panel.hidden;
+      panel.hidden = !open;
+      btn.setAttribute("aria-expanded", String(open));
+      if (open) load();
+    };
+    return { button: btn, panel };
+  }
+
   // ---------------------------------------------------------------- chuông thông báo
   /** Chuông cho mọi vai trò: đếm thông báo chưa đọc, bấm mở danh sách. Dữ liệu server chỉ vào DOM bằng textContent. */
   function notificationBell() {
@@ -1328,24 +1358,52 @@
       const list = el("ul", { role: "listbox" });
       const dlg = el("dialog", { class: "ws-dialog ws-palette", "aria-label": "Tìm kiếm và lệnh nhanh" }, el("div", { class: "ws-field" }, input), list);
       let sel = 0;
+      let remote = []; // kết quả /api/search của lần gõ mới nhất
+      let seq = 0; // số thứ tự lần gõ; phản hồi của lần gõ cũ bị bỏ
+      let timer = null;
       const draw = () => {
         const q = input.value.trim().toLowerCase();
         const shown = entries.filter((e) => !q || e.label.toLowerCase().includes(q));
+        shown.push(...remote);
         if (q) shown.push({ label: "Hỏi trợ lý: " + input.value.trim(), go: () => assistant.open(input.value.trim()) });
         sel = Math.min(sel, Math.max(shown.length - 1, 0));
-        list.replaceChildren(
-          ...shown.map((e, i) =>
-            el("li", {}, el("button", { type: "button", role: "option", "aria-selected": String(i === sel), onclick: () => { close(); e.go(); }, text: e.label }))
-          )
-        );
+        const rows = [];
+        let lastGroup = null;
+        shown.forEach((e, i) => {
+          if (e.group && e.group !== lastGroup) rows.push(el("li", { class: "ws-palette-group", role: "presentation", style: "font-size:12px;padding:8px 8px 2px;opacity:.7", text: e.group }));
+          lastGroup = e.group || null;
+          rows.push(el("li", {}, el("button", { type: "button", role: "option", "aria-selected": String(i === sel), onclick: () => { close(); e.go(); } },
+            el("span", { text: e.label }), e.sub ? el("span", { class: "ws-sub", text: " · " + e.sub }) : null)));
+        });
+        list.replaceChildren(...rows);
         list._shown = shown;
       };
+      async function remoteSearch(q, mine) {
+        try {
+          const data = await api("/api/search?q=" + encodeURIComponent(q), { allow401: true });
+          if (mine !== seq) return; // đã gõ tiếp hoặc đã đóng: bỏ kết quả cũ
+          remote = [];
+          for (const g of (data && data.groups) || []) {
+            for (const it of g.items) remote.push({ group: g.label, label: it.title, sub: it.sub, go: () => (location.href = it.href) });
+          }
+          draw();
+        } catch (_e) {
+          /* tìm kiếm lỗi thì chỉ còn trang và lệnh */
+        }
+      }
       const close = () => {
+        seq++;
+        clearTimeout(timer);
         dlg.close();
         dlg.remove();
       };
       input.addEventListener("input", () => {
         sel = 0;
+        remote = [];
+        const mine = ++seq;
+        clearTimeout(timer);
+        const q = input.value.trim();
+        if (q.length >= 2) timer = setTimeout(() => remoteSearch(q, mine), 250);
         draw();
       });
       input.addEventListener("keydown", (e) => {
@@ -1361,7 +1419,10 @@
         e.preventDefault();
         draw();
       });
-      dlg.addEventListener("close", () => dlg.remove());
+      dlg.addEventListener("close", () => {
+        seq++;
+        dlg.remove();
+      });
       document.body.append(dlg);
       draw();
       dlg.showModal();
@@ -1544,7 +1605,7 @@
   window.ws = {
     draftCard,
     el, icon, fmt, api, action, toast, confirm: confirmDialog, empty, errorBox, skeleton, badge, approvalBadge,
-    mount, ready, state, can, roleKey, ROLE_LABEL, DEPT_LABEL, listApprovals, isPending, loadCounts, assistant,
+    historyToggle, mount, ready, state, can, roleKey, ROLE_LABEL, DEPT_LABEL, listApprovals, isPending, loadCounts, assistant,
     vnDate, vnToday, vnShift, vnWeekday, miniCalendar, barChart, ApiError, messageFor, paymentApprovalDetails,
   };
 })();

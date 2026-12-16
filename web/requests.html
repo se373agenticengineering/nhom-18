@@ -56,6 +56,7 @@
           el("span", { text: (s.done ? "✓ " : "○ ") + s.label }),
           el("span", { class: "ws-sub", text: s.at ? " · " + fmt.when(s.at) : "" }))));
       const who = holderText(r);
+      const hist = ws.historyToggle(r.id);
       return el("li", { class: "ws-req", style: "padding:12px 0;border-top:1px solid var(--line)" },
         el("div", { class: "ws-card-head" },
           el("strong", { text: r.title }),
@@ -63,7 +64,10 @@
         el("p", { class: "ws-sub", text: r.kind_label + " · gửi " + fmt.when(r.created_at) + (r.waiting_on_me ? " · đang chờ bạn duyệt" : "") }),
         who ? el("p", { text: who }) : null,
         steps,
-        el("a", { class: "ws-btn is-ghost", href: r.href, text: r.href === "/transfers" ? "Mở chuyến giao" : "Mở phiếu duyệt" }));
+        el("div", { class: "ws-toolbar" },
+          el("a", { class: "ws-btn is-ghost", href: r.href, text: r.href === "/transfers" ? "Mở chuyến giao" : "Mở phiếu duyệt" }),
+          hist.button),
+        hist.panel);
     })));
   }
 

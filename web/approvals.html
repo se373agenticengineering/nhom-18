@@ -110,7 +110,8 @@
     const more = el("button", { class: "ws-btn is-ghost", type: "button", "aria-expanded": String(expanded), text: "Chi tiết" });
     more.onclick = () => { detail.hidden = !detail.hidden; more.setAttribute("aria-expanded", String(!detail.hidden)); };
     const err = el("p", { class: "ws-err", role: "alert", hidden: true });
-    const actions = el("div", { class: "ws-toolbar", style: "margin-top:10px" }, more);
+    const hist = ws.historyToggle(a.approval_id);
+    const actions = el("div", { class: "ws-toolbar", style: "margin-top:10px" }, more, hist.button);
     const canDecide = ws.isPending(a) && a.approver_user_id === id.user_id && a.requested_by !== id.user_id;
     if (canDecide && a.kind !== "marketing_content_plan") {
       const bankAlert = a.kind === "supplier_bank_change";
@@ -155,7 +156,7 @@
       paymentSummary.length ? el("p", { class: "ws-sub", text: paymentSummary.map(([, value]) => value).join(" · ") }) : null,
       a.decision_note ? el("p", { class: "ws-sub", style: "margin:8px 0 0", text: "Ghi chú: " + a.decision_note }) : null,
     a.kind === "marketing_content_plan" && a.payload?.plan_id ? el("a", { href: "/marketing?plan=" + encodeURIComponent(a.payload.plan_id), text: "Xem bản nháp lịch" }) : null,
-    detail, actions, err);
+    detail, actions, hist.panel, err);
   }
 
   function render() {

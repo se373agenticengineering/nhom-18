@@ -364,9 +364,11 @@ def test_multi_turn_context_memory_compaction_and_thread_api(tmp_path):
 
         def generate(self, messages, tools=None, temperature=0.0, response_format=None, channel=None):
             _ = (tools, temperature, response_format, channel)
-            user_content = str(messages[-1].content if hasattr(messages[-1], "content") else messages[-1]["content"])
+            # Ngữ cảnh nay là các tin riêng (khối người dùng, tóm tắt, từng lượt cũ), tin mới nhất nằm cuối.
+            texts = [str(m.content if hasattr(m, "content") else m["content"]) for m in messages]
+            user_content = "\n".join(texts)
             self.seen_prompts.append(user_content)
-            current = user_content.split("\n\nCurrent user message:\n", 1)[-1].strip()
+            current = texts[-1].split("\n\nCurrent user message:\n", 1)[-1].strip()
             if "1 tháng 11" in current:
                 req = OpsRequest(
                     intent="check_shift_schedule",

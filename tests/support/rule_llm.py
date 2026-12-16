@@ -52,7 +52,11 @@ class RuleBasedDemoLLM(BaseLLMClient):
             if role == "system":
                 system_text = content
             elif role == "user":
-                user_text = content
+                if content.startswith("<session_context>"):
+                    # chi nhánh người gửi nằm ở khối ngữ cảnh (tin riêng sau prompt hệ thống)
+                    system_text += "\n" + content.replace("branch: ", "at branch ", 1)
+                else:
+                    user_text = content
 
         if "\n\nCurrent user message:\n" in user_text:
             user_text = user_text.split("\n\nCurrent user message:\n", 1)[1]

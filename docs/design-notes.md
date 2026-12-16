@@ -134,6 +134,15 @@ Chủ: CallMeeTiiu · dùng chung
 - **Test:** LLM truyền sẵn thì bỏ qua lượt gọi thử; provider `fake` chỉ nhận khi `OPSAGENT_ALLOW_FAKE_LLM=1` (chỉ `tests/conftest.py` đặt). `RuleBasedDemoLLM` chuyển sang `tests/support/`, conftest cũng chặn `load_dotenv` và xoá `LLM_*`.
 - **Giới hạn:** lượt gọi thử chặn lifespan tới 60 giây x 3 lần nếu mạng treo; hàm regex ở `hr/`, `cs/`, `scheduler/` còn lại cho test và eval.
 
+### Gom prompt và thứ tự tin nhắn để trúng cache
+Chủ: CallMeeTiiu · UC-01
+
+- **Vấn đề:** `SYSTEM_PROMPT` của `classify` chèn mã nhân viên, ngày, chi nhánh vào giữa, nên từ đó trở đi mỗi người một khác và không dùng chung prompt cache được; `agents/<dept>/prompt.md` chưa từng được gửi cho LLM.
+- **Cách làm:** `core/prompts.py` là chỗ nạp prompt (`load_prompt`, đường dẫn phải nằm trong `agents/<dept>/`, cache trong tiến trình) và dựng messages theo thứ tự cố định: tool, prompt hệ thống chung, khối ngữ cảnh người dùng (mã, vai trò, chi nhánh, ngày không giờ) là MỘT tin `user` riêng có nhãn `<session_context>` (vì `AnthropicLLMClient` đổi tin `system` thứ hai thành `user`), tóm tắt, lịch sử từng lượt `user`/`assistant`, tin mới (kèm bản nháp đang mở). Luật định tuyến chuyển nguyên văn sang `agents/orchestrator/router.md`; chỉ các giá trị động đổi sang khối ngữ cảnh. Prompt của small talk, reject và SOP cũng ra `agents/orchestrator/*.md`.
+- **Chống giả mạo:** thẻ dành riêng của server (`session_context`, `untrusted_data`, `conversation_context`, `conversation_summary`, `active_draft`) bị gỡ khỏi tin của người dùng, lịch sử và tóm tắt; câu trả lời cũ của trợ lý (có thể chứa dữ liệu từ tài liệu ngoài) luôn bọc `<untrusted_data>`. Danh tính chỉ lấy từ `Identity` phía server.
+- **Kiểm chứng:** `tests/core/test_prompts.py`: hai người dùng khác nhau có prompt chung giống từng byte; lượt sau chứa nguyên prompt lượt trước làm phần đầu. Eval UC-01 offline 55/55.
+- **Giới hạn:** hiệu quả cache chưa đo trên Haiku thật (làm ở bước eval của PR E); prompt trong `hr/`, `cs/`, `marketing/`, `scheduler/`, `rag/` còn nằm trong code.
+
 ### Định tuyến yêu cầu
 Chủ: CallMeeTiiu · UC-01
 

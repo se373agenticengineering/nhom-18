@@ -17,7 +17,7 @@ from typing import Any, Generic, TypeVar
 
 from pydantic import BaseModel, Field, ValidationError
 
-from opsagent.core.llm import BaseLLMClient
+from opsagent.core.llm import BaseLLMClient, LLMRefusalError, LLMTruncatedError
 from opsagent.core.schemas import ErrorInfo, Message, Usage
 
 try:
@@ -57,8 +57,13 @@ def generate_structured(
     max_retries: int = 2,
     temperature: float = 0.0,
     channel: str | None = None,
+    raise_unanswered: bool = False,
 ) -> StructuredResult[T]:
-    """Sinh dữ liệu có cấu trúc từ LLM kèm vòng lặp tự sửa lỗi tối đa `max_retries` lần."""
+    """Sinh dữ liệu có cấu trúc từ LLM kèm vòng lặp tự sửa lỗi tối đa `max_retries` lần.
+
+    `raise_unanswered=True`: model từ chối hoặc bị cắt thì ném nguyên lỗi đó (kèm usage cộng dồn) để người gọi trả lời
+    đúng tình huống; mặc định gom vào `StructuredResult.error` như mọi lỗi provider khác.
+    """
     current_messages: list[Message] = []
     for m in messages:
         if isinstance(m, Message):
@@ -82,6 +87,9 @@ def generate_structured(
                 channel=channel,
             )
         except Exception as e:  # noqa: BLE001
+            if raise_unanswered and isinstance(e, (LLMRefusalError, LLMTruncatedError)):
+                e.usage = accumulated_usage.add(e.usage) if e.usage else accumulated_usage
+                raise
             # Bắt ngoại lệ từ provider để không làm sập ứng dụng
             err_code = "tool_timeout" if isinstance(e, _TIMEOUT_EXCEPTIONS) else "internal"
             return StructuredResult(

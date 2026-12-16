@@ -663,6 +663,11 @@
     return box;
   }
 
+  // `crypto.randomUUID` chỉ có trên HTTPS/localhost; `getRandomValues` chạy được cả khi mở bằng http://<IP>.
+  function randomId() {
+    return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+  }
+
   const assistant = {
     drawer: null,
     chat: null,
@@ -920,7 +925,7 @@
     async send(text) {
       const msg = String(text || "").trim();
       if (!msg || this.busy) return;
-      if (!this.threadId) this.saveThread("chat_" + crypto.randomUUID());
+      if (!this.threadId) this.saveThread("chat_" + randomId());
       this.viewSeq += 1;
       this.busy = true;
       this.input.value = "";

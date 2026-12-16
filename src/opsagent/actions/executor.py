@@ -155,12 +155,16 @@ class ActionExecutor:
                 )
                 if session:
                     message += f"\nBuổi nghỉ: {session}"
+                # Giá trị người dùng đã chọn trên form đi riêng: lý do có chữ "buổi sáng" không được đổi lựa chọn.
+                fields = ("date_from", "date_to", "leave_type", "session")
+                form = {key: kwargs[key] for key in fields if kwargs.get(key)}
                 return service.review(
                     identity.model_dump(),
                     message,
                     current_time().isoformat(),  # thời điểm nộp do server ghi
                     run_id=rid,
                     request_approval=True,
+                    **({"form": form} if form else {}),
                 )
             if spec.tool == "attendance":
                 return service.attendance(

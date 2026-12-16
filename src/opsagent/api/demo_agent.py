@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from pydantic import BaseModel, Field
 
 from opsagent.api.approvals import ApprovalService
-from opsagent.api.chat_threads import ChatThreadStore
+from opsagent.api.chat_threads import ChatThreadStore, ContextTooLargeError
 from opsagent.assistant import llm_startup
 from opsagent.assistant.departments.common import handler_run_id as _handler_run_id
 from opsagent.assistant.departments.ops import make_ops_handler as _default_ops_handler
@@ -36,6 +36,7 @@ from opsagent.assistant.small_talk import reply_social as _reply_social  # noqa:
 from opsagent.assistant.sop import ACTIVE_CONVERSATION_CONTEXT as _ACTIVE_CONVERSATION_CONTEXT
 from opsagent.assistant.sop import make_sop_handler as _default_sop_handler
 from opsagent.core.checkpointer import open_checkpointer
+from opsagent.core.context import llm_summarizer
 from opsagent.core.llm import BaseLLMClient
 from opsagent.core.schemas import ErrorInfo, Identity, Message, OpsRequest, Subtask, SubtaskResult, now_vn
 from opsagent.core.structured import generate_structured
@@ -2008,7 +2009,12 @@ class DemoOpsAgent:
 
         self.db_dir.mkdir(parents=True, exist_ok=True)
         saver, self._checkpoint_conn = open_checkpointer(self.db_dir / "checkpoints.db")
-        self.threads = ChatThreadStore(self.db_dir)
+        offline_llm = getattr(self.llm, "provider", "") in {"fake", "demo", "mock"}
+        self.threads = ChatThreadStore(
+            self.db_dir, summarizer=None if offline_llm else llm_summarizer(self.llm, max_retries=0)
+        )
+        self._last_tokens_in = 0
+        self._tap_usage(self.llm)
         self._thread_lock = threading.Lock()
         self._thread_owners: dict[str, str] = {}
         self.catalog: Catalog = load_catalog()
@@ -2022,6 +2028,26 @@ class DemoOpsAgent:
         if policy_check is not None:
             kwargs["policy_check"] = policy_check
         self.graph = build_router(self.llm, dept_agents, **kwargs)
+
+    def _tap_usage(self, llm: BaseLLMClient) -> None:
+        """Ghi `tokens_in` lớn nhất của các lượt gọi LLM trong run (đo thật kích thước prompt) để quản lý context."""
+        generate = getattr(llm, "generate", None)
+        if generate is None or getattr(generate, "_usage_tap", False):
+            return
+
+        def tapped(*args: Any, **kwargs: Any) -> Any:
+            response = generate(*args, **kwargs)
+            try:
+                self._last_tokens_in = max(self._last_tokens_in, int(getattr(response.usage, "tokens_in", 0) or 0))
+            except (AttributeError, TypeError, ValueError):
+                pass
+            return response
+
+        tapped._usage_tap = True  # type: ignore[attr-defined]
+        try:
+            llm.generate = tapped  # type: ignore[method-assign]
+        except (AttributeError, TypeError):  # đối tượng không cho gán: bỏ đo, vẫn ước lượng theo ký tự
+            pass
 
     def _draft_action_metadata(self, action: str) -> dict[str, Any]:
         department, _, action_name = action.partition(".")
@@ -2329,10 +2355,23 @@ class DemoOpsAgent:
                 return self._deny_thread_owner(identity, run_id, thread_id, tracer)
             self._thread_owners[thread_id] = identity.user_id
 
+        self._last_tokens_in = 0
         try:
-            context_summary, history = self.threads.get_context(thread_id, identity.user_id)
+            context_summary, history = self.threads.get_context(thread_id, identity.user_id, pending_chars=len(message))
         except PermissionError:
             return self._deny_thread_owner(identity, run_id, thread_id, tracer)
+        except ContextTooLargeError:
+            return {
+                "run_id": run_id,
+                "status": "failed",
+                "route": "error",
+                "thread_id": thread_id,
+                "answer": "Cuộc trò chuyện này đã quá dài để xử lý. Hãy mở đoạn chat mới rồi hỏi lại.",
+                "approval_id": None,
+                "pending_approvals": [],
+                "results": {},
+                "errors": [ErrorInfo(code="validation_failed", message="context_too_large").model_dump(mode="json")],
+            }
 
         # Kiểm tra nối tiếp luồng lập lịch UC-06 hoặc `ask_user` từ lượt ngay trước trong cùng phiên.
         existing_thread = self.threads.get_thread(identity.user_id, thread_id) if history else None
@@ -2808,6 +2847,7 @@ class DemoOpsAgent:
             route=route,
             intent=req.intent if req is not None else "",
             meta=turn_meta,
+            tokens_in=self._last_tokens_in or None,
         )
         return {
             "run_id": run_id,

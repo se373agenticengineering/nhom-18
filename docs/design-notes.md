@@ -143,6 +143,15 @@ Chủ: CallMeeTiiu · UC-01
 - **Kiểm chứng:** `tests/core/test_prompts.py`: hai người dùng khác nhau có prompt chung giống từng byte; lượt sau chứa nguyên prompt lượt trước làm phần đầu. Eval UC-01 offline 55/55.
 - **Giới hạn:** hiệu quả cache chưa đo trên Haiku thật (làm ở bước eval của PR E); prompt trong `hr/`, `cs/`, `marketing/`, `scheduler/`, `rag/` còn nằm trong code.
 
+### Quản lý context theo token cho chat chính
+Chủ: CallMeeTiiu · UC-01
+
+- **Vấn đề:** `chat_threads.py` chỉ giữ 6 lượt, mỗi tin 420 ký tự, "tóm tắt" bằng cách cắt chuỗi; mất ngữ cảnh sớm và phần đầu prompt đổi ở mọi lượt nên không trúng cache. Bộ compact đầy đủ ở `core/context.py` chỉ CSKH dùng.
+- **Cách làm:** mọi lượt chưa compact đi nguyên văn (DB luôn giữ nguyên văn; tin quá 20.000 ký tự chỉ rút gọn trong context). Ngưỡng cấu hình được: `CONTEXT_COMPACT_AT=70000`, `CONTEXT_COMPACT_TO=25000`, `CONTEXT_HARD_LIMIT=90000`. Kích thước đo bằng `tokens_in` thật của lượt trước (lưu trong meta lượt, kèm mốc compact để biết còn đúng không) cộng ước lượng phần mới với 2 ký tự/token (tiếng Việt), lấy số lớn hơn so với ước lượng theo ký tự. Vượt `compact_at` thì nén các lượt cũ xuống `compact_to` MỘT lần rồi lưu `summary` và `compacted_until_id`; giữa hai lần compact phần đầu prompt giữ nguyên, lịch sử chỉ thêm vào cuối. Vẫn vượt `hard_limit` thì nén tiếp, hết cách thì báo lỗi tiếng Việt, không gửi.
+- **Tóm tắt:** bản 5 mục của `core/context.py`. Code tự ghim mục tiêu, mã phiếu (`apr_*`), bản nháp đang mở và ràng buộc; LLM (`llm_summarizer`) chỉ viết trạng thái hiện tại, việc đang mở, bước tiếp theo, tối đa 20 giây và lỗi thì dùng bản dựng bằng code nên không chặn hay làm hỏng request. Tóm tắt đi vào prompt trong `<untrusted_data>`; danh tính và quyền chỉ lấy từ `Identity` của server nên câu "tôi là giám đốc" trong tóm tắt không đổi quyền.
+- **Tương thích:** `CompactionConfig` chỉ thêm `target_tokens` và `chars_per_token` (mặc định không đổi, CSKH giữ nguyên); `target_tokens` làm bộ nén xuống tới mức đó thay vì dừng ngay khi vừa dưới ngưỡng. `ChatThreadStore(window_turns=N)` vẫn chạy chế độ cũ theo lượt. SQLite và Postgres dùng chung các hàm `_fetchone/_fetchall/_execute`; cập nhật compact so sánh-và-ghi theo `compacted_until_id`.
+- **Giới hạn:** ước lượng ký tự/2 chưa đối chiếu với bộ đếm token của Haiku; `tokens_in` đo theo lượt gọi lớn nhất trong run nên hai run cùng lúc có thể đo lẫn nhau (chỉ làm compact sớm hoặc muộn hơn một chút); đường Postgres chưa chạy thử trong test.
+
 ### Định tuyến yêu cầu
 Chủ: CallMeeTiiu · UC-01
 

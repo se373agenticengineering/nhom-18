@@ -52,7 +52,6 @@ TRANSFER_LABELS = {
     "rejected": "Bị từ chối",
     "cancelled": "Đã huỷ",
 }
-NOT_RECEIVED = {"ready", "pending_approval", "handed_over", "in_transit", "delivered"}
 TRANSFER_DONE = frozenset({"received", "rejected", "cancelled"})
 SHOPS = {
     "q1": "Quán Quận 1",

@@ -71,11 +71,14 @@
     })));
   }
 
+  let seq = 0; // đổi tab nhanh: chỉ dùng phản hồi của lần tải mới nhất
   async function load() {
+    const mine = ++seq;
     renderTabs();
     body.replaceChildren(ws.skeleton(3));
     try {
       const data = await ws.api("/api/requests?status=" + encodeURIComponent(status));
+      if (mine !== seq) return;
       items = data.items || [];
       const kinds = [...new Map(items.map((r) => [r.kind, r.kind_label]))];
       const keep = kindSel.value;
@@ -84,7 +87,7 @@
       kind = kindSel.value;
       render();
     } catch (e) {
-      body.replaceChildren(ws.errorBox(e, load));
+      if (mine === seq) body.replaceChildren(ws.errorBox(e, load));
     }
   }
   kindSel.onchange = () => { kind = kindSel.value; render(); };

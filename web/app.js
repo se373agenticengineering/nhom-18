@@ -1156,13 +1156,15 @@
         loadCounts();
       } catch (e) {
         status.textContent = e.message;
-        if (!standalone && e.code === "validation_failed" && stillViewing()) {
-          const notice = el("div", { class: "ws-msg bot" }, richText(e.message));
-          assistant.chat.append(notice);
-          assistant.chat.scrollTop = assistant.chat.scrollHeight;
-          if (draft.draft_id && assistant.threadId) {
-            assistant.openThread(assistant.threadId).catch(() => {});
-          }
+        // Máy chủ đã đổi phiên bản bản nháp (xung đột 409 hoặc gửi lỗi rồi mở lại): tải lại đoạn chat để thẻ
+        // dùng phiên bản mới. Lỗi 409 không có lượt chat nào được lưu nên thêm thông báo sau khi tải lại.
+        const serverChanged = e.status === 409 || (e.status === 0 && e.code !== "network" && e.outcome !== "unknown");
+        if (!standalone && serverChanged && draft.draft_id && assistant.threadId && stillViewing()) {
+          assistant.openThread(assistant.threadId).then(() => {
+            if (e.status !== 409) return;
+            assistant.chat.append(el("div", { class: "ws-msg bot" }, richText(e.message)));
+            assistant.chat.scrollTop = assistant.chat.scrollHeight;
+          }).catch(() => {});
         }
         if (e.outcome === "unknown") {
           // Chưa rõ phiếu đã được ghi hay chưa: giữ thẻ để hiện thông báo nhưng khóa mọi nút, không cho gửi lại.

@@ -169,3 +169,29 @@ def test_injected_llm_skips_probe(tmp_path):
     with TestClient(app) as client:
         assert client.get("/api/workspace").json()["assistant_ready"] is True
     assert llm.calls == 0
+
+
+def test_hanging_probe_does_not_block_startup(monkeypatch):
+    """Mạng treo: app vẫn lên sau hạn gọi thử, trợ lý ở trạng thái chưa sẵn sàng."""
+    import threading
+    import time
+
+    release = threading.Event()
+
+    class Hanging:
+        provider = "anthropic"
+
+        def generate(self, *args, **kwargs):
+            release.wait(10)
+            raise TimeoutError("late")
+
+    monkeypatch.setattr(llm_startup, "PROBE_DEADLINE_SECONDS", 0.2)
+    startup = llm_startup.LLMStartup(Hanging(), retry_seconds=60)
+    began = time.monotonic()
+    try:
+        startup.start()
+        assert time.monotonic() - began < 3
+        assert startup.ready is False
+    finally:
+        release.set()
+        startup.stop()

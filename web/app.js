@@ -386,6 +386,121 @@
     return (parts.length > 1 ? parts[parts.length - 1][0] : parts[0][0] || "?").toUpperCase();
   }
 
+  // ---------------------------------------------------------------- chuông thông báo
+  /** Chuông cho mọi vai trò: đếm thông báo chưa đọc, bấm mở danh sách. Dữ liệu server chỉ vào DOM bằng textContent. */
+  function notificationBell() {
+    let items = [];
+    let busy = false; // không bao giờ có hai request làm mới cùng lúc
+    let failed = false;
+    let epoch = 0; // tăng mỗi khi người dùng đổi trạng thái đọc, để bỏ kết quả làm mới đã gửi từ trước
+    const dot = el("span", { class: "ws-dot", hidden: true });
+    const btn = el("button", { class: "ws-iconbtn", type: "button", "aria-haspopup": "dialog", "aria-expanded": "false", "aria-controls": "ws-notif-panel", "aria-label": "Thông báo" }, icon("bell"), dot);
+    const heading = el("h2", { class: "ws-notif-title", id: "ws-notif-title", text: "Thông báo", tabindex: "-1" });
+    const markAll = el("button", { class: "ws-btn is-ghost", type: "button", text: "Đánh dấu tất cả đã đọc" });
+    const status = el("p", { class: "ws-sub", role: "status" });
+    const list = el("ul", { class: "ws-notif-list" });
+    const panel = el("section", { class: "ws-notif", id: "ws-notif-panel", role: "dialog", "aria-labelledby": "ws-notif-title", hidden: true },
+      el("div", { class: "ws-notif-head" }, heading, markAll), status, list);
+    const wrap = el("div", { class: "ws-notif-wrap" }, btn, panel);
+
+    const unread = () => items.filter((i) => !i.read).length;
+    function render() {
+      const n = unread();
+      dot.textContent = n > 99 ? "99+" : String(n);
+      dot.hidden = n === 0;
+      btn.setAttribute("aria-label", n ? "Thông báo, " + n + " chưa đọc" : "Thông báo");
+      markAll.disabled = n === 0;
+      status.textContent = failed ? "Chưa cập nhật được, đang hiện danh sách lần trước." : "";
+      status.hidden = !failed;
+      if (!items.length) {
+        list.replaceChildren(el("li", { class: "ws-sub ws-notif-empty", text: "Chưa có thông báo nào trong 14 ngày qua." }));
+        return;
+      }
+      const focusedId = document.activeElement && list.contains(document.activeElement) ? document.activeElement.dataset.id : null;
+      list.replaceChildren(...items.map((i) => {
+        const row = el("button", { class: "ws-notif-row" + (i.read ? "" : " is-unread"), type: "button", "data-id": i.id },
+          el("strong", { text: i.title }), el("span", { text: i.body }), el("span", { class: "ws-sub", text: fmt.when(i.created_at) + (i.read ? "" : " · chưa đọc") }));
+        row.onclick = async () => {
+          try {
+            await api("/api/notifications/read", { body: { ids: [i.id] } });
+          } catch (_e) {
+            /* vẫn mở trang đích; lần sau sẽ đánh dấu lại */
+          }
+          location.href = i.href;
+        };
+        return el("li", {}, row);
+      }));
+      // Dựng lại danh sách không được làm mất focus bàn phím đang đứng trên một dòng.
+      if (focusedId) {
+        const again = [...list.querySelectorAll(".ws-notif-row")].find((r) => r.dataset.id === focusedId);
+        if (again) again.focus();
+        else heading.focus();
+      }
+    }
+    async function refresh() {
+      if (busy) return;
+      busy = true;
+      const started = epoch;
+      try {
+        const data = await api("/api/notifications");
+        if (started === epoch) items = (data && data.items) || [];
+        failed = false;
+      } catch (_e) {
+        failed = true; // giữ danh sách cũ
+      } finally {
+        busy = false;
+        render();
+      }
+    }
+    function close(focusBtn) {
+      if (panel.hidden) return;
+      panel.hidden = true;
+      btn.setAttribute("aria-expanded", "false");
+      if (focusBtn) btn.focus();
+    }
+    function open() {
+      panel.hidden = false;
+      btn.setAttribute("aria-expanded", "true");
+      render();
+      heading.focus();
+      refresh();
+    }
+    btn.onclick = () => (panel.hidden ? open() : close(true));
+    markAll.onclick = async () => {
+      markAll.disabled = true;
+      epoch++;
+      try {
+        await api("/api/notifications/read", { body: { all: true } });
+        epoch++;
+        items = items.map((i) => ({ ...i, read: true }));
+      } catch (_e) {
+        toast("Không đánh dấu được, hãy thử lại.");
+      }
+      render();
+    };
+    wrap.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && !panel.hidden) {
+        e.stopPropagation();
+        close(true);
+      }
+    });
+    document.addEventListener("click", (e) => {
+      if (!wrap.contains(e.target)) close(false);
+    });
+    wrap.addEventListener("focusout", (e) => {
+      if (!panel.hidden && e.relatedTarget && !wrap.contains(e.relatedTarget)) close(false);
+    });
+    setInterval(() => {
+      if (document.visibilityState === "visible") refresh();
+    }, 30000);
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") refresh();
+    });
+    render();
+    refresh();
+    return wrap;
+  }
+
   function mount(opts) {
     const o = opts || {};
     const me = state.me;
@@ -402,7 +517,7 @@
     document.title = title + " · Gỗ Mộc";
     const hello = el("h1", { class: "ws-title", text: o.greeting || title });
     const showApprovalShortcuts = roleKey(id) !== "marketing";
-    const bell = showApprovalShortcuts ? el("a", { class: "ws-iconbtn", href: "/approvals", "aria-label": "Phiếu chờ duyệt" }, icon("bell"), el("span", { class: "ws-dot", "data-count": "approvals", hidden: true })) : null;
+    const bell = notificationBell();
     const avatar = el("button", { class: "ws-avatar", type: "button", "aria-haspopup": "true", "aria-expanded": "false", "aria-label": "Tài khoản" }, initials(me && me.name));
     const menu = el(
       "div",

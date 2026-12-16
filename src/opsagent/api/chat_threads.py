@@ -46,6 +46,7 @@ DEFAULT_RETENTION_DAYS = 30
 
 # Chế độ theo token (mặc định). Tiếng Việt có dấu nhiều token hơn tiếng Anh nên ước lượng 2 ký tự/token.
 CHARS_PER_TOKEN = 2
+_SUMMARY_RESERVE_TOKENS = 2_000  # chừa chỗ cho bản tóm tắt sắp viết ở lần nén đầu
 MAX_MESSAGE_CHARS = 20_000  # một tin dài hơn mức này: DB giữ bản gốc, context chỉ nhận bản rút gọn
 SUMMARY_TIMEOUT_SECONDS = 20.0  # LLM viết tóm tắt quá lâu thì dùng bản dựng bằng code
 _TURN_OVERHEAD_TOKENS = 8
@@ -763,9 +764,19 @@ class ChatThreadStore:
         summary = str(thread.get("summary") or "")
         rows = self._context_rows(thread_id, int(thread.get("compacted_until_id") or 0))
         total = self._estimate_prompt(thread_id, thread, summary, rows, pending_chars)
+        # Phần không nén được (prompt cố định, tin đang gửi) trừ vào ngân sách, cùng cách tính với ngưỡng kích hoạt.
+        fixed = self.limits.prompt_overhead + pending_chars // CHARS_PER_TOKEN + 1
         if total > self.limits.compact_at and rows:
-            summary, thread, rows = self._compact(thread_id, user_id, thread, summary, rows, self.limits.compact_to)
-            total = self._estimate_prompt(thread_id, thread, summary, rows, pending_chars)
+            # Bản tóm tắt mới lớn hơn bản cũ nên đo lại sau khi nén, còn vượt đích thì nén thêm.
+            for _ in range(3):
+                before = int(thread.get("compacted_until_id") or 0)
+                summary, thread, rows = self._compact(
+                    thread_id, user_id, thread, summary, rows, self.limits.compact_to, fixed
+                )
+                total = self._estimate_prompt(thread_id, thread, summary, rows, pending_chars)
+                stalled = int(thread.get("compacted_until_id") or 0) == before
+                if total <= self.limits.compact_to or len(rows) <= 1 or stalled:
+                    break
         if total > self.limits.hard_limit and len(rows) > 1:
             summary, thread, rows = self._compact(thread_id, user_id, thread, summary, rows, 0)
             total = self._estimate_prompt(thread_id, thread, summary, rows, pending_chars)
@@ -790,13 +801,16 @@ class ChatThreadStore:
         summary: str,
         rows: list[dict[str, Any]],
         keep_tokens: int,
+        fixed_tokens: int = 0,
     ) -> tuple[str, dict[str, Any], list[dict[str, Any]]]:
-        """Nén các lượt cũ vào bản tóm tắt, giữ lại các lượt mới nhất vừa trong `keep_tokens` (ít nhất một lượt).
+        """Nén các lượt cũ vào bản tóm tắt, giữ lại các lượt mới nhất (ít nhất một lượt) sao cho phần cố định
+        `fixed_tokens`, bản tóm tắt và các lượt giữ lại cùng vừa trong `keep_tokens`.
 
         Kết quả được lưu (`summary`, `compacted_until_id`) nên lần gọi sau và các lượt kế tiếp dùng đúng bản này:
         phần đầu prompt không đổi cho tới lần compact kế tiếp.
         """
-        budget = max(keep_tokens - (estimate_text_tokens(summary) if summary else 0), 0)
+        reserve = max(estimate_text_tokens(summary) if summary else 0, min(_SUMMARY_RESERVE_TOKENS, keep_tokens // 5))
+        budget = max(keep_tokens - fixed_tokens - reserve, 0)
         kept = 0
         split = len(rows) - 1
         for i in range(len(rows) - 1, -1, -1):

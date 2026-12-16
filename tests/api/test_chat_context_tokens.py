@@ -258,3 +258,15 @@ def test_compaction_keeps_only_turns_that_fit_budget(tmp_path):
     record(store, 2, "c", "d")  # lượt mới không được ghi đè mốc nén
     after = store._fetchone("SELECT * FROM chat_threads WHERE thread_id = ?", (THREAD,))
     assert (after["summary"], after["compacted_until_id"]) == (thread["summary"], thread["compacted_until_id"])
+
+
+def test_whole_prompt_is_under_target_after_compaction(store):
+    """Tính cả prompt cố định, bản tóm tắt mới và tin đang gửi, sau khi nén phải xuống dưới `compact_to`."""
+    for i in range(30):
+        record(store, i, *turn_text(i, 4000))
+    message = "x" * 6_000
+
+    summary, history = store.get_context(THREAD, USER, pending_chars=len(message))
+
+    assert summary and len(history) >= 1
+    assert est(store, summary, history, message) <= LIMITS.compact_to

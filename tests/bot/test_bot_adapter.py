@@ -710,3 +710,25 @@ def test_demo_sop_handler_delegates_to_sop_qa_when_available(
     reply = handler("Quy định QC-HR-03 số ngày phép năm 2026?", ident)
     assert calls == [("emp_003", "Quy định QC-HR-03 số ngày phép năm 2026?")]
     assert "hr-03-quy-che-nghi-phep-2026" in reply
+
+
+def test_demo_api_failing_after_five_seconds_stops_startup(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Probe LLM có thể trả 401 ở giây thứ 6-15: bot không được coi API đã chạy."""
+    import time as real_time
+
+    import uvicorn
+
+    class SlowFailingServer:
+        def __init__(self, config: Any) -> None:
+            self.started = False
+            self.should_exit = False
+
+        def run(self) -> None:
+            real_time.sleep(6)
+
+    monkeypatch.setattr(uvicorn, "Server", SlowFailingServer)
+    monkeypatch.setattr("opsagent.api.demo_agent.create_demo_backend_app", lambda **_: object())
+    monkeypatch.setattr(uvicorn, "Config", lambda *_a, **_k: object())
+
+    with pytest.raises(RuntimeError, match="không khởi động được"):
+        bot_main._start_demo_api("http://127.0.0.1:8766", internal_secret="s")

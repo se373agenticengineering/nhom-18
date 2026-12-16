@@ -228,6 +228,8 @@ class FinanceWorkflow:
             amount=invoice.total_amount,
             reason=f"Thanh toán hoá đơn {invoice.invoice_no} (PO {rec.get('po_no')})",
             po_no=rec.get("po_no"),
+            invoice=invoice,
+            receipt_no=rec.get("receipt_no"),
         )
         apr_id = pay_res.get("approval_id")
         if pay_res.get("error") or not apr_id:
@@ -352,7 +354,7 @@ class FinanceWorkflow:
         record_finance_audit(
             run_id=run_id,
             user_id=decider_id,
-            action="decide_payment_request",
+            action="review_supplier_bank_alert" if state.get("security_flag") else "decide_payment_request",
             decision="allow" if decision == "approved" else "deny",
             reason=f"{decision}:{apr_id}",
             audit_path=self.audit_path,

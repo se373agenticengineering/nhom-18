@@ -85,7 +85,7 @@ class CrmTools:
             ident = identity if isinstance(identity, Identity) else Identity(**(identity or {}))
         except Exception as exc:  # noqa: BLE001
             raise CrmFailure("policy_denied", f"Invalid caller identity: {exc}") from exc
-        if ident.department != "sales" and ident.role not in ("director", "admin"):
+        if ident.department not in ("sales", "marketing", "cs") and ident.role not in ("director", "admin"):
             raise CrmFailure(
                 "policy_denied",
                 f"Caller {ident.user_id} ({ident.department}/{ident.role}) may not access crm_mcp",

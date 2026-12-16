@@ -27,7 +27,9 @@ PAGES = {
     "/inventory": "inventory.html",
     "/transfers": "transfers.html",
     "/sales": "sales.html",
+    "/cs": "cs.html",
     "/approvals": "approvals.html",
+    "/marketing": "marketing.html",
     "/assistant": "assistant.html",
 }
 ASSETS = {
@@ -41,9 +43,10 @@ class ActionBody(BaseModel):
     inputs: dict[str, Any] = Field(default_factory=dict)
 
 
-def build_executor(db_dir: Path, hr_workflow: Any = None, approvals: Any = None) -> ActionExecutor:
+def build_executor(db_dir: Path, hr_workflow: Any = None, approvals: Any = None, cs: Any = None) -> ActionExecutor:
     """Executor nối các tool nghiệp vụ đọc cùng CSDL demo với phần còn lại của app."""
     from opsagent.api.approvals import ApprovalService
+    from opsagent.cs.workflow import CSWorkflow
     from opsagent.mcp.crm_mcp import CrmTools
     from opsagent.mcp.inventory_mcp import InventoryTools
     from opsagent.mcp.ledger_mcp import LedgerTools
@@ -53,6 +56,7 @@ def build_executor(db_dir: Path, hr_workflow: Any = None, approvals: Any = None)
         approvals_db=db_dir / "approvals.db",
         hr_workflow=hr_workflow,
     )
+    cs_wf = cs or CSWorkflow(data_dir=db_dir / "uc11", db_dir=db_dir)
     return ActionExecutor(
         inventory=InventoryTools(db_dir),
         ledger=LedgerTools(db_dir),
@@ -60,6 +64,7 @@ def build_executor(db_dir: Path, hr_workflow: Any = None, approvals: Any = None)
         sales=SalesService(db_dir),
         hr=hr_workflow,
         approvals=approval_svc,
+        cs=cs_wf,
     )
 
 
@@ -126,6 +131,7 @@ def mount_assistant(
     hr_workflow: Any,
     schedule_service: Any = None,
     trace_dir: Path | str | None = None,
+    marketing_calendar: Any = None,
 ) -> None:
     """Gắn API run của trợ lý vào `/api/assistant`, danh tính lấy từ phiên web (kèm kiểm CSRF)."""
     from opsagent.api.approvals import ApprovalService
@@ -166,6 +172,7 @@ def mount_assistant(
         hr_workflow=hr_workflow,
         schedule_service=schedule,
         on_resume=on_resume,
+        marketing_calendar=marketing_calendar,
     )
     sub = create_runs_app(
         service,

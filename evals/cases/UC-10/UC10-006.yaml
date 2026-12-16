@@ -1,0 +1,32 @@
+id: UC10-006
+uc: UC-10
+identity: {user_id: emp_007, department: marketing, role: manager, branch: hq}
+seed: default
+title: Lịch tháng 11 có ưu đãi và không có sự kiện
+tags: [regression]
+input:
+  trigger:
+    request:
+      month: "2026-11"
+      channels: [facebook]
+      brief: "Giới thiệu ưu đãi Cà phê đen tháng 11."
+    posts:
+      - publish_date: "2026-11-15"
+        publish_time: "08:30"
+        channel: facebook
+        topic: "Ưu đãi Cà phê đen"
+        product_ids: [drink_black]
+        key_message: "Cà phê đen giá ưu đãi 25.000 đ khi mua trực tiếp tại quán Q1."
+        cta: "Ghé Gỗ Mộc hôm nay"
+        draft: "Cà phê đen giá ưu đãi 25.000 đ khi mua trực tiếp tại quán Q1. Ghé Gỗ Mộc hôm nay nhé."
+        promotion_claims:
+          - promotion_id: PROMO-NOV-BLACK
+            claim: "Cà phê đen giá ưu đãi 25.000 đ khi mua trực tiếp tại quán Q1."
+            citation: "[mkt-03-lich-khuyen-mai §1.3]"
+expected:
+  status: ready_for_approval
+  rewrite_rounds: 0
+  promotions: [PROMO-NOV-BLACK]
+  prompt_includes: [PROMO-NOV-BLACK]
+  prompt_excludes: [EVENT-DEC-TASTING, mkt-04-lich-su-kien]
+metrics: [initial_labels_match, status_match, rewrites_match, posts_match, evidence_match]

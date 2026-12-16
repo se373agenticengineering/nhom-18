@@ -31,7 +31,7 @@ def normalize_name(name):
 
 def phone_key(phone):
     digits = re.sub(r"[^0-9]", "", phone)
-    return "0" + digits[2:] if digits.startswith("84") and len(digits) == 11 else digits
+    return "0" + digits[2:] if digits.startswith("84") and len(digits) in (11, 12) else digits
 
 
 def candidates(conn, name, phone):

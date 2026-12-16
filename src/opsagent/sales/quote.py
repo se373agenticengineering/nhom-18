@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 import sqlite3
 from contextlib import closing
 from decimal import ROUND_HALF_UP, Decimal
@@ -141,6 +142,8 @@ def docx(quote):
         f"{x['sku']} | {x['name']} | {x['quantity']} × {x['unit_price']:,} = {x['amount']:,}" for x in quote["lines"]
     )
     content = (DATA / "quote-template.txt").read_text(encoding="utf-8").format(**(quote | {"lines": lines}))
+    # Loại ký tự ngoài tập XML 1.0 trước khi ghi dữ liệu vào DOCX.
+    content = re.sub(r"[^\x09\x0A\x0D\x20-\uD7FF\uE000-\uFFFD\U00010000-\U0010FFFF]", "", content)
     paragraphs = "".join(
         f'<w:p><w:r><w:t xml:space="preserve">{escape(line)}</w:t></w:r></w:p>' for line in content.splitlines()
     )

@@ -69,6 +69,7 @@ class ApprovalService:
         on_resume: ResumeCallback | None = None,
         schedule_service: Any = None,
         audit_path: Path | str | None = None,
+        marketing_calendar: Any = None,
     ) -> None:
         resolved_db = approvals_db if approvals_db is not None else db_path
         self._explicit_db = resolved_db is not None
@@ -76,6 +77,7 @@ class ApprovalService:
         self.hr_workflow = hr_workflow
         self.on_resume = on_resume
         self.schedule_service = schedule_service
+        self.marketing_calendar = marketing_calendar
         self.audit_path = Path(audit_path) if audit_path is not None else None
 
     def _db_path(self) -> Path:
@@ -414,7 +416,7 @@ class ApprovalService:
             run_id = approval.get("run_id", "")
 
             if (
-                kind in {"payment_request", "scheduled_job", "stock_request", "sales_quote"}
+                kind in {"payment_request", "scheduled_job", "stock_request", "marketing_content_plan", "sales_quote"}
                 and approval.get("requested_by") == identity.user_id
             ):
                 conn.rollback()
@@ -463,6 +465,30 @@ class ApprovalService:
                     403,
                 )
 
+            if kind == "marketing_content_plan" and (identity.department != "marketing" or identity.role != "manager"):
+                conn.rollback()
+                self._audit(
+                    run_id=run_id,
+                    user_id=identity.user_id,
+                    kind=kind,
+                    decision="deny",
+                    reason="not_marketing_manager",
+                )
+                raise ApprovalServiceError("policy_denied", "Chỉ trưởng phòng Tiếp thị được quyết định phiếu này.", 403)
+
+            if kind == "marketing_content_plan" and identity.channel != "web":
+                conn.rollback()
+                self._audit(
+                    run_id=run_id,
+                    user_id=identity.user_id,
+                    kind=kind,
+                    decision="deny",
+                    reason="marketing_review_requires_web",
+                )
+                raise ApprovalServiceError(
+                    "policy_denied", "Hãy mở Lịch Marketing trên Web để xem bản nháp và quyết định.", 403
+                )
+
             if approval["status"] != "pending_approval":
                 conn.rollback()
                 if approval["status"] == decision:
@@ -473,7 +499,25 @@ class ApprovalService:
                     409,
                 )
 
+            if kind == "marketing_content_plan":
+                from opsagent.marketing.plans import current_marketing_manager
+
+                if current_marketing_manager(db_path) != identity.user_id:
+                    conn.rollback()
+                    self._audit(
+                        run_id=run_id,
+                        user_id=identity.user_id,
+                        kind=kind,
+                        decision="deny",
+                        reason="not_current_marketing_manager",
+                    )
+                    raise ApprovalServiceError(
+                        "policy_denied", "Người gửi cần chuyển phiếu sang trưởng phòng Tiếp thị hiện tại.", 403
+                    )
+
             decided_at = now_vn().isoformat(timespec="seconds")
+            if kind == "supplier_bank_change" and not note.strip():
+                raise ApprovalServiceError("validation_failed", "Hãy ghi kết quả kiểm tra cảnh báo.", 422)
             clean_note = note[:1000]
             cols = self._table_columns(conn, "approvals")
             if "decided_at" in cols and "decision_note" in cols:
@@ -522,6 +566,13 @@ class ApprovalService:
         if kind == "scheduled_job" and self.schedule_service is not None:
             job = self.schedule_service.approve_job(final_approval["approval_id"], decision)
             resume_result = {"job": job.model_dump(mode="json") if job is not None else None}
+        if kind == "marketing_content_plan" and decision == "approved":
+            from opsagent.marketing.plans import MarketingPlanError, MarketingPlans
+
+            try:
+                resume_result = MarketingPlans(db_path).sync(identity, approval_id, calendar=self.marketing_calendar)
+            except (MarketingPlanError, sqlite3.Error, ValueError):
+                resume_result = {"calendar_status": "sync_failed", "calendar_error": "Chưa thể ghi lịch. Hãy thử lại."}
         if self.on_resume is not None:
             cb_result = self.on_resume(final_approval, identity, decision, note)
             if cb_result is not None:

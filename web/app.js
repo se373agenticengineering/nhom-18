@@ -46,6 +46,7 @@
     arrow: "M9 18l6-6-6-6",
     lock: "M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4",
     panel: "M3 5h18v14H3zM9 5v14",
+    mail: "M4 6h16v12H4zM4 7l8 6 8-6",
     cup: "M17 8h1a4 4 0 0 1 0 8h-1M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4zM6 2v2M10 2v2M14 2v2",
   };
 
@@ -91,11 +92,12 @@
     if (id.role === "director") return "director";
     if (id.department === "hr") return "hr";
     if (id.department === "finance") return id.role === "manager" ? "finance_lead" : "finance";
+    if (id.department === "marketing") return id.role === "manager" ? "marketing_lead" : "marketing";
     if (id.department === "ops" && id.role === "manager") return id.branch === "kho_go_vap" ? "store_lead_wh" : "store_lead";
     return "staff";
   }
 
-  const ALL = ["driver", "warehouse", "staff", "store_lead", "store_lead_wh", "hr", "finance", "finance_lead", "director", "admin"];
+  const ALL = ["driver", "warehouse", "staff", "store_lead", "store_lead_wh", "hr", "finance", "finance_lead", "marketing", "marketing_lead", "director", "admin"];
   const NAV_RULES = [
     { group: null, items: [
       { href: "/home", label: "Tổng quan", icon: "home", roles: ALL },
@@ -106,9 +108,11 @@
       { href: "/transfers", label: "Chuyến chuyển hàng", icon: "box", roles: ["driver", "warehouse", "store_lead", "store_lead_wh", "director"] },
       { href: "/inventory", label: "Kho", icon: "box", action: "ops.list_below_min", roles: ["store_lead", "store_lead_wh", "director"] },
       { href: "/sales", label: "Bán hàng", icon: "chart", action: "sales.get_sales_summary", roles: ALL, when: (id) => id.department === "sales" || id.role === "director" },
+      { href: "/cs", label: "CSKH & Hộp thư", icon: "mail", action: "cs.review_case", roles: ALL, when: (id) => id.department === "cs" || id.role === "director" },
       { href: "/invoices", label: "Hoá đơn & thanh toán", icon: "receipt", roles: ["store_lead", "store_lead_wh", "finance", "finance_lead", "director"] },
-      { href: "/approvals", label: "Phê duyệt", icon: "check", count: "approvals", roles: ALL, when: (id) => (id.department === "sales" && id.role === "manager") || ["store_lead", "store_lead_wh", "hr", "finance_lead", "director"].includes(roleKey(id)) },
-      { href: "/jobs", label: "Báo cáo định kỳ", icon: "clock", roles: ALL.filter((r) => !["staff", "driver", "warehouse"].includes(r)) },
+      { href: "/marketing", label: "Lịch Marketing", icon: "clock", roles: ["marketing", "marketing_lead"] },
+      { href: "/approvals", label: "Phê duyệt", icon: "check", count: "approvals", roles: ALL, when: (id) => (id.department === "sales" && id.role === "manager") || ["store_lead", "store_lead_wh", "hr", "finance", "finance_lead", "marketing_lead", "director"].includes(roleKey(id)) },
+      { href: "/jobs", label: "Báo cáo định kỳ", icon: "clock", roles: ALL.filter((r) => !["staff", "driver", "warehouse", "marketing"].includes(r)) },
     ] },
     { group: "Tra cứu", items: [{ href: "/sop", label: "Quy định nội bộ", icon: "book", roles: ALL }] },
     { group: "Quản trị", items: [
@@ -196,7 +200,7 @@
       const code = detail && typeof detail === "object" ? (detail.code || (detail.error && detail.error.code)) : null;
       const raw = detail && typeof detail === "object" ? (detail.message || (detail.error && detail.error.message)) : detail;
       if (res.status === 401 && !o.allow401) {
-        location.href = "/login?next=" + encodeURIComponent(location.pathname + location.hash);
+        location.href = "/login?next=" + encodeURIComponent(location.pathname + location.search + location.hash);
       }
       throw new ApiError(res.status, code, messageFor(res.status, code, raw));
     }
@@ -280,6 +284,8 @@
       pending_approval: ["Chờ duyệt", "t-warn"],
       waiting_approval: ["Chờ duyệt", "t-warn"],
       approved: ["Đã duyệt", "t-ok"],
+      bank_review_pending: ["Chờ kiểm tra", "t-warn"],
+      bank_review_done: ["Đã kiểm tra", "t-ok"],
       done: ["Hoàn tất", "t-ok"],
       rejected: ["Từ chối", "t-bad"],
       failed: ["Lỗi", "t-bad"],
@@ -290,6 +296,14 @@
     };
     const [label, tone] = map[status] || [status || "—", ""];
     return el("span", { class: "ws-badge " + tone }, status === "denied" ? icon("lock") : null, label);
+  }
+
+  function approvalBadge(approval) {
+    if (approval.kind === "supplier_bank_change") {
+      if (approval.status === "approved") return badge("bank_review_done");
+      if (isPending(approval)) return badge("bank_review_pending");
+    }
+    return badge(approval.status);
   }
 
   // ---------------------------------------------------------------- khung
@@ -384,7 +398,8 @@
     const title = o.title || document.title.split("·")[0].trim();
     document.title = title + " · Gỗ Mộc";
     const hello = el("h1", { class: "ws-title", text: o.greeting || title });
-    const bell = el("a", { class: "ws-iconbtn", href: "/approvals", "aria-label": "Phiếu chờ duyệt" }, icon("bell"), el("span", { class: "ws-dot", "data-count": "approvals", hidden: true }));
+    const showApprovalShortcuts = roleKey(id) !== "marketing";
+    const bell = showApprovalShortcuts ? el("a", { class: "ws-iconbtn", href: "/approvals", "aria-label": "Phiếu chờ duyệt" }, icon("bell"), el("span", { class: "ws-dot", "data-count": "approvals", hidden: true })) : null;
     const avatar = el("button", { class: "ws-avatar", type: "button", "aria-haspopup": "true", "aria-expanded": "false", "aria-label": "Tài khoản" }, initials(me && me.name));
     const menu = el(
       "div",
@@ -395,6 +410,12 @@
         el("strong", { text: (me && me.name) || "Khách" }),
         el("p", { class: "ws-sub", text: id ? (ROLE_LABEL[id.role] || id.role) + " · " + (DEPT_LABEL[id.department] || id.department) + " · " + id.branch : "" })
       ),
+      el("button", { type: "button", role: "menuitem", text: "Liên kết Telegram", onclick: () => {
+        menu.hidden = true;
+        avatar.setAttribute("aria-expanded", "false");
+        avatar.focus();
+        openTelegramLink();
+      } }),
       el("a", { href: "/login", role: "menuitem", text: "Đổi tài khoản demo" }),
       el("button", { type: "button", role: "menuitem", onclick: logout, text: "Đăng xuất" })
     );
@@ -425,7 +446,7 @@
       tab("/home", "Tổng quan", "home"),
       tab(firstWork(id), "Việc", "box"),
       el("button", { type: "button", onclick: () => assistant.open() }, icon("spark"), "Trợ lý"),
-      tab("/approvals", "Duyệt", "check"),
+      showApprovalShortcuts ? tab("/approvals", roleKey(id) === "finance" ? "Ph? duy?t" : "Duy?t", "check") : null,
       el("button", { type: "button", "aria-label": "Mở toàn bộ menu", onclick: () => (sheet.hidden = false) }, icon("menu"), "Thêm")
     );
 
@@ -460,6 +481,84 @@
     return "/hr";
   }
 
+  function openTelegramLink() {
+    const title = el("h2", { id: "telegram-link-title", text: "Liên kết Telegram" });
+    const status = el("p", { "aria-live": "polite", text: "Đang kiểm tra liên kết…" });
+    const openBot = el("a", { class: "ws-btn", target: "_blank", rel: "noopener noreferrer", hidden: true, text: "Mở bot Telegram" });
+    const create = el("button", { class: "ws-btn", type: "button", disabled: true, text: "Tạo liên kết" });
+    const check = el("button", { class: "ws-btn is-ghost", type: "button", hidden: true, text: "Kiểm tra lại" });
+    const unlink = el("button", { class: "ws-btn is-ghost", type: "button", hidden: true, text: "Gỡ liên kết" });
+    const close = el("button", { class: "ws-btn is-ghost", type: "button", text: "Đóng" });
+    const dialog = el("dialog", { class: "ws-dialog", "aria-labelledby": title.id },
+      title, status, el("div", { class: "ws-actions" }, close, check, create, openBot, unlink));
+
+    async function refresh() {
+      try {
+        const result = await api("/api/me/telegram");
+        unlink.hidden = !result.linked;
+        create.hidden = result.linked || !result.available;
+        if (result.linked) {
+          status.textContent = "Tài khoản Telegram đã liên kết.";
+          create.hidden = check.hidden = openBot.hidden = true;
+          openBot.removeAttribute("href");
+        } else if (result.available) {
+          status.textContent = openBot.hidden
+            ? "Tạo liên kết để mở bot bằng tài khoản Telegram của bạn."
+            : "Mở bot, bấm Start trong Telegram rồi quay lại kiểm tra. Liên kết dùng một lần trong 10 phút.";
+          create.disabled = false;
+        } else {
+          status.textContent = "Quản trị viên cần cấu hình tên bot Telegram trước khi liên kết.";
+        }
+      } catch (error) {
+        status.textContent = error.message;
+      }
+    }
+
+    create.onclick = async () => {
+      create.disabled = true;
+      try {
+        const { url } = await api("/api/me/telegram/link", { method: "POST" });
+        openBot.href = url;
+        openBot.hidden = check.hidden = false;
+        create.textContent = "Tạo liên kết mới";
+        status.textContent = "Mở bot, bấm Start trong Telegram rồi quay lại kiểm tra. Liên kết dùng một lần trong 10 phút.";
+        openBot.focus();
+      } catch (error) {
+        status.textContent = error.message;
+      } finally {
+        create.disabled = false;
+      }
+    };
+    unlink.onclick = async () => {
+      unlink.disabled = true;
+      try {
+        const confirmed = await confirmDialog({
+          title: "Gỡ liên kết Telegram?",
+          lines: ["Bot sẽ ngừng nhận diện tài khoản Telegram này là hồ sơ nhân viên hiện tại."],
+          ok: "Gỡ liên kết",
+        });
+        if (!confirmed) return;
+        await api("/api/me/telegram", { method: "DELETE" });
+        create.textContent = "Tạo liên kết";
+        await refresh();
+        if (dialog.open && unlink.hidden) {
+          status.textContent = "Đã gỡ liên kết Telegram. Bạn có thể liên kết từ hồ sơ nhân viên khác.";
+          (create.hidden ? close : create).focus();
+        }
+      } catch (error) {
+        status.textContent = error.message;
+      } finally {
+        unlink.disabled = false;
+      }
+    };
+    check.onclick = refresh;
+    close.onclick = () => dialog.close();
+    dialog.addEventListener("close", () => dialog.remove(), { once: true });
+    document.body.append(dialog);
+    dialog.showModal();
+    refresh();
+  }
+
   async function logout() {
     try {
       await api("/api/logout", { method: "POST" });
@@ -472,6 +571,23 @@
   // ---------------------------------------------------------------- phiếu duyệt (qua trợ lý API, cùng phiên)
   const PENDING = new Set(["pending", "pending_approval", "waiting_approval"]);
   const isPending = (a) => PENDING.has(a && a.status);
+
+  function paymentApprovalDetails(approval) {
+    if (approval.kind !== "payment_request") return [];
+    const p = approval.payload || {};
+    return [
+      ["Số tiền đề nghị", p.amount == null ? null : fmt.money(p.amount)],
+      ["Số hoá đơn", p.invoice_no],
+      ["Mã PO", p.po_no],
+      ["Ngày hoá đơn", p.invoice_date ? fmt.date(p.invoice_date) : null],
+      ["Mã số thuế nhà cung cấp", p.supplier_tax_code],
+      ["Tiền trước thuế", p.subtotal == null ? null : fmt.money(p.subtotal)],
+      ["Tiền thuế VAT", p.vat_amount == null ? null : fmt.money(p.vat_amount)],
+      ["Phiếu nhập kho", p.receipt_no],
+      ["Kết quả đối chiếu", p.reconciliation_status === "matched" ? "Khớp PO và phiếu nhập" : null],
+      ["Lý do", p.reason],
+    ].filter(([, value]) => value != null && value !== "");
+  }
   async function listApprovals(params) {
     const q = new URLSearchParams(params || {}).toString();
     const data = await api("/api/assistant/approvals" + (q ? "?" + q : ""));
@@ -805,15 +921,27 @@
       bot.append(richText(answer));
       if (results.length) {
         const ul = el("ul", { class: "ws-steps" });
+        const drafts = [];
         for (const s of results) {
           const st = s && s.error && s.error.code === "policy_denied" ? "denied" : (s && s.status) || "done";
-          ul.append(el("li", {}, el("span", { text: (DEPT_STEP[s.department] || s.department || "Việc") + (s.summary && !answer.includes(s.summary.slice(0, 40)) ? " · " + s.summary : "") }), badge(st)));
+          const stepStatus = badge(st);
+          ul.append(el("li", {}, el("span", { text: (DEPT_STEP[s.department] || s.department || "Việc") + (s.summary && !answer.includes(s.summary.slice(0, 40)) ? " · " + s.summary : "") }), stepStatus));
+          if (s.status === "needs_confirmation" && s.output?.draft) {
+            drafts.push(draftCard(s.output.draft, (label, tone) => {
+              stepStatus.textContent = label;
+              stepStatus.className = "ws-badge " + tone;
+            }));
+          }
         }
-        bot.append(ul);
-        for (const s of results) if (s && s.status === "needs_confirmation" && s.output && s.output.draft) bot.append(draftCard(s.output.draft));
+        bot.append(ul, ...drafts);
       }
       const ids = new Set([r.approval_id, ...results.map((s) => s && s.approval_id), ...(r.pending_approvals || []).map((p) => (typeof p === "string" ? p : p && p.approval_id))].filter(Boolean));
       const acts = el("div", { class: "ws-acts" });
+      for (const s of results) {
+        if (s?.department === "marketing" && /^mkt_[0-9a-f]{32}$/.test(s.output?.plan_id || "")) {
+          acts.append(el("a", { class: "ws-btn is-ghost", href: "/marketing?plan=" + s.output.plan_id, text: "Xem bản nháp lịch" }));
+        }
+      }
       const sr = r.schedule_result && typeof r.schedule_result === "object" ? r.schedule_result : null;
       if (sr && sr.outcome === "needs_confirmation" && sr.confirmation_id) {
         const cid = sr.confirmation_id;
@@ -877,7 +1005,7 @@
   };
   let draftSeq = 0;
 
-  function draftCard(draft) {
+  function draftCard(draft, updateStep) {
     const fields = DRAFT_FIELDS[draft.action] || [];
     const values = { ...(draft.inputs || {}) };
     const missing = new Set(draft.missing || []);
@@ -941,22 +1069,34 @@
         const r = await action(draft.action, body);
         if (r.status === "failed") throw new ApiError(0, r.error && r.error.code, r.message || r.summary);
         setEditing(false);
+        if (draft.action === "hr.review_leave" && !r.approval_id) {
+          setStatus("Chưa gửi", "t-warn");
+          status.textContent = r.output?.recommendation === "recommend_approve"
+            ? "Đơn chưa được gửi tới quản lý. Hãy kiểm tra lại trước khi gửi."
+            : r.summary;
+          return;
+        }
         create.remove();
         edit.remove();
         box.classList.add("is-done");
-        tag.className = "ws-badge " + (r.approval_id ? "t-warn" : "t-ok");
-        tag.textContent = r.approval_id ? "Chờ duyệt" : "Đã tạo";
+        setStatus(r.approval_id ? "Chờ duyệt" : "Đã tạo", r.approval_id ? "t-warn" : "t-ok");
         status.replaceChildren(el("span", { text: r.summary + " " }));
         if (r.approval_id) status.append(el("a", { href: "/approvals", text: "Xem phiếu " + r.approval_id }));
         loadCounts();
       } catch (e) {
         status.textContent = e.message;
+      } finally {
         create.disabled = edit.disabled = false;
         create.removeAttribute("aria-busy");
       }
     };
     paintView();
     const tag = el("span", { class: "ws-badge t-info", text: "Bản nháp" });
+    function setStatus(label, tone) {
+      tag.textContent = label;
+      tag.className = "ws-badge " + tone;
+      updateStep(label, tone);
+    }
     box.append(el("div", { class: "ws-item-head" }, el("strong", { text: draft.title }), tag),
       view, form, el("div", { class: "ws-actions" }, create, edit), status);
     if (missing.size) setTimeout(() => setEditing(true), 0);
@@ -1176,7 +1316,7 @@
     } catch (err) {
       state.me = null;
       if (document.body.dataset.public === undefined) {
-        location.href = "/login?next=" + encodeURIComponent(location.pathname + location.hash);
+        location.href = "/login?next=" + encodeURIComponent(location.pathname + location.search + location.hash);
         return new Promise(() => {});
       }
     }
@@ -1198,8 +1338,8 @@
   });
 
   window.ws = {
-    el, icon, fmt, api, action, toast, confirm: confirmDialog, empty, errorBox, skeleton, badge,
+    el, icon, fmt, api, action, toast, confirm: confirmDialog, empty, errorBox, skeleton, badge, approvalBadge,
     mount, ready, state, can, roleKey, ROLE_LABEL, DEPT_LABEL, listApprovals, isPending, loadCounts, assistant,
-    vnDate, vnToday, vnShift, vnWeekday, miniCalendar, barChart, ApiError, messageFor,
+    vnDate, vnToday, vnShift, vnWeekday, miniCalendar, barChart, ApiError, messageFor, paymentApprovalDetails,
   };
 })();

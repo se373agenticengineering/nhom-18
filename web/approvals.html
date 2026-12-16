@@ -14,7 +14,7 @@
   const { el, icon, fmt } = ws;
   const me = await ws.ready;
   const id = me.identity;
-  const KIND = { sales_quote: "Chiết khấu báo giá", leave_request: "Nghỉ phép", payment_request: "Đề nghị thanh toán", stock_request: "Yêu cầu chuyển hàng", scheduled_job: "Báo cáo định kỳ", supplier_bank_change: "Đổi tài khoản NCC", employee_request: "Hồ sơ nhân viên mới" };
+  const KIND = { sales_quote: "Chiết khấu báo giá", leave_request: "Nghỉ phép", payment_request: "Đề nghị thanh toán", stock_request: "Yêu cầu chuyển hàng", scheduled_job: "Báo cáo định kỳ", supplier_bank_change: "Đổi tài khoản NCC", employee_request: "Hồ sơ nhân viên mới", marketing_content_plan: "Lịch Marketing" };
   const FIELD = {source_branch:"Từ: Kho Gò Vấp", emergency:"Khẩn, duyệt sau", approval_status:"Trạng thái duyệt", status:"Trạng thái chuyến", needs_explanation:"Cần giải trình", date_from: "Từ ngày", date_to: "Đến ngày", leave_type: "Loại phép", requested_days: "Số ngày", reason: "Lý do", amount: "Số tiền", supplier_id: "Nhà cung cấp", sku: "Mặt hàng", quantity: "Số lượng", branch: "Chi nhánh", cron: "Lịch chạy", recipient: "Người nhận", invoice_no: "Số hoá đơn", total: "Tổng tiền", note: "Ghi chú" };
   const personLabel = (name, uid) => (name && uid && name !== uid ? name + " (" + uid + ")" : (name || uid || "—"));
   const MONEY = new Set(["amount", "total"]);
@@ -30,7 +30,8 @@
   ws.mount({ title: "Phê duyệt", content: el("div", { class: "ws-content" }, card) });
 
   const TAB = { toMe: "Chờ tôi duyệt", mine: "Tôi đã gửi", done: "Đã xử lý" };
-  let current = location.hash === "#mine" ? "mine" : "toMe";
+  let current = location.hash === "#mine" || ws.roleKey(id) === "finance" ? "mine" : "toMe";
+  let targetId = null;
   let items = [];
   const counts = {};
   const groups = () => ({
@@ -44,13 +45,16 @@
     tabs.replaceChildren(...Object.entries(TAB).map(([k, label]) => {
       counts[k] = g[k].length;
       const b = el("button", { type: "button", role: "tab", "aria-selected": String(k === current), text: label + " (" + g[k].length + ")" });
-      b.onclick = () => { current = k; render(); };
+      b.onclick = () => { targetId = null; current = k; render(); };
       return b;
     }));
   }
 
   function detailRows(a) {
     const p = a.payload || {};
+    const payment = ws.paymentApprovalDetails(a);
+    if (payment.length) return el("dl", { class: "ws-dl" },
+      ...payment.flatMap(([label, value]) => [el("dt", { text: label }), el("dd", { text: value })]));
     const rows = Object.entries(p).filter(([, v]) => v != null && v !== "" && typeof v !== "object");
     if (!rows.length) return el("p", { class: "ws-sub", text: "Phiếu không có thêm chi tiết." });
     const dl = el("dl", { class: "ws-dl" });
@@ -73,32 +77,36 @@
   }
 
   function row(a) {
-    const detail = el("div", { hidden: true, style: "margin-top:10px" }, detailRows(a));
-    const more = el("button", { class: "ws-btn is-ghost", type: "button", "aria-expanded": "false", text: "Chi tiết" });
+    const paymentSummary = ws.paymentApprovalDetails(a).filter(([label]) => ["Số tiền đề nghị", "Số hoá đơn", "Mã PO"].includes(label));
+    const expanded = a.approval_id === targetId;
+    const detail = el("div", { hidden: !expanded, style: "margin-top:10px" }, detailRows(a));
+    const more = el("button", { class: "ws-btn is-ghost", type: "button", "aria-expanded": String(expanded), text: "Chi tiết" });
     more.onclick = () => { detail.hidden = !detail.hidden; more.setAttribute("aria-expanded", String(!detail.hidden)); };
     const err = el("p", { class: "ws-err", role: "alert", hidden: true });
     const actions = el("div", { class: "ws-toolbar", style: "margin-top:10px" }, more);
     const canDecide = ws.isPending(a) && a.approver_user_id === id.user_id && a.requested_by !== id.user_id;
-    if (canDecide) {
-      const note = el("input", { type: "text", "aria-label": "Ghi chú cho phiếu " + a.approval_id, placeholder: "Ghi chú (bắt buộc khi từ chối)" });
-      const ok = el("button", { class: "ws-btn", type: "button", text: "Duyệt" });
+    if (canDecide && a.kind !== "marketing_content_plan") {
+      const bankAlert = a.kind === "supplier_bank_change";
+      const confirmLabel = bankAlert ? "Đã kiểm tra" : "Duyệt";
+      const note = el("input", { type: "text", "aria-label": "Ghi chú cho phiếu " + a.approval_id, placeholder: bankAlert ? "Kết quả kiểm tra (bắt buộc)" : "Ghi chú (bắt buộc khi từ chối)" });
+      const ok = el("button", { class: "ws-btn", type: "button", text: confirmLabel });
       const no = el("button", { class: "ws-btn is-ghost", type: "button", text: "Từ chối" });
       const decide = async (decision) => {
         err.hidden = true;
         note.removeAttribute("aria-invalid");
-        if (decision === "rejected" && !note.value.trim()) {
-          err.textContent = "Hãy ghi lý do từ chối.";
+        if ((bankAlert || decision === "rejected") && !note.value.trim()) {
+          err.textContent = bankAlert ? "Hãy ghi kết quả kiểm tra cảnh báo." : "Hãy ghi lý do từ chối.";
           err.hidden = false;
           note.setAttribute("aria-invalid", "true");
           note.focus();
           return;
         }
-        const yes = await ws.confirm({ title: decision === "approved" ? "Duyệt phiếu này?" : "Từ chối phiếu này?", lines: [a.title || a.approval_id, "Người đề xuất: " + personLabel(a.requested_by_name, a.requested_by)], ok: decision === "approved" ? "Duyệt" : "Từ chối" });
+        const yes = await ws.confirm({ title: bankAlert ? "Ghi nhận kết quả kiểm tra?" : decision === "approved" ? "Duyệt phiếu này?" : "Từ chối phiếu này?", lines: [a.title || a.approval_id, "Người đề xuất: " + personLabel(a.requested_by_name, a.requested_by), ...paymentSummary.map(([label, value]) => label + ": " + value)], ok: decision === "approved" ? confirmLabel : "Từ chối" });
         if (!yes) return;
         ok.disabled = no.disabled = true;
         try {
           await ws.api("/api/assistant/approvals/" + encodeURIComponent(a.approval_id) + "/decision", { body: { decision, note: note.value.trim() } });
-          ws.toast(decision === "approved" ? "Đã duyệt phiếu." : "Đã từ chối phiếu.");
+          ws.toast(bankAlert ? "Đã ghi nhận kết quả kiểm tra." : decision === "approved" ? "Đã duyệt phiếu." : "Đã từ chối phiếu.");
           refresh();
         } catch (e) {
           err.textContent = e.message;
@@ -108,16 +116,19 @@
       };
       ok.onclick = () => decide("approved");
       no.onclick = () => decide("rejected");
-      actions.prepend(el("div", { class: "ws-field" }, note), ok, no);
+      actions.prepend(el("div", { class: "ws-field" }, note), ok);
+      if (!bankAlert) actions.insertBefore(no, more);
     }
     const who = a.requested_by === id.user_id ? "Phiếu của tôi · người duyệt " + personLabel(a.approver_name, a.approver_user_id) : "Từ " + personLabel(a.requested_by_name, a.requested_by);
-    return el("li", { class: "ws-card", style: "box-shadow:none;border:1px solid var(--line);padding:14px", "data-approval": a.approval_id },
+    return el("li", { id: a.approval_id, class: "ws-card", style: "box-shadow:none;border:1px solid var(--line);padding:14px", "data-approval": a.approval_id },
       el("div", { class: "ws-row", style: "padding:0;min-height:0" },
         el("span", { class: "ws-ico " + (ws.isPending(a) ? "t-warn" : a.status === "approved" ? "t-ok" : "t-bad") }, icon("check")),
         el("span", {}, el("strong", { text: a.title || KIND[a.kind] || a.approval_id }), el("span", { class: "ws-sub", text: (KIND[a.kind] || a.kind) + " · " + who + " · " + fmt.when(a.created_at) })),
-        ws.badge(a.status)),
+        ws.approvalBadge(a)),
+      paymentSummary.length ? el("p", { class: "ws-sub", text: paymentSummary.map(([, value]) => value).join(" · ") }) : null,
       a.decision_note ? el("p", { class: "ws-sub", style: "margin:8px 0 0", text: "Ghi chú: " + a.decision_note }) : null,
-      detail, actions, err);
+    a.kind === "marketing_content_plan" && a.payload?.plan_id ? el("a", { href: "/marketing?plan=" + encodeURIComponent(a.payload.plan_id), text: "Xem bản nháp lịch" }) : null,
+    detail, actions, err);
   }
 
   function render() {
@@ -130,6 +141,25 @@
     body.replaceChildren(el("ul", { class: "ws-list" }, ...list.map(row)));
   }
 
+  function openFragment() {
+    const fragment = location.hash.slice(1);
+    targetId = null;
+    if (fragment === "mine") current = "mine";
+    else if (fragment) {
+      const match = Object.entries(groups()).find(([, entries]) => entries.some((a) => a.approval_id === fragment));
+      if (!match) {
+        renderTabs();
+        body.replaceChildren(ws.empty("Không tìm thấy phiếu hoặc bạn không có quyền xem."));
+        return;
+      }
+      current = match[0];
+      targetId = fragment;
+      kindSel.value = "";
+    }
+    render();
+    if (targetId) document.getElementById(targetId)?.scrollIntoView({ block: "center" });
+  }
+
   async function refresh() {
     body.replaceChildren(ws.skeleton(4));
     try {
@@ -138,11 +168,12 @@
       body.replaceChildren(ws.errorBox(e, refresh));
       return;
     }
-    render();
+    openFragment();
     ws.loadCounts();
   }
 
   kindSel.onchange = render;
+  window.addEventListener("hashchange", openFragment);
   refresh();
 })();
 </script>

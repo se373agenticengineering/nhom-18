@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lịch Marketing · Gỗ Mộc</title>
+<link rel="stylesheet" href="/web/app.css">
+</head>
+<body>
+<script src="/web/app.js"></script>
+<script>
+(async function () {
+  const ws = window.ws;
+  const { el, fmt } = ws;
+  const { identity } = await ws.ready;
+  const selected = new URLSearchParams(location.search).get("plan");
+  const content = el("div", { class: "ws-content" });
+  ws.mount({ title: "Lịch Marketing", content });
+  if (identity.department !== "marketing" || !["staff", "manager"].includes(identity.role)) {
+    content.append(ws.empty("Trang này dành cho phòng Tiếp thị."));
+    return;
+  }
+
+  const CHANNELS = { facebook: "Facebook", instagram: "Instagram" };
+  const REVIEW_ERRORS = {
+    unknown_product: "Sản phẩm chưa khớp danh mục", incorrect_price: "Giá chưa khớp nguồn",
+    unknown_promotion: "Ưu đãi không có trong kho tri thức", expired_promotion: "Ưu đãi không hiệu lực ngày đăng",
+    incorrect_promotion_citation: "Trích dẫn ưu đãi chưa đúng", missing_promotion_citation: "Thiếu trích dẫn ưu đãi",
+    incorrect_promotion_terms: "Điều kiện ưu đãi chưa đúng", banned_phrase: "Có cụm từ bị cấm",
+    invalid_cta: "Lời kêu gọi hành động chưa phù hợp", incorrect_event_date: "Ngày sự kiện chưa đúng",
+    brand_voice: "Giọng văn chưa phù hợp", brand_clarity: "Nội dung chưa rõ ràng", brand_cta: "CTA chưa phù hợp",
+    judge_unavailable: "Chưa chấm được bài theo hướng dẫn thương hiệu",
+    rewrite_invalid_schema: "Bản viết lại sai định dạng", rewrite_changed_slot: "Bản viết lại đã thay đổi khung đăng",
+  };
+  const plans = el("div", { class: "ws-content", "aria-live": "polite" });
+  const month = el("input", { id: "mkt-month", type: "month", required: true, value: ws.vnToday().slice(0, 7) });
+  const channels = Object.entries(CHANNELS).map(([channel, label], i) => {
+    const input = el("input", { type: "checkbox", value: channel, checked: i === 0 });
+    return { input, label: el("label", {}, input, " " + label) };
+  });
+  const brief = el("textarea", { id: "mkt-brief", maxlength: "2000", placeholder: "Ví dụ: Giới thiệu sự kiện thử vị cà phê" });
+  const generate = el("button", { class: "ws-btn", type: "submit", text: "Soạn lịch" });
+  const feedback = el("p", { class: "ws-sub", role: "status" });
+  const form = el("form", { class: "ws-form" },
+    el("div", { class: "ws-field" }, el("label", { for: "mkt-month", text: "Tháng" }), month),
+    el("fieldset", {}, el("legend", { text: "Kênh đăng" }), ...channels.map((item) => item.label)),
+    el("div", { class: "ws-field" }, el("label", { for: "mkt-brief", text: "Yêu cầu nội dung" }), brief),
+    el("div", { class: "ws-toolbar" }, generate), feedback);
+  if (selected) content.append(el("a", { href: "/marketing", text: "Xem tất cả lịch Marketing" }));
+  else content.append(el("section", { class: "ws-card" }, el("h2", { text: "Soạn lịch nội dung" }), form));
+  content.append(plans);
+
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    const selectedChannels = channels.filter(({input}) => input.checked).map(({input}) => input.value);
+    if (!selectedChannels.length) { feedback.textContent = "Hãy chọn ít nhất một kênh."; return; }
+    generate.disabled = true;
+    feedback.textContent = "Đang soạn và kiểm tra từng bài…";
+    try {
+      const result = await ws.api("/api/marketing/plans", { body: { month: month.value, channels: selectedChannels, brief: brief.value } });
+      location.assign("/marketing?plan=" + encodeURIComponent(result.plan_id));
+    } catch (error) {
+      feedback.textContent = error.message;
+      generate.disabled = false;
+    }
+  };
+
+  function card(item) {
+    const review = item.review, draft = review.draft;
+    const authorizedApprover = identity.role === "manager" && item.approver_user_id === identity.user_id && item.owner !== identity.user_id;
+    const status = item.approval_status || (review.status === "ready_for_approval" ? "Chưa gửi duyệt" : "Cần rà soát");
+    const tools = el("div", { class: "ws-toolbar" });
+    const message = el("p", { class: "ws-err", role: "alert", hidden: true });
+    function action(label, path, body = {}, prompt = "") {
+      const button = el("button", { class: "ws-btn", type: "button", text: label });
+      button.onclick = async () => {
+        if (prompt && !await ws.confirm({ title: prompt, lines: [draft.month + " · " + draft.posts.length + " bài"], ok: label })) return;
+        button.disabled = true;
+        message.hidden = true;
+        try { await ws.api(path, { body }); await load(); ws.loadCounts(); }
+        catch (error) { message.textContent = error.message; message.hidden = false; button.disabled = false; }
+      };
+      tools.append(button);
+      return button;
+    }
+    const approvalPath = "/api/assistant/approvals/" + encodeURIComponent(item.approval_id) + "/decision";
+    if (item.owner === identity.user_id && identity.role === "staff" && review.status === "ready_for_approval") {
+      const submitPath = "/api/marketing/plans/" + encodeURIComponent(item.plan_id) + "/submit";
+      if (!item.approval_id) action("Gửi trưởng phòng duyệt", submitPath, {}, "Gửi lịch này để duyệt?");
+      if (item.can_reassign) action("Chuyển người duyệt", submitPath, {}, "Chuyển phiếu đang chờ sang trưởng phòng hiện tại?");
+    }
+    if (authorizedApprover && item.approval_status === "pending_approval") {
+      const note = el("input", { type: "text", maxlength: "1000", placeholder: "Ghi chú quyết định", "aria-label": "Ghi chú quyết định" });
+      tools.append(note);
+      const yes = { decision: "approved", note: "" }, no = { decision: "rejected", note: "" };
+      const approve = action("Duyệt và ghi lịch", approvalPath, yes, "Duyệt và ghi lịch này vào Google Calendar thử nghiệm?");
+      const reject = action("Từ chối", approvalPath, no, "Từ chối lịch này?");
+      reject.disabled = true;
+      note.oninput = () => { yes.note = no.note = note.value.trim(); reject.disabled = !no.note; };
+      reject.classList.add("is-ghost");
+      approve.classList.remove("is-ghost");
+    }
+    if (item.can_retry_sync) {
+      action("Thử ghi lịch lại", "/api/marketing/approvals/" + encodeURIComponent(item.approval_id) + "/sync");
+    }
+
+    const posts = draft.posts.map((post, i) => {
+      const checks = review.reviews.find((check) => check.post_number === i + 1);
+      return el("details", { class: "ws-card", open: !!selected && i === 0 },
+        el("summary", { text: `${fmt.date(post.publish_date)} · ${post.publish_time.slice(0, 5)} · ${CHANNELS[post.channel]} · ${post.topic}` }),
+        el("p", { text: post.draft, style: "white-space:pre-wrap" }),
+        el("p", { class: "ws-sub", text: "CTA: " + post.cta }),
+        post.promotion_claims.length ? el("ul", {}, ...post.promotion_claims.map((claim) => el("li", { text: claim.claim + " " + claim.citation }))) : null,
+        checks?.issues.length ? el("ul", { class: "ws-err" }, ...checks.issues.map((issue) => el("li", { text: REVIEW_ERRORS[issue.code] || "Bài cần kiểm tra lại" }))) : null);
+    });
+    return el("section", { class: "ws-card" },
+      el("div", { class: "ws-card-head" }, el("h2", { text: "Lịch tháng " + draft.month }),
+        item.approval_status ? ws.badge(status) : el("span", { class: "ws-sub", text: status })),
+      item.approval_status === "approved" ? el("p", { text: item.calendar_status === "synced" ? "Đã ghi lịch vào Google Calendar thử nghiệm." : item.calendar_error || "Lịch đã duyệt, đang chờ ghi vào Google Calendar." }) : null,
+      item.decision_note ? el("p", { text: item.decision_note }) : null,
+      ...posts, tools.childNodes.length ? tools : null, message);
+  }
+
+  async function load() {
+    plans.replaceChildren(ws.skeleton(2));
+    try {
+      const path = "/api/marketing/plans" + (selected ? "?plan_id=" + encodeURIComponent(selected) : "");
+      const { items } = await ws.api(path);
+      plans.replaceChildren(...(items.length ? items.map(card) : [ws.empty(selected ? "Không tìm thấy lịch này." : "Chưa có lịch nội dung.")]));
+    } catch (error) { plans.replaceChildren(ws.errorBox(error, load)); }
+  }
+  await load();
+})();
+</script>
+</body>
+</html>

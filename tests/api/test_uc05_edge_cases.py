@@ -3,7 +3,12 @@
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+from email import policy
+from email.parser import BytesParser
+from io import BytesIO
 from threading import Barrier
+from xml.etree import ElementTree
+from zipfile import ZipFile
 
 import pytest
 from pydantic import ValidationError
@@ -62,6 +67,33 @@ def test_parallel_customer_creates_only_one_record(workspace):
     created = next(res for res in results if res["status"] == "created")
     duplicate = next(res for res in results if res["status"] == "needs_confirmation")
     assert duplicate["customers"][0]["customer_id"] == created["customer_id"]
+
+
+def test_landline_country_code_matches_local_number(workspace):
+    _, service, _ = workspace
+    international = "+84 24 1234 5678"
+    local = "02412345678"
+    created = write_customer(service, CUSTOMER | {"phone": international})
+    assert created["status"] == "created"
+    duplicate = write_customer(service, CUSTOMER | {"phone": local})
+    assert duplicate["phone_conflict"] is True
+    for phone in (international, local):
+        result = service.call("crm_mcp", "search_customer", CALLER, sales_run_id(), query=phone)
+        assert any(row["customer_id"] == created["customer_id"] for row in result["customers"])
+
+
+def test_quote_docx_and_email_attachment_contain_valid_xml(workspace):
+    db, service, _ = workspace
+    created = write_customer(service, CUSTOMER | {"name": "Đại lý Hoa\x01 Gỗ"})
+    result = issue(service, RAW | {"customer_id": created["customer_id"], "discount": 0})
+    assert result["status"] == "saved"
+    quote_dir = db / "quotes"
+    docx_bytes = (quote_dir / result["filename"]).read_bytes()
+    email = BytesParser(policy=policy.default).parsebytes(next(quote_dir.glob("*.eml")).read_bytes())
+    assert [part.get_payload(decode=True) for part in email.iter_attachments()] == [docx_bytes]
+    with ZipFile(BytesIO(docx_bytes)) as archive:
+        document = ElementTree.fromstring(archive.read("word/document.xml"))
+    assert "Đại lý Hoa Gỗ" in "".join(document.itertext())
 
 
 def test_timeout_after_crm_commit_reports_uncertainty_and_does_not_replay(workspace, monkeypatch):

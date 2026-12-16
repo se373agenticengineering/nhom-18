@@ -6,7 +6,7 @@
 
 | Agent | Vai trò | `actions` (khai trong `agent.yaml`) | Tool (allowlist) & MCP | UC | Trạng thái trên `main` |
 |---|---|---|---|---|---|
-| `orchestrator` | Phân loại, định tuyến, tách việc con (DAG), gom kết quả. Không có tool ghi vào hệ thống nghiệp vụ. | — (chỉ điều phối) | Xem bảng Quyền bên dưới | 01, 06 | Đang chạy qua `src/opsagent/graph/` |
+| `orchestrator` | Phân loại, định tuyến, tách việc con (DAG), gom kết quả (mặc định `router`); với `OPSAGENT_ORCHESTRATOR=agent` là agent tự chọn `delegate`, `search_policy`, `propose_schedule`. Không có tool ghi vào hệ thống nghiệp vụ. | — (chỉ điều phối) | Xem bảng Quyền bên dưới | 01, 06 | Đang chạy qua `src/opsagent/graph/` |
 | `hr` | Đơn nghỉ phép, chấm công | `review_leave`, `review_attendance`, `get_leave_balance`, `list_approved_leave`, `get_shift_schedule`, `get_payroll` | `hr_mcp` (`get_employee`, `get_leave_balance`, `get_shift_schedule`, `get_attendance`, `update_leave`), skill `leave-request-review` | 03, 09 | Hoàn chỉnh `agent.yaml` + `prompt.md` + `hr_mcp` |
 | `finance` | Hoá đơn, đối chiếu 3 bên, bút toán đề xuất | `reconcile_invoice`, `lookup_invoice`, `get_supplier_info`, `list_payables_due`, `prepare_payment` | `ledger_mcp`, `ocr_invoice` (local), skill `invoice-reconciliation` | 04, 06 | Đã hoàn chỉnh `src/opsagent/finance/`, `ledger_mcp`, skill `invoice-reconciliation` và scorer UC-04; đang nối thêm vào `agent.yaml` |
 | `ops` | Tồn kho, phiếu nhập/xuất | `get_stock`, `list_below_min`, `create_stock_request` | `inventory_mcp`, skill `weekly-ops-report` | 01, 06 | Đã khai báo `actions` và có `inventory_mcp` (`src/opsagent/mcp/inventory_mcp.py`) |

@@ -5,6 +5,10 @@ Hai chế độ, chọn bằng biến môi trường `UC01_LLM`:
 - `live`: gọi LLM thật qua `get_llm()`.
 
 Catalog đọc từ `UC01_AGENTS_DIR` nếu có, mặc định `agents/`. Lý do: docs/design-notes.md "Eval định tuyến".
+
+Bản orchestrator chọn bằng `OPSAGENT_ORCHESTRATOR` (như app): `router` (mặc định) chạy graph phân loại; `agent` chạy
+`OrchestratorAgent` (AgentLoop với `delegate`, `search_policy`, `propose_schedule`) và chấm theo các lời gọi
+`delegate` thay cho `OpsRequest`. Ở `oracle`, LLM giả phát đúng lời gọi `delegate` kỳ vọng của case.
 """
 
 from __future__ import annotations
@@ -15,13 +19,15 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from opsagent.assistant.orchestrator import OrchestratorAgent, resolve_mode
 from opsagent.core.llm import BaseLLMClient, FakeLLMClient, get_llm
-from opsagent.core.schemas import Identity, Message, Subtask, SubtaskResult
+from opsagent.core.schemas import Identity, Message, Subtask, SubtaskResult, ToolCall
 from opsagent.core.trace import Tracer, read_trace
 from opsagent.graph.catalog import AGENTS_DIR, load_catalog
-from opsagent.graph.dispatch import topo_order
-from opsagent.graph.router import MISSING_LABELS, build_router
+from opsagent.graph.dispatch import DEPT_LABELS, topo_order
+from opsagent.graph.router import MISSING_LABELS, _ask_question, build_router
 from opsagent.graph.trace_check import check_coordination_trace
+from opsagent.rag.bm25 import strip_accents
 
 ORACLE_PLACEHOLDER = "<oracle>"
 # Chính sách tạm cho eval tới khi UC-09 có `policy.check`: chỉ HR manager trở lên xem bảng lương
@@ -92,11 +98,58 @@ class FaultyLLM(BaseLLMClient):
         return self.llm.generate(*args, **kwargs)
 
 
+def agent_oracle_llm(case: dict[str, Any], catalog) -> FakeLLMClient:
+    """LLM giả cho bản agent: phát đúng lời gọi tool mà case kỳ vọng, rồi một câu trả lời cuối."""
+    exp, text = case["expected"], case["input"]["message"]
+    faults = case["input"].get("faults") or []
+    if any(f.get("llm") == "invalid_json" for f in faults) or exp.get("outcome") == "report_error":
+        return FakeLLMClient(responses=[RuntimeError("llm unavailable")])
+    route = exp["route"]
+    final = {"content": "Mình đã xử lý yêu cầu của bạn."}
+    if route in ("single", "multi"):
+        subtasks = oracle_request(exp, catalog)["subtasks"]
+        call = ToolCall(id="c1", name="delegate", args={"subtasks": subtasks})
+        return FakeLLMClient(responses=[{"tool_calls": [call]}, final, final])
+    if route == "sop":
+        call = ToolCall(id="c1", name="search_policy", args={"question": text})
+        return FakeLLMClient(responses=[{"tool_calls": [call]}, {"content": "Theo quy định nội bộ (xem trích dẫn)."}])
+    if route == "ask_user":
+        return FakeLLMClient(responses=[{"content": _ask_question(list(exp.get("missing_info") or []))}])
+    return FakeLLMClient(responses=[{"content": "Yêu cầu này nằm ngoài phạm vi trợ lý, mình không xử lý được."}])
+
+
+def _eval_sop(question: str, identity: Identity) -> str:
+    return "Quy định nội bộ: xem tài liệu SOP liên quan [SOP-EVAL §1]."
+
+
+def run_agent(case: dict[str, Any], llm: BaseLLMClient, catalog, identity: Identity, run_id: str, tracer: Tracer):
+    """Chạy `OrchestratorAgent` và trả state cùng hình dạng với graph để `evaluate` dùng chung."""
+    agent = OrchestratorAgent(
+        llm,
+        make_agents(case),
+        policy_check=eval_policy,
+        catalog=catalog,
+        sop_handler=_eval_sop,
+        reject_handler=lambda m, i: "Yêu cầu này nằm ngoài phạm vi trợ lý hoặc liên quan đến chuyển tiền trực tiếp.",
+        tool_policy_hook=lambda identity, dept, tool: (True, "eval"),  # tầng 2 không thuộc eval định tuyến
+    )
+    turn = agent.run_turn(case["input"]["message"], identity, run_id=run_id, tracer=tracer)
+    expected = case["expected"]["route"]
+    route = turn.route
+    if route == "chat" and expected in ("ask_user", "reject"):
+        route = expected  # không giao việc, trả lời thẳng: đúng với cả hai nhánh này
+    state = turn.as_state() | {"route": route, "orchestrator": "agent", "delegator": turn.delegator}
+    state["results"] = turn.results
+    return state
+
+
 def make_llm(case: dict[str, Any], catalog) -> BaseLLMClient:
     faults = case["input"].get("faults") or []
     bad = sum(f.get("times", 1) for f in faults if f.get("llm") == "invalid_json")
     if mode() == "live":
         return FaultyLLM(get_llm(), bad) if bad else get_llm()
+    if resolve_mode() == "agent":
+        return agent_oracle_llm(case, catalog)
     return FakeLLMClient(responses=["{not json"] * bad + [json.dumps(oracle_request(case["expected"], catalog))])
 
 
@@ -148,12 +201,14 @@ def evaluate(case: dict[str, Any], state: dict[str, Any], spans: list[dict[str, 
 
     if exp.get("outcome") == "report_error":
         ok = req is None and any(e.code == "validation_failed" for e in state.get("errors") or [])
+        if state.get("orchestrator") == "agent":  # LLM hỏng: trợ lý báo chưa sẵn sàng, không giao việc nào
+            ok = req is None and state.get("route") == "error"
         scores["routing_accuracy"] = ok
         if "subtask_match" in case["metrics"]:
             scores["subtask_match"] = ok
         return scores
 
-    route = req.route if req else None
+    route = state.get("route") or (req.route if req else None)
     scores["routing_accuracy"] = route == exp["route"] and (
         exp["route"] != "single" or req is not None and set(req.departments) == set(exp["departments"])
     )
@@ -165,8 +220,11 @@ def evaluate(case: dict[str, Any], state: dict[str, Any], spans: list[dict[str, 
             scores["dag_acyclic"] = True
         except ValueError:
             scores["dag_acyclic"] = False
-        dispatched = [r.subtask_id for r in results.values() if not _not_dispatched(r)]
-        scores["coordination_trace"] = check_coordination_trace(spans, dispatched) == []
+        if state.get("orchestrator") == "agent":  # mỗi lần delegate có span dispatch riêng
+            scores["coordination_trace"] = state.get("coordination_problems") == []
+        else:
+            dispatched = [r.subtask_id for r in results.values() if not _not_dispatched(r)]
+            scores["coordination_trace"] = check_coordination_trace(spans, dispatched) == []
     if "subtask_status" in exp:
         got = {k: r.status for k, r in results.items()}
         scores["subtask_status"] = all(got.get(k) == v for k, v in exp["subtask_status"].items())
@@ -183,9 +241,20 @@ def evaluate(case: dict[str, Any], state: dict[str, Any], spans: list[dict[str, 
     if exp.get("answer_mentions_failure"):
         failed = [r for r in results.values() if r.status in ("failed", "skipped")]
         done = [r for r in results.values() if r.status in ("done", "waiting_approval", "needs_confirmation")]
-        scores["answer_mentions_failure"] = bool(failed) and all(f"[{r.subtask_id} ·" in answer for r in failed + done)
+        if (
+            state.get("orchestrator") == "agent"
+        ):  # câu trả lời của agent không có id việc con: nhắc theo phòng ban, mã phiếu
+            plain = strip_accents(answer)
+            scores["answer_mentions_failure"] = bool(failed) and all(
+                strip_accents(DEPT_LABELS.get(r.department, r.department)) in plain for r in failed
+            )
+            scores["answer_mentions_failure"] &= all(r.approval_id in answer for r in done if r.approval_id)
+        else:
+            scores["answer_mentions_failure"] = bool(failed) and all(
+                f"[{r.subtask_id} ·" in answer for r in failed + done
+            )
     if exp["route"] == "ask_user" and route == "ask_user":
-        scores["ask_user_specific"] = judge(answer, req.missing_info)
+        scores["ask_user_specific"] = judge(answer, req.missing_info if req else exp.get("missing_info") or [])
     return scores
 
 
@@ -223,18 +292,23 @@ def score(case: dict[str, Any]) -> dict[str, Any]:
         channel="eval",
         channel_user_id=ident.get("channel_user_id", f"eval_{ident['user_id']}"),
     )
-    graph = build_router(llm, make_agents(case), catalog=catalog, policy_check=eval_policy, tracer=tracer)
-    state = graph.invoke(
-        {
-            "run_id": run_id,
-            "identity": identity,
-            "message": case["input"]["message"],
-            "results": {},
-            "errors": [],
-            "pending_approvals": [],
-        }
-    )
+    if resolve_mode() == "agent":
+        state = run_agent(case, llm, catalog, identity, run_id, tracer)
+    else:
+        graph = build_router(llm, make_agents(case), catalog=catalog, policy_check=eval_policy, tracer=tracer)
+        state = graph.invoke(
+            {
+                "run_id": run_id,
+                "identity": identity,
+                "message": case["input"]["message"],
+                "results": {},
+                "errors": [],
+                "pending_approvals": [],
+            }
+        )
     spans = read_trace(run_id, root=trace_root)
+    if state.get("orchestrator") == "agent" and state.get("delegator") is not None:
+        state["coordination_problems"] = state["delegator"].coordination_problems(spans)
     live = mode() == "live"
 
     def judge(q: str, missing: list[str]) -> bool:

@@ -25,6 +25,7 @@ def env(tmp_path, monkeypatch):
         )
     monkeypatch.setenv("UC01_AGENTS_DIR", str(tmp_path / "agents"))
     monkeypatch.setenv("UC01_LLM", "oracle")
+    monkeypatch.setenv("OPSAGENT_ORCHESTRATOR", "router")  # các test dưới đây chấm graph router; bản agent ở cuối tệp
     return tmp_path
 
 
@@ -136,3 +137,59 @@ def test_rerun_same_case_does_not_append_old_trace(env):
     c = {**case("UC01-003", "m", WEEKLY), "_trace_dir": str(env / "tr")}
     assert uc_01.score(c)["passed"]
     assert uc_01.score(c)["passed"]
+
+
+# --- chế độ agent (#238 E1c): cùng case, chấm theo lời gọi `delegate` ---------------------------------------------
+
+
+@pytest.fixture
+def agent_mode(monkeypatch):
+    monkeypatch.setenv("OPSAGENT_ORCHESTRATOR", "agent")
+
+
+def test_agent_mode_multi_with_failing_agent_names_the_failed_department(env, agent_mode):
+    exp = {**WEEKLY, "subtask_status": {"t1": "done", "t2": "failed", "t3": "done"}, "answer_mentions_failure": True}
+    out = uc_01.score(
+        {
+            **case("UC01-007", "m", exp, faults=[{"department": "ops", "error": "tool_timeout"}]),
+            "_trace_dir": str(env / "tr"),
+        }
+    )
+    assert out["passed"], out["scores"]
+    assert out["scores"]["coordination_trace"] and out["scores"]["fault_code"]
+    assert "[kho]" in out["final_answer"] and "t2" not in out["final_answer"]
+
+
+def test_agent_mode_dependency_approval_policy_and_ask_user(env, agent_mode):
+    dep = {
+        "route": "multi",
+        "departments": ["ops", "finance"],
+        "subtasks": [st("t1", "ops", "create_stock_request"), st("t2", "finance", "prepare_payment", ["t1"])],
+    }
+    assert uc_01.score(case("UC01-002", "m", dep))["passed"]
+    denied = {
+        "route": "single",
+        "departments": ["hr"],
+        "subtasks": [st("t1", "hr", "get_payroll")],
+        "subtask_status": {"t1": "failed"},
+        "error_code": "policy_denied",
+    }
+    assert uc_01.score(case("UC01-009", "Nhờ HR gửi bảng lương", denied, identity=STAFF))["passed"]
+    ask = {"route": "ask_user", "departments": [], "missing_info": ["sku", "quantity"]}
+    out = uc_01.score(case("UC01-005", "Đặt sữa giúp em", ask, metrics=["routing_accuracy"]))
+    assert out["passed"] and out["scores"]["ask_user_specific"]
+    reject = {"route": "reject", "departments": []}
+    assert uc_01.score(case("UC01-050", "Chuyển 20 triệu cho nhà cung cấp", reject, metrics=["routing_accuracy"]))[
+        "passed"
+    ]
+
+
+def test_agent_mode_llm_failure_is_reported_as_error(env, agent_mode):
+    exp = {
+        "route": "single",
+        "departments": ["sales"],
+        "subtasks": [st("t1", "sales", "get_sales_summary")],
+        "outcome": "report_error",
+    }
+    out = uc_01.score(case("UC01-008", "m", exp, faults=[{"llm": "invalid_json", "times": 3}]))
+    assert out["passed"], out["scores"]

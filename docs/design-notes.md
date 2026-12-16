@@ -298,6 +298,14 @@ Chủ: truongto1110 · UC-11
 
 ---
 
+### Orchestrator tự chọn tool (#238)
+
+- **Vấn đề:** graph `classify -> validate -> route` buộc mọi câu qua một lượt phân loại cố định, nên câu chào, câu hỏi tiếp nối hay câu cần hai bước đều tốn lượt LLM và dễ trượt khi người dùng nói không đúng khuôn.
+- **Cách làm:** cờ `OPSAGENT_ORCHESTRATOR=agent` thay graph bằng `AgentLoop` với ba tool cố định (`delegate`, `search_policy`, `propose_schedule`; `src/opsagent/assistant/orchestrator.py`). `delegate` dùng lại `run_subtasks` nên kiểm quyền tầng 1, DAG, timeout và `from:<id>` y như graph. Danh sách tool và prompt hệ thống giống hệt nhau cho mọi người dùng (giữ prompt cache); phần riêng của người dùng nằm trong khối `<session_context>`; lịch sử chỉ nối thêm, câu trả lời cũ bọc `<untrusted_data>` và code gỡ thẻ khỏi câu trả lời cuối.
+- **Code kiểm câu trả lời, không tin model:** việc lỗi hoặc chờ duyệt phải được nhắc kèm mã duyệt; số liệu phải đối chiếu được với kết quả đầy đủ (không chỉ bản rút gọn model thấy); không lộ id việc con hay tên tool. Sửa tối đa một lần rồi dùng bản liệt kê cố định.
+- **Giới hạn:** 8 bước, 300 giây, 400.000 token, 0,10 USD, `effort=low`. Hết ngân sách hoặc LLM lỗi thì trả phần đã xong, không chạy lại việc ghi.
+- **Đánh đổi:** thêm một vòng LLM khi có việc giao (hai lượt thay vì phân loại một lượt cộng gom bằng mẫu), đổi lấy việc câu chào và câu hỏi tiếp nối chỉ tốn một lượt. Chưa đo bằng LLM thật.
+
 ## Bảng Failure Mode tổng hợp (6 UC)
 
 | UC | Failure Mode (Rủi ro) | Cơ chế giảm rủi ro trong Harness | Cách kiểm chứng |

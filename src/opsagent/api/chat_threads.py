@@ -641,11 +641,18 @@ class ChatThreadStore:
                 summary = redact_text(_compact_turns_into_summary(summary, to_compact))
                 compacted_until_id = int(to_compact[-1]["id"])
 
-        self._execute(
-            "UPDATE chat_threads SET title = ?, summary = ?, compacted_until_id = ?, updated_at = ? "
-            "WHERE thread_id = ? AND user_id = ?",
-            (new_title, summary, compacted_until_id, now, thread_id, user_id),
-        )
+        if self.window_turns is None:
+            # Chế độ token: chỉ `_compact` (compare-and-swap) được ghi mốc nén, tránh run song song ghi đè mốc cũ.
+            self._execute(
+                "UPDATE chat_threads SET title = ?, updated_at = ? WHERE thread_id = ? AND user_id = ?",
+                (new_title, now, thread_id, user_id),
+            )
+        else:
+            self._execute(
+                "UPDATE chat_threads SET title = ?, summary = ?, compacted_until_id = ?, updated_at = ? "
+                "WHERE thread_id = ? AND user_id = ?",
+                (new_title, summary, compacted_until_id, now, thread_id, user_id),
+            )
 
     def get_context(self, thread_id: str, user_id: str, *, pending_chars: int = 0) -> tuple[str, list[dict[str, str]]]:
         """Trả về `(tóm tắt đã compact, các lượt chưa compact)` để dựng context cho LLM.
@@ -792,11 +799,11 @@ class ChatThreadStore:
         budget = max(keep_tokens - (estimate_text_tokens(summary) if summary else 0), 0)
         kept = 0
         split = len(rows) - 1
-        for i in range(len(rows) - 1, 0, -1):
+        for i in range(len(rows) - 1, -1, -1):
             kept += self._turn_tokens(rows[i])
             if kept > budget:
                 break
-            split = i - 1
+            split = i
         to_compact, remaining = rows[:split] if split > 0 else [], rows[split:] if split > 0 else rows
         if not to_compact:
             return summary, thread, rows

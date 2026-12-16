@@ -2395,6 +2395,70 @@ class DemoOpsAgent:
         tracer: Tracer,
         inputs: dict[str, Any],
     ) -> RunOutput:
+        try:
+            return self._run_turn(message, identity=identity, run_id=run_id, tracer=tracer, inputs=inputs)
+        except (LLMRefusalError, LLMTruncatedError) as exc:
+            thread_id = str((inputs or {}).get("thread_id") or run_id)
+            return self._unanswered(exc, message, identity, run_id, thread_id, tracer)
+
+    def _unanswered(
+        self,
+        exc: LLMRefusalError | LLMTruncatedError,
+        message: str,
+        identity: Identity,
+        run_id: str,
+        thread_id: str,
+        tracer: Tracer,
+    ) -> RunOutput:
+        """Model từ chối hoặc câu trả lời bị cắt: trả lời tử tế thay vì lỗi 500, vẫn ghi chi phí đã tốn."""
+        refused = isinstance(exc, LLMRefusalError)
+        answer = (
+            "Mình chưa trả lời được yêu cầu này. Bạn thử diễn đạt lại, hoặc chia thành câu hỏi nhỏ hơn nhé. "
+            "Nếu vừa yêu cầu tạo phiếu, hãy kiểm tra mục Phê duyệt trước khi gửi lại."
+        )
+        usage = exc.usage
+        tracer.span(
+            kind="llm",
+            name="llm.refusal" if refused else "llm.truncated",
+            agent="orchestrator",
+            input={"thread_id": thread_id},
+            output={"error": type(exc).__name__},
+            tokens_in=usage.tokens_in if usage else None,
+            tokens_out=usage.tokens_out if usage else None,
+            cost_usd=usage.cost_usd if usage else None,
+        )
+        self.threads.record_turn(
+            thread_id=thread_id,
+            user_id=identity.user_id,
+            run_id=run_id,
+            user_message=message,
+            assistant_answer=answer,
+            route="error",
+            intent="llm_refusal" if refused else "llm_truncated",
+            meta={"status": "failed"},
+        )
+        error = ErrorInfo(code="tool_error", message="llm_refusal" if refused else "llm_truncated", retryable=False)
+        return {
+            "run_id": run_id,
+            "status": "failed",
+            "route": "error",
+            "thread_id": thread_id,
+            "answer": answer,
+            "approval_id": None,
+            "pending_approvals": [],
+            "results": {},
+            "errors": [error.model_dump(mode="json")],
+        }
+
+    def _run_turn(
+        self,
+        message: str,
+        *,
+        identity: Identity,
+        run_id: str,
+        tracer: Tracer,
+        inputs: dict[str, Any],
+    ) -> RunOutput:
         thread_id = str((inputs or {}).get("thread_id") or run_id)
         if self._llm_ready is not None and not self._llm_ready():
             return {

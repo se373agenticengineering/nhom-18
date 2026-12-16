@@ -12,7 +12,7 @@ from opsagent.api.demo_agent import (
     _localize_draft_reply,
 )
 from opsagent.api.workspace_routes import workspace_router
-from opsagent.core.llm import FakeLLMClient
+from opsagent.core.llm import FakeLLMClient, LLMRefusalError, LLMTruncatedError
 from opsagent.core.schemas import ErrorInfo, Identity, OpsRequest
 from opsagent.core.trace import Tracer
 from opsagent.graph.catalog import load_catalog, render_field_metadata
@@ -499,3 +499,24 @@ def test_submitting_draft_blocks_new_draft_and_reopens_with_new_revision(tmp_pat
 
     assert reopened == closed + 1
     assert store.get_draft_state(ME.user_id, "leave_thread")["draft"]["draft_id"] == draft["draft_id"]
+
+
+@pytest.mark.parametrize("error", [LLMRefusalError, LLMTruncatedError])
+def test_refusal_or_truncation_returns_friendly_answer(tmp_path, error):
+    agent = DemoOpsAgent(llm=FakeLLMClient(default_response="{}"), db_dir=tmp_path / "var")
+
+    def fail(*_args, **_kwargs):
+        raise error("boom")
+
+    agent._run_turn = fail
+    result = agent.run(
+        "Quy định nghỉ phép?",
+        identity=ME,
+        run_id="refused_run",
+        tracer=Tracer("refused_run", root=tmp_path / "traces"),
+        inputs={"thread_id": "refused_thread"},
+    )
+
+    assert result["status"] == "failed" and "chưa trả lời được" in result["answer"]
+    turns = agent.threads.get_thread(ME.user_id, "refused_thread")["turns"]
+    assert len(turns) == 1

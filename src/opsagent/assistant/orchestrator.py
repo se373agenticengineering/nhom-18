@@ -21,6 +21,7 @@ from pydantic import Field
 
 from opsagent.assistant import llm_startup
 from opsagent.assistant.delegate import Delegator, make_delegate_tool, wrap_untrusted
+from opsagent.assistant.departments.common import ACTIVE_USER_MESSAGE
 from opsagent.assistant.small_talk import _is_security_reject as is_security_reject
 from opsagent.assistant.sop import ACTIVE_CONVERSATION_CONTEXT
 from opsagent.core import prompts
@@ -289,9 +290,11 @@ class OrchestratorAgent:
             tracer=tracer,
         )
         token = ACTIVE_CONVERSATION_CONTEXT.set((summary, list(history or [])))
+        user_token = ACTIVE_USER_MESSAGE.set(raw_message if raw_message is not None else message)
         try:
             res = loop.run(message, identity=identity, run_id=run_id, messages=msgs[1:])
         finally:
+            ACTIVE_USER_MESSAGE.reset(user_token)
             ACTIVE_CONVERSATION_CONTEXT.reset(token)
         return self._finish(res, tools)
 

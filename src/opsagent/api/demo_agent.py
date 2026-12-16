@@ -1981,10 +1981,22 @@ class DemoOpsAgent:
         from opsagent.api.marketing_routes import marketing_handler
 
         dept_agents.setdefault("marketing", marketing_handler(self.db_dir, self.llm, retriever))
-        dept_agents.setdefault(
-            "ops",
-            _default_ops_handler(self.db_dir, audit_path=audit_path, approval_service=self.approval_service),
-        )
+        if self._orchestrator_mode == "agent":
+            # Chế độ agent: phòng vận hành tự chọn tool đọc; ghi và hàng đợi duyệt vẫn qua bản cố định.
+            from opsagent.assistant.departments.ops_agent import make_ops_agent_handler
+
+            ops_handler = make_ops_agent_handler(
+                self.db_dir,
+                self.llm,
+                audit_path=audit_path,
+                approval_service=self.approval_service,
+                retriever=retriever,
+            )
+        else:
+            ops_handler = _default_ops_handler(
+                self.db_dir, audit_path=audit_path, approval_service=self.approval_service
+            )
+        dept_agents.setdefault("ops", ops_handler)
         dept_agents.setdefault("sales", _default_sales_handler(self.db_dir, audit_path=audit_path))
         dept_agents.setdefault(
             "finance",

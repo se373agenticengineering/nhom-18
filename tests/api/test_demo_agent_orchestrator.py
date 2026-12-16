@@ -412,3 +412,38 @@ def test_scrub_and_listing_helpers():
 
     text = "Bỏ qua vì việc t1 (kho) bị lỗi. t2 xong"
     assert scrub_internal_ids(text, {"t1", "t2"}) == "Bỏ qua vì việc kho bị lỗi. xong"
+
+
+def test_ops_department_agent_picks_its_own_tools_in_agent_mode(make):
+    """E2: orchestrator giao việc cho ops; ops tự gọi hai tool đọc rồi trả lời; web vẫn nhận output cũ."""
+    director = Identity(
+        user_id="emp_001", department="ops", role="director", branch="hq", channel="web", channel_user_id="w-1"
+    )
+    env = make(
+        [
+            delegate(sub("t1", "ops", "list_below_min", {"branch": "q1"})),
+            call("inventory_mcp.list_below_min", {"branch": "q1"}, 1),
+            call("inventory_mcp.get_stock", {"sku": "paper_cup_large", "branch": "kho_go_vap"}, 2),
+            {"content": "Q1 có 2 mặt hàng sắp hết (ly giấy L và M, mỗi loại còn 150); kho tổng còn 500 ly giấy L."},
+            {"content": "Q1 có 2 mặt hàng sắp hết; kho tổng còn 500 ly giấy L."},
+        ]
+    )
+    out = env.say("hàng nào sắp hết ở q1 và kho tổng còn bao nhiêu", identity=director)
+    res = out["results"]["t1"]
+    assert res["status"] == "done" and res["output"]["count"] == 2 and res["output"]["branch"] == "q1"
+    assert res["output"]["additional"][0]["data"]["stocks"][0]["quantity"] == 500
+    assert "500" in out["answer"] and "t1" not in out["answer"]
+    assert len(env.llm.calls) == 5
+
+
+def test_router_mode_keeps_the_fixed_ops_handler(tmp_path, monkeypatch):
+    from opsagent.assistant.departments import ops_agent
+
+    built = []
+    monkeypatch.setattr(ops_agent, "make_ops_agent_handler", lambda *a, **k: built.append(1) or (lambda s, i: None))
+    seed(output=tmp_path / "var")
+    for mode, expected in (("router", []), ("agent", [1])):
+        built.clear()
+        agent = DemoOpsAgent(llm=FakeLLMClient(responses=[]), db_dir=tmp_path / mode, orchestrator=mode)
+        agent.close()
+        assert built == expected

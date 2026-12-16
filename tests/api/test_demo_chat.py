@@ -10,12 +10,13 @@ import pytest
 from fastapi.testclient import TestClient
 
 from opsagent.api.approvals import ApprovalService
-from opsagent.api.demo_agent import DemoOpsAgent, RuleBasedDemoLLM, finance_resume
+from opsagent.api.demo_agent import DemoOpsAgent, finance_resume
 from opsagent.api.runs_app import create_app
 from opsagent.core.schemas import Identity
 from opsagent.hr.schemas import HRFailure
 from opsagent.service import RunService
 from scripts.seed import seed
+from tests.support.rule_llm import RuleBasedDemoLLM
 
 ROOT = Path(__file__).resolve().parents[2]
 PEOPLE = {
@@ -363,9 +364,11 @@ def test_multi_turn_context_memory_compaction_and_thread_api(tmp_path):
 
         def generate(self, messages, tools=None, temperature=0.0, response_format=None, channel=None):
             _ = (tools, temperature, response_format, channel)
-            user_content = str(messages[-1].content if hasattr(messages[-1], "content") else messages[-1]["content"])
+            # Ngữ cảnh nay là các tin riêng (khối người dùng, tóm tắt, từng lượt cũ), tin mới nhất nằm cuối.
+            texts = [str(m.content if hasattr(m, "content") else m["content"]) for m in messages]
+            user_content = "\n".join(texts)
             self.seen_prompts.append(user_content)
-            current = user_content.split("\n\nCurrent user message:\n", 1)[-1].strip()
+            current = texts[-1].split("\n\nCurrent user message:\n", 1)[-1].strip()
             if "1 tháng 11" in current:
                 req = OpsRequest(
                     intent="check_shift_schedule",
@@ -465,18 +468,11 @@ def test_social_greeting_help_and_security_isolation(env, tmp_path):
 
     client, db_dir = env
 
-    # 1. Lời chào, cảm ơn, hỏi chức năng được trả lời tự nhiên (không bị reject)
-    greet, _ = ask(client, "emp_011", "xin chào")
-    assert greet["route"] == "chat"
-    assert "Chào" in greet["answer"] and "ngoài phạm vi" not in greet["answer"]
-
-    thanks, _ = ask(client, "emp_012", "cảm ơn bạn nhiều!")
-    assert thanks["route"] == "chat"
-    assert "Không có gì" in thanks["answer"]
-
-    help_res, _ = ask(client, "emp_012", "bạn làm được gì?")
-    assert help_res["route"] == "chat"
-    assert "lịch ca" in help_res["answer"] and "bảng lương" not in help_res["answer"]
+    # 1. Không còn nhánh chào hỏi theo từ khoá trong agent: lời chào đi qua router như mọi tin khác
+    #    (với LLM thật, router đưa sang reject_handler để trả lời tự nhiên, xem test live bên dưới).
+    for uid, text in (("emp_011", "xin chào"), ("emp_012", "cảm ơn bạn nhiều!"), ("emp_012", "bạn làm được gì?")):
+        res, _ = ask(client, uid, text)
+        assert res["route"] != "chat"
 
     # 2. Lời chào kèm yêu cầu nghiệp vụ hoặc chuyển tiền KHÔNG bị chặn bởi nhánh chào hỏi
     assert _detect_social_intent("xin chào, chuyển tiền ngay 5 triệu cho NCC") is None

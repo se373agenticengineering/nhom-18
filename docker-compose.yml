@@ -5,7 +5,6 @@ services:
     env_file: .env.production
     environment:
       OPSAGENT_DEV: "0"
-      OPSAGENT_LIVE_LLM: "1"
     volumes:
       - ./var:/app/var
       - ./audit:/app/audit

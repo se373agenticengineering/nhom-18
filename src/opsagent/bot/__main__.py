@@ -47,8 +47,12 @@ def _start_demo_api(
     thread = threading.Thread(target=server.run, daemon=True, name="demo-api")
     thread.start()
     deadline = time.monotonic() + 5.0
-    while not server.started and time.monotonic() < deadline:
+    while not server.started and thread.is_alive() and time.monotonic() < deadline:
         time.sleep(0.05)
+    if not server.started and not thread.is_alive():
+        raise RuntimeError(
+            "Demo API không khởi động được (thường do cấu hình LLM: thiếu biến hoặc key bị từ chối). Xem log phía trên."
+        )
     return server, thread, secret
 
 

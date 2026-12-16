@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 
 from opsagent.api.app import create_app
 from opsagent.api.cs_routes import make_orchestrated_handoff_dispatcher
-from opsagent.api.demo_agent import DemoOpsAgent, RuleBasedDemoLLM
+from opsagent.api.demo_agent import DemoOpsAgent
 from opsagent.core.llm import FakeLLMClient
 from opsagent.core.schemas import Identity
 from opsagent.core.trace import Tracer, read_trace
@@ -25,6 +25,7 @@ from opsagent.cs.workflow import CSWorkflow
 from opsagent.rag.chunker import chunk_document
 from opsagent.rag.loader import load_kb
 from scripts.seed import seed
+from tests.support.rule_llm import RuleBasedDemoLLM
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -466,7 +467,6 @@ def test_cs_api_returns_409_on_case_version_conflict(tmp_path: Path, seeded_db: 
     from opsagent.api.app import create_app
     from opsagent.cs.state import CaseVersionConflictError, CSCaseStore
 
-    monkeypatch.setenv("OPSAGENT_LIVE_LLM", "0")
     monkeypatch.setenv("OPSAGENT_AUDIT_DIR", str(tmp_path / "audit"))
     app = create_app(
         data_dir=tmp_path / "hr",

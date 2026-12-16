@@ -16,7 +16,7 @@ from typing import Any
 import httpx
 import pytest
 
-from opsagent.api.demo_agent import RuleBasedDemoLLM, _default_sop_handler, create_demo_backend_app
+from opsagent.api.demo_agent import _default_sop_handler, create_demo_backend_app
 from opsagent.bot import __main__ as bot_main
 from opsagent.bot.app import build_telegram_app
 from opsagent.bot.client import ApiError, ApiNetworkError, InternalApiClient
@@ -32,6 +32,7 @@ from opsagent.rag.loader import load_kb
 from opsagent.rag.rerank import NoRerank
 from opsagent.rag.schemas import KbHit
 from scripts.seed import ROOT, seed
+from tests.support.rule_llm import CitingSopLLM, RuleBasedDemoLLM
 
 
 @dataclass
@@ -179,7 +180,9 @@ def kb_retriever(tmp_path_factory: pytest.TempPathFactory) -> Any:
 
 
 @pytest.fixture()
-def bot_stack(tmp_path: Path, kb_retriever: Any) -> dict[str, Any]:
+def bot_stack(tmp_path: Path, kb_retriever: Any, request: pytest.FixtureRequest) -> dict[str, Any]:
+    # test có thể thay LLM bằng `indirect` parametrize; mặc định là LLM giả theo luật từ khoá
+    llm = getattr(request, "param", None) or RuleBasedDemoLLM()
     db_dir = tmp_path / "var"
     seed(output=db_dir)
     mapping_path = tmp_path / "telegram_mapping.local.json"
@@ -210,7 +213,7 @@ def bot_stack(tmp_path: Path, kb_retriever: Any) -> dict[str, Any]:
         gateway=gw,
         db_dir=db_dir,
         kb_dir=ROOT / "data" / "kb",
-        llm=RuleBasedDemoLLM(),
+        llm=llm,
         hr_workflow=hr_wf,
         retriever=kb_retriever,
         internal_secret="test-secret",
@@ -293,6 +296,7 @@ def test_uc01_ops_stock_query_streams_progress_and_final_answer(bot_stack: dict[
     asyncio.run(_run())
 
 
+@pytest.mark.parametrize("bot_stack", [CitingSopLLM()], indirect=True)
 def test_uc02_sop_query_enforces_acl_by_gateway_identity(bot_stack: dict[str, Any]) -> None:
     handlers: TelegramBotHandlers = bot_stack["handlers"]
 

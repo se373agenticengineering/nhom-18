@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Yêu cầu của tôi · Gỗ Mộc</title>
+<link rel="stylesheet" href="/web/app.css">
+</head>
+<body>
+<script src="/web/app.js"></script>
+<script>
+(async function () {
+  const ws = window.ws;
+  const { el, fmt } = ws;
+  await ws.ready;
+
+  const STATUS = { all: "Tất cả", open: "Đang xử lý", done: "Đã xong" };
+  let status = "open";
+  let kind = "";
+  let items = [];
+
+  const tabs = el("div", { class: "ws-tabs", role: "tablist", "aria-label": "Trạng thái yêu cầu" });
+  const kindSel = el("select", { id: "f-kind", "aria-label": "Lọc theo loại" }, el("option", { value: "", text: "Mọi loại" }));
+  const toolbar = el("div", { class: "ws-toolbar" }, el("div", { class: "ws-field" }, el("label", { for: "f-kind", text: "Loại" }), kindSel),
+    el("button", { class: "ws-btn is-ghost", type: "button", text: "Làm mới", onclick: () => load() }));
+  const body = el("div", { "aria-live": "polite" });
+  const card = el("section", { class: "ws-card", "aria-labelledby": "rq-title" },
+    el("div", { class: "ws-card-head" }, el("h2", { id: "rq-title", text: "Yêu cầu của tôi" })), tabs, toolbar, body);
+  ws.mount({ title: "Yêu cầu của tôi", content: el("div", { class: "ws-content" }, card) });
+
+  function renderTabs() {
+    tabs.replaceChildren(...Object.entries(STATUS).map(([k, label]) => {
+      const b = el("button", { type: "button", role: "tab", "aria-selected": String(k === status), text: label });
+      b.onclick = () => { status = k; load(); };
+      return b;
+    }));
+  }
+
+  function holderText(r) {
+    if (!r.holder) return null;
+    let t = "Đang chờ: " + r.holder.label;
+    if (r.approval_holder) t += " · duyệt sau: " + r.approval_holder.label;
+    return t;
+  }
+
+  function render() {
+    renderTabs();
+    const shown = items.filter((r) => !kind || r.kind === kind);
+    if (!shown.length) {
+      body.replaceChildren(ws.empty(status === "done" ? "Chưa có yêu cầu nào đã xong." : "Bạn chưa có yêu cầu nào đang xử lý."));
+      return;
+    }
+    body.replaceChildren(el("ul", { class: "ws-list" }, ...shown.map((r) => {
+      const steps = el("ol", { class: "ws-steps-list", style: "margin:8px 0;padding-left:4px;list-style:none" }, ...r.steps.map((s) =>
+        el("li", { class: s.done ? "is-done" : "is-todo" },
+          el("span", { text: (s.done ? "✓ " : "○ ") + s.label }),
+          el("span", { class: "ws-sub", text: s.at ? " · " + fmt.when(s.at) : "" }))));
+      const who = holderText(r);
+      return el("li", { class: "ws-req", style: "padding:12px 0;border-top:1px solid var(--line)" },
+        el("div", { class: "ws-card-head" },
+          el("strong", { text: r.title }),
+          el("span", { class: "ws-badge " + (r.state === "done" ? "t-ok" : "t-warn"), text: r.status_label })),
+        el("p", { class: "ws-sub", text: r.kind_label + " · gửi " + fmt.when(r.created_at) + (r.waiting_on_me ? " · đang chờ bạn duyệt" : "") }),
+        who ? el("p", { text: who }) : null,
+        steps,
+        el("a", { class: "ws-btn is-ghost", href: r.href, text: r.href === "/transfers" ? "Mở chuyến giao" : "Mở phiếu duyệt" }));
+    })));
+  }
+
+  async function load() {
+    renderTabs();
+    body.replaceChildren(ws.skeleton(3));
+    try {
+      const data = await ws.api("/api/requests?status=" + encodeURIComponent(status));
+      items = data.items || [];
+      const kinds = [...new Map(items.map((r) => [r.kind, r.kind_label]))];
+      const keep = kindSel.value;
+      kindSel.replaceChildren(el("option", { value: "", text: "Mọi loại" }), ...kinds.map(([k, v]) => el("option", { value: k, text: v })));
+      kindSel.value = kinds.some(([k]) => k === keep) ? keep : "";
+      kind = kindSel.value;
+      render();
+    } catch (e) {
+      body.replaceChildren(ws.errorBox(e, load));
+    }
+  }
+  kindSel.onchange = () => { kind = kindSel.value; render(); };
+  await load();
+})();
+</script>
+</body>
+</html>

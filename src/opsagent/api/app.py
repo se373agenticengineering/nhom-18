@@ -437,6 +437,11 @@ def create_app(
 
     application.include_router(transfer_router(session, resolved_db_dir))
     from opsagent.api.notification_routes import notification_router
+    from opsagent.api.request_routes import request_router
+
+    application.include_router(
+        request_router(session, resolved_db_dir, hr_workflow=_LazyState(application, "workflow"))
+    )
 
     application.include_router(
         notification_router(
@@ -536,6 +541,10 @@ def create_app(
     @application.get("/hr", response_class=HTMLResponse)
     def hr_page():
         return (ROOT / "web/hr.html").read_text(encoding="utf-8")
+
+    @application.get("/requests", response_class=HTMLResponse)
+    def requests_page():
+        return (ROOT / "web/requests.html").read_text(encoding="utf-8")
 
     @application.get("/jobs", response_class=HTMLResponse)
     def jobs_page():

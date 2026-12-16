@@ -92,7 +92,7 @@
   if (below.status === "fulfilled" && below.value && below.value.status === "done") {
     stats.append(stat("box", "t-bad", "Mặt hàng dưới mức", String(below.value.output.count), "· " + (below.value.output.branch || id.branch), "/inventory"));
   } else {
-    stats.append(stat("clock", "t-info", "Phiếu tôi đã gửi", String(mine.length), "phiếu", "#mine"));
+    stats.append(stat("clock", "t-info", "Phiếu tôi đã gửi", String(mine.length), "phiếu", "/requests"));
   }
 
   // ---------- biểu đồ (bấm một ngày trên lịch để xem riêng ngày đó)
@@ -241,7 +241,7 @@
   }
 
   function renderMine(items) {
-    mineCard.replaceChildren(el("div", { class: "ws-card-head", id: "mine" }, el("h2", { id: "c-mine", text: "Đang xử lý" }), el("span", { class: "ws-sub", text: "Phiếu do bạn tạo" })));
+    mineCard.replaceChildren(el("div", { class: "ws-card-head", id: "mine" }, el("h2", { id: "c-mine", text: "Đang xử lý" }), el("a", { href: "/requests", text: "Xem Yêu cầu của tôi" })));
     const m = items.filter((a) => a.requested_by === id.user_id);
     if (!m.length) {
       mineCard.append(ws.empty("Bạn chưa gửi phiếu nào.", el("a", { class: "ws-btn is-ghost", href: "/hr", text: "Gửi đơn nghỉ phép" })));

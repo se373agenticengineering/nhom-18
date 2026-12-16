@@ -104,6 +104,7 @@
       { href: "/assistant", label: "Trợ lý", icon: "spark", roles: ALL },
     ] },
     { group: "Công việc", items: [
+      { href: "/requests", label: "Yêu cầu của tôi", icon: "check", roles: ALL.filter((r) => r !== "admin") },
       { href: "/hr", label: "Nhân sự", icon: "users", roles: ALL.filter((r) => !["admin", "driver"].includes(r)) },
       { href: "/transfers", label: "Chuyến chuyển hàng", icon: "box", roles: ["driver", "warehouse", "store_lead", "store_lead_wh", "director"] },
       { href: "/inventory", label: "Kho", icon: "box", action: "ops.list_below_min", roles: ["store_lead", "store_lead_wh", "director"] },

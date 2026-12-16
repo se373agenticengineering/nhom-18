@@ -13,6 +13,7 @@ import re
 import sqlite3
 import threading
 import time
+import unicodedata
 import uuid
 from collections.abc import Callable
 from contextlib import closing
@@ -42,7 +43,7 @@ from opsagent.core.trace import Tracer
 from opsagent.finance.workflow import FinanceWorkflow
 from opsagent.gateway.telegram import TelegramGateway, gateway_identity_provider
 from opsagent.graph.catalog import Catalog, load_catalog
-from opsagent.graph.classify import current_time, is_personal_week_summary
+from opsagent.graph.classify import ACTIVE_DRAFT_MARKER, current_time, is_personal_week_summary
 from opsagent.graph.router import AgentHandler, build_router
 from opsagent.hr.repository import merge_company_shifts, shift_sort_key
 from opsagent.mcp.crm_mcp import CrmTools
@@ -2019,6 +2020,37 @@ def _leave_reason_evidence_is_explicit(evidence: Any) -> bool:
         "vi",
         "boi",
         "la",
+        # từ chỉ thời gian và từ đệm: "ngày mai", "tuần sau", "giúp em nhé" không phải lý do
+        "mai",
+        "mot",
+        "kia",
+        "hom",
+        "nay",
+        "qua",
+        "tuan",
+        "thang",
+        "thu",
+        "hai",
+        "tu",
+        "sau",
+        "bay",
+        "chu",
+        "nhat",
+        "den",
+        "het",
+        "vao",
+        "trong",
+        "them",
+        "chuyen",
+        "doi",
+        "nhe",
+        "giup",
+        "voi",
+        "a",
+        "can",
+        "dang",
+        "ky",
+        "mong",
     }
     return any(word not in request_only for word in words)
 
@@ -2050,21 +2082,37 @@ def _leave_date_evidence_is_explicit(evidence: Any) -> bool:
 
 
 def _leave_choice_evidence_is_explicit(field: str, value: Any, evidence: Any) -> bool:
-    clean = strip_accents(str(evidence or "")).casefold()
-    normalized = strip_accents(str(value or "")).casefold()
+    raw = unicodedata.normalize("NFC", str(evidence or "")).casefold()
+    clean = strip_accents(raw)
+    normalized = strip_accents(str(value or "")).casefold().replace("_", " ").strip()
+
+    def has(pattern: str, text: str = clean) -> bool:
+        return re.search(rf"(?<!\w)(?:{pattern})(?!\w)", text) is not None
+
     if field == "leave_type":
-        if normalized == "annual":
-            return any(term in clean for term in ("phep nam", "annual"))
-        if normalized == "unpaid":
-            return any(term in clean for term in ("khong luong", "unpaid"))
+        if has("annual|phep nam", normalized):
+            return has("phep nam|annual")
+        if has("unpaid|khong luong", normalized):
+            return has("khong luong|unpaid")
         return False
     if field == "session":
-        options = {
-            "full_day": ("ca ngay", "nguyen ngay", "full day", "all day"),
-            "morning": ("buoi sang", "sang", "morning"),
-            "afternoon": ("buoi chieu", "chieu", "afternoon"),
-        }
-        return any(term in clean for term in options.get(normalized, ()))
+        if has("full day|ca ngay|nguyen ngay", normalized):
+            return has("ca ngay|nguyen ngay|full day|all day")
+        # So chữ bỏ dấu phải kèm ngữ cảnh: "chuyển sang thứ Sáu" không phải buổi sáng.
+        if has("morning|sang|buoi sang", normalized):
+            return (
+                has("sáng", raw)
+                or has("buoi sang|ca sang|morning")
+                or has("(?<!chuyen )(?<!doi )sang (?:nay|mai|hom)")
+                or clean.strip() == "sang"
+            )
+        if has("afternoon|chieu|buoi chieu", normalized):
+            return (
+                has("chiều", raw)
+                or has("buoi chieu|ca chieu|chieu (?:nay|mai|hom)|afternoon")
+                or clean.strip() == "chieu"
+            )
+        return False
     return True
 
 
@@ -2175,7 +2223,22 @@ def _confirm_writes(agents: dict[str, AgentHandler], db_dir: Path) -> dict[str, 
 
 def _draft_missing(action: str, inputs: dict[str, Any]) -> list[str]:
     required = _DRAFT_REQUIRED[action]
-    return [key for key in required if not _draft_has_value(inputs.get(key))]
+    return [
+        key
+        for key in required
+        if not _draft_has_value(inputs.get(key)) or (key in _POSITIVE_FIELDS and _is_not_positive(inputs.get(key)))
+    ]
+
+
+_POSITIVE_FIELDS = frozenset({"qty", "amount"})
+
+
+def _is_not_positive(value: Any) -> bool:
+    """Số 0 hoặc âm chưa phải là đã điền; chuỗi không đọc được thành số thì để executor kiểm tra."""
+    try:
+        return float(str(value).strip()) <= 0
+    except ValueError:
+        return False
 
 
 def _merge_draft_inputs(
@@ -2382,6 +2445,7 @@ class DemoOpsAgent:
         )
         saved_draft = draft
         accepted: dict[str, Any] = {}
+        conflict = False
 
         if decision and (referenced_date or decision.intent in {"update", "update_and_explain"}):
             raw_updates = {
@@ -2407,14 +2471,19 @@ class DemoOpsAgent:
                         expected_revision=expected_revision,
                     )
                     if revision is None:
+                        conflict = True
+                        accepted = {}
                         latest = self.threads.get_draft_state(identity.user_id, thread_id)
                         saved_draft = (latest or {}).get("draft") or draft
                         answer = (
-                            "Bản nháp vừa được cập nhật ở nơi khác. Mình tải phiên bản mới nhất; bạn kiểm tra lại nhé."
+                            "Bản nháp vừa được cập nhật ở nơi khác nên thay đổi này chưa được lưu. "
+                            "Bạn kiểm tra phiên bản mới nhất rồi nhắn lại nhé."
                         )
                     else:
                         saved_draft = {**updated, "revision": revision}
-                if not saved_draft.get("missing"):
+                if conflict:
+                    pass  # giữ nguyên câu báo xung đột
+                elif not saved_draft.get("missing"):
                     answer = (
                         "Mình đã cập nhật đủ thông tin. Bạn kiểm tra lại bản nháp trên form "
                         "rồi bấm Tạo nếu chính xác nhé."
@@ -2623,7 +2692,7 @@ class DemoOpsAgent:
                 draft_context["update_fields"] = ["reason", "date_from", "date_to", "leave_type", "session"]
             history = []
             context_summary = (
-                "Active pending write draft state (canonical, user-owned data). "
+                f"{ACTIVE_DRAFT_MARKER} "
                 "Apply only values explicitly supplied or corrected in the latest user message; "
                 "preserve every other existing input exactly. For hr.review_leave, write the single reason field "
                 "as one complete formal Vietnamese sentence, for example: "
@@ -3012,21 +3081,28 @@ class DemoOpsAgent:
                 if saved_revision is None:
                     latest_state = self.threads.get_draft_state(identity.user_id, thread_id)
                     active_draft = (latest_state or {}).get("draft")
-                    answer = (
-                        "Bản nháp vừa được cập nhật ở nơi khác. Mình giữ phiên bản mới nhất; "
-                        "hãy kiểm tra lại trước khi tạo."
-                    )
+                    if (latest_state or {}).get("submitting"):
+                        answer = "Bản nháp trước đang được gửi. Bạn đợi gửi xong rồi nhắn lại yêu cầu này nhé."
+                        for _sid, result, _draft in candidates:
+                            result["status"] = "skipped"
+                            result["summary"] = "Chưa tạo biểu mẫu mới vì bản nháp trước đang được gửi."
+                            result["output"] = {}
+                    else:
+                        answer = (
+                            "Bản nháp vừa được cập nhật ở nơi khác. Mình giữ phiên bản mới nhất; "
+                            "hãy kiểm tra lại trước khi tạo."
+                        )
                 else:
                     active_draft = {**draft, "revision": saved_revision}
                 chosen_result["output"] = {"draft": active_draft} if active_draft else {}
-                if active_draft:
+                if active_draft and saved_revision is not None:
                     chosen_result["summary"] = (
                         f"Đã cập nhật bản nháp {active_draft['title'].lower()}; kiểm tra rồi bấm Tạo để gửi."
                         if not active_draft["missing"]
                         else f"Đã cập nhật bản nháp {active_draft['title'].lower()}; "
                         "còn thiếu thông tin, hãy bổ sung rồi bấm Tạo."
                     )
-                if active_draft and active_draft.get("missing"):
+                if saved_revision is not None and active_draft and active_draft.get("missing"):
                     answer = self._ask_for_draft_fields(active_draft, message, identity)
                 for _sid, result, _draft in candidates[1:]:
                     result["status"] = "skipped"

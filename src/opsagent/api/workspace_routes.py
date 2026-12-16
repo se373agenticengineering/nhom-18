@@ -143,7 +143,7 @@ def workspace_router(
                 body.thread_id,
                 body.draft_id,
                 expected_revision=body.revision,
-                status="created",
+                status="submitting",
             )
             if closed_revision is None:
                 raise HTTPException(409, "Bản nháp đã được gửi, hủy hoặc cập nhật ở nơi khác.")
@@ -177,14 +177,15 @@ def workspace_router(
                 )
             elif result.error is not None:
                 # Chắc chắn chưa ghi gì (thiếu dữ liệu, bị từ chối quyền, dịch vụ chưa sẵn sàng): mở lại draft.
-                reopened = store.reopen_active_draft(
+                reopened_revision = store.reopen_active_draft(
                     viewer.user_id,
                     body.thread_id,
                     body.draft_id,
                     expected_revision=closed_revision,
-                    previous_revision=body.revision,
                 )
-                if reopened and result.error.code == "validation_failed":
+                restored_draft = None
+                restored_revision = reopened_revision
+                if reopened_revision is not None and result.error.code == "validation_failed":
                     current_state = store.get_draft_state(viewer.user_id, body.thread_id)
                     current_draft = (current_state or {}).get("draft") or draft_before
                     current_inputs = dict(current_draft.get("inputs") or {})
@@ -208,20 +209,27 @@ def workspace_router(
                         viewer.user_id,
                         body.thread_id,
                         restored_draft,
-                        expected_revision=body.revision,
+                        expected_revision=reopened_revision,
                     )
-                    if restored_revision is not None:
-                        store.record_turn(
-                            thread_id=body.thread_id,
-                            user_id=viewer.user_id,
-                            run_id=result.run_id,
-                            user_message="",
-                            assistant_answer=result.summary,
-                            route="action",
-                            intent="draft_submit_needs_info",
-                            meta={"active_draft": {**restored_draft, "revision": restored_revision}},
-                        )
-            elif result.approval_id:
+                elif reopened_revision is not None:
+                    current_state = store.get_draft_state(viewer.user_id, body.thread_id)
+                    restored_draft = (current_state or {}).get("draft")
+                if restored_draft is not None and restored_revision is not None:
+                    store.record_turn(
+                        thread_id=body.thread_id,
+                        user_id=viewer.user_id,
+                        run_id=result.run_id,
+                        user_message="",
+                        assistant_answer=result.summary,
+                        route="action",
+                        intent="draft_submit_needs_info",
+                        meta={"active_draft": {**restored_draft, "revision": restored_revision}},
+                    )
+            else:
+                store.finish_active_draft(
+                    viewer.user_id, body.thread_id, body.draft_id, expected_revision=closed_revision
+                )
+            if result.error is None and result.approval_id:
                 store.record_turn(
                     thread_id=body.thread_id,
                     user_id=viewer.user_id,

@@ -9,16 +9,20 @@ Lý do: docs/design-notes.md "Điều phối subtask theo DAG".
 
 from __future__ import annotations
 
+import contextvars
+import math
 import threading
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from contextvars import ContextVar
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
 from langgraph.types import Send
 
-from opsagent.core.schemas import ErrorInfo, Identity, OpsRequest, Subtask, SubtaskResult
+from opsagent.core.schemas import ErrorInfo, Identity, OpsRequest, Subtask, SubtaskResult, merge_dict
 from opsagent.core.trace import Tracer, new_id
 
 AgentHandler = Callable[[Subtask, Identity], SubtaskResult]
@@ -233,6 +237,74 @@ def _now() -> str:
     return datetime.now(UTC).isoformat()
 
 
+FROM_PREFIX = "from:"
+MAX_FILLED_STR = 500  # giá trị chuỗi điền từ việc trước dài hơn mức này không còn là "giá trị thô"
+_MISSING = object()
+
+
+def _is_raw_value(value: Any) -> bool:
+    """Giá trị thô điền được vào `inputs`: chuỗi ngắn không rỗng hoặc số hữu hạn (không nhận bool, dict, list)."""
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, str):
+        return bool(value.strip()) and len(value) <= MAX_FILLED_STR
+    if isinstance(value, int):
+        return True
+    return isinstance(value, float) and math.isfinite(value)
+
+
+def from_refs(value: Any) -> list[str] | None:
+    """`"from:t1"` hoặc `"from:t1,t2"` -> danh sách id; giá trị không phải tham chiếu -> None."""
+    if not (isinstance(value, str) and value.startswith(FROM_PREFIX)):
+        return None
+    return [r.strip() for r in value[len(FROM_PREFIX) :].split(",") if r.strip()]
+
+
+def fill_from_inputs(task: Subtask, upstream: dict[str, SubtaskResult]) -> tuple[Subtask, str | None]:
+    """Điền `from:<id>` trong `inputs` bằng giá trị thô lấy từ `output[<tên input>]` của việc trước đã `done`.
+
+    Chỉ nhận chuỗi hoặc số; dict, list, bool, rỗng hay quá dài là không điền được. Không bọc thẻ: giá trị đi thẳng
+    vào tham số của tool (review PR #192). Trả `(task đã điền, None)` hoặc `(task, lý do thất bại)`.
+    """
+    filled = dict(task.inputs)
+    for key, value in task.inputs.items():
+        refs = from_refs(value)
+        if refs is None:
+            continue
+        found: Any = _MISSING
+        why: list[str] = []
+        for ref in refs:
+            dep = upstream.get(ref) if ref in task.depends_on else None
+            if dep is None:
+                why.append(f"{ref} is not a finished dependency of {task.id}")
+            elif dep.status != "done":
+                why.append(f"{ref} ended as {dep.status}")
+            elif (raw := dep.output.get(key, _MISSING)) is _MISSING:
+                why.append(f"{ref} output has no '{key}'")
+            elif not _is_raw_value(raw):
+                why.append(f"{ref} output '{key}' is not a plain string or number")
+            else:
+                found = raw
+                break
+        if found is _MISSING:
+            return task, f"cannot fill input '{key}' ({value}): " + "; ".join(why or ["no source given"])
+        filled[key] = found
+    if filled == task.inputs:
+        return task, None
+    return task.model_copy(update={"inputs": filled}), None
+
+
+def _policy_decision(policy_check: PolicyCheck, identity: Identity, task: Subtask, run_id: str) -> tuple[bool, str]:
+    """Một lần kiểm tầng 1 cho một subtask; lỗi của policy là từ chối (fail closed)."""
+    try:
+        check_subtask = getattr(policy_check, "check_subtask", None)
+        if check_subtask is not None:
+            return check_subtask(identity, task, run_id)
+        return policy_check(identity, task.department, task.action)
+    except Exception as exc:  # noqa: BLE001 - policy là lớp bảo mật: lỗi thì từ chối (fail closed)
+        return False, f"policy check error: {type(exc).__name__}: {exc}"
+
+
 def build_dispatch_nodes(
     agents: dict[str, AgentHandler],
     policy_check: PolicyCheck,
@@ -240,8 +312,15 @@ def build_dispatch_nodes(
     *,
     subtask_timeout_s: float = SUBTASK_TIMEOUT_S,
     run_timeout_s: float = RUN_TIMEOUT_S,
+    resolve_inputs: bool = False,
 ) -> dict[str, Any]:
-    """Trả về các node và hàm rẽ nhánh để router gắn vào graph."""
+    """Trả về các node và hàm rẽ nhánh để router gắn vào graph.
+
+    `resolve_inputs=True` (đường `delegate`): trước khi giao, điền `from:<id>` trong `inputs` bằng giá trị thô của
+    việc trước rồi kiểm lại tầng 1 trên giá trị đã điền. Router để mặc định `False` nên hành vi không đổi.
+    Khoá `delivered` của kết quả là tập id đã thật sự giao cho agent (có span `agent:<dept>`).
+    """
+    delivered: set[str] = set()
 
     def trace(**record: Any) -> None:
         if tracer is not None:
@@ -254,14 +333,7 @@ def build_dispatch_nodes(
         denied: dict[str, SubtaskResult] = {}
         for task in req.subtasks:
             t0 = time.perf_counter()
-            try:
-                check_subtask = getattr(policy_check, "check_subtask", None)
-                if check_subtask is not None:
-                    allowed, reason = check_subtask(identity, task, state["run_id"])
-                else:
-                    allowed, reason = policy_check(identity, task.department, task.action)
-            except Exception as exc:  # noqa: BLE001 - policy là lớp bảo mật: lỗi thì từ chối (fail closed)
-                allowed, reason = False, f"policy check error: {type(exc).__name__}: {exc}"
+            allowed, reason = _policy_decision(policy_check, identity, task, state["run_id"])
             trace(
                 run_id=state["run_id"],
                 parent_span_id=span_id,
@@ -295,6 +367,7 @@ def build_dispatch_nodes(
         ready, _ = ready_and_skipped(state["request"], state.get("results") or {})
         if not ready:
             return "aggregate"
+        results = state.get("results") or {}
         return [
             Send(
                 "run_subtask",
@@ -303,16 +376,64 @@ def build_dispatch_nodes(
                     "identity": state["identity"],
                     "run_id": state["run_id"],
                     "parent_span_id": state["dispatch_span_id"],
+                    # run_id mà handler thấy; mặc định trùng run_id của trace (hành vi của router)
+                    "handler_run_id": state.get("handler_run_id") or state["run_id"],
+                    **({"upstream": {d: results[d] for d in t.depends_on if d in results}} if resolve_inputs else {}),
                 },
             )
             for t in ready
         ]
 
+    def refuse_before_delivery(payload: dict, task: Subtask) -> SubtaskResult | None:
+        """Đường `delegate`: điền `from:<id>` rồi kiểm lại tầng 1; trả kết quả `failed` nếu không giao được."""
+        t0 = time.perf_counter()
+        filled, why = fill_from_inputs(task, payload.get("upstream") or {})
+        if why is not None:
+            trace(
+                run_id=payload["run_id"],
+                parent_span_id=payload["parent_span_id"],
+                kind="node",
+                name="resolve_inputs",
+                agent="orchestrator",
+                input={"subtask_id": task.id, "inputs": task.inputs},
+                output={"ok": False, "reason": why},
+                duration_ms=round((time.perf_counter() - t0) * 1000),
+            )
+            return _failed(task, "validation_failed", why, "Không lấy được giá trị từ việc trước.", retryable=False)
+        if filled is task:
+            return None
+        allowed, reason = _policy_decision(policy_check, payload["identity"], filled, payload["run_id"])
+        trace(
+            run_id=payload["run_id"],
+            parent_span_id=payload["parent_span_id"],
+            kind="policy",
+            name="policy.check",
+            agent="orchestrator",
+            input={
+                "subtask_id": task.id,
+                "department": task.department,
+                "action": task.action,
+                "phase": "filled_inputs",
+            },
+            output={"allowed": allowed, "reason": reason},
+            duration_ms=round((time.perf_counter() - t0) * 1000),
+        )
+        if not allowed:
+            return _failed(task, "policy_denied", reason, "Bạn không có quyền thực hiện việc này.")
+        payload["task"] = filled
+        return None
+
     def run_subtask(payload: dict) -> dict:
         task: Subtask = payload["task"]
+        if resolve_inputs:
+            refused = refuse_before_delivery(payload, task)
+            if refused is not None:
+                return {"results": {task.id: refused}}
+            task = payload["task"]
         ts = _now()
         t0 = time.perf_counter()
-        res = call_agent(agents, task, payload["identity"], subtask_timeout_s, run_id=payload.get("run_id"))
+        delivered.add(task.id)
+        res = call_agent(agents, task, payload["identity"], subtask_timeout_s, run_id=payload.get("handler_run_id"))
         trace(
             ts=ts,
             run_id=payload["run_id"],
@@ -353,4 +474,82 @@ def build_dispatch_nodes(
         "after_dispatch": after_dispatch,
         "run_subtask": run_subtask,
         "aggregate": aggregate,
+        "delivered": delivered,
     }
+
+
+@dataclass
+class DispatchOutcome:
+    """Kết quả một lần chạy DAG ngoài LangGraph (xem `run_subtasks`)."""
+
+    results: dict[str, SubtaskResult]
+    final_answer: str
+    pending_approvals: list[str]
+    dispatch_span_id: str
+    layers: list[list[str]]
+    delivered: list[str] = field(default_factory=list)  # id đã giao cho agent, dùng với `check_coordination_trace`
+
+
+def run_subtasks(
+    request: OpsRequest,
+    identity: Identity,
+    agents: dict[str, AgentHandler],
+    policy_check: PolicyCheck,
+    tracer: Tracer | None = None,
+    *,
+    run_id: str,
+    handler_run_id: str | None = None,
+    subtask_timeout_s: float = SUBTASK_TIMEOUT_S,
+    run_timeout_s: float = RUN_TIMEOUT_S,
+    resolve_inputs: bool = True,
+) -> DispatchOutcome:
+    """Chạy DAG subtask ngoài LangGraph bằng đúng các node của `build_dispatch_nodes`.
+
+    Thứ tự y như graph: kiểm quyền từng việc → (bỏ qua việc có phụ thuộc không `done`; quá 3 phút không giao thêm) →
+    giao song song các việc đủ phụ thuộc → lặp → `aggregate` ghi span `dispatch`. Không có bản cài đặt thứ hai của
+    các luật này; hàm chỉ thay vai trò của LangGraph (gộp kết quả bằng cùng reducer, `Send` thành luồng song song).
+
+    `run_id` là id của trace và audit; `handler_run_id` là id handler thấy qua `current_run_id()` (mặc định cùng
+    `run_id`), để hai lần giao trong một run không trùng id phiên của handler.
+    """
+    nodes = build_dispatch_nodes(
+        agents,
+        policy_check,
+        tracer,
+        subtask_timeout_s=subtask_timeout_s,
+        run_timeout_s=run_timeout_s,
+        resolve_inputs=resolve_inputs,
+    )
+    state: dict[str, Any] = {
+        "request": request,
+        "identity": identity,
+        "run_id": run_id,
+        "results": {},
+        "pending_approvals": [],
+    }
+    if handler_run_id:
+        state["handler_run_id"] = handler_run_id
+
+    def merge(update: dict) -> None:
+        for key, value in update.items():
+            state[key] = merge_dict(state.get(key) or {}, value) if key == "results" else value
+
+    merge(nodes["policy_check_dispatch"](state))
+    while True:
+        merge(nodes["dispatch"](state))
+        sends = nodes["after_dispatch"](state)
+        if isinstance(sends, str):  # "aggregate": hết việc
+            break
+        with ThreadPoolExecutor(max_workers=len(sends), thread_name_prefix="dispatch") as pool:
+            futures = [pool.submit(contextvars.copy_context().run, nodes["run_subtask"], s.arg) for s in sends]
+            for fut in futures:
+                merge(fut.result())
+    merge(nodes["aggregate"](state))
+    return DispatchOutcome(
+        results=state["results"],
+        final_answer=state["final_answer"],
+        pending_approvals=state["pending_approvals"],
+        dispatch_span_id=state["dispatch_span_id"],
+        layers=state["dispatch_layers"],
+        delivered=[t.id for t in request.subtasks if t.id in nodes["delivered"]],
+    )

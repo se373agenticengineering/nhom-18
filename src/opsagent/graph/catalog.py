@@ -61,7 +61,7 @@ def render_catalog(catalog: Catalog) -> str:
 
 
 def render_field_metadata(catalog: Catalog) -> str:
-    """Render máº«u/nhÃ£n tiáº¿ng Viá»‡t Ä‘á»ƒ model giáº£i thÃ­ch trÆ°á»ng cho ngÆ°á»i dÃ¹ng."""
+    """Render mẫu/nhãn tiếng Việt để model giải thích trường cho người dùng."""
     lines: list[str] = []
     for department, actions in catalog.items():
         for action in actions.values():
@@ -72,7 +72,7 @@ def render_field_metadata(catalog: Catalog) -> str:
                 label = str(metadata.get("label_vi") or key)
                 help_text = str(metadata.get("help_vi") or "")
                 ask_text = str(metadata.get("ask_vi") or "")
-                required = "báº¯t buá»™c" if metadata.get("required") else "tuá»³ chá»n"
+                required = "bắt buộc" if metadata.get("required") else "tuỳ chọn"
                 choices = metadata.get("choices") or []
                 choice_text = ", ".join(
                     f"{item.get('label_vi')} ({item.get('value')})"
@@ -81,10 +81,10 @@ def render_field_metadata(catalog: Catalog) -> str:
                 )
                 detail = f"  - {key}: {label} [{required}]"
                 if help_text:
-                    detail += f"; giáº£i thÃ­ch: {help_text}"
+                    detail += f"; giải thích: {help_text}"
                 if choice_text:
-                    detail += f"; lá»±a chá»n: {choice_text}"
+                    detail += f"; lựa chọn: {choice_text}"
                 if ask_text:
-                    detail += f"; cÃ¢u há»i gá»£i Ã½: {ask_text}"
+                    detail += f"; câu hỏi gợi ý: {ask_text}"
                 lines.append(detail)
     return "\n".join(lines)

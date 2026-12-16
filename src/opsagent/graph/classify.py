@@ -13,7 +13,7 @@ from typing import get_args
 
 from opsagent.core import prompts
 from opsagent.core.llm import BaseLLMClient
-from opsagent.core.prompts import load_prompt, sanitize_text
+from opsagent.core.prompts import DRAFT_MARKER, load_prompt, sanitize_text
 from opsagent.core.schemas import Branch, ErrorInfo, Identity, Message, OpsRequest, Subtask, Usage, now_vn
 from opsagent.core.structured import generate_structured
 from opsagent.graph.catalog import Catalog, render_catalog, render_field_metadata
@@ -33,6 +33,9 @@ MISSING_KEYS = (
     "invoice",
     "customer",
 )
+
+# Đánh dấu ngữ cảnh có bản nháp đang mở; `demo_agent` chèn và router/classify nhận ra bằng cùng hằng số này.
+ACTIVE_DRAFT_MARKER = f"{DRAFT_MARKER} (canonical, user-owned data)."
 
 
 def current_date() -> date:

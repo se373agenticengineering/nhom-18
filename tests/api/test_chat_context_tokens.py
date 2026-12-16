@@ -238,3 +238,23 @@ def test_prompt_size_is_measured_per_run_not_per_agent():
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         assert list(pool.map(run, [60_000, 1_000])) == [60_000, 1_000]
+
+
+def test_compaction_keeps_only_turns_that_fit_budget(tmp_path):
+    """Hai lượt, ngân sách vừa đủ cho lượt cuối: lượt đầu phải được nén và mốc trỏ đúng vào nó."""
+    store = ChatThreadStore(
+        tmp_path, limits=ContextLimits(compact_at=600, compact_to=200, hard_limit=50_000, prompt_overhead=0)
+    )
+    record(store, 0, "x" * 3_000, "y" * 3_000)
+    record(store, 1, "a" * 100, "b" * 100)
+
+    summary, history = store.get_context(THREAD, USER)
+    thread = store._fetchone("SELECT * FROM chat_threads WHERE thread_id = ?", (THREAD,))
+    first = store._fetchone("SELECT MIN(id) AS id FROM chat_turns WHERE thread_id = ?", (THREAD,))
+
+    assert summary and [h["user"] for h in history] == ["a" * 100]
+    assert thread["compacted_until_id"] == first["id"]
+
+    record(store, 2, "c", "d")  # lượt mới không được ghi đè mốc nén
+    after = store._fetchone("SELECT * FROM chat_threads WHERE thread_id = ?", (THREAD,))
+    assert (after["summary"], after["compacted_until_id"]) == (thread["summary"], thread["compacted_until_id"])

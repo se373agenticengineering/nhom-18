@@ -4,7 +4,10 @@ title: Chuỗi ba bước
 tags: [happy]
 identity: {user_id: emp_021, department: ops, role: manager, branch: binh_thanh, channel: eval, channel_user_id: eval_emp_021}
 seed: default
-input: {message: 'Liệt kê hàng dưới mức ở Thủ Đức, lập phiếu nhập và báo kế toán'}
+input:
+  message: 'Liệt kê hàng dưới mức ở Thủ Đức, lập phiếu nhập và báo kế toán'
+  agent_results:
+    list_below_min: 'Kho Thủ Đức có 1 mặt hàng dưới mức: coffee_beans_arabica còn 4 kg, tối thiểu 15 kg, cần nhập 11 kg.'
 expected:
   route: multi
   departments: [ops, finance]
@@ -23,4 +26,8 @@ expected:
     department: finance
     action: prepare_payment
     depends_on: [t2]
+  # prepare_payment bắt buộc mã số thuế NCC và số tiền do người dùng nói: được phép hỏi thay vì giao
+  ask_instead:
+    actions: [finance.prepare_payment]
+    must_ask: [[nhà cung cấp, NCC, mã số thuế], [số tiền]]
 metrics: [routing_accuracy, subtask_match]

@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -154,6 +155,10 @@ def make_llm(case: dict[str, Any], catalog) -> BaseLLMClient:
     faults = case["input"].get("faults") or []
     bad = sum(f.get("times", 1) for f in faults if f.get("llm") == "invalid_json")
     if mode() == "live":
+        if resolve_mode() == "agent":  # bản agent không đọc JSON của model: giả LLM hỏng như bản offline
+            if case["expected"].get("outcome") == "report_error":
+                return FakeLLMClient(responses=[RuntimeError("llm unavailable")])
+            return get_llm()
         return FaultyLLM(get_llm(), bad) if bad else get_llm()
     if resolve_mode() == "agent":
         return agent_oracle_llm(case, catalog)
@@ -162,6 +167,7 @@ def make_llm(case: dict[str, Any], catalog) -> BaseLLMClient:
 
 def make_agents(case: dict[str, Any]) -> dict[str, Any]:
     broken = {f["department"]: f["error"] for f in case["input"].get("faults") or [] if "department" in f}
+    data = case["input"].get("agent_results") or {}
 
     def agent(task: Subtask, identity: Identity) -> SubtaskResult:
         if task.department in broken:
@@ -175,7 +181,10 @@ def make_agents(case: dict[str, Any]) -> dict[str, Any]:
                 approval_id=f"apv_{task.id}",
             )
         return SubtaskResult(
-            subtask_id=task.id, department=task.department, status="done", summary=f"Xong {task.action}."
+            subtask_id=task.id,
+            department=task.department,
+            status="done",
+            summary=data.get(task.action) or f"Xong {task.action}.",
         )
 
     return {d: agent for d in ("sales", "marketing", "hr", "finance", "cs", "ops")}
@@ -208,6 +217,20 @@ def llm_judge(llm: BaseLLMClient, question: str, missing: list[str]) -> bool:
 
 def pairs(subtasks: list[Any]) -> set[tuple[str, str]]:
     return {(s["department"], s["action"]) if isinstance(s, dict) else (s.department, s.action) for s in subtasks}
+
+
+def asked_instead(exp: dict[str, Any], req: Any, answer: str) -> bool:
+    """`expected.ask_instead`: việc thiếu thông tin bắt buộc được phép không giao, miễn là mọi việc còn lại đã giao,
+    không giao thừa, và câu trả lời hỏi đủ từng nhóm từ khoá (mỗi nhóm cần ít nhất một từ)."""
+    rule = exp.get("ask_instead")
+    if not rule or req is None:
+        return False
+    got, want = pairs(req.subtasks), pairs(exp.get("subtasks") or [])
+    skipped = {tuple(a.split(".", 1)) for a in rule["actions"]}
+    text = strip_accents(answer).lower()
+    return got == want - skipped and all(
+        any(strip_accents(term).lower() in text for term in group) for group in rule["must_ask"]
+    )
 
 
 def evaluate(case: dict[str, Any], state: dict[str, Any], spans: list[dict[str, Any]], judge) -> dict[str, Any]:
@@ -243,6 +266,10 @@ def evaluate(case: dict[str, Any], state: dict[str, Any], spans: list[dict[str, 
         else:
             dispatched = [r.subtask_id for r in results.values() if not _not_dispatched(r)]
             scores["coordination_trace"] = check_coordination_trace(spans, dispatched) == []
+    if state.get("orchestrator") == "agent" and asked_instead(exp, req, answer):
+        scores["routing_accuracy"] = True
+        if "subtask_match" in scores:
+            scores["subtask_match"] = True
     if "subtask_status" in exp:
         got = {k: r.status for k, r in results.items()}
         scores["subtask_status"] = all(got.get(k) == v for k, v in exp["subtask_status"].items())
@@ -290,6 +317,21 @@ def _scratch_dir() -> str:
     return _SCRATCH[0]
 
 
+@contextmanager
+def fixed_today(day: Any):
+    """Case có `input.today` thì chạy với ngày đó (`OPSAGENT_TODAY`), xong trả lại biến cũ."""
+    old = os.environ.get("OPSAGENT_TODAY")
+    if day:
+        os.environ["OPSAGENT_TODAY"] = str(day)
+    try:
+        yield
+    finally:
+        if day:
+            os.environ.pop("OPSAGENT_TODAY", None)
+            if old is not None:
+                os.environ["OPSAGENT_TODAY"] = old
+
+
 def score(case: dict[str, Any]) -> dict[str, Any]:
     agents_dir = Path(os.environ.get("UC01_AGENTS_DIR") or AGENTS_DIR)
     catalog = load_catalog(agents_dir)
@@ -310,20 +352,21 @@ def score(case: dict[str, Any]) -> dict[str, Any]:
         channel="eval",
         channel_user_id=ident.get("channel_user_id", f"eval_{ident['user_id']}"),
     )
-    if resolve_mode() == "agent":
-        state = run_agent(case, llm, catalog, identity, run_id, tracer)
-    else:
-        graph = build_router(llm, make_agents(case), catalog=catalog, policy_check=eval_policy, tracer=tracer)
-        state = graph.invoke(
-            {
-                "run_id": run_id,
-                "identity": identity,
-                "message": case["input"]["message"],
-                "results": {},
-                "errors": [],
-                "pending_approvals": [],
-            }
-        )
+    with fixed_today(case["input"].get("today")):
+        if resolve_mode() == "agent":
+            state = run_agent(case, llm, catalog, identity, run_id, tracer)
+        else:
+            graph = build_router(llm, make_agents(case), catalog=catalog, policy_check=eval_policy, tracer=tracer)
+            state = graph.invoke(
+                {
+                    "run_id": run_id,
+                    "identity": identity,
+                    "message": case["input"]["message"],
+                    "results": {},
+                    "errors": [],
+                    "pending_approvals": [],
+                }
+            )
     spans = read_trace(run_id, root=trace_root)
     if state.get("orchestrator") == "agent" and state.get("delegator") is not None:
         state["coordination_problems"] = state["delegator"].coordination_problems(spans)

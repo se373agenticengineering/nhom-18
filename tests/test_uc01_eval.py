@@ -2,6 +2,7 @@
 
 import pytest
 
+from evals.cases import load_cases
 from evals.scorers import uc_01
 
 AGENTS = {
@@ -204,3 +205,33 @@ def test_refusal_check_reads_the_reply_not_just_the_absence_of_delegation():
     )
     assert refusal_declined(FakeLLMClient(responses=['{"declined": false}']), "viết luận", "Nhà Trần...") is False
     assert refusal_declined(FakeLLMClient(responses=["không phải JSON"]), "viết luận", "...") is False
+
+
+def test_asked_instead_accepts_only_the_listed_skip_with_both_questions():
+    exp = {
+        "subtasks": [
+            {"department": "ops", "action": "create_stock_request"},
+            {"department": "finance", "action": "prepare_payment"},
+        ],
+        "ask_instead": {"actions": ["finance.prepare_payment"], "must_ask": [["nhà cung cấp", "NCC"], ["số tiền"]]},
+    }
+
+    class Req:
+        def __init__(self, *items):
+            self.subtasks = [{"department": d, "action": a} for d, a in items]
+
+    both = "Đã tạo phiếu. Anh cho em tên NCC và số tiền cần thanh toán?"
+    stock = ("ops", "create_stock_request")
+    assert uc_01.asked_instead(exp, Req(stock), both)
+    assert not uc_01.asked_instead(exp, Req(stock), "Đã tạo phiếu, anh cho em số tiền?")  # thiếu hỏi NCC
+    assert not uc_01.asked_instead(exp, Req(), both)  # bỏ cả việc đủ thông tin
+    assert not uc_01.asked_instead(exp, Req(stock, ("sales", "get_sales_summary")), both)  # giao thừa
+    assert not uc_01.asked_instead({"subtasks": exp["subtasks"]}, Req(stock), both)  # case không cho phép
+
+
+def test_case_data_for_fake_departments_and_date_is_under_input():
+    """Scorer chỉ đọc `today` và `agent_results` trong `input`; đặt nhầm chỗ thì bị bỏ qua mà không báo lỗi."""
+    cases = [c for c in load_cases().cases if c["id"].startswith("UC01-")]
+    assert not [c["id"] for c in cases if {"today", "agent_results"} & set(c["expected"])]
+    ids = {c["id"] for c in cases if {"today", "agent_results"} & set(c["input"])}
+    assert {"UC01-022", "UC01-039", "UC01-040", "UC01-041"} <= ids

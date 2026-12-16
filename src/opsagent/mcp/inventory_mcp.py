@@ -15,6 +15,7 @@ import os
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor, TimeoutError
 from contextlib import closing
+from contextvars import copy_context
 from pathlib import Path
 from typing import Any
 
@@ -240,7 +241,8 @@ class InventoryTools:
             for _attempt in range(retries + 1):
                 try:
                     pool = ThreadPoolExecutor(max_workers=1)
-                    future = pool.submit(self._dispatch, tool_name, verified, run_id, kwargs)
+                    # chép context sang luồng phụ để audit giữ `via` (người bấm hay trợ lý)
+                    future = pool.submit(copy_context().run, self._dispatch, tool_name, verified, run_id, kwargs)
                     try:
                         result = future.result(timeout=self.timeout)
                     finally:

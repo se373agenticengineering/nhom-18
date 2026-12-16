@@ -158,3 +158,13 @@ def test_search_requests_group_finds_own_request_only(web):
     StockTransfers(db).create(ident("emp_011", "manager", "q1"), "r1", SKU, "q1", 5)
     assert "requests" in keys(login("quanly-q1"), "chuyen hang")
     assert "requests" not in keys(login("nhanvien-014"), "chuyen hang")
+
+
+def test_history_source_is_manual_when_created_through_the_action_api(web):
+    """Tool kho chạy ở luồng phụ: `via` phải đi theo, nếu không lịch sử hiện "Không rõ"."""
+    login, _db, _audit = web
+    manager = login("quanly-q1")
+    res = manager.post("/api/actions/ops.create_stock_request", json={"inputs": {"sku": SKU, "qty": 5}})
+    assert res.status_code == 200 and res.json()["approval_id"], res.text
+    events = manager.get(f"/api/history/{res.json()['approval_id']}").json()["events"]
+    assert [e["source"] for e in events] == ["Người bấm trực tiếp"]

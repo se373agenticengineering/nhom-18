@@ -25,6 +25,7 @@ from pydantic import BaseModel, Field
 from opsagent.api.approvals import ApprovalService
 from opsagent.api.chat_threads import ChatThreadStore, ContextTooLargeError
 from opsagent.assistant import llm_startup
+from opsagent.assistant import orchestrator as _orch
 from opsagent.assistant.departments.common import handler_run_id as _handler_run_id
 from opsagent.assistant.departments.ops import make_ops_handler as _default_ops_handler
 from opsagent.assistant.departments.ops import resolve_inventory_sku as _resolve_inventory_sku
@@ -1947,12 +1948,17 @@ class DemoOpsAgent:
         upload_dir: Path | str | None = None,
         confirm_writes: bool = False,
         llm_ready: Callable[[], bool] | None = None,
+        orchestrator: str | None = None,
     ) -> None:
         """`confirm_writes=True` (web): việc ghi dừng ở bản nháp chờ người dùng bấm Tạo.
+
+        `orchestrator`: `router` (mặc định, graph phân loại như trước) hoặc `agent` (orchestrator là agent chat chính,
+        issue #238). Không truyền thì đọc `OPSAGENT_ORCHESTRATOR`; giá trị lạ làm khởi động thất bại.
 
         `llm_ready` báo LLM còn dùng được không (lỗi tạm thời lúc khởi động); chưa sẵn sàng thì mọi lượt chat
         nhận thông báo "Trợ lý tạm thời chưa sẵn sàng" thay vì gọi LLM.
         """
+        self._orchestrator_mode = _orch.resolve_mode(orchestrator)
         self.llm = llm or llm_startup.create_llm()
         self._llm_ready = llm_ready
         self.hr_workflow = hr_workflow
@@ -2028,6 +2034,21 @@ class DemoOpsAgent:
         if policy_check is not None:
             kwargs["policy_check"] = policy_check
         self.graph = build_router(self.llm, dept_agents, **kwargs)
+        self.orchestrator: _orch.OrchestratorAgent | None = None
+        if self._orchestrator_mode == "agent":
+            reject = kwargs["reject_handler"]
+            self.orchestrator = _orch.OrchestratorAgent(
+                self.llm,
+                dept_agents,
+                policy_check=policy_check,
+                catalog=self.catalog,
+                sop_handler=kwargs["sop_handler"],
+                schedule_service=self.schedule_service,
+                reject_handler=lambda message, identity: reject(
+                    message, identity, OpsRequest(intent="security_reject", route="reject")
+                ),
+                audit_path=audit_path,
+            )
 
     def _tap_usage(self, llm: BaseLLMClient) -> None:
         """Ghi `tokens_in` lớn nhất của các lượt gọi LLM trong run (đo thật kích thước prompt) để quản lý context."""
@@ -2504,10 +2525,18 @@ class DemoOpsAgent:
                     referenced_date=referenced_date,
                 )
 
+        agent_mode = self.orchestrator is not None
         personal_week_summary = not attached and is_personal_week_summary(message)
         schedule_msg = message
-        is_schedule = _is_schedule_request(message)
-        if not personal_week_summary and not is_schedule and last_turn and last_turn.get("route") == "schedule":
+        # chế độ agent: model tự chọn `propose_schedule`, không dùng bộ lọc từ khoá
+        is_schedule = not agent_mode and _is_schedule_request(message)
+        if (
+            not agent_mode
+            and not personal_week_summary
+            and not is_schedule
+            and last_turn
+            and last_turn.get("route") == "schedule"
+        ):
             sr = (last_turn.get("meta") or {}).get("schedule_result") or {}
             if sr.get("outcome") == "ask_user":
                 is_schedule = True
@@ -2579,7 +2608,7 @@ class DemoOpsAgent:
                     "schedule_result": sr_dump,
                     "active_draft": active_draft,
                 }
-        if active_draft and _is_schedule_request(message):
+        if not agent_mode and active_draft and _is_schedule_request(message):
             answer = "Đoạn chat đang có bản nháp chờ hoàn tất hoặc hủy. Yêu cầu mới chưa được xử lý để tránh nhầm form."
             self.threads.record_turn(
                 thread_id=thread_id,
@@ -2610,19 +2639,21 @@ class DemoOpsAgent:
         is_ask_user = False
         draft_turn_meta = dict((last_turn or {}).get("meta") or {})
         continuing_draft_after_question = bool(
-            active_draft
+            not agent_mode
+            and active_draft
             and last_turn
             and last_turn.get("route") == "ask_user"
             and isinstance(draft_turn_meta.get("active_draft"), dict)
         )
         if continuing_draft_after_question:
             active_draft = draft_turn_meta["active_draft"]
-        elif not personal_week_summary and last_turn and last_turn.get("route") == "ask_user":
+        elif not agent_mode and not personal_week_summary and last_turn and last_turn.get("route") == "ask_user":
             is_ask_user = True
             prev_effective = str((last_turn.get("meta") or {}).get("effective_message") or last_turn["user_message"])
             effective_message = message if active_draft else f"{prev_effective}\nThông tin bổ sung: {message}"
         elif (
-            not personal_week_summary
+            not agent_mode
+            and not personal_week_summary
             and last_turn is None
             and prev_req is not None
             and getattr(prev_req, "route", None) == "ask_user"
@@ -2645,34 +2676,40 @@ class DemoOpsAgent:
             effective_message += f"\nServer verified the referenced shift date: {shift_dates[0]}."
 
         t0 = time.perf_counter()
-        # Mỗi run dùng checkpoint key riêng (`run_id`) để reducer không trộn kết quả lượt cũ.
-        run_config = {"configurable": {"thread_id": run_id}}
-        ctx_token = _ACTIVE_CONVERSATION_CONTEXT.set((context_summary, graph_history))
-        try:
-            state = self.graph.invoke(
-                {
-                    "run_id": run_id,
-                    "identity": identity,
-                    "message": effective_message,
-                    "history": graph_history,
-                    "context_summary": context_summary,
-                    "results": {},
-                    "pending_approvals": [],
-                    "errors": [],
-                    "llm_retries": 0,
-                },
-                config=run_config,
+        if agent_mode:
+            turn = self._agent_turn(
+                message, effective_message, identity, run_id, tracer, context_summary, graph_history, active_draft
             )
-        finally:
-            _ACTIVE_CONVERSATION_CONTEXT.reset(ctx_token)
+            state = turn.as_state()
+        else:
+            # Mỗi run dùng checkpoint key riêng (`run_id`) để reducer không trộn kết quả lượt cũ.
+            run_config = {"configurable": {"thread_id": run_id}}
+            ctx_token = _ACTIVE_CONVERSATION_CONTEXT.set((context_summary, graph_history))
+            try:
+                state = self.graph.invoke(
+                    {
+                        "run_id": run_id,
+                        "identity": identity,
+                        "message": effective_message,
+                        "history": graph_history,
+                        "context_summary": context_summary,
+                        "results": {},
+                        "pending_approvals": [],
+                        "errors": [],
+                        "llm_retries": 0,
+                    },
+                    config=run_config,
+                )
+            finally:
+                _ACTIVE_CONVERSATION_CONTEXT.reset(ctx_token)
         elapsed_ms = round((time.perf_counter() - t0) * 1000)
         req = state.get("request")
-        route = req.route if req is not None else "error"
+        route = state.get("route") or (req.route if req is not None else "error")
         pending = list(state.get("pending_approvals") or [])
         results = {k: v.model_dump(mode="json") for k, v in (state.get("results") or {}).items()}
         errors = [e.model_dump(mode="json") for e in (state.get("errors") or [])]
         answer = state.get("final_answer") or ""
-        status = "waiting_approval" if pending else "done"
+        status = "failed" if state.get("failed") else "waiting_approval" if pending else "done"
 
         candidates = [
             (sid, result, result.get("output", {}).get("draft"))
@@ -2837,6 +2874,9 @@ class DemoOpsAgent:
         }
         if route == "ask_user":
             turn_meta["effective_message"] = effective_message
+        schedule_result = state.get("schedule_result")  # chỉ có ở chế độ agent (tool propose_schedule)
+        if schedule_result:
+            turn_meta["schedule_result"] = schedule_result
         turn_meta["active_draft"] = active_draft
         self.threads.record_turn(
             thread_id=thread_id,
@@ -2860,7 +2900,33 @@ class DemoOpsAgent:
             "results": results,
             "errors": errors,
             "active_draft": active_draft,
+            **({"schedule_result": schedule_result} if schedule_result else {}),
         }
+
+    def _agent_turn(
+        self,
+        message: str,
+        effective_message: str,
+        identity: Identity,
+        run_id: str,
+        tracer: Tracer,
+        context_summary: str,
+        history: list[dict[str, str]],
+        active_draft: dict[str, Any] | None,
+    ) -> _orch.TurnResult:
+        """Chế độ `agent`: chặn cứng chuyển tiền/injection bằng code, còn lại để `AgentLoop` của orchestrator xử lý."""
+        assert self.orchestrator is not None
+        if active_draft:  # câu hỏi đọc ngoài bản nháp: model không thấy ngữ cảnh form (như router)
+            history, context_summary = [], ""
+        return self.orchestrator.run_turn(
+            effective_message,
+            identity,
+            run_id=run_id,
+            tracer=tracer,
+            summary=context_summary,
+            history=history,
+            raw_message=message,
+        )
 
     def close(self) -> None:
         close_hr = getattr(self.hr_workflow, "close", None)

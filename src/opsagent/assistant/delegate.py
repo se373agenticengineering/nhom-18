@@ -183,7 +183,7 @@ def model_view(
     if result.error is not None:
         view["error"] = {
             "code": result.error.code,
-            "message": _cut(result.error.message, ERROR_MESSAGE_LIMIT),
+            "message": wrap_untrusted(_cut(result.error.message, ERROR_MESSAGE_LIMIT)),  # lỗi cũng là chữ từ phòng ban
             "retryable": result.error.retryable,
         }
     if result.output:

@@ -191,8 +191,11 @@ def _dept(dept: str) -> str:
     return DEPT_LABELS.get(dept, dept)
 
 
-def _line(r: SubtaskResult) -> str:
-    return f"[{r.subtask_id} · {_dept(r.department)}] {r.summary}"
+def _line(r: SubtaskResult, with_ids: bool = True) -> str:
+    # `with_ids=False` (orchestrator agent): id việc con là nội bộ, người dùng không cần thấy
+    return (
+        f"[{r.subtask_id} · {_dept(r.department)}] {r.summary}" if with_ids else f"[{_dept(r.department)}] {r.summary}"
+    )
 
 
 def _single_answer(r: SubtaskResult) -> str:
@@ -204,14 +207,14 @@ def _single_answer(r: SubtaskResult) -> str:
     return r.summary  # policy_denied: summary đã nêu lý do
 
 
-def render_answer(request: OpsRequest, results: dict[str, SubtaskResult]) -> str:
+def render_answer(request: OpsRequest, results: dict[str, SubtaskResult], *, with_ids: bool = True) -> str:
     """Câu trả lời cuối: phần xong, chờ duyệt, lỗi (kèm lý do), bỏ qua (kèm lý do)."""
     rows = [results[t.id] for t in request.subtasks if t.id in results]
     if request.route == "single" and len(rows) == 1:
         return _single_answer(rows[0])
     groups: dict[str, list[str]] = {s: [] for s in TERMINAL}
     for r in rows:
-        line = _line(r)
+        line = _line(r, with_ids)
         if r.status == "waiting_approval" and r.approval_id:
             line += f" (mã duyệt {r.approval_id})"
         if r.status == "failed" and r.error is not None:

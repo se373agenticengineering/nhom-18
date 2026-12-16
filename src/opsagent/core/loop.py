@@ -13,6 +13,7 @@ chữ ký thật: `LLMClient` ↔ `BaseLLMClient` (core/llm.py, #14), `ToolRegis
 
 from __future__ import annotations
 
+import inspect
 import time
 import traceback
 import uuid
@@ -145,6 +146,8 @@ class LoopResult(BaseModel):
     handoff: Handoff | None = None
     steps: int
     usage: Usage
+    # câu trả lời bị validator chặn (kèm lý do); caller dùng để biết vì sao một run dừng `stalled`
+    rejected_answers: list[tuple[str, list[str]]] = Field(default_factory=list)
 
 
 # Callback của caller
@@ -168,6 +171,7 @@ class LoopConfig(BaseModel):
     max_answer_fixes: int = 2  # số lần được sửa câu trả lời bị validator chặn
     max_tool_retries: int = 2  # số lần gọi lại cùng (tool, args) sau lỗi retryable mà không tính là lặp
     raise_errors: bool = False  # True (khi test / debug): ném lại lỗi ngoài dự kiến thay vì dừng `error`
+    effort: str | None = None  # mức suy luận gửi cho LLM; None = không truyền (LLM giả/cũ không có tham số này)
 
 
 # ---------------------------------------------------------------------------
@@ -200,6 +204,7 @@ class AgentLoop:
         progress: ProgressFn | None = None,
         check_constraints: ConstraintCheck | None = None,
         needs_approval: ApprovalGuard | None = None,
+        grounding_sources: Callable[[LoopState], list[Any]] | None = None,
         tracer: Tracer | None = None,
         context: ContextManager | None = None,
         clock: Callable[[], float] = time.monotonic,
@@ -210,10 +215,14 @@ class AgentLoop:
         progress: đại lượng tiến triển của bài toán (vd số ràng buộc đã thoả); None = tắt kiểm bế tắc.
         check_constraints: kiểm câu trả lời với `constraints` trước khi trả lời.
         needs_approval: kiểm quyền / hạn mức trước khi thực thi tool (check 0).
+        grounding_sources: nguồn bổ sung cho kiểm số trong câu trả lời, ngoài task, ràng buộc và kết quả tool
+              (ví dụ kết quả đầy đủ trước khi rút gọn, ngày hiện tại, các lượt trước).
         """
         self.llm, self.registry, self.cfg = llm, registry, config
         self.done, self.progress = done, progress
         self.check_constraints, self.needs_approval = check_constraints, needs_approval
+        self.grounding_sources = grounding_sources
+        self._effort_ok = True  # chuyển False khi LLM không nhận tham số `effort`
         self.tracer = tracer or NullTracer()
         self.context = context
         self.clock = clock
@@ -236,6 +245,24 @@ class AgentLoop:
                 span["compacted"] = True
         except Exception as e:
             span["compaction_error"] = f"{type(e).__name__}: {e}"
+
+    def _generate(self, state: LoopState) -> LLMResponse:
+        """Gọi LLM; chỉ truyền `effort` khi cấu hình có và LLM nhận (client giả/cũ không có tham số này)."""
+        messages, tools = self._context(state), self._tool_schemas()
+        if self.cfg.effort is not None and self._effort_ok:
+            try:
+                params = inspect.signature(self.llm.generate).parameters
+            except (TypeError, ValueError):
+                params = {}
+            takes = "effort" in params or any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
+            if takes:
+                try:
+                    return self.llm.generate(messages, tools=tools, effort=self.cfg.effort)  # type: ignore[call-arg]
+                except TypeError as e:
+                    if "effort" not in str(e):  # lỗi khác không liên quan tới tham số
+                        raise
+            self._effort_ok = False
+        return self.llm.generate(messages, tools=tools)
 
     def _tool_schemas(self) -> list[dict[str, Any]]:
         return self.registry.get_schemas_for_agent(sorted(self.cfg.allowed_tools))
@@ -314,6 +341,8 @@ class AgentLoop:
             return ["empty answer"]
         issues: list[str] = []
         sources = [state.task, state.constraints, *state.results(status=None)]
+        if self.grounding_sources is not None:
+            sources += self.grounding_sources(state)
         bad = unsourced_claims(answer, sources)
         if bad:
             issues.append("not found in any tool result: " + ", ".join(f"'{c.text}'" for c in bad))
@@ -334,9 +363,15 @@ class AgentLoop:
         constraints: dict[str, Any] | None = None,
         identity: Identity | None = None,
         run_id: str | None = None,
+        messages: list[Message] | None = None,
     ) -> LoopResult:
+        """`messages`: tin đứng trước tin mới (ngữ cảnh người dùng, tóm tắt, lịch sử) do `core.prompts` dựng, và tin
+        cuối là tin mới của người dùng; không truyền thì chỉ có `task`."""
         state = LoopState(run_id=run_id or f"run_{uuid.uuid4().hex[:12]}", task=task, constraints=constraints or {})
-        state.messages.append(Message(role="user", content=task))
+        if messages:
+            state.messages.extend(messages)
+        else:
+            state.messages.append(Message(role="user", content=task))
         loops = LoopDetector(self.cfg.loop_window, self.cfg.loop_repeat_k, self.cfg.poll_tools)
         stalls = StallDetector(self.cfg.stall_n)
         started = self.clock()
@@ -350,7 +385,7 @@ class AgentLoop:
             try:
                 # 01 + 02: dựng context, model đề xuất
                 self._compact(state, span)
-                turn = self.llm.generate(self._context(state), tools=self._tool_schemas())
+                turn = self._generate(state)
                 state.usage = state.usage.add(turn.usage)
                 span.update(turn.usage.model_dump())
                 span["model"] = getattr(self.llm, "model", None)
@@ -466,6 +501,7 @@ class AgentLoop:
             handoff=handoff,
             steps=state.step,
             usage=state.usage.model_copy(),
+            rejected_answers=list(state.rejected_answers),
         )
         self._trace(
             state,

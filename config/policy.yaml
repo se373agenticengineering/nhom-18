@@ -126,6 +126,11 @@ rules:
     actions: [read]                   # kb_search tự lọc access_level theo identity
     allow:
       - {roles: [staff, manager, director, admin]}
+  - id: orchestrator-chat-use
+    resource: orchestrator.chat
+    actions: [use]                    # tool delegate / propose_schedule của orchestrator; quyền từng việc kiểm ở tầng 1 và tại tool
+    allow:
+      - {roles: [staff, manager, director, driver]}
   - id: chat-message-send
     resource: chat.message
     actions: [send]
@@ -204,11 +209,11 @@ tools:
   ledger_mcp.get_po: {resource: finance.ledger, action: read, agents: [finance]}
   ledger_mcp.get_receipt: {resource: finance.ledger, action: read, agents: [finance]}
   ledger_mcp.find_invoice: {resource: finance.invoice, action: read, agents: [finance]}
-  ledger_mcp.get_supplier: {resource: finance.supplier, action: read, agents: [finance, orchestrator]}
+  ledger_mcp.get_supplier: {resource: finance.supplier, action: read, agents: [finance]}
   ledger_mcp.create_entry: {resource: finance.ledger, action: write, agents: [finance]}
   ledger_mcp.create_payment_request: {resource: finance.payment, action: request, agents: [finance]}
   inventory_mcp.list_stock_transfers: {resource: ops.transfer, action: read, agents: [ops]}
-  inventory_mcp.get_stock: {resource: ops.inventory, action: read, agents: [ops, orchestrator]}
+  inventory_mcp.get_stock: {resource: ops.inventory, action: read, agents: [ops]}
   inventory_mcp.list_below_min: {resource: ops.inventory, action: read, agents: [ops]}
   inventory_mcp.create_stock_request: {resource: ops.inventory, action: request, agents: [ops]}
   crm_mcp.search_customer: {resource: sales.crm, action: read, agents: [sales, cs]}
@@ -221,6 +226,10 @@ tools:
   ocr_invoice: {resource: finance.invoice, action: read, agents: [finance]}
   send_chat_message: {resource: chat.message, action: send, agents: [orchestrator]}
   schedule_job: {resource: scheduler.job, action: create, agents: [orchestrator]}
+  # Orchestrator ở chế độ agent (#238): ba tool cố định. Quyền ghi lịch kiểm riêng ở propose_schedule (scheduler.job:create).
+  delegate: {resource: orchestrator.chat, action: use, agents: [orchestrator]}
+  search_policy: {resource: kb.document, action: read, agents: [orchestrator]}
+  propose_schedule: {resource: orchestrator.chat, action: use, agents: [orchestrator]}
 
 # UC-06: giới hạn job theo lịch (đọc bởi opsagent.scheduler.schemas.ScheduleLimits).
 schedule:

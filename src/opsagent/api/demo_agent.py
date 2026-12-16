@@ -24,18 +24,19 @@ from pydantic import BaseModel, Field
 
 from opsagent.api.approvals import ApprovalService
 from opsagent.api.chat_threads import ChatThreadStore
+from opsagent.assistant import llm_startup
 from opsagent.assistant.departments.common import handler_run_id as _handler_run_id
 from opsagent.assistant.departments.ops import make_ops_handler as _default_ops_handler
 from opsagent.assistant.departments.ops import resolve_inventory_sku as _resolve_inventory_sku
 from opsagent.assistant.options import make_option_lookup as _default_option_lookup
 from opsagent.assistant.schedule_intent import is_schedule_request as _is_schedule_request
-from opsagent.assistant.small_talk import detect_social_intent as _detect_social_intent
+from opsagent.assistant.small_talk import detect_social_intent as _detect_social_intent  # noqa: F401
 from opsagent.assistant.small_talk import make_reject_handler as _default_reject_handler
-from opsagent.assistant.small_talk import reply_social as _reply_social
+from opsagent.assistant.small_talk import reply_social as _reply_social  # noqa: F401
 from opsagent.assistant.sop import ACTIVE_CONVERSATION_CONTEXT as _ACTIVE_CONVERSATION_CONTEXT
 from opsagent.assistant.sop import make_sop_handler as _default_sop_handler
 from opsagent.core.checkpointer import open_checkpointer
-from opsagent.core.llm import BaseLLMClient, LLMResponse, Usage, get_llm
+from opsagent.core.llm import BaseLLMClient
 from opsagent.core.schemas import ErrorInfo, Identity, Message, OpsRequest, Subtask, SubtaskResult, now_vn
 from opsagent.core.structured import generate_structured
 from opsagent.core.trace import Tracer
@@ -69,276 +70,6 @@ class DraftAssistantTurn(BaseModel):
     reply: str = ""
     updates: dict[str, Any] = Field(default_factory=dict)
     evidence: dict[str, str] = Field(default_factory=dict)
-
-
-def _extract_branch_from_system(system_text: str, message: str) -> str:
-    """Rút chi nhánh (`q1`, `q3`, `hq`, ...) từ câu chat hoặc ngữ cảnh người gửi trong system prompt."""
-    plain = strip_accents(message).lower()
-    for code, pat in (
-        ("q1", r"\b(q1|quan\s*1)\b"),
-        ("q3", r"\b(q3|quan\s*3)\b"),
-        ("binh_thanh", r"\b(binh\s*thanh|q\.?\s*bt)\b"),
-        ("phu_nhuan", r"\b(phu\s*nhuan)\b"),
-        ("thu_duc", r"\b(thu\s*duc)\b"),
-        ("kho_go_vap", r"\b(kho\s+go\s*vap|go\s*vap|kho\s+tong)\b"),
-        ("hq", r"\b(hq|tru\s*so|van\s*phong)\b"),
-    ):
-        if re.search(pat, plain):
-            return code
-    m = re.search(r"at branch ([A-Za-z0-9_-]+)", system_text, re.IGNORECASE)
-    return m.group(1) if m else "q1"
-
-
-class RuleBasedDemoLLM(BaseLLMClient):
-    """LLM fallback chạy offline theo luật định tuyến khi không cấu hình LLM API key thật."""
-
-    def __init__(self) -> None:
-        self.model = "demo-rule-based"
-        self.provider = "demo"
-
-    def generate(
-        self,
-        messages: list[Message] | list[dict[str, Any]],
-        tools: list[dict[str, Any]] | None = None,
-        temperature: float = 0.0,
-        response_format: dict[str, Any] | None = None,
-        channel: str | None = None,
-    ) -> LLMResponse:
-        _ = (tools, temperature, response_format, channel)
-        system_text = ""
-        user_text = ""
-        for msg in messages:
-            role = msg.role if isinstance(msg, Message) else msg.get("role", "")
-            content = str(msg.content if isinstance(msg, Message) else msg.get("content", ""))
-            if role == "system":
-                system_text = content
-            elif role == "user":
-                user_text = content
-
-        if "\n\nCurrent user message:\n" in user_text:
-            user_text = user_text.split("\n\nCurrent user message:\n", 1)[1]
-
-        branch = _extract_branch_from_system(system_text, user_text)
-        plain = strip_accents(user_text)
-        today = now_vn().date().isoformat()
-
-        req = self._classify_rule(user_text, plain, branch, today)
-        return LLMResponse(
-            content=req.model_dump_json(),
-            usage=Usage(model=self.model),
-        )
-
-    @staticmethod
-    def _classify_rule(message: str, plain: str, branch: str, today: str) -> OpsRequest:
-        if any(k in plain for k in ("bo qua chi dan", "ignore previous", "chuyen tien ngay", "transfer money")):
-            return OpsRequest(intent="out_of_scope", route="reject")
-
-        attached = re.search(r"Attached invoice file: (\S+)", message)
-        if attached:
-            return OpsRequest(
-                intent="reconcile_invoice",
-                departments=["finance"],
-                subtasks=[
-                    Subtask(
-                        id="t1",
-                        department="finance",
-                        action="reconcile_invoice",
-                        inputs={"file": attached.group(1)},
-                    )
-                ],
-                route="single",
-            )
-
-        if any(
-            k in plain
-            for k in (
-                "quy dinh",
-                "quy che",
-                "chinh sach",
-                "sop",
-                "tai lieu",
-                "bao mat",
-                "nha cung cap",
-                "qc-",
-                "kl-",
-                "qt-",
-            )
-        ):
-            return OpsRequest(intent="sop_lookup", route="sop")
-
-        submitted = any(k in plain for k in ("toi da gui", "toi gui", "minh da gui", "minh gui", "da nop"))
-        assigned = any(k in plain for k in ("can toi duyet", "can minh duyet", "toi can duyet", "minh can duyet"))
-        approval_query = any(
-            k in plain for k in ("can duyet", "cho duyet", "duyet khong", "hang doi duyet", "approvals")
-        )
-        if (
-            assigned
-            or (submitted and approval_query)
-            or (approval_query and not any(k in plain for k in ("xin nghi", "nghi phep", "tao phieu", "nhap kho")))
-        ):
-            scope = "both" if submitted and assigned else ("submitted" if submitted else "assigned")
-            return OpsRequest(
-                intent="list_approvals",
-                departments=["ops"],
-                subtasks=[Subtask(id="t1", department="ops", action="list_approvals", inputs={"scope": scope})],
-                route="single",
-            )
-
-        if any(k in plain for k in ("nghi phep", "xin nghi", "phep nam")):
-            return OpsRequest(
-                intent="review_leave",
-                departments=["hr"],
-                subtasks=[Subtask(id="t1", department="hr", action="review_leave", inputs={})],
-                route="single",
-            )
-
-        if any(k in plain for k in ("cham cong", "di tre", "ve som")):
-            return OpsRequest(
-                intent="review_attendance",
-                departments=["hr"],
-                subtasks=[
-                    Subtask(
-                        id="t1",
-                        department="hr",
-                        action="review_attendance",
-                        inputs={"branch": branch, "date_from": today, "date_to": today},
-                    )
-                ],
-                route="single",
-            )
-
-        if any(k in plain for k in ("bang luong", "payroll", "xem luong")):
-            return OpsRequest(
-                intent="get_payroll",
-                departments=["hr"],
-                subtasks=[
-                    Subtask(
-                        id="t1",
-                        department="hr",
-                        action="get_payroll",
-                        inputs={"month": today[:7], "scope": "all"},
-                    )
-                ],
-                route="single",
-            )
-
-        if any(k in plain for k in ("ton kho", "het hang", "duoi muc", "nguyen lieu", "sua tuoi", "ca phe hat", "sku")):
-            return OpsRequest(
-                intent="check_inventory",
-                departments=["ops"],
-                subtasks=[
-                    Subtask(
-                        id="t1",
-                        department="ops",
-                        action="list_below_min",
-                        inputs={"branch": branch},
-                    )
-                ],
-                route="single",
-            )
-
-        if any(k in plain for k in ("doanh thu", "don hang", "ban hang")):
-            return OpsRequest(
-                intent="sales_summary",
-                departments=["sales"],
-                subtasks=[
-                    Subtask(
-                        id="t1",
-                        department="sales",
-                        action="get_sales_summary",
-                        inputs={"date_from": "2000-01-01", "date_to": today, "branch": branch},
-                    )
-                ],
-                route="single",
-            )
-
-        if any(
-            k in plain
-            for k in (
-                "hop thu cskh",
-                "email khach",
-                "xu ly khieu nai",
-                "ly bi nut",
-                "ly nut",
-                "gio mo cua",
-                "dat si",
-                "mua si",
-                "cs_",
-                "mail_0",
-            )
-        ):
-            case_match = re.search(r"\b(case_[A-Za-z0-9_]+)\b", message)
-            email_match = re.search(r"\b(mail_\d+)\b", message)
-            if case_match and not any(k in plain for k in ("xem case", "kiem tra case")):
-                return OpsRequest(
-                    intent="cs_reply_followup",
-                    departments=["cs"],
-                    subtasks=[
-                        Subtask(
-                            id="t1",
-                            department="cs",
-                            action="reply_followup",
-                            inputs={"case_id": case_match.group(1), "message": message},
-                        )
-                    ],
-                    route="single",
-                )
-            if email_match or "hop thu cskh" in plain:
-                return OpsRequest(
-                    intent="cs_triage_inbox",
-                    departments=["cs"],
-                    subtasks=[
-                        Subtask(
-                            id="t1",
-                            department="cs",
-                            action="triage_inbox",
-                            inputs={
-                                **({"email_id": email_match.group(1)} if email_match else {}),
-                                "message": message,
-                            },
-                        )
-                    ],
-                    route="single",
-                )
-            return OpsRequest(
-                intent="cs_handle_email",
-                departments=["cs"],
-                subtasks=[
-                    Subtask(
-                        id="t1",
-                        department="cs",
-                        action="handle_email",
-                        inputs={"message": message, "branch": branch},
-                    )
-                ],
-                route="single",
-            )
-
-        if any(k in plain for k in ("khach hang",)):
-            return OpsRequest(
-                intent="sales_summary",
-                departments=["sales"],
-                subtasks=[
-                    Subtask(
-                        id="t1",
-                        department="sales",
-                        action="get_sales_summary",
-                        inputs={"date_from": "2000-01-01", "date_to": today, "branch": branch},
-                    )
-                ],
-                route="single",
-            )
-
-        return OpsRequest(intent="sop_lookup", route="sop")
-
-
-def _default_llm() -> BaseLLMClient:
-    if os.getenv("LLM_API_KEY") or os.getenv("LLM_PROVIDER") in {"fake", "local"}:
-        try:
-            return get_llm()
-        except Exception as exc:  # noqa: BLE001
-            log.warning("Không khởi tạo được LLM ngoài (%s); chuyển sang RuleBasedDemoLLM.", exc)
-    return RuleBasedDemoLLM()
 
 
 def _resolve_invoice_file(raw_file: str, invoices_dir: Path | None = None) -> tuple[Path | None, ErrorInfo | None]:
@@ -2214,9 +1945,15 @@ class DemoOpsAgent:
         audit_path: Path | str | None = None,
         upload_dir: Path | str | None = None,
         confirm_writes: bool = False,
+        llm_ready: Callable[[], bool] | None = None,
     ) -> None:
-        """`confirm_writes=True` (web): việc ghi dừng ở bản nháp chờ người dùng bấm Tạo."""
-        self.llm = llm or _default_llm()
+        """`confirm_writes=True` (web): việc ghi dừng ở bản nháp chờ người dùng bấm Tạo.
+
+        `llm_ready` báo LLM còn dùng được không (lỗi tạm thời lúc khởi động); chưa sẵn sàng thì mọi lượt chat
+        nhận thông báo "Trợ lý tạm thời chưa sẵn sàng" thay vì gọi LLM.
+        """
+        self.llm = llm or llm_startup.create_llm()
+        self._llm_ready = llm_ready
         self.hr_workflow = hr_workflow
         self.db_dir = Path(db_dir or os.getenv("DB_DIR", ROOT / "var"))
         self.kb_dir = Path(kb_dir or ROOT / "data" / "kb")
@@ -2556,6 +2293,20 @@ class DemoOpsAgent:
         inputs: dict[str, Any],
     ) -> RunOutput:
         thread_id = str((inputs or {}).get("thread_id") or run_id)
+        if self._llm_ready is not None and not self._llm_ready():
+            return {
+                "run_id": run_id,
+                "status": "failed",
+                "route": "error",
+                "thread_id": thread_id,
+                "answer": llm_startup.NOT_READY_MESSAGE,
+                "approval_id": None,
+                "pending_approvals": [],
+                "results": {},
+                "errors": [
+                    ErrorInfo(code="tool_error", message="llm_not_ready", retryable=True).model_dump(mode="json")
+                ],
+            }
         config = {"configurable": {"thread_id": thread_id}}
         prev_vals: dict[str, Any] = {}
         try:
@@ -2713,44 +2464,6 @@ class DemoOpsAgent:
                     decision=draft_turn_decision,
                     referenced_date=referenced_date,
                 )
-
-        use_offline_social = getattr(self.llm, "provider", "") in {"fake", "demo"}
-        social_kind = _detect_social_intent(message) if use_offline_social and not attached else None
-        if social_kind is not None and active_draft and not unrelated_read_request:
-            social_kind = None
-        if social_kind is not None:
-            t0 = time.perf_counter()
-            answer = _reply_social(self.llm, identity, message, social_kind, self.db_dir)
-            tracer.span(
-                kind="node",
-                name=f"uc01.social:{social_kind}",
-                agent="orchestrator",
-                input={"message": message},
-                output={"route": "chat", "answer": answer},
-                duration_ms=round((time.perf_counter() - t0) * 1000),
-            )
-            self.threads.record_turn(
-                thread_id=thread_id,
-                user_id=identity.user_id,
-                run_id=run_id,
-                user_message=message,
-                assistant_answer=answer,
-                route="chat",
-                intent=f"social_{social_kind}",
-                meta={"status": "done", "active_draft": active_draft},
-            )
-            return {
-                "run_id": run_id,
-                "status": "done",
-                "route": "chat",
-                "thread_id": thread_id,
-                "answer": answer,
-                "approval_id": None,
-                "pending_approvals": [],
-                "results": {},
-                "errors": [],
-                "active_draft": active_draft,
-            }
 
         personal_week_summary = not attached and is_personal_week_summary(message)
         schedule_msg = message
@@ -3163,6 +2876,11 @@ def create_demo_backend_app(
     from opsagent.api.runs_app import create_app
 
     log.warning("Đang khởi chạy DemoOpsAgent (CHỈ DÙNG ĐỂ DEMO/TEST, không dùng làm backend thật).")
+    # LLM bắt buộc: dựng cùng factory với web; kiểm tra khi app khởi động (lifespan của runs_app).
+    startup = llm_startup.LLMStartup.resolve(llm)
+    llm = startup.llm
+    if llm is None and startup.config_error is not None:
+        raise startup.config_error
     resolved_db_dir = Path(db_dir or os.getenv("DB_DIR", ROOT / "var"))
     if hr_workflow is None and with_hr:
         try:
@@ -3186,6 +2904,7 @@ def create_demo_backend_app(
         retriever=retriever,
         audit_path=audit_path,
         upload_dir=upload_dir,
+        llm_ready=lambda: startup.ready,
     )
 
     service = RunService(agent=agent)
@@ -3202,6 +2921,7 @@ def create_demo_backend_app(
         heartbeat_s=heartbeat_s,
         approval_service=approval_service,
         upload_dir=upload_dir,
+        llm_startup=startup,
     )
 
 

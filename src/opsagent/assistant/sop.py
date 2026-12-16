@@ -141,10 +141,6 @@ def make_sop_handler(
             if reply:
                 return reply
 
-        refs = ", ".join(f"{s['citation']} ({s['version']})" for s in snippets_list[:3])
-        return (
-            "Chế độ tìm kiếm (chưa cấu hình LLM nên chưa thể tổng hợp câu trả lời kiểm chứng trích dẫn). "
-            f"Các mục tài liệu bạn được phép xem có thể liên quan: {refs}."
-        )
+        return "Mình chưa tổng hợp được câu trả lời từ tài liệu lúc này. Bạn thử hỏi lại sau ít phút nhé."
 
     return sop

@@ -161,6 +161,7 @@ def sop_router(
     kb_dir: Path | str | None = None,
     retriever: Any = _UNSET,
     llm: Any = _UNSET,
+    llm_ready: Callable[[], bool] | None = None,
     web_dir: Path | str | None = None,
     trace_root: Path | str | None = None,
 ) -> APIRouter:
@@ -171,7 +172,6 @@ def sop_router(
     state: dict[str, Any] = {
         "retriever": None if retriever is _UNSET else retriever,
         "llm": None if llm is _UNSET else llm,
-        "llm_explicit": llm is not _UNSET,
         "retriever_loaded": retriever is not _UNSET,
     }
 
@@ -197,30 +197,9 @@ def sop_router(
         return state["retriever"]
 
     def _get_llm() -> Any:
-        if state["llm_explicit"]:
-            return state["llm"]
-        if state["llm"] is not None:
-            return state["llm"]
-        try:
-            from dotenv import load_dotenv
-
-            load_dotenv(ROOT / ".env")
-        except ImportError:
-            pass
-        try:
-            from opsagent.core.llm import get_llm
-
-            if os.getenv("LLM_API_KEY") or os.getenv("LLM_PROVIDER") in {"local", "fake"}:
-                state["llm"] = get_llm()
-            elif os.getenv("OPENAI_API_KEY"):
-                state["llm"] = get_llm(
-                    provider="openai",
-                    model=os.getenv("OPENAI_MODEL") or None,
-                    api_key=os.getenv("OPENAI_API_KEY"),
-                    base_url=os.getenv("OPENAI_BASE_URL") or None,
-                )
-        except Exception as exc:  # noqa: BLE001
-            log.info("SOP API không nạp được LLM (%s)", exc)
+        """LLM do app truyền vào; chưa sẵn sàng (lỗi tạm thời lúc khởi động) thì rơi về tìm kiếm BM25."""
+        if llm_ready is not None and not llm_ready():
+            return None
         return state["llm"]
 
     def _doc_titles() -> dict[str, str]:

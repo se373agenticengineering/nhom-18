@@ -126,6 +126,14 @@ Chủ: CallMeeTiiu · dùng chung
 - **Kiểm chứng:** chưa đo. Việc cần làm: thêm chỉ số token vào eval runner chung (#51, `python -m evals.run --all`), chạy cùng bộ case với prompt tiếng Việt và tiếng Anh rồi so tổng token.
 - **Giới hạn:** model có thể trả lời bằng tiếng Anh nếu prompt thiếu dòng yêu cầu trả lời tiếng Việt.
 
+### Khởi động LLM bắt buộc
+Chủ: CallMeeTiiu · dùng chung
+
+- **Vấn đề:** thiếu cờ hoặc key thì web chạy không LLM (trợ lý chỉ lặp lại câu hỏi, router rơi về luật từ khoá); key sai vẫn khởi động vì không có lượt gọi thử.
+- **Cách làm:** `assistant/llm_startup.py` dựng LLM một chỗ cho web, API run và bot. Trong `lifespan` (không phải lúc import) gọi thử một lượt nhỏ: thiếu provider/key, 401/403 hoặc không có model thì dừng khởi động (thông báo tiếng Việt, không in key hay chép lỗi của nhà cung cấp); mạng, timeout, 429, 5xx thì vẫn chạy, trợ lý "chưa sẵn sàng" và một luồng nền thử lại mỗi 60 giây (dừng khi tắt server). `/api/workspace` trả `assistant_ready`; các trang khác không phụ thuộc LLM.
+- **Test:** LLM truyền sẵn thì bỏ qua lượt gọi thử; provider `fake` chỉ nhận khi `OPSAGENT_ALLOW_FAKE_LLM=1` (chỉ `tests/conftest.py` đặt). `RuleBasedDemoLLM` chuyển sang `tests/support/`, conftest cũng chặn `load_dotenv` và xoá `LLM_*`.
+- **Giới hạn:** lượt gọi thử chặn lifespan tới 60 giây x 3 lần nếu mạng treo; hàm regex ở `hr/`, `cs/`, `scheduler/` còn lại cho test và eval.
+
 ### Định tuyến yêu cầu
 Chủ: CallMeeTiiu · UC-01
 

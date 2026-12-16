@@ -64,7 +64,9 @@ def create_app(
     heartbeat_s: float = 15.0,
     approval_service: ApprovalService | None = None,
     upload_dir: Path | str | None = None,
+    llm_startup: Any = None,
 ) -> FastAPI:
+    """`llm_startup` (`LLMStartup`): kiểm tra LLM trong lifespan; hard error thì app không khởi động."""
     if not dev and (service is None or identity_provider is None):
         raise ValueError("Ngoài chế độ dev phải truyền `service` và `identity_provider`.")
     svc = service or RunService(allow_echo=True)
@@ -72,8 +74,14 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        yield
-        svc.close()
+        if llm_startup is not None:
+            llm_startup.start()
+        try:
+            yield
+        finally:
+            if llm_startup is not None:
+                llm_startup.stop()
+            svc.close()
 
     app = FastAPI(title="Gỗ Mộc Ops Agent", version="0.1.0", lifespan=lifespan)
     app.state.service = svc
@@ -263,48 +271,56 @@ def create_app(
 
 
 def create_dev_demo_app() -> FastAPI:
-    """Dựng app dev cục bộ nối `DemoOpsAgent` + LLM thật (Groq/OpenAI/Gemini) + `HRWorkflow` + `ApprovalService`."""
+    """Dựng app dev cục bộ nối `DemoOpsAgent` + LLM thật + `HRWorkflow` + `ApprovalService`.
+
+    LLM dựng từ môi trường qua `LLMStartup`; thiếu cấu hình hoặc key sai thì lifespan từ chối khởi động.
+    """
     from dotenv import load_dotenv
 
     from opsagent.api.demo_agent import DemoOpsAgent, finance_resume
-    from opsagent.core.llm import get_llm
+    from opsagent.assistant.llm_startup import LLMStartup
     from opsagent.hr.workflow import HRWorkflow
 
     root = Path(__file__).resolve().parents[3]
     load_dotenv(root / ".env")
-    llm = get_llm()
+    startup = LLMStartup.resolve()
+    llm = startup.llm
     db_dir = Path(os.getenv("DB_DIR", root / "var"))
+    offline = getattr(llm, "provider", "") in {"fake", "demo", "mock"}
     hr_workflow = HRWorkflow(
-        data_dir=db_dir / "uc03", fixture_dir=root / "data" / "hr", llm=llm, company_db=db_dir / "hr.db"
+        data_dir=db_dir / "uc03",
+        fixture_dir=root / "data" / "hr",
+        llm=None if offline else llm,
+        company_db=db_dir / "hr.db",
     )
     upload_dir = db_dir / "uploads"
-    agent = DemoOpsAgent(
-        llm=llm, hr_workflow=hr_workflow, db_dir=db_dir, kb_dir=root / "data" / "kb", upload_dir=upload_dir
+    agent = (
+        DemoOpsAgent(
+            llm=llm,
+            hr_workflow=hr_workflow,
+            db_dir=db_dir,
+            kb_dir=root / "data" / "kb",
+            upload_dir=upload_dir,
+            llm_ready=lambda: startup.ready,
+        )
+        if llm is not None
+        else None
     )
-    service = RunService(agent=agent)
+    service = RunService(agent=agent) if agent is not None else RunService(allow_echo=True)
     approvals = ApprovalService(
         approvals_db=db_dir / "approvals.db",
         hr_workflow=hr_workflow,
-        schedule_service=agent.schedule_service,
+        schedule_service=agent.schedule_service if agent is not None else None,
         on_resume=finance_resume(db_dir),
     )
-    return create_app(service, dev=True, approval_service=approvals, upload_dir=upload_dir)
+    return create_app(service, dev=True, approval_service=approvals, upload_dir=upload_dir, llm_startup=startup)
 
 
 def _module_app() -> FastAPI | None:
     """App cho `uvicorn opsagent.api.runs_app:app`; chưa có gateway thật nên chỉ dựng ở chế độ dev."""
     if os.environ.get("OPSAGENT_DEV") != "1":
         return None
-    if os.environ.get("OPSAGENT_LIVE_LLM") is None:
-        try:
-            from dotenv import load_dotenv
-
-            load_dotenv(Path(__file__).resolve().parents[3] / ".env")
-        except ImportError:
-            pass
-    if os.environ.get("OPSAGENT_LIVE_LLM") == "1":
-        return create_dev_demo_app()
-    return create_app(dev=True)
+    return create_dev_demo_app()
 
 
 app = _module_app()

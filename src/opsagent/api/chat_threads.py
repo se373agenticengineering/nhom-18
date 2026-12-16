@@ -13,7 +13,7 @@ import json
 import re
 import sqlite3
 import threading
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -70,6 +70,20 @@ def _compact_turns_into_summary(existing_summary: str, dropped_turns: list[dict[
     if len(joined) > DEFAULT_MAX_SUMMARY_CHARS:
         joined = _clip(joined, DEFAULT_MAX_SUMMARY_CHARS)
     return joined
+
+
+_SUBMITTING_TTL_SECONDS = 300
+
+
+def _is_submitting(draft: Any) -> bool:
+    """Bản nháp đang gửi. Quá 5 phút (tiến trình chết giữa chừng) thì không còn chặn bản nháp mới."""
+    if not isinstance(draft, dict) or draft.get("status") != "submitting":
+        return False
+    try:
+        since = datetime.fromisoformat(str(draft.get("submitting_at")))
+        return (now_vn() - since).total_seconds() < _SUBMITTING_TTL_SECONDS
+    except (TypeError, ValueError):
+        return False
 
 
 class ChatThreadStore:
@@ -247,6 +261,7 @@ class ChatThreadStore:
                 else None
             ),
             "revision": int(row.get("active_draft_revision") or 0),
+            "submitting": _is_submitting(draft),
         }
 
     def save_active_draft(
@@ -257,7 +272,14 @@ class ChatThreadStore:
         *,
         expected_revision: int,
     ) -> int | None:
-        """Lưu draft bằng compare-and-swap để không ghi đè thay đổi từ tab khác."""
+        """Lưu draft bằng compare-and-swap để không ghi đè thay đổi từ tab khác.
+
+        Trả `None` khi lệch phiên bản, hoặc khi bản nháp trước đang được gửi (mọi đổi trạng thái đều tăng phiên bản
+        nên kiểm tra trước rồi mới compare-and-swap vẫn an toàn).
+        """
+        state = self.get_draft_state(user_id, thread_id)
+        if state is not None and state["submitting"]:
+            return None
         payload = dict(redact(draft))
         payload["status"] = "active"
         next_revision = int(expected_revision) + 1
@@ -285,21 +307,22 @@ class ChatThreadStore:
         expected_revision: int,
         status: str,
     ) -> int | None:
-        if status not in {"created", "cancelled", "superseded"}:
+        if status not in {"submitting", "cancelled", "superseded"}:
             raise ValueError("Trạng thái đóng draft không hợp lệ.")
         next_revision = int(expected_revision) + 1
         if self._pool is not None:
             with self._pool.connection() as conn:
                 sql = self._sql(
-                    "UPDATE chat_threads SET active_draft_json = jsonb_set(active_draft_json::jsonb, "
-                    "'{status}', to_jsonb(?::text)), "
+                    "UPDATE chat_threads SET active_draft_json = jsonb_set(jsonb_set(active_draft_json::jsonb, "
+                    "'{status}', to_jsonb(?::text)), '{submitting_at}', to_jsonb(?::text)), "
                     "active_draft_revision = ?, updated_at = ? WHERE thread_id = ? AND user_id = ? "
                     "AND active_draft_revision = ? AND active_draft_json::jsonb->>'draft_id' = ? "
                     "AND active_draft_json::jsonb->>'status' = 'active'"
                 )
+                now = now_vn().isoformat()
                 changed = conn.execute(
                     sql,
-                    (status, next_revision, now_vn().isoformat(), thread_id, user_id, int(expected_revision), draft_id),
+                    (status, now, next_revision, now, thread_id, user_id, int(expected_revision), draft_id),
                 ).rowcount
         else:
             assert self._sqlite is not None
@@ -318,6 +341,7 @@ class ChatThreadStore:
                 if not isinstance(draft, dict) or draft.get("draft_id") != draft_id or draft.get("status") != "active":
                     return None
                 draft["status"] = status
+                draft["submitting_at"] = now_vn().isoformat()
                 changed = self._sqlite.execute(
                     "UPDATE chat_threads SET active_draft_json = ?, active_draft_revision = ?, updated_at = ? "
                     "WHERE thread_id = ? AND user_id = ? AND active_draft_revision = ?",
@@ -348,7 +372,7 @@ class ChatThreadStore:
     ) -> int | None:
         """Đánh dấu draft đã gửi nhưng chưa rõ kết cục (cần đối soát), không cho gửi lại.
 
-        Chỉ chuyển từ `created` và chỉ khi revision chưa đổi; draft ở trạng thái này không còn `active`
+        Chỉ chuyển từ `submitting` và chỉ khi revision chưa đổi; draft ở trạng thái này không còn `active`
         nên `get_draft_state` không trả về và việc gửi lại bị từ chối 409.
         """
         next_revision = int(expected_revision) + 1
@@ -359,7 +383,7 @@ class ChatThreadStore:
                     "'{status}', to_jsonb(?::text)), '{unknown_run_id}', to_jsonb(?::text)), "
                     "active_draft_revision = ?, updated_at = ? WHERE thread_id = ? AND user_id = ? "
                     "AND active_draft_revision = ? AND active_draft_json::jsonb->>'draft_id' = ? "
-                    "AND active_draft_json::jsonb->>'status' = 'created'"
+                    "AND active_draft_json::jsonb->>'status' = 'submitting'"
                 )
                 changed = conn.execute(
                     sql,
@@ -388,7 +412,11 @@ class ChatThreadStore:
                     draft = json.loads(str(row["active_draft_json"] or "{}"))
                 except ValueError:
                     return None
-                if not isinstance(draft, dict) or draft.get("draft_id") != draft_id or draft.get("status") != "created":
+                if (
+                    not isinstance(draft, dict)
+                    or draft.get("draft_id") != draft_id
+                    or draft.get("status") != "submitting"
+                ):
                     return None
                 draft["status"] = "outcome_unknown"
                 draft["unknown_run_id"] = run_id
@@ -407,68 +435,46 @@ class ChatThreadStore:
                 self._sqlite.commit()
         return next_revision if changed == 1 else None
 
-    def reopen_active_draft(
-        self,
-        user_id: str,
-        thread_id: str,
-        draft_id: str,
-        *,
-        expected_revision: int,
-        previous_revision: int,
-    ) -> bool:
-        """Rollback submit reservation only if no newer thread update has occurred."""
-        if self._pool is not None:
-            with self._pool.connection() as conn:
-                sql = self._sql(
-                    "UPDATE chat_threads SET active_draft_json = jsonb_set(active_draft_json::jsonb, "
-                    "'{status}', to_jsonb(?::text)), "
-                    "active_draft_revision = ?, updated_at = ? "
-                    "WHERE thread_id = ? AND user_id = ? AND active_draft_revision = ? "
-                    "AND active_draft_json::jsonb->>'draft_id' = ? AND active_draft_json::jsonb->>'status' = 'created'"
-                )
-                changed = conn.execute(
-                    sql,
-                    (
-                        "active",
-                        int(previous_revision),
-                        now_vn().isoformat(),
-                        thread_id,
-                        user_id,
-                        int(expected_revision),
-                        draft_id,
-                    ),
-                ).rowcount
-        else:
-            assert self._sqlite is not None
-            with self._lock:
-                row = self._sqlite.execute(
-                    "SELECT active_draft_json FROM chat_threads WHERE thread_id = ? AND user_id = ? "
-                    "AND active_draft_revision = ?",
-                    (thread_id, user_id, int(expected_revision)),
-                ).fetchone()
-                if row is None:
-                    return False
-                try:
-                    draft = json.loads(str(row["active_draft_json"] or "{}"))
-                except ValueError:
-                    return False
-                if not isinstance(draft, dict) or draft.get("draft_id") != draft_id or draft.get("status") != "created":
-                    return False
-                draft["status"] = "active"
-                changed = self._sqlite.execute(
-                    "UPDATE chat_threads SET active_draft_json = ?, active_draft_revision = ?, updated_at = ? "
-                    "WHERE thread_id = ? AND user_id = ? AND active_draft_revision = ?",
-                    (
-                        json.dumps(dict(redact(draft)), ensure_ascii=False, default=str),
-                        int(previous_revision),
-                        now_vn().isoformat(),
-                        thread_id,
-                        user_id,
-                        int(expected_revision),
-                    ),
-                ).rowcount
-                self._sqlite.commit()
-        return changed == 1
+    def finish_active_draft(self, user_id: str, thread_id: str, draft_id: str, *, expected_revision: int) -> int | None:
+        """Đóng hẳn bản nháp đã gửi thành công (`submitting` → `created`)."""
+        return self._leave_submitting(user_id, thread_id, draft_id, expected_revision, "created")
+
+    def reopen_active_draft(self, user_id: str, thread_id: str, draft_id: str, *, expected_revision: int) -> int | None:
+        """Mở lại bản nháp khi gửi chắc chắn chưa ghi gì. Phiên bản chỉ tăng, không lùi về số cũ."""
+        return self._leave_submitting(user_id, thread_id, draft_id, expected_revision, "active")
+
+    def _leave_submitting(
+        self, user_id: str, thread_id: str, draft_id: str, expected_revision: int, status: str
+    ) -> int | None:
+        row = self._fetchone(
+            "SELECT active_draft_json FROM chat_threads WHERE thread_id = ? AND user_id = ? "
+            "AND active_draft_revision = ?",
+            (thread_id, user_id, int(expected_revision)),
+        )
+        if row is None:
+            return None
+        try:
+            draft = json.loads(str(row.get("active_draft_json") or "{}"))
+        except ValueError:
+            return None
+        if not isinstance(draft, dict) or draft.get("draft_id") != draft_id or draft.get("status") != "submitting":
+            return None
+        draft["status"] = status
+        draft.pop("submitting_at", None)
+        next_revision = int(expected_revision) + 1
+        changed = self._execute(
+            "UPDATE chat_threads SET active_draft_json = ?, active_draft_revision = ?, updated_at = ? "
+            "WHERE thread_id = ? AND user_id = ? AND active_draft_revision = ?",
+            (
+                json.dumps(dict(redact(draft)), ensure_ascii=False, default=str),
+                next_revision,
+                now_vn().isoformat(),
+                thread_id,
+                user_id,
+                int(expected_revision),
+            ),
+        )
+        return next_revision if changed == 1 else None
 
     def ensure_thread(self, thread_id: str, user_id: str, title: str = "") -> dict[str, Any]:
         row = self._fetchone("SELECT * FROM chat_threads WHERE thread_id = ?", (thread_id,))

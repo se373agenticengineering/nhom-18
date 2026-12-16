@@ -24,7 +24,7 @@ from opsagent.core.schemas import (
 )
 from opsagent.core.trace import Tracer
 from opsagent.graph.catalog import Catalog, load_catalog
-from opsagent.graph.classify import classify
+from opsagent.graph.classify import ACTIVE_DRAFT_MARKER, classify
 from opsagent.graph.dispatch import AgentHandler, PolicyCheck, build_dispatch_nodes
 from opsagent.graph.validate import validate_request
 from opsagent.policy.hooks import DispatchPolicy
@@ -168,7 +168,7 @@ def build_router(
     def ask_user_node(state: RouterState) -> dict:
         missing = list(state["request"].missing_info)
         context = str(state.get("context_summary") or "")
-        if "Active pending write draft; resolve short follow-ups against this form." in context:
+        if ACTIVE_DRAFT_MARKER in context:
             return {"final_answer": "Hãy bổ sung thông tin còn thiếu cho bản nháp đang mở, hoặc yêu cầu hủy bản nháp."}
         suggestions: dict[str, list[str]] = {}
         if option_lookup is not None:

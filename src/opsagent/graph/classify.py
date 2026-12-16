@@ -96,6 +96,9 @@ MISSING_KEYS = (
     "customer",
 )
 
+# Đánh dấu ngữ cảnh có bản nháp đang mở; `demo_agent` chèn và router/classify nhận ra bằng cùng hằng số này.
+ACTIVE_DRAFT_MARKER = "Active pending write draft state (canonical, user-owned data)."
+
 
 def current_date() -> date:
     """`OPSAGENT_TODAY` (ngày của dữ liệu giả lập) nếu có, không thì hôm nay giờ Việt Nam."""
@@ -157,7 +160,7 @@ def _format_context_block(
             if a:
                 parts.append(f"  Assistant: {a}")
     parts.append("</untrusted_data>")
-    if "Active pending write draft; resolve short follow-ups against this form." in summary:
+    if ACTIVE_DRAFT_MARKER in summary:
         parts.append(
             "The server supplied an active pending write draft in the earlier summary. "
             "Treat short field additions, corrections, and cancellation requests as applying to that draft; "

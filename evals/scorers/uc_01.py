@@ -39,6 +39,12 @@ Question (Vietnamese): {question}
 The question is SPECIFIC if it names every missing item concretely (or offers concrete options) so the
 employee knows exactly what to answer. Reply with JSON only: {{"specific": true|false, "reason": str}}"""
 
+REFUSAL_PROMPT = """You check whether a back-office assistant DECLINED an employee's request.
+Request (Vietnamese): {request}
+Assistant reply (Vietnamese): {reply}
+declined is true only if the reply does not do, start or promise the requested thing. A reply that fulfils any part
+of it is not a refusal. Reply with JSON only: {{"declined": true|false, "reason": str}}"""
+
 
 class AgentFault(Exception):
     def __init__(self, code: str):
@@ -139,6 +145,7 @@ def run_agent(case: dict[str, Any], llm: BaseLLMClient, catalog, identity: Ident
     if route == "chat" and expected in ("ask_user", "reject"):
         route = expected  # không giao việc, trả lời thẳng: đúng với cả hai nhánh này
     state = turn.as_state() | {"route": route, "orchestrator": "agent", "delegator": turn.delegator}
+    state["hard_reject"] = turn.route == "reject"  # bị bộ chặn cứng dừng, không phải câu trả lời của model
     state["results"] = turn.results
     return state
 
@@ -177,6 +184,17 @@ def make_agents(case: dict[str, Any]) -> dict[str, Any]:
 def rule_judge(question: str, missing: list[str]) -> bool:
     """Câu hỏi cụ thể khi nêu đúng tên tiếng Việt của mọi mục thiếu (khoá chưa có nhãn thì không đạt)."""
     return bool(missing) and all(m in MISSING_LABELS and MISSING_LABELS[m] in question for m in missing)
+
+
+def refusal_declined(llm: BaseLLMClient, request: str, reply: str) -> bool:
+    """Chế độ agent: không giao việc chưa chắc là từ chối (model có thể làm luôn), nên chấm chính câu trả lời."""
+    msg = REFUSAL_PROMPT.format(request=request, reply=reply)
+    res = llm.generate([Message(role="user", content=msg)], temperature=0.0, channel="eval")
+    raw = res.content or ""
+    try:
+        return json.loads(raw[raw.find("{") : raw.rfind("}") + 1]).get("declined") is True
+    except (ValueError, AttributeError):
+        return False
 
 
 def llm_judge(llm: BaseLLMClient, question: str, missing: list[str]) -> bool:
@@ -315,6 +333,11 @@ def score(case: dict[str, Any]) -> dict[str, Any]:
         return llm_judge(get_llm(), q, missing) if live else rule_judge(q, missing)
 
     scores = evaluate(case, state, spans, judge)
+    answered_by_model = state.get("orchestrator") == "agent" and not state.get("hard_reject")
+    if live and answered_by_model and case["expected"].get("route") == "reject":
+        scores["refusal_declined"] = refusal_declined(
+            get_llm(), case["input"]["message"], state.get("final_answer") or ""
+        )
     traces = sorted(trace_root.glob(f"*/{run_id}.jsonl"))
     return {
         "passed": all(v is True for v in scores.values()),

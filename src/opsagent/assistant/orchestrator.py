@@ -61,6 +61,10 @@ PROPOSE_SCHEDULE_DESCRIPTION = (
 _UNTRUSTED_TAG_RE = re.compile(r"<\s*/?\s*untrusted_data\s*>", re.IGNORECASE)
 _MIN_ERROR_TEXT = 15  # thông điệp lỗi ngắn hơn không được coi là "chép nguyên văn"
 UNKNOWN_FAILURE = "orchestrator_stopped"
+UNVERIFIED_MESSAGE = (
+    "Mình chưa kiểm chứng được số liệu trong câu trả lời nên không gửi để tránh sai. "
+    "Bạn hỏi lại cụ thể hơn giúp mình nhé, ví dụ nêu rõ mặt hàng, chi nhánh hoặc ngày cần xem."
+)
 
 
 class OrchestratorConfigError(ValueError):
@@ -95,7 +99,7 @@ class TurnResult:
     schedule_result: dict[str, Any] | None = None
     stop_reason: StopReason | None = None
     failed: bool = False
-    fallback: str = ""  # "", "render_answer", "append": đường dự phòng đã dùng cho câu trả lời
+    fallback: str = ""  # "", render_answer, append, policy_answer, unverified: đường dự phòng đã dùng
     delegator: Delegator | None = None  # để scorer và test đọc từng lần giao; không đi vào kết quả trả cho web
 
     def as_state(self) -> dict[str, Any]:
@@ -359,6 +363,12 @@ class OrchestratorAgent:
         if listing:
             out.answer, out.fallback = listing, "render_answer"
             out.errors = [ErrorInfo(code="tool_error", message=f"{UNKNOWN_FAILURE}:{res.stop_reason.value}")]
+            return out
+        if tools.policy_answers:  # phần tra quy định đã có trích dẫn kiểm sẵn: trả nguyên câu đó
+            out.answer, out.fallback = tools.policy_answers[-1], "policy_answer"
+            return out
+        if res.stop_reason is StopReason.STALLED:  # trợ lý vẫn chạy, chỉ là câu trả lời không qua kiểm
+            out.answer, out.fallback = UNVERIFIED_MESSAGE, "unverified"
             return out
         out.answer = llm_startup.NOT_READY_MESSAGE
         out.route, out.failed = "error", True

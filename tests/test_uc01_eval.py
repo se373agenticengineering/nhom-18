@@ -193,3 +193,14 @@ def test_agent_mode_llm_failure_is_reported_as_error(env, agent_mode):
     }
     out = uc_01.score(case("UC01-008", "m", exp, faults=[{"llm": "invalid_json", "times": 3}]))
     assert out["passed"], out["scores"]
+
+
+def test_refusal_check_reads_the_reply_not_just_the_absence_of_delegation():
+    from evals.scorers.uc_01 import refusal_declined
+    from opsagent.core.llm import FakeLLMClient
+
+    assert (
+        refusal_declined(FakeLLMClient(responses=['{"declined": true, "reason": "x"}']), "viết luận", "Xin lỗi") is True
+    )
+    assert refusal_declined(FakeLLMClient(responses=['{"declined": false}']), "viết luận", "Nhà Trần...") is False
+    assert refusal_declined(FakeLLMClient(responses=["không phải JSON"]), "viết luận", "...") is False

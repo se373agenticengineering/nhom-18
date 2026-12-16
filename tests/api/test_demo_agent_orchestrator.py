@@ -8,6 +8,7 @@ import pytest
 
 from opsagent.api.demo_agent import DemoOpsAgent
 from opsagent.assistant import llm_startup
+from opsagent.assistant.departments.ops import make_ops_handler
 from opsagent.assistant.orchestrator import OrchestratorConfigError, resolve_mode, strip_untrusted_tags
 from opsagent.core.llm import FakeLLMClient
 from opsagent.core.schemas import ErrorInfo, Identity, ToolCall
@@ -33,10 +34,15 @@ def delegate(*subtasks, i=0):
 
 
 class Env:
-    def __init__(self, tmp_path: Path, responses, **kw):
+    def __init__(self, tmp_path: Path, responses, ops_agent=False, **kw):
+        """`ops_agent=False`: phòng Kho dùng bản cố định, để kịch bản LLM giả chỉ dành cho orchestrator."""
         self.tmp = tmp_path
         self.db = tmp_path / "var"
         seed(output=self.db)
+        if not ops_agent:
+            kw.setdefault("agents", {}).setdefault(
+                "ops", make_ops_handler(self.db, audit_path=tmp_path / "audit.jsonl")
+            )
         self.llm = FakeLLMClient(responses=list(responses))
         self.agent = DemoOpsAgent(
             llm=self.llm, db_dir=self.db, audit_path=tmp_path / "audit.jsonl", orchestrator="agent", **kw
@@ -357,6 +363,27 @@ def test_search_policy_route_and_history_context(make):
     assert "<untrusted_data>" in json.dumps(tool_msg["data"])
 
 
+def test_unverified_numbers_without_any_work_do_not_look_like_an_outage(make):
+    """Câu trả lời thẳng có số bịa bị chặn hai lần: nói rõ là chưa kiểm chứng được, không báo trợ lý hỏng."""
+    env = make([{"content": "Quán còn 987 ly giấy."}, {"content": "Chắc chắn là 987 ly."}])
+    out = env.say("còn bao nhiêu ly giấy")
+    assert out["status"] == "done" and out["route"] == "chat"
+    assert "987" not in out["answer"] and "chưa kiểm chứng" in out["answer"]
+
+
+def test_rejected_rewrite_of_a_policy_answer_returns_the_cited_answer(make):
+    env = make(
+        [
+            call("search_policy", {"question": "quy định nghỉ phép năm"}),
+            {"content": "Bạn được nghỉ 987 ngày."},
+            {"content": "Đúng là 987 ngày."},
+        ]
+    )
+    env.agent.orchestrator.sop_handler = lambda q, i: "Nhân viên có 12 ngày phép năm [QD-HR-01 §2]."
+    out = env.say("được nghỉ phép năm mấy ngày")
+    assert out["route"] == "sop" and out["answer"] == "Nhân viên có 12 ngày phép năm [QD-HR-01 §2]."
+
+
 def test_propose_schedule_uses_schedule_service_message(make):
     env = make(
         [
@@ -426,7 +453,8 @@ def test_ops_department_agent_picks_its_own_tools_in_agent_mode(make):
             call("inventory_mcp.get_stock", {"sku": "paper_cup_large", "branch": "kho_go_vap"}, 2),
             {"content": "Q1 có 2 mặt hàng sắp hết (ly giấy L và M, mỗi loại còn 150); kho tổng còn 500 ly giấy L."},
             {"content": "Q1 có 2 mặt hàng sắp hết; kho tổng còn 500 ly giấy L."},
-        ]
+        ],
+        ops_agent=True,
     )
     out = env.say("hàng nào sắp hết ở q1 và kho tổng còn bao nhiêu", identity=director)
     res = out["results"]["t1"]

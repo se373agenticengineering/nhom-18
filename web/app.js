@@ -672,6 +672,7 @@
     historyOpen: false,
     busy: false,
     threadId: null,
+    viewSeq: 0, // tăng mỗi khi khung chat đổi nội dung, để bỏ phản hồi tải đoạn chat đến muộn
     draftSlot: null,
     activeDraft: null,
     storageKey() {
@@ -723,6 +724,7 @@
     },
     resetChat() {
       if (this.busy) return;
+      this.viewSeq += 1;
       this.saveThread(null);
       this.setActiveDraft(null);
       this.toggleHistory(false);
@@ -788,9 +790,12 @@
         this.historyBox.replaceChildren(el("p", { class: "ws-sub", style: "margin:4px 6px;color:var(--bad)", text: err.message }));
       }
     },
+    // Trả `true` khi đã hiện đoạn chat; `false` nếu người dùng đã chuyển sang nội dung khác trong lúc chờ.
     async openThread(threadId) {
-      if (this.busy) return;
+      if (this.busy) return false;
+      const seq = ++this.viewSeq;
       const data = await api("/api/assistant/threads/" + encodeURIComponent(threadId));
+      if (seq !== this.viewSeq || this.busy) return false;
       this.toggleHistory(false);
       this.saveThread(data.thread_id || threadId);
       const nodes = [this.welcomeNode()];
@@ -809,6 +814,7 @@
       this.setActiveDraft(data.active_draft || null);
       this.chat.scrollTop = this.chat.scrollHeight;
       if (this.input) this.input.focus();
+      return true;
     },
     attach() {
       if (document.body.dataset.noAssistant !== undefined) return;
@@ -915,6 +921,7 @@
       const msg = String(text || "").trim();
       if (!msg || this.busy) return;
       if (!this.threadId) this.saveThread("chat_" + crypto.randomUUID());
+      this.viewSeq += 1;
       this.busy = true;
       this.input.value = "";
       this.chat.append(el("div", { class: "ws-msg me", text: msg }));
@@ -1160,8 +1167,8 @@
         // dùng phiên bản mới. Lỗi 409 không có lượt chat nào được lưu nên thêm thông báo sau khi tải lại.
         const serverChanged = e.status === 409 || (e.status === 0 && e.code !== "network" && e.outcome !== "unknown");
         if (!standalone && serverChanged && draft.draft_id && assistant.threadId && stillViewing()) {
-          assistant.openThread(assistant.threadId).then(() => {
-            if (e.status !== 409) return;
+          assistant.openThread(assistant.threadId).then((applied) => {
+            if (!applied || e.status !== 409) return;
             assistant.chat.append(el("div", { class: "ws-msg bot" }, richText(e.message)));
             assistant.chat.scrollTop = assistant.chat.scrollHeight;
           }).catch(() => {});

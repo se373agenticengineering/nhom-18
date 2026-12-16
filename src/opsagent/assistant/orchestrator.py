@@ -32,7 +32,7 @@ from opsagent.core.tools import ToolRegistry, load_agent_tools
 from opsagent.core.trace import Tracer
 from opsagent.graph.catalog import Catalog, load_catalog
 from opsagent.graph.classify import current_date
-from opsagent.graph.dispatch import DEPT_LABELS, ERROR_LABELS, AgentHandler, PolicyCheck, render_answer
+from opsagent.graph.dispatch import ERROR_LABELS, AgentHandler, PolicyCheck, render_answer
 from opsagent.policy import hooks
 from opsagent.policy.messages import denial_message
 from opsagent.rag.bm25 import strip_accents
@@ -344,13 +344,22 @@ class OrchestratorAgent:
             # Đề xuất lịch: câu của ScheduleService là câu chuẩn (lịch chạy, mã duyệt); model chỉ chọn đường đi.
             out.answer = tools.schedule_message
             return out
+        # Có việc bị lỗi hoặc bỏ qua thì code không kiểm được lời model ("đã xong" cho việc bị từ chối vẫn có thể
+        # nhắc đúng tên phòng ban), nên trạng thái lấy từ kết quả của dispatcher.
+        incomplete = any(r.status in ("failed", "skipped") for r in results.values())
+        listing = self._listing(request, results, ids)
+        if incomplete and listing and res.stop_reason in (StopReason.DONE, StopReason.STALLED):
+            extra = [tools.policy_answers[-1]] if tools.policy_answers else []
+            if tools.schedule_message:
+                extra.append(tools.schedule_message)
+            out.answer, out.fallback = "\n\n".join([listing, *extra]), "render_answer"
+            return out
         if res.stop_reason is StopReason.DONE and res.answer is not None:
             out.answer = strip_untrusted_tags(res.answer)
             return out
         if res.stop_reason is StopReason.STALLED and res.rejected_answers:
             last, issues = res.rejected_answers[-1]
             soft = all(i.startswith(f"constraint violated: {_MISSING_TAG}") for i in issues)
-            listing = self._listing(request, results, ids)
             if soft and listing and last.strip():
                 out.answer = f"{strip_untrusted_tags(last)}\n\n{listing}"  # nối thêm bản liệt kê của render_answer
                 out.fallback = "append"
@@ -359,7 +368,6 @@ class OrchestratorAgent:
                 out.answer, out.fallback = listing, "render_answer"
                 return out
         # Hết ngân sách, LLM lỗi hoặc từ chối, lặp: trả phần đã xong, không chạy lại việc ghi.
-        listing = self._listing(request, results, ids)
         if listing:
             out.answer, out.fallback = listing, "render_answer"
             out.errors = [ErrorInfo(code="tool_error", message=f"{UNKNOWN_FAILURE}:{res.stop_reason.value}")]
@@ -464,14 +472,12 @@ class _Judge:
                 leaked.append("error text")
         if leaked:
             out.append(f"do not show internal ids, tool or action names or raw error text: {sorted(set(leaked))}")
-        # 2. việc không `done` phải được nhắc, phiếu chờ duyệt kèm mã
-        missing: list[str] = []
-        for r in d.results().values():
-            label = DEPT_LABELS.get(r.department, r.department)
-            if r.status == "waiting_approval" and r.approval_id and r.approval_id not in answer:
-                missing.append(f"approval id {r.approval_id}")
-            elif r.status in ("failed", "skipped") and not (_word(plain, label) or _word(plain, r.department)):
-                missing.append(f"the {r.status} {label} subtask")
+        # 2. phiếu chờ duyệt phải kèm mã (việc lỗi/bỏ qua do `_finish` liệt kê từ kết quả, không dựa vào lời model)
+        missing = [
+            f"approval id {r.approval_id}"
+            for r in d.results().values()
+            if r.status == "waiting_approval" and r.approval_id and r.approval_id not in answer
+        ]
         if missing:
             out.append(f"{_MISSING_TAG}: {', '.join(dict.fromkeys(missing))} (in Vietnamese, without internal ids)")
         return out

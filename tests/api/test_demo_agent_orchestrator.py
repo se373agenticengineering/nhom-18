@@ -156,35 +156,26 @@ def test_two_departments_with_dependency_and_approval_id(make):
     assert {r["department"] for r in out["results"].values()} == {"ops", "sales"}
 
 
-def test_policy_denial_must_be_mentioned_and_does_not_reach_agent(make):
+def test_policy_denial_is_reported_from_results_and_does_not_reach_agent(make):
     env = make(
         [
             delegate(sub("t1", "ops", "list_below_min", {"branch": "q3"})),  # quản lý q1 xem q3: bị chặn
-            {"content": "Mình không lấy được dữ liệu."},  # không nhắc kho -> bị bắt sửa
-            {"content": "Phần kho: bạn không có quyền xem chi nhánh q3."},
+            {"content": "Mình không lấy được dữ liệu."},
         ]
     )
     out = env.say("tồn kho q3")
     assert out["results"]["t1"]["status"] == "failed"
     assert out["results"]["t1"]["error"]["code"] in ("policy_denied", "tool_error")
-    assert out["answer"] == "Phần kho: bạn không có quyền xem chi nhánh q3."
-    retry_msgs = [m.content for m in env.llm.calls[2]["messages"] if m.role == "user"]
-    assert any("must mention" in c for c in retry_msgs)
+    assert "Không thực hiện được" in out["answer"] and "Branch-scoped" not in out["answer"]
 
 
-def test_failed_subtask_missing_from_answer_gets_listing_after_one_fix(make):
-    env = make(
-        [
-            delegate(sub("t1", "ops", "list_below_min", {"branch": "q3"})),
-            {"content": "Xong rồi nhé."},
-            {"content": "Vẫn xong rồi nhé."},
-        ]
-    )
+@pytest.mark.parametrize("claim", ["Đã tra cứu kho thành công.", "Xong rồi nhé."])
+def test_model_cannot_report_success_for_a_failed_subtask(make, claim):
+    env = make([delegate(sub("t1", "ops", "list_below_min", {"branch": "q3"})), {"content": claim}])
     out = env.say("tồn kho q3")
-    assert out["answer"].startswith("Vẫn xong rồi nhé.")  # câu của model giữ nguyên, nối thêm bản liệt kê
-    assert "Không thực hiện được" in out["answer"] and "Branch-scoped" not in out["answer"]  # không lộ lỗi tiếng Anh
-    assert "t1" not in out["answer"]
-    assert len(env.llm.calls) == 3  # đúng một lần sửa
+    assert claim not in out["answer"] and "thành công" not in out["answer"]
+    assert "Không thực hiện được" in out["answer"] and "t1" not in out["answer"]
+    assert len(env.llm.calls) == 2  # không tốn thêm lượt sửa
 
 
 def test_invented_number_is_replaced_by_deterministic_answer(make):

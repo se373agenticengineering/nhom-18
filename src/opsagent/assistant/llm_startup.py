@@ -24,6 +24,8 @@ from opsagent.core.schemas import Message
 log = logging.getLogger(__name__)
 
 RETRY_SECONDS = 60.0
+# Lượt gọi thử lúc khởi động không được giữ app quá lâu khi mạng treo; quá hạn thì coi là lỗi tạm thời.
+PROBE_DEADLINE_SECONDS = 15.0
 NOT_READY_MESSAGE = "Trợ lý tạm thời chưa sẵn sàng. Các trang khác vẫn dùng bình thường; hãy thử lại sau ít phút."
 
 # Provider không gọi dịch vụ ngoài nên khỏi gọi thử.
@@ -168,7 +170,7 @@ class LLMStartup:
             self._ready = True
             return
         try:
-            probe_llm(self.llm)  # type: ignore[arg-type]
+            self._probe_with_deadline()
         except Exception as exc:  # noqa: BLE001
             if classify_probe_error(exc) == "hard":
                 log.error("LLM bị từ chối khi gọi thử: %s", _describe(exc))
@@ -179,6 +181,25 @@ class LLMStartup:
             self._start_retry_thread()
             return
         self._set_ready()
+
+    def _probe_with_deadline(self) -> None:
+        """Gọi thử ở luồng phụ, chờ tối đa `PROBE_DEADLINE_SECONDS`; lỗi của lượt gọi được ném lại nguyên vẹn."""
+        outcome: list[BaseException | None] = []
+
+        def work() -> None:
+            try:
+                probe_llm(self.llm)  # type: ignore[arg-type]
+                outcome.append(None)
+            except Exception as exc:  # noqa: BLE001 - chuyển về luồng chính để phân loại
+                outcome.append(exc)
+
+        thread = threading.Thread(target=work, name="llm-probe", daemon=True)
+        thread.start()
+        thread.join(PROBE_DEADLINE_SECONDS)
+        if not outcome:
+            raise TimeoutError("LLM probe deadline")
+        if outcome[0] is not None:
+            raise outcome[0]
 
     def stop(self) -> None:
         self._stop.set()

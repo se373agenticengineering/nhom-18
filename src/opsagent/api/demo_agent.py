@@ -16,6 +16,7 @@ import time
 import uuid
 from collections.abc import Callable
 from contextlib import closing
+from contextvars import ContextVar
 from datetime import date, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -1926,6 +1927,34 @@ def _merge_draft_inputs(
     return merged
 
 
+# Ô đo của run đang chạy. Theo context chứ không theo agent: một `DemoOpsAgent` phục vụ nhiều người cùng lúc, số đo
+# của người này không được lẫn sang hội thoại của người khác (làm nén nhầm hội thoại ngắn).
+_RUN_PROMPT_SIZE: ContextVar[list[int] | None] = ContextVar("opsagent_run_prompt_size", default=None)
+
+
+def _tap_prompt_size(llm: BaseLLMClient) -> None:
+    """Ghi `tokens_in` lớn nhất của các lượt gọi LLM trong run hiện tại (đo thật kích thước prompt)."""
+    generate = getattr(llm, "generate", None)
+    if generate is None or getattr(generate, "_usage_tap", False):
+        return
+
+    def tapped(*args: Any, **kwargs: Any) -> Any:
+        response = generate(*args, **kwargs)
+        cell = _RUN_PROMPT_SIZE.get()
+        if cell is not None:
+            try:
+                cell[0] = max(cell[0], int(getattr(response.usage, "tokens_in", 0) or 0))
+            except (AttributeError, TypeError, ValueError):
+                pass
+        return response
+
+    tapped._usage_tap = True  # type: ignore[attr-defined]
+    try:
+        llm.generate = tapped  # type: ignore[method-assign]
+    except (AttributeError, TypeError):  # đối tượng không cho gán: bỏ đo, vẫn ước lượng theo ký tự
+        pass
+
+
 class DemoOpsAgent:
     """Bọc router UC-01 + handler UC-02/UC-03/UC-04/UC-06/ops/sales thành `Agent` cho `RunService`."""
 
@@ -2013,8 +2042,7 @@ class DemoOpsAgent:
         self.threads = ChatThreadStore(
             self.db_dir, summarizer=None if offline_llm else llm_summarizer(self.llm, max_retries=0)
         )
-        self._last_tokens_in = 0
-        self._tap_usage(self.llm)
+        _tap_prompt_size(self.llm)
         self._thread_lock = threading.Lock()
         self._thread_owners: dict[str, str] = {}
         self.catalog: Catalog = load_catalog()
@@ -2028,26 +2056,6 @@ class DemoOpsAgent:
         if policy_check is not None:
             kwargs["policy_check"] = policy_check
         self.graph = build_router(self.llm, dept_agents, **kwargs)
-
-    def _tap_usage(self, llm: BaseLLMClient) -> None:
-        """Ghi `tokens_in` lớn nhất của các lượt gọi LLM trong run (đo thật kích thước prompt) để quản lý context."""
-        generate = getattr(llm, "generate", None)
-        if generate is None or getattr(generate, "_usage_tap", False):
-            return
-
-        def tapped(*args: Any, **kwargs: Any) -> Any:
-            response = generate(*args, **kwargs)
-            try:
-                self._last_tokens_in = max(self._last_tokens_in, int(getattr(response.usage, "tokens_in", 0) or 0))
-            except (AttributeError, TypeError, ValueError):
-                pass
-            return response
-
-        tapped._usage_tap = True  # type: ignore[attr-defined]
-        try:
-            llm.generate = tapped  # type: ignore[method-assign]
-        except (AttributeError, TypeError):  # đối tượng không cho gán: bỏ đo, vẫn ước lượng theo ký tự
-            pass
 
     def _draft_action_metadata(self, action: str) -> dict[str, Any]:
         department, _, action_name = action.partition(".")
@@ -2355,7 +2363,8 @@ class DemoOpsAgent:
                 return self._deny_thread_owner(identity, run_id, thread_id, tracer)
             self._thread_owners[thread_id] = identity.user_id
 
-        self._last_tokens_in = 0
+        prompt_size = [0]
+        _RUN_PROMPT_SIZE.set(prompt_size)
         try:
             context_summary, history = self.threads.get_context(thread_id, identity.user_id, pending_chars=len(message))
         except PermissionError:
@@ -2847,7 +2856,7 @@ class DemoOpsAgent:
             route=route,
             intent=req.intent if req is not None else "",
             meta=turn_meta,
-            tokens_in=self._last_tokens_in or None,
+            tokens_in=prompt_size[0] or None,
         )
         return {
             "run_id": run_id,

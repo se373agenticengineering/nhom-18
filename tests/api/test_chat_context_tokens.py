@@ -210,3 +210,31 @@ def test_limits_from_env(monkeypatch):
     assert (lim.compact_at, lim.compact_to, lim.hard_limit) == (1000, 400, 1500)
     monkeypatch.setenv("CONTEXT_COMPACT_AT", "abc")
     assert ContextLimits.from_env().compact_at == 70_000
+
+
+def test_prompt_size_is_measured_per_run_not_per_agent():
+    """Hai người chat cùng lúc trên một agent: số đo của người này không lẫn sang người kia."""
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    from opsagent.api import demo_agent
+    from opsagent.core.schemas import LLMResponse, Usage
+
+    barrier = threading.Barrier(2)
+
+    class Client:
+        def generate(self, size):
+            barrier.wait(5)  # cả hai lượt gọi chồng lên nhau
+            return LLMResponse(content="ok", usage=Usage(tokens_in=size))
+
+    llm = Client()
+    demo_agent._tap_prompt_size(llm)
+
+    def run(size):
+        cell = [0]
+        demo_agent._RUN_PROMPT_SIZE.set(cell)
+        llm.generate(size)
+        return cell[0]
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert list(pool.map(run, [60_000, 1_000])) == [60_000, 1_000]

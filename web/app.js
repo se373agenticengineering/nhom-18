@@ -284,6 +284,7 @@
       pending_approval: ["Chờ duyệt", "t-warn"],
       waiting_approval: ["Chờ duyệt", "t-warn"],
       approved: ["Đã duyệt", "t-ok"],
+      expired: ["Hết hạn", "t-bad"],
       bank_review_pending: ["Chờ kiểm tra", "t-warn"],
       bank_review_done: ["Đã kiểm tra", "t-ok"],
       done: ["Hoàn tất", "t-ok"],
@@ -299,6 +300,7 @@
   }
 
   function approvalBadge(approval) {
+    if (isExpired(approval)) return badge("expired");
     if (approval.kind === "supplier_bank_change") {
       if (approval.status === "approved") return badge("bank_review_done");
       if (isPending(approval)) return badge("bank_review_pending");
@@ -570,7 +572,8 @@
 
   // ---------------------------------------------------------------- phiếu duyệt (qua trợ lý API, cùng phiên)
   const PENDING = new Set(["pending", "pending_approval", "waiting_approval"]);
-  const isPending = (a) => PENDING.has(a && a.status);
+  const isExpired = (a) => Boolean(a && (a.status === "expired" || (PENDING.has(a.status) && a.expires_at && Date.parse(a.expires_at) <= Date.now())));
+  const isPending = (a) => PENDING.has(a && a.status) && !isExpired(a);
 
   function paymentApprovalDetails(approval) {
     if (approval.kind !== "payment_request") return [];
@@ -780,7 +783,7 @@
     build(container, opts) {
       const id = state.me && state.me.identity;
       this.chat = el("div", { class: "ws-chat", "aria-live": "polite" });
-      this.input = el("textarea", { rows: 1, placeholder: "Nhờ trợ lý làm gì?", "aria-label": "Nội dung gửi trợ lý" });
+      this.input = el("textarea", { id: "ws-asst-input", name: "message", rows: 1, placeholder: "Nhờ trợ lý làm gì?", "aria-label": "Nội dung gửi trợ lý" });
       this.input.addEventListener("keydown", (e) => {
         if (e.key === "Enter" && !e.shiftKey) {
           e.preventDefault();

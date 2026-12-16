@@ -1200,7 +1200,9 @@ def _default_ops_handler(
     return handle
 
 
-def _default_sales_handler(db_dir: Path, audit_path: Path | str | None = None) -> AgentHandler:
+def _default_sales_handler(
+    db_dir: Path, audit_path: Path | str | None = None, trace_root: Path | str | None = None
+) -> AgentHandler:
     """Handler phòng kinh doanh gọi qua `crm_mcp` (`CrmTools`) kèm `Identity` gốc."""
     tools = CrmTools(db_dir, audit_path=audit_path)
 
@@ -1209,7 +1211,8 @@ def _default_sales_handler(db_dir: Path, audit_path: Path | str | None = None) -
         if subtask.action == "preview_quote":
             from opsagent.sales.service import SalesService
 
-            result = SalesService(db_dir).preview(identity, run_id, subtask.inputs)
+            service = SalesService(db_dir, trace_root, audit_path=audit_path)
+            result = service.preview(identity, run_id, subtask.inputs)
             if "error" in result:
                 return SubtaskResult(
                     subtask_id=subtask.id,
@@ -2795,6 +2798,7 @@ class DemoOpsAgent:
         audit_path: Path | str | None = None,
         upload_dir: Path | str | None = None,
         confirm_writes: bool = False,
+        trace_root: Path | str | None = None,
     ) -> None:
         """`confirm_writes=True` (web): việc ghi dừng ở bản nháp chờ người dùng bấm Tạo."""
         self.llm = llm or _default_llm()
@@ -2822,7 +2826,7 @@ class DemoOpsAgent:
             "ops",
             _default_ops_handler(self.db_dir, audit_path=audit_path, approval_service=self.approval_service),
         )
-        dept_agents.setdefault("sales", _default_sales_handler(self.db_dir, audit_path=audit_path))
+        dept_agents.setdefault("sales", _default_sales_handler(self.db_dir, audit_path, trace_root))
         dept_agents.setdefault(
             "finance",
             _default_finance_handler(

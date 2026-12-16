@@ -10,9 +10,9 @@ actions:                # danh sách action orchestrator được giao (contract
     inputs: {query: str}
   - name: preview_quote
     inputs: {customer_id: str, items: list, discount: int | None}
-tools: [crm_mcp.get_sales_summary, crm_mcp.search_customer, crm_mcp.get_customer, sheets_mcp.get_price, crm_mcp.create_customer, crm_mcp.update_deal, sheets_mcp.prepare_quote, sheets_mcp.save_quote, mail_mcp.create_draft, kb_search]
+tools: [crm_mcp.get_sales_summary, crm_mcp.search_customer, crm_mcp.get_customer, sheets_mcp.get_price, sheets_mcp.prepare_quote, sheets_mcp.save_quote, kb_search]
 approval_tools: [sheets_mcp.prepare_quote, sheets_mcp.save_quote]
 skills: [quote-generation]
 scope:
   read: [sales.crm, sales.report]
-  write: [sales.crm, sales.quote]
+  write: [sales.quote]

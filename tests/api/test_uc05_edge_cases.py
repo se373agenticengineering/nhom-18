@@ -351,3 +351,99 @@ def test_saved_quote_and_mail_draft_emit_audit_without_recipient(workspace):
         assert item["action"] == "write"
         assert result["quote_id"] in item["reason"]
         assert result["draft"]["to"] not in item["reason"]
+
+
+def test_invalid_customer_form_keeps_personal_data_out_of_trace_and_audit(workspace):
+    db, service, _ = workspace
+    for form in (CUSTOMER | {"phone": "0912345"}, CUSTOMER | {"email": "lienhe@example.test" + "x" * 260}):
+        result = write_customer(service, form)
+        assert result["error"]["code"] == "validation_failed"
+        assert result["error"]["message"] == "Dữ liệu khách hàng không hợp lệ."
+    files = [*(db.parent / "traces").rglob("*.jsonl"), db.parent / "audit.jsonl"]
+    written = "".join(path.read_text(encoding="utf8") for path in files)
+    assert "crm_mcp.create_customer" in written
+    for value in (CUSTOMER["name"], "0912345", "lienhe@example.test", "input_value"):
+        assert value not in written
+
+
+def test_quote_saved_through_mcp_tool_records_its_owner(workspace, monkeypatch):
+    from opsagent.mcp import sales_mcp
+
+    db, service, _ = workspace
+    raw = RAW | {"discount": 10}
+    original = sales_mcp.save_file
+
+    def fail_owner(folder, filename, content):
+        if filename.endswith(".owner"):
+            raise OSError("simulated file I/O")
+        return original(folder, filename, content)
+
+    monkeypatch.setattr(sales_mcp, "save_file", fail_owner)
+    failed = service.call("sheets_mcp", "save_quote", CALLER, sales_run_id(), quote=raw)
+    assert failed["error"]["code"] == "tool_error"
+    assert not list((db / "quotes").glob("*.docx"))
+
+    monkeypatch.setattr(sales_mcp, "save_file", original)
+    saved = service.call("sheets_mcp", "save_quote", CALLER, sales_run_id(), quote=raw)
+    assert saved["status"] == "saved"
+    assert (db / "quotes" / (saved["quote_id"] + ".owner")).read_text(encoding="utf8") == CALLER.user_id
+
+
+@pytest.mark.parametrize("error", [sqlite3.IntegrityError, sqlite3.DatabaseError])
+def test_any_sqlite_error_returns_tool_error_and_is_audited(workspace, monkeypatch, error):
+    from opsagent.mcp import sales_mcp
+    from opsagent.mcp.crm_mcp import CrmTools
+
+    db, _, _ = workspace
+    audit = db.parent / "audit.jsonl"
+
+    def fail(*_args, **_kwargs):
+        raise error("simulated")
+
+    result = sales_mcp.sales_call(fail, CALLER.model_dump(), "sheets_mcp.save_quote", "run_sqlite", audit_path=audit)
+    assert result["error"]["code"] == "tool_error"
+    tools = CrmTools(db, audit_path=audit)
+    monkeypatch.setattr(tools, "_dispatch", fail)
+    assert tools.call("create_customer", CALLER, form=CUSTOMER)["error"]["code"] == "tool_error"
+    rows = audit.read_text(encoding="utf8")
+    assert "sheets_mcp.save_quote" in rows and "crm_mcp.create_customer" in rows
+
+
+def test_sales_agent_cannot_call_unapproved_write_tools():
+    from pathlib import Path
+
+    import yaml
+
+    from opsagent.policy.engine import get_engine
+
+    root = Path(__file__).resolve().parents[2]
+    config = yaml.safe_load((root / "agents" / "sales" / "agent.yaml").read_text(encoding="utf8"))
+    mapped = get_engine().tools
+    writes = {tool for tool in config["tools"] if tool in mapped and mapped[tool].action == "write"}
+    assert writes == set(config["approval_tools"])
+
+
+def test_chat_and_action_previews_use_configured_trace_and_audit(workspace, tmp_path, monkeypatch):
+    from opsagent.api.demo_agent import _default_sales_handler
+    from opsagent.api.workspace_routes import build_executor
+    from opsagent.core.schemas import Subtask
+
+    db, _, _ = workspace
+    monkeypatch.setenv("OPSAGENT_TRACE_DIR", str(tmp_path / "default-traces"))
+    monkeypatch.setenv("OPSAGENT_AUDIT_DIR", str(tmp_path / "default-audit"))
+    audit, traces = tmp_path / "custom-audit.jsonl", tmp_path / "custom-traces"
+    subtask = Subtask(id="t1", department="sales", action="preview_quote", inputs=RAW)
+    handler = _default_sales_handler(db, audit, traces)
+    assert handler(subtask, CALLER).status == "done"
+    assert any("sheets_mcp.get_price" in path.read_text(encoding="utf8") for path in traces.rglob("*.jsonl"))
+    assert handler(subtask, CALLER.model_copy(update={"department": "marketing"})).status == "failed"
+    assert "crm_mcp.get_customer" in audit.read_text(encoding="utf8")
+    assert not (tmp_path / "default-traces").exists()
+    assert not (tmp_path / "default-audit").exists()
+
+    spans = len(list(traces.rglob("*.jsonl")))
+    executor = build_executor(db, trace_root=traces, audit_path=audit)
+    assert executor.run(CALLER, "sales.preview_quote", RAW).status == "done"
+    assert len(list(traces.rglob("*.jsonl"))) == spans + 1
+    assert not (tmp_path / "default-traces").exists()
+    assert not (tmp_path / "default-audit").exists()

@@ -39,7 +39,7 @@ def sales_call(operation, identity, tool, run_id, *args, audit_path=None):
         result = {"error": ErrorInfo(code=exc.code, message=str(exc)).model_dump()}
     except ValidationError:
         result = {"error": ErrorInfo(code="validation_failed", message="Dữ liệu báo giá không hợp lệ.").model_dump()}
-    except (sqlite3.OperationalError, OSError):
+    except (sqlite3.Error, OSError):
         result = {
             "error": ErrorInfo(
                 code="tool_error", message="Dữ liệu Sales tạm thời không truy cập được.", retryable=not write
@@ -85,6 +85,7 @@ def build_sheets_server(db_dir, *, audit_path=None):
         form = QuoteForm.model_validate(raw)
         quote = prepare(db_dir, ident, run_id, form, customer(tools._connect, form.customer_id), audit_path=audit_path)
         if should_save and quote["status"] == "ready":
+            save_file(db_dir, quote["quote_id"] + ".owner", ident.user_id.encode())
             quote["filename"] = save_file(db_dir, quote["quote_id"] + ".docx", docx(quote))
             quote["status"] = "saved"
         return quote

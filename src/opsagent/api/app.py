@@ -485,7 +485,11 @@ def create_app(
         workspace_router(
             session,
             root=ROOT,
-            executor_factory=lambda: build_executor(resolved_db_dir, application.state.workflow),
+            executor_factory=lambda: build_executor(
+                resolved_db_dir,
+                application.state.workflow,
+                trace_root=trace_dir if trace_dir is not None else trace_root,
+            ),
         )
     )
     try:

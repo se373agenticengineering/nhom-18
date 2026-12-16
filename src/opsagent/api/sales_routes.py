@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 from opsagent.core.schemas import Identity
 from opsagent.mcp.sales_mcp import verify_sales
 from opsagent.sales.crm import CustomerForm, SalesError
-from opsagent.sales.quote import QuoteForm, save_file
+from opsagent.sales.quote import QuoteForm
 from opsagent.sales.service import SalesService, sales_run_id
 
 
@@ -68,10 +68,7 @@ def sales_router(session, db_dir, trace_root=None):
     @router.post("/quotes")
     def quote(payload: QuoteForm, identity: Annotated[Identity, Depends(caller)]):
         run = sales_run_id()
-        output = respond(run, lambda: service.issue(identity, run, payload))
-        if output.get("status") == "saved":
-            save_file(db_dir, output["quote_id"] + ".owner", identity.user_id.encode())
-        return output
+        return respond(run, lambda: service.issue(identity, run, payload))
 
     @router.get("/quotes/{quote_id}")
     def download(quote_id: str, identity: Annotated[Identity, Depends(caller)], draft: bool = False):

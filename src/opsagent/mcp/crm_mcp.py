@@ -242,14 +242,18 @@ class CrmTools:
                     last_failure = CrmFailure(
                         "tool_timeout", "CRM tool timed out", retryable=tool_name not in WRITE_TOOLS
                     )
-                except (SalesError, ValidationError) as exc:
-                    last_failure = CrmFailure(getattr(exc, "code", "validation_failed"), str(exc))
+                except ValidationError:
+                    # Không dùng str(exc): chuỗi đó chứa giá trị người dùng nhập và sẽ lọt vào trace.
+                    last_failure = CrmFailure("validation_failed", "Dữ liệu khách hàng không hợp lệ.")
+                    break
+                except SalesError as exc:
+                    last_failure = CrmFailure(exc.code, str(exc))
                     break
                 except CrmFailure as exc:
                     last_failure = exc
                     if not exc.retryable:
                         break
-                except sqlite3.OperationalError:
+                except sqlite3.Error:
                     last_failure = CrmFailure(
                         "tool_error", "CRM database temporarily unavailable", retryable=tool_name not in WRITE_TOOLS
                     )

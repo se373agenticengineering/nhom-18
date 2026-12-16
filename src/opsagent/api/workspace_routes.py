@@ -43,7 +43,14 @@ class ActionBody(BaseModel):
     inputs: dict[str, Any] = Field(default_factory=dict)
 
 
-def build_executor(db_dir: Path, hr_workflow: Any = None, approvals: Any = None, cs: Any = None) -> ActionExecutor:
+def build_executor(
+    db_dir: Path,
+    hr_workflow: Any = None,
+    approvals: Any = None,
+    cs: Any = None,
+    trace_root: Path | str | None = None,
+    audit_path: Path | str | None = None,
+) -> ActionExecutor:
     """Executor nối các tool nghiệp vụ đọc cùng CSDL demo với phần còn lại của app."""
     from opsagent.api.approvals import ApprovalService
     from opsagent.cs.workflow import CSWorkflow
@@ -58,13 +65,14 @@ def build_executor(db_dir: Path, hr_workflow: Any = None, approvals: Any = None,
     )
     cs_wf = cs or CSWorkflow(data_dir=db_dir / "uc11", db_dir=db_dir)
     return ActionExecutor(
-        inventory=InventoryTools(db_dir),
-        ledger=LedgerTools(db_dir),
-        crm=CrmTools(db_dir),
-        sales=SalesService(db_dir),
+        inventory=InventoryTools(db_dir, audit_path=audit_path),
+        ledger=LedgerTools(db_dir, audit_path=audit_path),
+        crm=CrmTools(db_dir, audit_path=audit_path),
+        sales=SalesService(db_dir, trace_root, audit_path=audit_path),
         hr=hr_workflow,
         approvals=approval_svc,
         cs=cs_wf,
+        audit_path=audit_path,
     )
 
 
@@ -159,6 +167,7 @@ def mount_assistant(
             kb_dir=kb_dir,
             upload_dir=upload_dir,
             confirm_writes=True,
+            trace_root=trace_dir,
         )
         service = RunService(agent=agent, trace_dir=trace_dir)
         schedule = agent.schedule_service

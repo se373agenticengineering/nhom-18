@@ -149,7 +149,7 @@ class WorkRequests:
         pending = a.get("status") in PENDING
         steps: list[dict[str, Any]] = [{"label": "Đã gửi yêu cầu", "at": _iso(a.get("created_at")), "done": True}]
         decided = {
-            "label": "Được duyệt" if a.get("status") == "approved" else "Bị từ chối",
+            "label": "Được duyệt" if a.get("status") == "approved" else APPROVAL_LABELS.get(a.get("status"), "Đã đóng"),
             "at": _iso(a.get("decided_at")),
             "done": True,
         }

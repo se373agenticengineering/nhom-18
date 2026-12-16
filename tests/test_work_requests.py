@@ -173,6 +173,29 @@ def test_real_hr_leave_request_flows_into_requests_and_notifications(web):
     assert pending not in {i["id"] for i in approver.get("/api/notifications").json()["items"]}
 
 
+def test_expired_leave_request_timeline_says_expired_not_rejected(web):
+    app, login, _db = web
+    staff, approver = login("nhanvien-012"), login("quanly-q1")
+    r = staff.post(
+        "/api/leave",
+        json={
+            "message": "Xin nghỉ phép năm ngày 2/11/2026",
+            "request_approval": True,
+            "submitted_at": "2026-10-31T09:00:00+07:00",
+        },
+    )
+    assert r.status_code == 200 and r.json()["status"] == "waiting_approval"
+    [req] = staff.get("/api/requests").json()["items"]
+    with app.state.workflow.repository.connect() as conn:
+        conn.execute("UPDATE approvals SET expires_at='2000-01-01T00:00:00+00:00' WHERE approval_id=?", (req["id"],))
+    # quyết định trên phiếu quá hạn bị từ chối, nhưng phiếu được ghi trạng thái `expired`
+    approver.post(f"/api/assistant/approvals/{req['id']}/decision", json={"decision": "approved", "note": ""})
+
+    [done] = staff.get("/api/requests?status=done").json()["items"]
+    assert done["status_label"] == "Hết hạn"
+    assert labels(done)[-1] == "Hết hạn"
+
+
 def test_requests_api_validates_status_and_needs_login(web):
     app, login, _db = web
     assert TestClient(app, base_url="http://localhost").get("/api/requests").status_code == 401

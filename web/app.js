@@ -1067,7 +1067,7 @@
     const values = { ...(draft.inputs || {}) };
     const missing = new Set(draft.missing || []);
     const box = el("div", { class: "ws-draft", role: "group", "aria-label": draft.title });
-    if (draft.action === "ops.create_stock_request") box.append(el("p", {text:"Từ: Kho Gò Vấp → Đến: " + ((BRANCH_OPTS.find(x=>x[0]===values.branch)||[])[1]||values.branch)}));
+    if (draft.action === "ops.create_stock_request") box.append(el("p", {text:"Từ: Kho Gò Vấp → Đến: " + ((BRANCH_OPTS.find(x=>x[0]===values.branch)||[])[1]||values.branch||"chưa chọn chi nhánh")}));
     const view = el("dl", { class: "ws-kv" });
     const form = el("form", { class: "ws-form", novalidate: true, hidden: true });
     const status = el("p", { class: "ws-sub", "aria-live": "polite" });

@@ -4,6 +4,7 @@ The demo codes are public test identities, not production authentication.
 Business requests cannot supply an Identity; it comes from a server session.
 """
 
+import asyncio
 import json
 import logging
 import os
@@ -286,7 +287,7 @@ def create_app(
     @asynccontextmanager
     async def lifespan(application):
         # Kiểm tra LLM lúc khởi động (không phải lúc import): hard error làm app không khởi động.
-        llm_startup.start()
+        await asyncio.to_thread(llm_startup.start)  # probe chờ mạng, không chặn event loop
         try:
             async with _lifespan_body(application):
                 yield

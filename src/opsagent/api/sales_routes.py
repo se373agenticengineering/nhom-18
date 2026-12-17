@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from opsagent.core.schemas import Identity
 from opsagent.mcp.sales_mcp import verify_sales
+from opsagent.policy import audit
 from opsagent.sales.crm import CustomerForm, SalesError
 from opsagent.sales.quote import QuoteForm
 from opsagent.sales.service import SalesService, sales_run_id
@@ -34,7 +35,8 @@ def sales_router(session, db_dir, trace_root=None):
 
     def respond(run_id, call):
         try:
-            result = call()
+            with audit.via_context("manual"):
+                result = call()
         except SalesError as exc:
             raise HTTPException(422, str(exc)) from exc
         if "error" in result:

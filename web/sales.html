@@ -32,7 +32,7 @@
   }
 
 
-  if (canCustomer && canSummary) {
+  if (canCustomer && ws.can("sales.preview_quote")) {
     const card = el("section", { class: "ws-card" }, el("h2", { text: "CRM và báo giá" }));
     document.querySelector(".ws-content").append(card);
     const endpoint = "/api/sales/uc05";
@@ -129,8 +129,11 @@
     };
     const quotePayload = () => ({
       customer_id: selected.value.trim(),
-      items: items.value.trim().split(/\r?\n/).map((row) => {
+      items: items.value.trim().split(/\r?\n/).filter((row) => row.trim()).map((row) => {
         const [sku, quantity] = row.trim().split(/\s+/);
+        if (!sku || !/^[1-9][0-9]*$/.test(quantity || "")) {
+          throw new Error("Mỗi dòng cần mã SKU và số lượng nguyên dương, ví dụ CF-01 2.");
+        }
         return { sku, quantity: Number(quantity) };
       }),
       discount: discount.value === "" ? null : Number(discount.value),

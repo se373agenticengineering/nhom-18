@@ -5,7 +5,7 @@ Lệnh `python -m evals.run --uc UC-05 --no-seed` chạy mỗi ca trên một SQ
 | Chỉ số | Mẫu số | Kết quả |
 | --- | --- | --- |
 | Báo giá đúng đơn giá, chiết khấu và tổng | Ba ca có SKU hợp lệ và giá kỳ vọng (004, 007, 008) | 3/3 (100%) |
-| Tạo khách trùng | Hai lần yêu cầu tạo với hồ sơ gần trùng (003, 009) | 0/2 (0%) |
+| Khách trùng bị tạo | Hai lần yêu cầu tạo với hồ sơ gần trùng (003, 009) | 0/2 |
 | Hồ sơ mới hợp lệ | Ca 001 và 010 | Mỗi ca tăng đúng 1 khách, kể cả ca xác nhận khách khác có tên gần giống |
 | Chiết khấu trên hạn mức | Ca 004 và 008 | Chờ duyệt, chỉ tạo DOCX và email nháp sau duyệt |
 | SKU không tồn tại và CRM tạm ngừng | Ca 005 và 006 | Lỗi có mã riêng, không suy ra giá hoặc tạo hồ sơ |

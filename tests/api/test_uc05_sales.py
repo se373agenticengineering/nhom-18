@@ -59,6 +59,22 @@ def test_sales_workspace_approval_and_draft(tmp_path, monkeypatch):
             content = archive.read("word/document.xml").decode()
             assert "408,000 VND" in content
         assert len(list((db / "quotes").glob("*.docx"))) == 1
+        new = {"name": "Đại lý Nguồn Ghi", "phone": "0900000777", "email": "", "confirm": True}
+        assert caller.post(endpoint + "/customers", json=new, headers=headers).json()["status"] == "created"
+        deal = {"customer_id": "cust_001", "stage": "proposal", "note": "Đã gửi báo giá"}
+        assert caller.post(endpoint + "/deal", json=deal, headers=headers).status_code == 200
+
+    import json
+
+    rows = [
+        json.loads(line)
+        for path in (tmp_path / "audit").glob("*.jsonl")
+        for line in path.read_text("utf8").splitlines()
+    ]
+    tools = {"crm_mcp.create_customer", "crm_mcp.update_deal", "sheets_mcp.save_quote", "mail_mcp.create_draft"}
+    sales = [row for row in rows if row["tool"] in tools]
+    assert {row["tool"] for row in sales} == tools
+    assert {row.get("via") for row in sales} == {"manual"}
 
 
 def test_orchestrator_sales_preview_never_saves(tmp_path):

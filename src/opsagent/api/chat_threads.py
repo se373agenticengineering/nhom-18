@@ -46,6 +46,7 @@ DEFAULT_RETENTION_DAYS = 30
 
 # Chế độ theo token (mặc định). Tiếng Việt có dấu nhiều token hơn tiếng Anh nên ước lượng 2 ký tự/token.
 CHARS_PER_TOKEN = 2
+_MIN_CLIP_CHARS = 1_000  # lượt cuối luôn còn đủ đầu và đuôi để đọc được
 _SUMMARY_RESERVE_TOKENS = 2_000  # chừa chỗ cho bản tóm tắt sắp viết ở lần nén đầu
 MAX_MESSAGE_CHARS = 20_000  # một tin dài hơn mức này: DB giữ bản gốc, context chỉ nhận bản rút gọn
 SUMMARY_TIMEOUT_SECONDS = 20.0  # LLM viết tóm tắt quá lâu thì dùng bản dựng bằng code
@@ -88,6 +89,14 @@ class ContextLimits:
 
 def estimate_text_tokens(text: str) -> int:
     return len(text or "") // CHARS_PER_TOKEN + 1
+
+
+def _meta(row: dict[str, Any]) -> dict[str, Any]:
+    try:
+        meta = json.loads(str(row.get("meta_json") or "{}"))
+    except ValueError:
+        return {}
+    return meta if isinstance(meta, dict) else {}
 
 
 def shrink_message(text: str, limit: int = MAX_MESSAGE_CHARS) -> str:
@@ -664,6 +673,10 @@ class ChatThreadStore:
         """
         thread = self._fetchone("SELECT * FROM chat_threads WHERE thread_id = ?", (thread_id,))
         if thread is None:
+            # Lượt đầu chưa có lịch sử vẫn phải qua ngưỡng cứng: prompt cố định và tin đang gửi.
+            first = self.limits.prompt_overhead + pending_chars // CHARS_PER_TOKEN + 1
+            if self.window_turns is None and first > self.limits.hard_limit:
+                raise ContextTooLargeError(f"context ước lượng {first} token vượt giới hạn {self.limits.hard_limit}")
             return "", []
         if str(thread["user_id"]) != user_id:
             raise PermissionError("thread_owner_mismatch")
@@ -714,18 +727,35 @@ class ChatThreadStore:
     # -- chế độ theo token ------------------------------------------------------------
 
     def _context_rows(self, thread_id: str, after_id: int) -> list[dict[str, Any]]:
-        return self._fetchall(
-            "SELECT id, user_message, assistant_answer, route, intent FROM chat_turns "
+        rows = self._fetchall(
+            "SELECT id, user_message, assistant_answer, route, intent, meta_json FROM chat_turns "
             "WHERE thread_id = ? AND route != 'error' AND id > ? ORDER BY id ASC",
             (thread_id, after_id),
         )
+        for row in rows:
+            row["ctx_clip"] = int(_meta(row).get("ctx_clip") or 0)
+        return rows
 
     @staticmethod
     def _turn_tokens(row: dict[str, Any]) -> int:
+        limit = row.get("ctx_clip") or MAX_MESSAGE_CHARS
         return (
-            estimate_text_tokens(shrink_message(str(row["user_message"])))
-            + estimate_text_tokens(shrink_message(str(row["assistant_answer"])))
+            estimate_text_tokens(shrink_message(str(row["user_message"]), limit))
+            + estimate_text_tokens(shrink_message(str(row["assistant_answer"]), limit))
             + _TURN_OVERHEAD_TOKENS
+        )
+
+    def _clip_last_turn(self, row: dict[str, Any], budget_tokens: int) -> None:
+        """Rút gọn bản đưa vào context của lượt còn lại cho vừa ngân sách; DB giữ nguyên văn.
+
+        Mức cắt lưu vào `meta_json` để các lượt sau dựng lại đúng cùng một đoạn đầu prompt.
+        """
+        chars = max(budget_tokens - _TURN_OVERHEAD_TOKENS, 0) * CHARS_PER_TOKEN
+        short = min(len(str(row["user_message"])), len(str(row["assistant_answer"])))
+        row["ctx_clip"] = max(chars - min(short, chars // 2), _MIN_CLIP_CHARS)
+        meta = {**_meta(row), "ctx_clip": row["ctx_clip"]}
+        self._execute(
+            "UPDATE chat_turns SET meta_json = ? WHERE id = ?", (json.dumps(meta, ensure_ascii=False), row["id"])
         )
 
     def _estimate_prompt(
@@ -745,7 +775,8 @@ class ChatThreadStore:
             (thread_id,),
         )
         measured = 0
-        if last is not None:
+        # Lượt cuối đã bị cắt thì số đo cũ lớn hơn prompt sắp gửi, chỉ dùng ước lượng theo ký tự.
+        if last is not None and not (rows and rows[-1].get("ctx_clip")):
             try:
                 meta = json.loads(str(last["meta_json"] or "{}"))
             except ValueError:
@@ -766,7 +797,8 @@ class ChatThreadStore:
         total = self._estimate_prompt(thread_id, thread, summary, rows, pending_chars)
         # Phần không nén được (prompt cố định, tin đang gửi) trừ vào ngân sách, cùng cách tính với ngưỡng kích hoạt.
         fixed = self.limits.prompt_overhead + pending_chars // CHARS_PER_TOKEN + 1
-        if total > self.limits.compact_at and rows:
+        over = total > self.limits.compact_at
+        if over and rows:
             # Bản tóm tắt mới lớn hơn bản cũ nên đo lại sau khi nén, còn vượt đích thì nén thêm.
             for _ in range(3):
                 before = int(thread.get("compacted_until_id") or 0)
@@ -780,12 +812,17 @@ class ChatThreadStore:
         if total > self.limits.hard_limit and len(rows) > 1:
             summary, thread, rows = self._compact(thread_id, user_id, thread, summary, rows, 0)
             total = self._estimate_prompt(thread_id, thread, summary, rows, pending_chars)
+        over = over or total > self.limits.hard_limit
+        if over and len(rows) == 1 and total > self.limits.compact_to:
+            left = self.limits.compact_to - fixed - (estimate_text_tokens(summary) if summary else 0)
+            self._clip_last_turn(rows[0], left)
+            total = self._estimate_prompt(thread_id, thread, summary, rows, pending_chars)
         if total > self.limits.hard_limit:
             raise ContextTooLargeError(f"context ước lượng {total} token vượt giới hạn {self.limits.hard_limit}")
         recent = [
             {
-                "user": shrink_message(str(r["user_message"])),
-                "assistant": shrink_message(str(r["assistant_answer"])),
+                "user": shrink_message(str(r["user_message"]), r.get("ctx_clip") or MAX_MESSAGE_CHARS),
+                "assistant": shrink_message(str(r["assistant_answer"]), r.get("ctx_clip") or MAX_MESSAGE_CHARS),
                 "route": str(r["route"] or ""),
                 "intent": str(r["intent"] or ""),
             }

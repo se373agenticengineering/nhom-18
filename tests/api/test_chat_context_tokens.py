@@ -270,3 +270,26 @@ def test_whole_prompt_is_under_target_after_compaction(store):
 
     assert summary and len(history) >= 1
     assert est(store, summary, history, message) <= LIMITS.compact_to
+
+
+def test_first_turn_still_respects_hard_limit(tmp_path):
+    """Đoạn chat chưa có bản ghi vẫn không được gửi prompt vượt ngưỡng cứng."""
+    small = ChatThreadStore(tmp_path, limits=ContextLimits(12_500, 12_200, 13_000, 12_000))
+    with pytest.raises(ContextTooLargeError):
+        small.get_context(THREAD, USER, pending_chars=3_000)
+    assert small.get_context(THREAD, USER, pending_chars=100) == ("", [])
+
+
+def test_long_last_turn_is_clipped_to_target_and_stays_stable(store):
+    """Còn một lượt mà vẫn quá đích thì cắt bản đưa vào context, DB giữ nguyên, lần sau dựng lại y hệt."""
+    question, answer = "q" * 4_000, "a" * 20_000
+    for i in range(5):
+        record(store, i, question, answer)
+    message = "x" * 4_000
+
+    summary, history = store.get_context(THREAD, USER, pending_chars=len(message))
+
+    assert len(history) == 1 and history[0]["user"] == question
+    assert est(store, summary, history, message) <= LIMITS.compact_to
+    assert store.get_context(THREAD, USER, pending_chars=len(message)) == (summary, history)
+    assert store.get_thread(USER, THREAD)["turns"][-1]["assistant_answer"] == answer

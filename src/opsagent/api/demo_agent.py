@@ -354,19 +354,45 @@ def _bm25_sop_search(kb_dir: Path, identity: Identity, query: str, k: int = 3) -
 
 
 def _contextualize_sop_query(message: str, history: list[dict[str, str]]) -> str:
-    """Bổ sung chủ đề câu SOP trước nếu người dùng hỏi ngắn/nối tiếp trong cùng phiên chat."""
+    """Bổ sung chủ đề câu SOP trước nếu người dùng hỏi nối tiếp cho một câu SOP trước đó trong cùng phiên chat."""
     if not history:
         return message
-    plain = strip_accents(message).strip()
+    sop_prev = [t for t in history if t.get("route") == "sop" and t.get("user")]
+    if not sop_prev:
+        return message
+    plain = strip_accents(message).strip().strip("\"'“”")
     words = plain.split()
-    cues = ("con ", "vay ", "the ", "noi ro", "chi tiet", "tiep", "y tren", "do thi sao", "thi sao")
+    standalone_starts = (
+        "quy trinh ",
+        "quy dinh ",
+        "chinh sach ",
+        "huong dan ",
+        "nhan vien ",
+        "doi ca ",
+        "nghi phep ",
+        "gio mo cua",
+    )
+    if plain.startswith(standalone_starts):
+        return message
+    followup_starts = ("con ", "vay ", "the con ", "the thi ", "the neu ")
+    followup_refs = (
+        "noi ro",
+        "chi tiet",
+        "tiep theo",
+        "y tren",
+        "do thi sao",
+        "thi sao",
+        "truong hop do",
+        "muc do",
+        "dieu do",
+        "quy dinh do",
+    )
     is_followup = len(words) <= 12 and (
-        any(plain.startswith(c) or f" {c}" in f" {plain}" for c in cues) or len(words) <= 6
+        plain.startswith(followup_starts) or any(f" {ref}" in f" {plain}" for ref in followup_refs)
     )
     if not is_followup:
         return message
-    sop_prev = [t for t in history if t.get("route") == "sop" and t.get("user")]
-    anchor = (sop_prev[-1] if sop_prev else history[-1]).get("user", "").strip()
+    anchor = sop_prev[-1].get("user", "").strip()
     if not anchor or anchor == message.strip():
         return message
     return f"{anchor} — {message}"
@@ -586,10 +612,18 @@ def _detect_social_intent(message: str) -> str | None:
 
 
 def _role_capabilities_vi(identity: Identity) -> str:
-    if identity.role == "driver":
-        return "xem các chuyến chuyển hàng được giao cho mình; xác nhận giao nhận tại trang Chuyến chuyển hàng"
     """Liệt kê ngắn gọn nhóm tác vụ trợ lý hỗ trợ tương ứng đúng vai trò của `identity`."""
-    if identity.role in {"director", "admin"}:
+    if identity.role == "driver":
+        return (
+            "xem các chuyến chuyển hàng được giao cho mình, tra cứu quy định nội bộ "
+            "và xác nhận giao nhận tại trang Chuyến chuyển hàng"
+        )
+    if identity.role == "admin":
+        return (
+            "tra cứu quy định nội bộ; quản trị hệ thống, xem nhật ký audit, trace, mức sử dụng LLM, "
+            "cấu hình đội agent và đánh giá chất lượng trên các trang quản trị"
+        )
+    if identity.role == "director":
         return (
             "xem lịch ca, tồn kho, doanh thu, công nợ, bảng lương, phê duyệt phiếu, "
             "lập lịch báo cáo định kỳ và tra cứu quy định nội bộ"
@@ -601,6 +635,11 @@ def _role_capabilities_vi(identity: Identity) -> str:
             return "đối chiếu hoá đơn, xem công nợ, phê duyệt đề xuất thanh toán, lập lịch báo cáo và tra cứu quy định"
         if identity.department == "sales":
             return "xem doanh thu bán hàng, tra cứu khách hàng, lập lịch báo cáo định kỳ và tra cứu quy định nội bộ"
+        if identity.department == "marketing":
+            return (
+                "soạn thảo và duyệt lịch nội dung Marketing theo brand guideline, "
+                "lập lịch báo cáo và tra cứu quy định nội bộ"
+            )
         if identity.department == "cs":
             return (
                 "phân loại hộp thư khách hàng, soạn nháp phản hồi có trích dẫn, tra cứu CRM, chuyển việc Sales/Ops "
@@ -612,6 +651,8 @@ def _role_capabilities_vi(identity: Identity) -> str:
         )
     if identity.department == "cs":
         return "xem hộp thư CSKH, phân loại email, soạn nháp phản hồi có trích dẫn và cập nhật case nhiều lượt"
+    if identity.department == "marketing":
+        return "soạn thảo và rà soát lịch nội dung Marketing theo brand guideline và tra cứu quy định nội bộ"
     if identity.department == "finance":
         return "đối chiếu hoá đơn, lập đề xuất thanh toán chờ duyệt, xem công nợ và tra cứu quy định nội bộ"
     return "xem lịch ca làm việc, kiểm tra số ngày phép, gửi đơn nghỉ phép và tra cứu quy định nội bộ"

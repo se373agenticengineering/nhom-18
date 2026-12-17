@@ -791,3 +791,50 @@ def test_live_llm_reject_handler_replies_naturally_and_blocks_security_risks(tmp
         assert r_tag["route"] == "reject"
         assert len(llm.calls) == before + 2
         assert "[tag removed]" in llm.calls[-1]["messages"][-1]["content"]
+
+
+def test_sop_contextualize_skips_non_sop_history() -> None:
+    from opsagent.api.demo_agent import _contextualize_sop_query
+
+    non_sop_history = [{"user": "Xem danh sách chuyến chuyển hàng được giao cho tôi", "route": "single"}]
+    q_standalone = '"Quy trình nhận hàng tại kho thế nào?"'
+    assert _contextualize_sop_query(q_standalone, non_sop_history) == q_standalone
+
+
+def test_sop_contextualize_skips_standalone_sop_questions() -> None:
+    from opsagent.api.demo_agent import _contextualize_sop_query
+
+    sop_history = [{"user": "Nhân viên chính thức có bao nhiêu ngày phép năm?", "route": "sop"}]
+    for q in ("Quy định đi trễ thế nào?", "Thế nào là nhân viên chính thức?"):
+        assert _contextualize_sop_query(q, sop_history) == q
+
+
+def test_sop_contextualize_glues_followup_questions() -> None:
+    from opsagent.api.demo_agent import _contextualize_sop_query
+
+    anchor = "Nhân viên chính thức có bao nhiêu ngày phép năm?"
+    sop_history = [{"user": anchor, "route": "sop"}]
+    for followup in (
+        "Còn nửa ngày thì sao?",
+        "Nhân viên thử việc thì sao?",
+        "Nghỉ phép nửa ngày thì sao?",
+        "Thế nhân viên part-time?",
+    ):
+        assert _contextualize_sop_query(followup, sop_history) == f"{anchor} — {followup}"
+
+
+def test_admin_role_capabilities_excludes_business_ops() -> None:
+    from opsagent.api.demo_agent import _role_capabilities_vi
+    from opsagent.core.schemas import Identity
+
+    admin_cap = _role_capabilities_vi(
+        Identity(user_id="admin", department="ops", role="admin", branch="hq", channel="web", channel_user_id="quantri")
+    )
+    assert "bảng lương" not in admin_cap and "phê duyệt" not in admin_cap
+    assert "audit" in admin_cap
+
+
+def test_classify_prompt_mentions_list_stock_transfers() -> None:
+    from opsagent.graph.classify import SYSTEM_PROMPT
+
+    assert "ops.list_stock_transfers" in SYSTEM_PROMPT

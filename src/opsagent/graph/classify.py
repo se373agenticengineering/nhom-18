@@ -51,6 +51,10 @@ How to fill inputs:
 - marketing.generate_content_plan: use for monthly social content calendars. Set month to YYYY-MM,
   channels to a comma-separated list of facebook and/or instagram (use both if unspecified), and brief to the request.
   Use the current month if no month is implied. This action creates a draft for review.
+- ops.list_stock_transfers: use when asking about stock transfer or delivery trips between the warehouse and stores
+  ("chuyến chuyển hàng", "đơn cần giao", "đơn hàng cần giao", "giao những đơn hàng nào", "hàng đang chuyển",
+  "lịch giao hàng của tôi"). Do NOT use ops.list_approvals for delivery/transfer trips; ops.list_approvals is only
+  for approval queues.
 - ops.list_approvals: use when asking about pending or submitted approval requests ("đơn cần duyệt",
   "phiếu chờ duyệt", "có gì cần tôi duyệt"). Set inputs.scope to "assigned" for requests the caller
   is asked to approve, "submitted" for requests the caller sent, and "both" only when the caller asks for both.

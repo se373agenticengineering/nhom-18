@@ -615,17 +615,181 @@
 
   // ---------------------------------------------------------------- trợ lý
   const SUGGEST = {
-    "/home": ["Tóm tắt việc của tôi tuần này", "Có gì cần tôi duyệt không?"],
-    "/hr": ["Em xin nghỉ phép thứ 6 tuần này", "Tôi còn bao nhiêu ngày phép?"],
-    "/inventory": ["Lập yêu cầu chuyển hàng cho hàng dưới mức", "Đặt thêm ly giấy rồi báo kế toán chuẩn bị thanh toán"],
-    "/invoices": ["Đối chiếu hoá đơn vừa tải lên", "Tra hoá đơn của nhà cung cấp gần nhất"],
-    "/sales": ["Doanh thu các quán tuần này", "So sánh doanh thu tháng này với tháng trước"],
-    "/approvals": ["Có gì cần tôi duyệt không?"],
-    "/jobs": ["Gửi báo cáo tồn kho mỗi sáng thứ Hai"],
-    "/sop": ["Quy định đi trễ thế nào?"],
+    "/hr": [
+      "Cho em nghỉ phép năm thứ Sáu tuần sau để giải quyết việc riêng",
+      "Tôi còn bao nhiêu ngày phép?",
+      "Xem lịch ca làm việc của tôi tuần này",
+      "Nhân viên chính thức có bao nhiêu ngày phép năm?",
+    ],
+    "/transfers": [
+      "Xem danh sách chuyến chuyển hàng được giao cho tôi",
+      "Hiện tại tôi đang cần giao những đơn hàng nào?",
+      "Quy trình nhận hàng tại kho thế nào?",
+    ],
+    "/inventory": [
+      "Kiểm tra tồn kho dưới mức ở quán Q1",
+      "Lập yêu cầu chuyển hàng cho hàng dưới mức",
+      "Đặt thêm ly giấy rồi báo kế toán chuẩn bị thanh toán",
+    ],
+    "/invoices": [
+      "Đối chiếu hoá đơn vừa tải lên",
+      "Xem các khoản công nợ sắp đến hạn",
+      "Quy trình duyệt chi trên 20 triệu thế nào?",
+    ],
+    "/sales": [
+      "Doanh thu các quán tuần này",
+      "So sánh doanh thu tháng này với tháng trước",
+      "Tra cứu khách hàng thân thiết trong CRM",
+    ],
+    "/cs": [
+      "Kiểm tra hộp thư CSKH mới nhất",
+      "Khách báo ly cà phê bị nứt ở quán Q1, xử lý thế nào?",
+      "Khách đặt sỉ 150 ly cần báo giá và giao hàng",
+      "Chính sách đổi trả hoàn tiền thế nào?",
+    ],
+    "/marketing": [
+      "Lên lịch đăng Facebook và Instagram tháng tới",
+      "Nhận diện thương hiệu Gỗ Mộc có gì cần lưu ý?",
+      "Lịch khuyến mãi hiện hành của công ty là gì?",
+    ],
+    "/approvals": [
+      "Có gì cần tôi duyệt không?",
+      "Tóm tắt việc của tôi tuần này",
+    ],
+    "/jobs": [
+      "Gửi báo cáo tồn kho mỗi sáng thứ Hai",
+      "Tóm tắt việc của tôi tuần này",
+    ],
+    "/sop": [
+      "Nhân viên chính thức có bao nhiêu ngày phép năm?",
+      "Quy trình duyệt chi trên 20 triệu thế nào?",
+      "Quy trình nhận hàng tại kho thế nào?",
+      "Đổi ca làm việc cần báo trước bao lâu?",
+    ],
   };
 
-  const DEPT_STEP = { ops: "Vận hành", hr: "Nhân sự", finance: "Kế toán", sales: "Bán hàng" };
+  const ROLE_SUGGEST = {
+    driver: [
+      "Xem danh sách chuyến chuyển hàng được giao cho tôi",
+      "Hiện tại tôi đang cần giao những đơn hàng nào?",
+      "Quy trình nhận hàng tại kho thế nào?",
+      "Quy định đi trễ thế nào?",
+      "Bạn giúp được gì cho tôi?",
+    ],
+    admin: [
+      "Quy trình duyệt chi trên 20 triệu thế nào?",
+      "Nhân viên chính thức có bao nhiêu ngày phép năm?",
+      "Quy định bảo mật thông tin công ty thế nào?",
+      "Bạn giúp được gì cho tôi?",
+    ],
+    cs: [
+      "Kiểm tra hộp thư CSKH mới nhất",
+      "Khách báo ly cà phê bị nứt ở quán Q1, xử lý thế nào?",
+      "Khách đặt sỉ 150 ly cần báo giá và giao hàng",
+      "Chính sách đổi trả hoàn tiền thế nào?",
+    ],
+    cs_lead: [
+      "Có gì cần tôi duyệt không?",
+      "Kiểm tra hộp thư CSKH mới nhất",
+      "Khách báo ly cà phê bị nứt ở quán Q1, xử lý thế nào?",
+      "Tóm tắt việc của tôi tuần này",
+    ],
+    hr: [
+      "Rà soát bất thường chấm công quán Q1 tuần này",
+      "Xem danh sách nhân viên công ty",
+      "Có gì cần tôi duyệt không?",
+      "Nhân viên chính thức có bao nhiêu ngày phép năm?",
+    ],
+    store_lead: [
+      "Có gì cần tôi duyệt không?",
+      "Tóm tắt việc của tôi tuần này",
+      "Kiểm tra tồn kho dưới mức ở quán Q1",
+      "Lập yêu cầu chuyển thêm 20 hộp sữa tươi về quán Q1",
+      "Đổi ca làm việc cần báo trước bao lâu?",
+    ],
+    store_lead_wh: [
+      "Có gì cần tôi duyệt không?",
+      "Kiểm tra tồn kho dưới mức toàn kho",
+      "Xem danh sách chuyến chuyển hàng hiện có",
+      "Quy trình nhận hàng tại kho thế nào?",
+    ],
+    warehouse: [
+      "Xem danh sách chuyến chuyển hàng hiện có",
+      "Kiểm tra tồn kho dưới mức tại kho Gò Vấp",
+      "Quy trình nhận hàng tại kho thế nào?",
+      "Tôi còn bao nhiêu ngày phép?",
+    ],
+    finance: [
+      "Xem các khoản công nợ sắp đến hạn",
+      "Quy trình duyệt chi trên 20 triệu thế nào?",
+      "Tra cứu nhà cung cấp sữa tươi",
+      "Tôi còn bao nhiêu ngày phép?",
+    ],
+    finance_lead: [
+      "Có gì cần tôi duyệt không?",
+      "Xem các khoản công nợ sắp đến hạn",
+      "Quy trình duyệt chi trên 20 triệu thế nào?",
+      "Tóm tắt việc của tôi tuần này",
+    ],
+    marketing: [
+      "Lên lịch đăng Facebook và Instagram tháng tới",
+      "Nhận diện thương hiệu Gỗ Mộc có gì cần lưu ý?",
+      "Tôi còn bao nhiêu ngày phép?",
+      "Bạn giúp được gì cho tôi?",
+    ],
+    marketing_lead: [
+      "Có gì cần tôi duyệt không?",
+      "Lên lịch đăng Facebook và Instagram tháng tới",
+      "Nhận diện thương hiệu Gỗ Mộc có gì cần lưu ý?",
+      "Tóm tắt việc của tôi tuần này",
+    ],
+    sales: [
+      "Doanh thu các quán tuần này",
+      "Tra cứu khách hàng thân thiết trong CRM",
+      "Chính sách chiết khấu bán hàng doanh nghiệp thế nào?",
+      "Tôi còn bao nhiêu ngày phép?",
+    ],
+    sales_lead: [
+      "Có gì cần tôi duyệt không?",
+      "Doanh thu các quán tuần này",
+      "Tra cứu khách hàng thân thiết trong CRM",
+      "Chính sách chiết khấu bán hàng doanh nghiệp thế nào?",
+      "Tóm tắt việc của tôi tuần này",
+    ],
+    director: [
+      "Có gì cần tôi duyệt không?",
+      "Tóm tắt việc của tôi tuần này",
+      "Doanh thu các quán tuần này và tồn kho dưới mức",
+      "Kiểm tra hộp thư CSKH mới nhất",
+      "Quy trình duyệt chi trên 20 triệu thế nào?",
+    ],
+    staff: [
+      "Tôi còn bao nhiêu ngày phép?",
+      "Cho em nghỉ phép năm thứ Sáu tuần sau để giải quyết việc riêng",
+      "Xem lịch ca làm việc của tôi tuần này",
+      "Nhân viên chính thức có bao nhiêu ngày phép năm?",
+      "Đổi ca làm việc cần báo trước bao lâu?",
+    ],
+  };
+
+  function suggestionsFor(path, id) {
+    const rk = roleKey(id);
+    if (rk === "driver" || rk === "admin") return ROLE_SUGGEST[rk];
+    let key = rk;
+    if (rk === "staff" && id && (id.department === "cs" || id.department === "sales")) {
+      key = id.role === "manager" ? `${id.department}_lead` : id.department;
+    }
+    const baseList = ROLE_SUGGEST[key] || ROLE_SUGGEST[rk] || ROLE_SUGGEST.staff;
+    const roleList =
+      id && id.role === "manager" && !baseList.includes("Có gì cần tôi duyệt không?")
+        ? ["Có gì cần tôi duyệt không?", ...baseList]
+        : baseList;
+    const pageList = SUGGEST[path];
+    if (!pageList) return roleList;
+    return [...new Set([...pageList, ...roleList])].slice(0, 5);
+  }
+
+  const DEPT_STEP = { ops: "Vận hành", hr: "Nhân sự", finance: "Kế toán", sales: "Bán hàng", marketing: "Tiếp thị", cs: "CSKH" };
 
   /** Dựng câu trả lời của trợ lý thành tiêu đề, đoạn và danh sách; chỉ dùng textContent. */
   function richText(text) {
@@ -795,8 +959,8 @@
         e.preventDefault();
         this.send(this.input.value);
       });
-      const chips = el("div", { class: "ws-chips" });
-      for (const s of SUGGEST[location.pathname] || SUGGEST["/home"]) {
+      const chips = el("div", { class: "ws-chips", "aria-label": "Gợi ý câu hỏi nhanh" });
+      for (const s of suggestionsFor(location.pathname, id)) {
         chips.append(el("button", { class: "ws-chip", type: "button", onclick: () => { this.input.value = s; this.input.focus(); }, text: s }));
       }
       const newBtn = el(

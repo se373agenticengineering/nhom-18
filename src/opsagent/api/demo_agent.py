@@ -372,9 +372,7 @@ def _contextualize_sop_query(message: str, history: list[dict[str, str]]) -> str
         "nghi phep ",
         "gio mo cua",
     )
-    if plain.startswith(standalone_starts):
-        return message
-    followup_starts = ("con ", "vay ", "the con ", "the thi ", "the neu ")
+    followup_starts = ("con ", "vay ")
     followup_refs = (
         "noi ro",
         "chi tiet",
@@ -387,9 +385,14 @@ def _contextualize_sop_query(message: str, history: list[dict[str, str]]) -> str
         "dieu do",
         "quy dinh do",
     )
-    is_followup = len(words) <= 12 and (
-        plain.startswith(followup_starts) or any(f" {ref}" in f" {plain}" for ref in followup_refs)
+    starts_with_followup = plain.startswith(followup_starts) or (
+        plain.startswith("the ") and not plain.startswith("the nao")
     )
+    has_followup_ref = any(f" {ref}" in f" {plain}" for ref in followup_refs)
+    has_followup_cue = starts_with_followup or has_followup_ref
+    if plain.startswith(standalone_starts) and not has_followup_cue:
+        return message
+    is_followup = len(words) <= 12 and has_followup_cue
     if not is_followup:
         return message
     anchor = sop_prev[-1].get("user", "").strip()

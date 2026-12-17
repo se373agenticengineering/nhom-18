@@ -616,7 +616,7 @@
   // ---------------------------------------------------------------- trợ lý
   const SUGGEST = {
     "/hr": [
-      "Cho em nghỉ phép năm ngày 02/11/2026 để giải quyết việc riêng",
+      "Cho em nghỉ phép năm thứ Sáu tuần sau để giải quyết việc riêng",
       "Tôi còn bao nhiêu ngày phép?",
       "Xem lịch ca làm việc của tôi tuần này",
       "Nhân viên chính thức có bao nhiêu ngày phép năm?",
@@ -648,7 +648,7 @@
       "Chính sách đổi trả hoàn tiền thế nào?",
     ],
     "/marketing": [
-      "Lên lịch đăng Facebook và Instagram tháng 11",
+      "Lên lịch đăng Facebook và Instagram tháng tới",
       "Nhận diện thương hiệu Gỗ Mộc có gì cần lưu ý?",
       "Lịch khuyến mãi hiện hành của công ty là gì?",
     ],
@@ -688,6 +688,12 @@
       "Khách đặt sỉ 150 ly cần báo giá và giao hàng",
       "Chính sách đổi trả hoàn tiền thế nào?",
     ],
+    cs_lead: [
+      "Có gì cần tôi duyệt không?",
+      "Kiểm tra hộp thư CSKH mới nhất",
+      "Khách báo ly cà phê bị nứt ở quán Q1, xử lý thế nào?",
+      "Tóm tắt việc của tôi tuần này",
+    ],
     hr: [
       "Rà soát bất thường chấm công quán Q1 tuần này",
       "Xem danh sách nhân viên công ty",
@@ -726,14 +732,14 @@
       "Tóm tắt việc của tôi tuần này",
     ],
     marketing: [
-      "Lên lịch đăng Facebook và Instagram tháng 11",
+      "Lên lịch đăng Facebook và Instagram tháng tới",
       "Nhận diện thương hiệu Gỗ Mộc có gì cần lưu ý?",
       "Tôi còn bao nhiêu ngày phép?",
       "Bạn giúp được gì cho tôi?",
     ],
     marketing_lead: [
       "Có gì cần tôi duyệt không?",
-      "Lên lịch đăng Facebook và Instagram tháng 11",
+      "Lên lịch đăng Facebook và Instagram tháng tới",
       "Nhận diện thương hiệu Gỗ Mộc có gì cần lưu ý?",
       "Tóm tắt việc của tôi tuần này",
     ],
@@ -742,6 +748,13 @@
       "Tra cứu khách hàng thân thiết trong CRM",
       "Chính sách chiết khấu bán hàng doanh nghiệp thế nào?",
       "Tôi còn bao nhiêu ngày phép?",
+    ],
+    sales_lead: [
+      "Có gì cần tôi duyệt không?",
+      "Doanh thu các quán tuần này",
+      "Tra cứu khách hàng thân thiết trong CRM",
+      "Chính sách chiết khấu bán hàng doanh nghiệp thế nào?",
+      "Tóm tắt việc của tôi tuần này",
     ],
     director: [
       "Có gì cần tôi duyệt không?",
@@ -752,7 +765,7 @@
     ],
     staff: [
       "Tôi còn bao nhiêu ngày phép?",
-      "Cho em nghỉ phép năm ngày 02/11/2026 để giải quyết việc riêng",
+      "Cho em nghỉ phép năm thứ Sáu tuần sau để giải quyết việc riêng",
       "Xem lịch ca làm việc của tôi tuần này",
       "Nhân viên chính thức có bao nhiêu ngày phép năm?",
       "Đổi ca làm việc cần báo trước bao lâu?",
@@ -761,9 +774,16 @@
 
   function suggestionsFor(path, id) {
     const rk = roleKey(id);
-    const deptKey = id && id.department === "cs" ? "cs" : id && id.department === "sales" ? "sales" : rk;
-    const roleList = ROLE_SUGGEST[deptKey] || ROLE_SUGGEST[rk] || ROLE_SUGGEST.staff;
-    if (rk === "driver" || rk === "admin") return roleList;
+    if (rk === "driver" || rk === "admin") return ROLE_SUGGEST[rk];
+    let key = rk;
+    if (rk === "staff" && id && (id.department === "cs" || id.department === "sales")) {
+      key = id.role === "manager" ? `${id.department}_lead` : id.department;
+    }
+    const baseList = ROLE_SUGGEST[key] || ROLE_SUGGEST[rk] || ROLE_SUGGEST.staff;
+    const roleList =
+      id && id.role === "manager" && !baseList.includes("Có gì cần tôi duyệt không?")
+        ? ["Có gì cần tôi duyệt không?", ...baseList]
+        : baseList;
     const pageList = SUGGEST[path];
     if (!pageList) return roleList;
     return [...new Set([...pageList, ...roleList])].slice(0, 5);

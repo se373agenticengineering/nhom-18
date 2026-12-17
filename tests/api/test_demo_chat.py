@@ -793,31 +793,48 @@ def test_live_llm_reject_handler_replies_naturally_and_blocks_security_risks(tmp
         assert "[tag removed]" in llm.calls[-1]["messages"][-1]["content"]
 
 
-def test_sop_contextualize_does_not_glue_unrelated_or_standalone_questions() -> None:
-    from opsagent.api.demo_agent import _contextualize_sop_query, _role_capabilities_vi
-    from opsagent.core.schemas import Identity
-    from opsagent.graph.classify import SYSTEM_PROMPT
+def test_sop_contextualize_skips_non_sop_history() -> None:
+    from opsagent.api.demo_agent import _contextualize_sop_query
 
-    # Không ghép câu non-SOP (list_stock_transfers) vào câu hỏi SOP độc lập có chữ "thế nào"
     non_sop_history = [{"user": "Xem danh sách chuyến chuyển hàng được giao cho tôi", "route": "single"}]
     q_standalone = '"Quy trình nhận hàng tại kho thế nào?"'
     assert _contextualize_sop_query(q_standalone, non_sop_history) == q_standalone
 
-    # Câu hỏi SOP độc lập mới sau một câu SOP cũ cũng không bị ghép nhầm
+
+def test_sop_contextualize_skips_standalone_sop_questions() -> None:
+    from opsagent.api.demo_agent import _contextualize_sop_query
+
     sop_history = [{"user": "Nhân viên chính thức có bao nhiêu ngày phép năm?", "route": "sop"}]
-    assert _contextualize_sop_query("Quy định đi trễ thế nào?", sop_history) == "Quy định đi trễ thế nào?"
+    for q in ("Quy định đi trễ thế nào?", "Thế nào là nhân viên chính thức?"):
+        assert _contextualize_sop_query(q, sop_history) == q
 
-    # Câu nối tiếp thật sau câu SOP cũ vẫn được ghép ngữ cảnh
-    assert _contextualize_sop_query("Còn nửa ngày thì sao?", sop_history) == (
-        "Nhân viên chính thức có bao nhiêu ngày phép năm? — Còn nửa ngày thì sao?"
-    )
 
-    # Admin không quảng cáo sai quyền nghiệp vụ (lương, tồn kho, phê duyệt)
+def test_sop_contextualize_glues_followup_questions() -> None:
+    from opsagent.api.demo_agent import _contextualize_sop_query
+
+    anchor = "Nhân viên chính thức có bao nhiêu ngày phép năm?"
+    sop_history = [{"user": anchor, "route": "sop"}]
+    for followup in (
+        "Còn nửa ngày thì sao?",
+        "Nhân viên thử việc thì sao?",
+        "Nghỉ phép nửa ngày thì sao?",
+        "Thế nhân viên part-time?",
+    ):
+        assert _contextualize_sop_query(followup, sop_history) == f"{anchor} — {followup}"
+
+
+def test_admin_role_capabilities_excludes_business_ops() -> None:
+    from opsagent.api.demo_agent import _role_capabilities_vi
+    from opsagent.core.schemas import Identity
+
     admin_cap = _role_capabilities_vi(
         Identity(user_id="admin", department="ops", role="admin", branch="hq", channel="web", channel_user_id="quantri")
     )
     assert "bảng lương" not in admin_cap and "phê duyệt" not in admin_cap
     assert "audit" in admin_cap
 
-    # Prompt định tuyến có hướng dẫn phân biệt ops.list_stock_transfers với ops.list_approvals
+
+def test_classify_prompt_mentions_list_stock_transfers() -> None:
+    from opsagent.graph.classify import SYSTEM_PROMPT
+
     assert "ops.list_stock_transfers" in SYSTEM_PROMPT

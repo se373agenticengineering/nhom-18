@@ -264,3 +264,25 @@ def test_form_choice_wins_over_keywords_in_leave_reason(tmp_path: Path, session,
     assert result.approval_id, result.summary
     payload = workflow.repository.get_approval(result.approval_id)["payload"]
     assert (payload["session"], payload["leave_type"]) == (session, leave_type)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [("session", "invalid"), ("leave_type", "sick"), ("date_from", "31/12/2026"), ("date_to", "2026-12-30")],
+)
+def test_invalid_leave_form_value_creates_no_ticket(tmp_path: Path, field, value):
+    """Ô form sai phải báo đúng ô, không được suy lại từ chữ trong lý do rồi vẫn lập phiếu."""
+    workflow = HRWorkflow(tmp_path / "hr", Path(__file__).resolve().parents[2] / "data" / "hr")
+    form = {
+        "reason": "Đi khám vào buổi sáng, dùng phép năm.",
+        "date_from": "2026-12-31",
+        "date_to": "2026-12-31",
+        "leave_type": "annual",
+        "session": "full_day",
+    }
+    result = ActionExecutor(hr=workflow).run(
+        _ident("emp_012", "ops", "staff", "q1"), "hr.review_leave", {**form, field: value}
+    )
+
+    assert result.status == "failed" and result.error.code == "validation_failed", result.summary
+    assert result.field == field and result.approval_id is None

@@ -18,3 +18,10 @@ def test_page_ignores_query_file():
         r = c.get("/login", params={"_name": "../../pyproject.toml"})
         assert r.status_code == 200
         assert "[project]" not in r.text
+
+
+def test_favicon_returns_svg():
+    with TestClient(create_app(), base_url="http://localhost") as c:
+        r = c.get("/favicon.ico")
+        assert r.status_code == 200
+        assert r.headers["content-type"].startswith("image/svg+xml")

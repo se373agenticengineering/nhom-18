@@ -20,7 +20,7 @@
   const MONEY = new Set(["amount", "total"]);
 
   const tabs = el("div", { class: "ws-tabs", role: "tablist", "aria-label": "Nhóm phiếu" });
-  const kindSel = el("select", { id: "f-kind", "aria-label": "Lọc theo loại phiếu" }, el("option", { value: "", text: "Mọi loại phiếu" }), ...Object.entries(KIND).map(([k, v]) => el("option", { value: k, text: v })));
+  const kindSel = el("select", { id: "f-kind", name: "kind", "aria-label": "Lọc theo loại phiếu" }, el("option", { value: "", text: "Mọi loại phiếu" }), ...Object.entries(KIND).map(([k, v]) => el("option", { value: k, text: v })));
   const toolbar = el("div", { class: "ws-toolbar" }, el("div", { class: "ws-field" }, el("label", { for: "f-kind", text: "Loại phiếu" }), kindSel),
     el("button", { class: "ws-btn is-ghost", type: "button", text: "Làm mới", onclick: () => refresh() }));
   const body = el("div", { "aria-live": "polite" });
@@ -88,7 +88,7 @@
     if (canDecide && a.kind !== "marketing_content_plan") {
       const bankAlert = a.kind === "supplier_bank_change";
       const confirmLabel = bankAlert ? "Đã kiểm tra" : "Duyệt";
-      const note = el("input", { type: "text", "aria-label": "Ghi chú cho phiếu " + a.approval_id, placeholder: bankAlert ? "Kết quả kiểm tra (bắt buộc)" : "Ghi chú (bắt buộc khi từ chối)" });
+      const note = el("input", { id: "note-" + a.approval_id, name: "note", type: "text", "aria-label": "Ghi chú cho phiếu " + a.approval_id, placeholder: bankAlert ? "Kết quả kiểm tra (bắt buộc)" : "Ghi chú (bắt buộc khi từ chối)" });
       const ok = el("button", { class: "ws-btn", type: "button", text: confirmLabel });
       const no = el("button", { class: "ws-btn is-ghost", type: "button", text: "Từ chối" });
       const decide = async (decision) => {

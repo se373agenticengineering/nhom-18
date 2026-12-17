@@ -78,14 +78,20 @@ class InventoryTools:
         return conn
 
     @staticmethod
-    def _verify_identity(identity: dict[str, Any] | Identity | None, *, allow_driver: bool = False) -> Identity:
+    def _verify_identity(
+        identity: dict[str, Any] | Identity | None,
+        *,
+        allow_driver: bool = False,
+        allow_cs_read: bool = False,
+    ) -> Identity:
         try:
             ident = identity if isinstance(identity, Identity) else Identity(**(identity or {}))
         except Exception as exc:  # noqa: BLE001
             raise InventoryFailure("policy_denied", f"Invalid caller identity: {exc}") from exc
         if ident.role == "driver" and not allow_driver:
             raise InventoryFailure("policy_denied", "Drivers may only access assigned transfers")
-        if ident.department != "ops" and ident.role not in ("director", "admin"):
+        allowed_departments = ("ops", "cs") if allow_cs_read else ("ops",)
+        if ident.department not in allowed_departments and ident.role not in ("director", "admin"):
             raise InventoryFailure(
                 "policy_denied",
                 f"Caller {ident.user_id} ({ident.department}/{ident.role}) may not access inventory_mcp",
@@ -232,7 +238,11 @@ class InventoryTools:
         action = "write" if tool_name in WRITE_TOOLS else "read"
         uid = identity.user_id if isinstance(identity, Identity) else (identity or {}).get("user_id")
         try:
-            verified = self._verify_identity(identity, allow_driver=tool_name == "list_stock_transfers")
+            verified = self._verify_identity(
+                identity,
+                allow_driver=tool_name == "list_stock_transfers",
+                allow_cs_read=tool_name == "get_stock",
+            )
             if tool_name not in READ_TOOLS and tool_name not in WRITE_TOOLS:
                 raise InventoryFailure("policy_denied", f"Tool '{tool_name}' is outside the inventory_mcp allowlist")
             retries = self.max_retries if tool_name in READ_TOOLS else 0

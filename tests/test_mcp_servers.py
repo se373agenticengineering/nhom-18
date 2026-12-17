@@ -189,6 +189,23 @@ def test_inventory_mcp_tools_and_branch_scope(tmp_path: Path, transport: str) ->
         # Finance không được dùng inventory_mcp
         denied_dept = client.call("list_below_min", FINANCE_STAFF, run_id="run_inv_mcp")
         assert denied_dept["error"]["code"] == "policy_denied"
+
+        # CS (UC-11) được đọc tồn kho qua get_stock để kiểm lô, nhưng không được ghi phiếu nhập hay list_below_min
+        cs_manager = _ident("emp_008", "cs", "manager")
+        cs_stock = client.call("get_stock", cs_manager, run_id="run_inv_mcp", sku="paper_cup_medium", branch="q1")
+        assert cs_stock["sku"] == "paper_cup_medium"
+        assert "error" not in cs_stock
+        cs_denied_write = client.call(
+            "create_stock_request",
+            cs_manager,
+            run_id="run_inv_mcp",
+            sku="paper_cup_medium",
+            branch="q1",
+            quantity=10,
+        )
+        assert cs_denied_write["error"]["code"] == "policy_denied"
+        cs_denied_below = client.call("list_below_min", cs_manager, run_id="run_inv_mcp")
+        assert cs_denied_below["error"]["code"] == "policy_denied"
     finally:
         client.close()
 

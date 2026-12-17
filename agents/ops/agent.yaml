@@ -10,7 +10,7 @@ actions:                # danh sách action orchestrator được giao (contract
     inputs: {branch: str}
   - name: create_stock_request   # bỏ trống: lấy NCC của PO gần nhất cho SKU
     inputs: {sku: str, branch: str, qty: float, supplier_id: str | None}
-  - name: list_stock_transfers
+  - name: list_stock_transfers   # xem các chuyến chuyển hàng / đơn giao hàng từ kho tới quán (tài xế chỉ thấy chuyến của mình)
     inputs: {}
   - name: list_approvals   # xem đơn/phiếu đang chờ duyệt hoặc đã gửi của người gọi (chỉ đọc)
     inputs: {status: str | None, kind: str | None, scope: str | None}

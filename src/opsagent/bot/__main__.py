@@ -13,6 +13,7 @@ from urllib.parse import urlparse
 
 from dotenv import load_dotenv
 
+from opsagent.assistant.llm_startup import PROBE_DEADLINE_SECONDS
 from opsagent.bot.app import run_polling
 
 log = logging.getLogger("opsagent.bot")
@@ -24,6 +25,7 @@ def _start_demo_api(
     *,
     internal_secret: str | None = None,
     with_hr: bool = False,
+    startup_timeout: float = PROBE_DEADLINE_SECONDS + 15.0,
 ) -> tuple[Any, threading.Thread, str]:
     import uvicorn
 
@@ -46,9 +48,16 @@ def _start_demo_api(
     server = uvicorn.Server(config)
     thread = threading.Thread(target=server.run, daemon=True, name="demo-api")
     thread.start()
-    deadline = time.monotonic() + 5.0
-    while not server.started and time.monotonic() < deadline:
+    # Lifespan còn gọi thử LLM (tối đa `PROBE_DEADLINE_SECONDS`): chờ tới khi API sẵn sàng hẳn hoặc thất bại,
+    # không để bot polling trong lúc backend vẫn có thể tắt vì lỗi cấu hình.
+    deadline = time.monotonic() + startup_timeout
+    while not server.started and thread.is_alive() and time.monotonic() < deadline:
         time.sleep(0.05)
+    if not server.started:
+        server.should_exit = True
+        raise RuntimeError(
+            "Demo API không khởi động được (thường do cấu hình LLM: thiếu biến hoặc key bị từ chối). Xem log phía trên."
+        )
     return server, thread, secret
 
 

@@ -214,12 +214,15 @@ def _clip(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
-def estimate_tokens(messages: list[Message]) -> int:
-    """Ước lượng thô (ký tự / 3, cộng phần đầu mỗi tin); đủ để so với ngưỡng, không dùng để tính tiền."""
+def estimate_tokens(messages: list[Message], chars_per_token: float = 3.0) -> int:
+    """Ước lượng thô (ký tự / `chars_per_token`, cộng phần đầu mỗi tin); đủ để so với ngưỡng, không dùng để tính tiền.
+
+    Mặc định 3 ký tự/token (CSKH đang dùng). Tiếng Việt có dấu thường nhiều token hơn nên chat chính dùng 2.
+    """
     total = 0
     for m in messages:
-        total += 4 + len(m.content or "") // 3
-        total += sum(len(json.dumps(c.args, ensure_ascii=False)) // 3 + 8 for c in m.tool_calls)
+        total += 4 + int(len(m.content or "") / chars_per_token)
+        total += sum(int(len(json.dumps(c.args, ensure_ascii=False)) / chars_per_token) + 8 for c in m.tool_calls)
     return total
 
 
@@ -280,6 +283,10 @@ class CompactionConfig(BaseModel):
     keep_recent_groups: int = 2  # số lượt (assistant + kết quả tool) gần nhất giữ nguyên văn
     prune_min_chars: int = 1200  # kết quả tool dài hơn mức này mới đem lưu ra file
     prune_recent_chars: int = 20_000  # kết quả tool dài hơn mức này thì bị lưu ra file kể cả ở lượt gần nhất
+    # Tuỳ chọn thêm (mặc định giữ hành vi cũ). Có `target_tokens` thì compaction nén tới mức này thay vì dừng ngay khi
+    # vừa dưới ngưỡng, để sau đó còn chỗ trống và không phải nén lại ở lượt kế tiếp (mất cache).
+    target_tokens: int | None = None
+    chars_per_token: float = 3.0
 
 
 class CompactionEvent(BaseModel):
@@ -336,7 +343,7 @@ class ContextCompactor:
     # -- điểm vào ------------------------------------------------------------
 
     def maybe_compact(self, state: _State) -> CompactionEvent | None:
-        tokens = estimate_tokens(state.messages)
+        tokens = self._tokens(state.messages)
         if tokens > self.cfg.threshold_tokens:
             reason = "threshold"
         elif (
@@ -350,7 +357,7 @@ class ContextCompactor:
         return self.compact(state, reason)
 
     def compact(self, state: _State, reason: str = "manual") -> CompactionEvent | None:
-        before = estimate_tokens(state.messages)
+        before = self._tokens(state.messages)
         head, groups = split_groups(state.messages)
         keep = max(self.cfg.keep_recent_groups, 0)
         old, recent = (groups[:-keep], groups[-keep:]) if keep else (groups, [])
@@ -368,14 +375,30 @@ class ContextCompactor:
         slim = self._prune(state.run_id, self._dedupe(old, event), event)
         pruned_messages = [*head, *[m for g in slim for m in g], *[m for g in recent for m in g]]
 
-        if not old or (reason == "threshold" and estimate_tokens(pruned_messages) <= self.cfg.threshold_tokens):
+        # Có `target_tokens` thì phải xuống tới mức đó mới coi là đủ; không thì chỉ cần dưới ngưỡng như trước.
+        goal_tokens = self.cfg.target_tokens or self.cfg.threshold_tokens
+        if not old or (reason == "threshold" and self._tokens(pruned_messages) <= goal_tokens):
             state.messages = pruned_messages  # dedupe và prune đã đủ, chưa cần checkpoint
         else:
             state.messages = self._rebuild(state, head, old, slim, recent, event)
-        event.tokens_after = estimate_tokens(state.messages)
+            if self.cfg.target_tokens:
+                state.messages = self._trim_to_target(state.messages, event)
+        event.tokens_after = self._tokens(state.messages)
         self.events.append(event)
         self._trace(state, event)
         return event
+
+    def _tokens(self, messages: list[Message]) -> int:
+        return estimate_tokens(messages, self.cfg.chars_per_token)
+
+    def _trim_to_target(self, messages: list[Message], event: CompactionEvent) -> list[Message]:
+        """Chỉ khi có `target_tokens`: bỏ các lượt giữ nguyên văn cũ nhất (không tách cặp tool) tới khi đạt mục tiêu."""
+        head, groups = split_groups(messages)
+        while len(groups) > 1 and self._tokens([*head, *[m for g in groups for m in g]]) > (
+            self.cfg.target_tokens or 0
+        ):
+            event.dropped_messages += len(groups.pop(0))
+        return [*head, *[m for g in groups for m in g]]
 
     # -- tầng 1: dedupe, tầng 2: prune --------------------------------------
 

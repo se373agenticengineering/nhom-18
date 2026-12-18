@@ -136,12 +136,13 @@ def render(rows: list[dict[str, Any]], categories: dict[str, str]) -> str:
 def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8")  # console Windows mặc định cp1252, giống evals/run.py
-    try:
-        from dotenv import load_dotenv
+    if "pytest" not in sys.modules:  # test không được nạp `.env` thật (key và giá LLM)
+        try:
+            from dotenv import load_dotenv
 
-        load_dotenv()
-    except ImportError:
-        pass
+            load_dotenv()
+        except ImportError:
+            pass
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--report", type=Path, help="ghi báo cáo markdown vào tệp này")
     args = parser.parse_args(argv)

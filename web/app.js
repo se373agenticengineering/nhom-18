@@ -1005,8 +1005,8 @@
       } catch (_) {}
     },
     welcomeNode() {
-      if (state.info && !state.info.assistant) {
-        return el("div", { class: "ws-msg bot", text: "Trợ lý đang chạy ở chế độ không có mô hình ngôn ngữ nên chỉ nhắc lại yêu cầu. Bạn vẫn tự làm được mọi việc trên các trang." });
+      if (state.info && (!state.info.assistant || state.info.assistant_ready === false)) {
+        return el("div", { class: "ws-msg bot", text: "Trợ lý tạm thời chưa sẵn sàng. Bạn vẫn tự làm được mọi việc trên các trang." });
       }
       return el("div", { class: "ws-msg bot", text: "Chào " + ((state.me && state.me.name) || "bạn") + ". Tôi làm thay các việc nằm trong quyền của bạn; việc ghi luôn tạo phiếu chờ duyệt." });
     },

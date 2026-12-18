@@ -86,7 +86,7 @@ OPSAGENT_DEV=1 python -m uvicorn opsagent.api.runs_app:app --reload --app-dir sr
 $env:OPSAGENT_DEV="1"
 python -m uvicorn opsagent.api.runs_app:app --reload --app-dir src --host 127.0.0.1 --port 8001
 ```
-Lệnh trên dùng echo agent. Để chat với agent thật trên API độc lập, cấu hình LLM trong `.env` và bật `OPSAGENT_LIVE_LLM=1`. Gửi hoá đơn bằng ô chọn tệp (mẫu trong `data/invoices/`).
+API cần LLM để khởi động: đặt `LLM_PROVIDER` và `LLM_API_KEY` trong `.env`. Thiếu cấu hình hoặc key bị từ chối (401/403, 400/422, không có model) thì server không khởi động; lỗi tạm thời (mạng, timeout, 429, 5xx) thì vẫn chạy, trợ lý báo chưa sẵn sàng và tự thử lại mỗi 60 giây. Gửi hoá đơn bằng ô chọn tệp (mẫu trong `data/invoices/`).
 
 Mở `http://127.0.0.1:8001` để gửi run, theo dõi event loop qua SSE và thao tác trên **Hàng đợi phê duyệt hợp nhất** (lọc theo trạng thái và 4 loại: `leave_request`, `payment_request`, `scheduled_job`, `supplier_bank_change`), hoặc mở `http://127.0.0.1:8001/monitor` để theo dõi trực tiếp run.
 
@@ -138,7 +138,7 @@ Thao tác này vô hiệu hóa cả ánh xạ cục bộ của hồ sơ đó, sa
   ```bash
   python -m opsagent.bot --with-demo-api --with-hr
   ```
-  Chế độ này tự bật backend Orchestrator + RAG (`UC-01`, `UC-02`) kèm `HRWorkflow` (`UC-03`). Nếu chưa đặt `LLM_API_KEY` (hoặc đặt `LLM_PROVIDER=fake`), bot tự dùng `RuleBasedDemoLLM` và BM25 để vẫn chạy được luồng thử nghiệm offline.
+  Chế độ này tự bật backend Orchestrator + RAG (`UC-01`, `UC-02`) kèm `HRWorkflow` (`UC-03`). Backend cần LLM thật như web (cùng cấu hình `LLM_PROVIDER`/`LLM_API_KEY`); không còn chế độ offline. Provider `fake` chỉ dùng trong test (cần `OPSAGENT_ALLOW_FAKE_LLM=1`).
 - **Cách 2 — Nối tới backend API chạy riêng bên ngoài:**
   Đặt `OPSAGENT_API_URL` và `OPSAGENT_GATEWAY_SECRET` trùng nhau ở cả backend và `.env`, sau đó chạy:
   ```bash

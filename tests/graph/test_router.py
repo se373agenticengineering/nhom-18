@@ -301,10 +301,13 @@ def test_prompt_co_nguoi_gui_ngay_va_chi_nhanh(monkeypatch):
     from opsagent.graph.classify import build_messages
 
     monkeypatch.setenv("OPSAGENT_TODAY", "2026-10-28")
-    system = build_messages("Em còn bao nhiêu ngày phép?", ME, CATALOG, [])[0].content
-    assert "employee_id is emp_012" in system
-    assert "2026-10-28 (Wednesday)" in system
-    assert "own branch, q1" in system
+    msgs = build_messages("Em còn bao nhiêu ngày phép?", ME, CATALOG, [])
+    # dữ kiện người gửi nằm ở tin ngữ cảnh riêng sau prompt chung (để prompt chung dùng chung cache), không ở system
+    system, context = msgs[0].content, msgs[1].content
+    assert "emp_012" not in system and "2026-10-28" not in system
+    assert "user_id: emp_012" in context
+    assert "today: 2026-10-28 (Wednesday)" in context
+    assert "branch: q1" in context
 
 
 def test_moi_khoa_missing_info_co_nhan_tieng_viet():

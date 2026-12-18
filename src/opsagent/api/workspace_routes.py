@@ -254,6 +254,7 @@ def mount_assistant(
     kb_dir: Path,
     hr_workflow: Any,
     schedule_service: Any = None,
+    llm_ready: Callable[[], bool] | None = None,
     trace_dir: Path | str | None = None,
     marketing_calendar: Any = None,
 ) -> None:
@@ -271,27 +272,26 @@ def mount_assistant(
             raise HTTPException(401, "Hãy đăng nhập bằng mã demo.") from exc
 
     upload_dir = db_dir / "uploads"
-    schedule = schedule_service
-    if llm is not None:
-        from opsagent.api.demo_agent import DemoOpsAgent, finance_resume
+    if llm is None:
+        # Thiếu cấu hình LLM: lifespan sẽ từ chối khởi động, không gắn trợ lý.
+        application.state.assistant_enabled = False
+        return
+    from opsagent.api.demo_agent import DemoOpsAgent, finance_resume
 
-        agent = DemoOpsAgent(
-            llm=llm,
-            hr_workflow=hr_workflow,
-            schedule_service=schedule_service,
-            db_dir=db_dir,
-            kb_dir=kb_dir,
-            upload_dir=upload_dir,
-            confirm_writes=True,
-        )
-        application.state.chat_threads = agent.threads
-        service = RunService(agent=agent, trace_dir=trace_dir)
-        schedule = agent.schedule_service
-        on_resume = finance_resume(db_dir)
-    else:
-        # Không có LLM: trợ lý chỉ phản hồi lại, giao diện báo rõ chế độ này.
-        service = RunService(allow_echo=True, trace_dir=trace_dir)
-        on_resume = None
+    agent = DemoOpsAgent(
+        llm=llm,
+        hr_workflow=hr_workflow,
+        schedule_service=schedule_service,
+        db_dir=db_dir,
+        kb_dir=kb_dir,
+        upload_dir=upload_dir,
+        confirm_writes=True,
+        llm_ready=llm_ready,
+    )
+    application.state.chat_threads = agent.threads
+    service = RunService(agent=agent, trace_dir=trace_dir)
+    schedule = agent.schedule_service
+    on_resume = finance_resume(db_dir)
     approvals = ApprovalService(
         approvals_db=db_dir / "approvals.db",
         hr_workflow=hr_workflow,
@@ -305,5 +305,5 @@ def mount_assistant(
         approval_service=approvals,
         upload_dir=upload_dir,
     )
-    application.state.assistant_enabled = llm is not None
+    application.state.assistant_enabled = True
     application.mount("/api/assistant", sub)

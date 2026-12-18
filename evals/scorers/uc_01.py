@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+from collections import Counter
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -233,6 +234,46 @@ def asked_instead(exp: dict[str, Any], req: Any, answer: str) -> bool:
     )
 
 
+def _subtask_key(s: Any) -> tuple[str, str]:
+    return (s["department"], s["action"]) if isinstance(s, dict) else (s.department, s.action)
+
+
+def _field(s: Any, name: str) -> Any:
+    return s.get(name) if isinstance(s, dict) else getattr(s, name)
+
+
+def _edges(subtasks: list[Any]) -> Counter[tuple[tuple[str, str], tuple[str, str]]]:
+    """Đa tập cạnh phụ thuộc theo (phòng, action); hai việc cùng loại có cạnh khác nhau không bị gộp."""
+    by_id = {_field(s, "id"): _subtask_key(s) for s in subtasks}
+    return Counter(
+        (by_id[dep], _subtask_key(s)) for s in subtasks for dep in _field(s, "depends_on") or [] if dep in by_id
+    )
+
+
+def _inputs_match(got_subtasks: list[Any], exp_subtasks: list[dict[str, Any]]) -> bool:
+    """Ghép một-một việc kỳ vọng với việc thực tế (đường tăng luồng), không phụ thuộc thứ tự."""
+
+    def fits(got: Any, exp: dict[str, Any]) -> bool:
+        got_inputs = _field(got, "inputs") or {}
+        return _subtask_key(got) == _subtask_key(exp) and all(
+            got_inputs.get(k) == v for k, v in (exp.get("inputs") or {}).items()
+        )
+
+    owner: dict[int, int] = {}  # chỉ số việc thực tế -> chỉ số việc kỳ vọng
+
+    def place(e: int, seen: set[int]) -> bool:
+        for g, got in enumerate(got_subtasks):
+            if g in seen or not fits(got, exp_subtasks[e]):
+                continue
+            seen.add(g)
+            if g not in owner or place(owner[g], seen):
+                owner[g] = e
+                return True
+        return False
+
+    return all(place(e, set()) for e in range(len(exp_subtasks)))
+
+
 def evaluate(case: dict[str, Any], state: dict[str, Any], spans: list[dict[str, Any]], judge) -> dict[str, Any]:
     exp = case["expected"]
     req = state.get("request")
@@ -254,7 +295,14 @@ def evaluate(case: dict[str, Any], state: dict[str, Any], spans: list[dict[str, 
         exp["route"] != "single" or req is not None and set(req.departments) == set(exp["departments"])
     )
     if "subtask_match" in case["metrics"]:
-        scores["subtask_match"] = req is not None and pairs(req.subtasks) == pairs(exp.get("subtasks") or [])
+        exp_subtasks = exp.get("subtasks") or []
+        scores["subtask_match"] = (
+            req is not None
+            and len(req.subtasks) == len(exp_subtasks)
+            and pairs(req.subtasks) == pairs(exp_subtasks)
+            and _edges(req.subtasks) == _edges(exp_subtasks)
+            and _inputs_match(req.subtasks, exp_subtasks)
+        )
     if req is not None and req.subtasks:
         try:  # sắp topo thật trên DAG đã vào dispatch, không tin validator
             topo_order(req)

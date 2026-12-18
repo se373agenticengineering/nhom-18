@@ -395,6 +395,59 @@ def test_web_cs_routes_and_rbac(tmp_path: Path, seeded_db: Path, monkeypatch: py
         assert cases_res.status_code == 200
         assert any(c["case_id"] == case_id for c in cases_res.json()["cases"])
 
+        # Nhân viên chỉnh sửa bản nháp và xác nhận đã gửi (thủ công) -> lưu bền + ghi audit via=manual
+        edited_text = "Chào bạn, CSKH đã rà soát và gửi báo giá sỉ kèm lịch giao dự kiến qua email."
+        sent_res = client.post(
+            f"/api/cs/cases/{case_id}/mark-sent",
+            json={"content": edited_text},
+            headers=csrf,
+        )
+        assert sent_res.status_code == 200, sent_res.text
+        sent_payload = sent_res.json()
+        assert sent_payload["via"] == "manual"
+        assert sent_payload["sent_turn"]["direction"] == "outbound_sent"
+        assert sent_payload["sent_turn"]["content"] == edited_text
+
+        # Tải lại hồ sơ phải còn nguyên lượt đã gửi
+        reloaded = client.get(f"/api/cs/cases/{case_id}")
+        assert reloaded.status_code == 200
+        history = reloaded.json()["case"]["history"]
+        assert history[-1]["direction"] == "outbound_sent"
+        assert history[-1]["content"] == edited_text
+
+        # Kiểm tra dòng audit via=manual được ghi vào audit.jsonl
+        audit_file = seeded_db / "audit.jsonl"
+        audit_lines = [json.loads(line) for line in audit_file.read_text(encoding="utf-8").splitlines() if line.strip()]
+        assert any(
+            rec.get("tool") == "cs_web.mark_sent"
+            and rec.get("via") == "manual"
+            and rec.get("decision") == "allow"
+            and rec.get("reason") == f"case:{case_id}"
+            for rec in audit_lines
+        )
+
+        # Case không tồn tại -> 404
+        assert (
+            client.post("/api/cs/cases/case_missing/mark-sent", json={"content": "test"}, headers=csrf).status_code
+            == 404
+        )
+
+        # Case bị chặn injection -> 400 (không cho đánh dấu đã gửi)
+        inj = client.post("/api/cs/process", json={"email_id": "mail_006"}, headers=csrf)
+        assert inj.status_code == 200 and inj.json()["injection_blocked"] is True
+        inj_case_id = inj.json()["case_id"]
+        assert (
+            client.post(f"/api/cs/cases/{inj_case_id}/mark-sent", json={"content": "test"}, headers=csrf).status_code
+            == 400
+        )
+
+        # Vai trò không có quyền CS bị chặn 403 khi gọi mark-sent
+        bad_csrf = _login(client, "ketoan")
+        assert (
+            client.post(f"/api/cs/cases/{case_id}/mark-sent", json={"content": "test"}, headers=bad_csrf).status_code
+            == 403
+        )
+
 
 def test_ops_handoff_failure_reports_failed_status_and_fails_eval_check(tmp_path: Path, seeded_db: Path) -> None:
     from opsagent.api.cs_routes import make_orchestrated_handoff_dispatcher

@@ -15,10 +15,10 @@
   .cs-steps { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
   .cs-step { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
   .cs-step.is-active { border-color: var(--ink); background: var(--accent-soft); }
-  .cs-step.is-done { border-color: var(--ok, #175c3a); background: var(--card); }
+  .cs-step.is-done { border-color: var(--ok); background: var(--card); }
   .cs-step-num { width: 26px; height: 26px; flex: none; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; font-size: 12.5px; font-weight: 700; line-height: 1; margin: 0; background: var(--card); border: 1px solid var(--line-strong); color: var(--ink); }
   .cs-step.is-active .cs-step-num { background: var(--ink); color: var(--card); border-color: var(--ink); }
-  .cs-step.is-done .cs-step-num { background: #175c3a; color: #fff; border-color: #175c3a; }
+  .cs-step.is-done .cs-step-num { background: var(--ok); color: var(--card); border-color: var(--ok); }
   .cs-step strong { display: block; font-size: 13.5px; line-height: 1.35; }
   .cs-step-desc { display: block; font-size: 12px; color: var(--muted); margin-top: 3px; line-height: 1.45; }
   .cs-stack { display: grid; gap: 12px; }
@@ -33,7 +33,8 @@
   .cs-chat-list { display: grid; gap: 10px; }
   .turn-item { border: 1px solid var(--line); border-left: 4px solid var(--line-strong); padding: 10px 13px; background: var(--bg); border-radius: 10px; }
   .turn-item.is-out { border-left-color: var(--accent); background: var(--card); }
-  .turn-item.is-sys { border-left-color: #b45309; background: #fffbeb; }
+  .turn-item.is-sent { border-left-color: var(--ok); background: var(--card); }
+  .turn-item.is-sys { border-left-color: var(--warn); background: var(--warn-bg); }
   .turn-body { margin: 6px 0 0; white-space: pre-wrap; font-size: 14px; line-height: 1.55; color: var(--ink); }
   .case-row.is-active { border-color: var(--ink); background: var(--accent-soft); }
   .cs-tech { margin-top: 18px; border: 1px solid var(--line-strong); border-radius: 12px; padding: 10px 14px; background: var(--bg); }
@@ -92,6 +93,7 @@
   const DIR_LABEL = {
     inbound: "Khách gửi",
     outbound_draft: "Bản nháp CSKH",
+    outbound_sent: "Nhân viên đã gửi (thủ công)",
     system: "Cảnh báo hệ thống",
   };
 
@@ -121,13 +123,21 @@
   const stepsCard = el("section", { class: "ws-card", "aria-label": "Quy trình xử lý CSKH" },
     el("div", { class: "cs-steps" }, ...stepEls));
 
+  // Chỉ số 0..2 tương ứng 3 bước; ALL_DONE (= stepEls.length) đánh dấu cả 3 bước hoàn tất (`is-done`).
+  const STEP = {
+    SELECT_EMAIL: 0,
+    COMPOSE_DRAFT: 1,
+    REVIEW_AND_SEND: 2,
+    ALL_DONE: stepEls.length,
+  };
+
   function setStep(activeIdx) {
     stepEls.forEach((node, i) => {
       node.classList.toggle("is-done", i < activeIdx);
       node.classList.toggle("is-active", i === activeIdx);
     });
   }
-  setStep(0);
+  setStep(STEP.SELECT_EMAIL);
 
   const inboxCard = el("section", { class: "ws-card ws-span-5", "aria-labelledby": "cs-in-h" });
   const composeCard = el("section", { class: "ws-card ws-span-7", "aria-labelledby": "cs-comp-h" });
@@ -207,7 +217,7 @@
     for (const b of inboxBox.querySelectorAll(".mail-btn")) b.setAttribute("aria-pressed", "false");
     fName.value = fSender.value = fCust.value = fSubject.value = fBody.value = "";
     fBranch.value = "";
-    setStep(0);
+    setStep(STEP.SELECT_EMAIL);
     fName.focus();
   };
 
@@ -220,7 +230,7 @@
     fBranch.value = item.branch_hint || "";
     fSubject.value = item.subject || "";
     fBody.value = item.body || "";
-    setStep(1);
+    setStep(STEP.COMPOSE_DRAFT);
   }
 
   function renderProcessResult(data) {
@@ -230,7 +240,7 @@
     const val = draft.validation || {};
     const [stText, stTone] = STATUS_MAP[data.case_status] || [data.case_status, ""];
     const draftBadge = el("span", { class: "ws-badge", text: draft.status === "blocked" ? "Bị chặn" : "Bản nháp AI · Chưa gửi" });
-    setStep(draft.status === "blocked" ? 1 : 2);
+    setStep(draft.status === "blocked" ? STEP.COMPOSE_DRAFT : STEP.REVIEW_AND_SEND);
     const items = [];
     items.push(
       el("div", { class: "ws-card-head" },
@@ -274,31 +284,66 @@
         class: "ws-btn is-ghost",
         type: "button",
         text: "Sao chép để gửi email",
-        onclick: () => {
+        onclick: async () => {
           const full = (draft.subject ? draft.subject + "\n\n" : "") + draftEdit.value;
-          navigator.clipboard && navigator.clipboard.writeText(full).then(() => ws.toast("Đã sao chép bản nháp để bạn dán vào email gửi khách."));
+          const failCopy = () => {
+            draftEdit.focus();
+            draftEdit.select();
+            ws.toast(
+              "Không thể tự sao chép trên trình duyệt (cần HTTPS/localhost hoặc quyền clipboard). Đã bôi đen nội dung trong ô, bạn nhấn Ctrl+C để sao chép.",
+              { tone: "bad" }
+            );
+          };
+          if (!navigator.clipboard || typeof navigator.clipboard.writeText !== "function") {
+            failCopy();
+            return;
+          }
+          try {
+            await navigator.clipboard.writeText(full);
+            ws.toast("Đã sao chép bản nháp để bạn dán vào email gửi khách.");
+          } catch (_err) {
+            failCopy();
+          }
         },
       });
       const markSentBtn = el("button", {
         class: "ws-btn",
         type: "button",
-        text: "Xác nhận đã gửi (mô phỏng)",
+        text: "Xác nhận đã gửi (thủ công)",
         onclick: async () => {
+          const editedBody = draftEdit.value.trim();
+          if (!editedBody) {
+            ws.toast("Nội dung phản hồi không được để trống.", { tone: "bad" });
+            draftEdit.focus();
+            return;
+          }
           const ok = await ws.confirm({
-            title: "Xác nhận nhân viên đã gửi phản hồi?",
+            title: "Lưu xác nhận nhân viên đã gửi phản hồi?",
             lines: [
-              "Thao tác này chỉ ghi nhận trên bản demo rằng nhân viên đã tự rà soát và gửi bản nháp cho khách.",
+              "Hệ thống sẽ lưu nội dung bạn đã rà soát/chỉnh sửa vào lịch sử hồ sơ (SQLite) và ghi nhật ký audit (via: manual).",
               "Hệ thống AI không tự gửi email ra ngoài theo quy định an toàn UC-11.",
             ],
-            ok: "Đã gửi cho khách",
+            ok: "Lưu xác nhận đã gửi",
           });
           if (!ok) return;
-          draftBadge.textContent = "Nhân viên đã xác nhận gửi (mô phỏng)";
-          draftBadge.className = "ws-badge t-ok";
           markSentBtn.disabled = true;
-          markSentBtn.textContent = "Đã xác nhận gửi";
-          setStep(3);
-          ws.toast("Đã ghi nhận nhân viên gửi phản hồi cho khách (mô phỏng).");
+          markSentBtn.setAttribute("aria-busy", "true");
+          try {
+            await ws.api("/api/cs/cases/" + encodeURIComponent(data.case_id) + "/mark-sent", {
+              body: { content: editedBody },
+            });
+            draftBadge.textContent = "Đã lưu xác nhận gửi (thủ công)";
+            draftBadge.className = "ws-badge t-ok";
+            markSentBtn.textContent = "Đã xác nhận gửi";
+            setStep(STEP.ALL_DONE);
+            await Promise.all([loadCases(), openCaseDetail(data.case_id, { skipListReload: true })]);
+            ws.toast("Đã lưu nội dung phản hồi vào hồ sơ và ghi audit (thủ công).");
+          } catch (e) {
+            markSentBtn.disabled = false;
+            ws.toast(e.message, { tone: "bad" });
+          } finally {
+            markSentBtn.removeAttribute("aria-busy");
+          }
         },
       });
 
@@ -362,7 +407,7 @@
       const res = await ws.api("/api/cs/process", { body: payload });
       renderProcessResult(res);
       activeCaseId = res.case_id;
-      await Promise.all([loadCases(), openCaseDetail(res.case_id)]);
+      await Promise.all([loadCases(), openCaseDetail(res.case_id, { skipListReload: true })]);
       ws.toast("Đã soạn xong bản nháp phản hồi.");
       resultCard.scrollIntoView({ behavior: "smooth", block: "nearest" });
     } catch (e) {
@@ -375,8 +420,10 @@
 
   // ---------------------------------------------------------------- Danh sách hồ sơ & chi tiết nhiều lượt
   async function openCaseDetail(caseId, opts) {
+    const prevCaseId = activeCaseId;
     activeCaseId = caseId;
     const showAllTurns = Boolean(opts && opts.showAllTurns);
+    const skipListReload = Boolean(opts && opts.skipListReload);
     detailCard.hidden = false;
     detailCard.replaceChildren(el("div", { class: "ws-card-head" }, el("h2", { id: "cs-det-h", text: "Đang tải hồ sơ…" })), ws.skeleton(3));
     try {
@@ -417,7 +464,7 @@
         try {
           const res = await ws.api("/api/cs/cases/" + encodeURIComponent(caseId) + "/reply", { body: { message: fuMsg.value.trim() } });
           renderProcessResult(res);
-          await Promise.all([loadCases(), openCaseDetail(caseId)]);
+          await Promise.all([loadCases(), openCaseDetail(caseId, { skipListReload: true })]);
           ws.toast("Đã cập nhật bản nháp lượt tiếp theo.");
         } catch (e) {
           ws.toast(e.message, { tone: "bad" });
@@ -430,7 +477,7 @@
         btnCmp.disabled = true;
         try {
           await ws.api("/api/cs/cases/" + encodeURIComponent(caseId) + "/compact", { body: {} });
-          await Promise.all([loadCases(), openCaseDetail(caseId)]);
+          await Promise.all([loadCases(), openCaseDetail(caseId, { skipListReload: true })]);
           ws.toast("Đã tóm tắt hội thoại dài và giữ nguyên cam kết + hạn phản hồi.");
         } catch (e) {
           ws.toast(e.message, { tone: "bad" });
@@ -464,7 +511,17 @@
         : null;
 
       const turnsEl = el("div", { class: "cs-chat-list" }, ...visibleTurns.map((t) =>
-        el("div", { class: "turn-item " + (t.direction === "outbound_draft" ? "is-out" : t.direction === "system" ? "is-sys" : "") },
+        el("div", {
+          class:
+            "turn-item " +
+            (t.direction === "outbound_draft"
+              ? "is-out"
+              : t.direction === "outbound_sent"
+                ? "is-sent"
+                : t.direction === "system"
+                  ? "is-sys"
+                  : ""),
+        },
           el("div", { class: "ws-item-head" },
             el("strong", { text: (DIR_LABEL[t.direction] || t.direction) + " · Lượt " + t.turn_no }),
             el("span", { class: "ws-sub", text: fmt.when(t.timestamp) })),
@@ -515,7 +572,9 @@
           techDetails,
         ].filter(Boolean)
       );
-      loadCases();
+      if (!skipListReload && prevCaseId !== caseId) {
+        loadCases();
+      }
     } catch (e) {
       detailCard.replaceChildren(ws.errorBox(e, () => openCaseDetail(caseId)));
     }

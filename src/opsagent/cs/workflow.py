@@ -393,7 +393,18 @@ class CSWorkflow:
                 return dict(exact[0])
         return None
 
-    def _record_audit(self, run_id: str, identity: Identity, tool: str, decision: str, reason: str) -> None:
+    def _record_audit(
+        self,
+        run_id: str,
+        identity: Identity,
+        tool: str,
+        decision: str,
+        reason: str,
+        *,
+        resource: str = "cs.inbox",
+        action: str = "read",
+        via: str | None = None,
+    ) -> None:
         if self.audit_path is None:
             return
         try:
@@ -402,10 +413,11 @@ class CSWorkflow:
                 user_id=identity.user_id,
                 agent="cs",
                 tool=tool,
-                resource="cs.inbox",
-                action="read",
+                resource=resource,
+                action=action,
                 decision=decision,
                 reason=reason,
+                via=via,
                 path=self.audit_path,
             )
         except (audit.AuditCorrupt, OSError):
@@ -874,6 +886,59 @@ class CSWorkflow:
                 "checkpoint": state.compaction_checkpoint,
                 "event": event.model_dump() if event else None,
             }
+
+    def mark_sent(
+        self,
+        identity: Identity | dict[str, Any],
+        case_id: str,
+        content: str,
+        *,
+        run_id: str | None = None,
+        mark_resolved: bool = False,
+    ) -> CSCaseState:
+        """Ghi nhận nhân viên đã tự gửi bản phản hồi (thủ công) vào lịch sử case và audit `via=manual`."""
+        ident = identity if isinstance(identity, Identity) else Identity(**identity)
+        body = content.strip()
+        if not body:
+            raise ValueError("Nội dung phản hồi đã gửi không được để trống.")
+        with self.store.case_lock(case_id):
+            loaded = self.store.get_with_version(case_id)
+            if loaded is None:
+                raise KeyError(f"Không tìm thấy case CSKH: {case_id}")
+            state, ver = loaded
+            if state.status in {"flagged_injection", "closed_spam"}:
+                raise ValueError("Không thể đánh dấu đã gửi cho hồ sơ bị chặn an toàn hoặc spam.")
+            now_str = now_vn().isoformat()
+            next_turn = max((t.turn_no for t in state.history), default=0) + 1
+            state.history.append(
+                CSTurnRecord(
+                    turn_no=next_turn,
+                    direction="outbound_sent",
+                    timestamp=now_str,
+                    actor=ident.user_id,
+                    summary="Nhân viên xác nhận đã gửi phản hồi (thủ công)",
+                    content=body,
+                )
+            )
+            if mark_resolved:
+                state.status = "resolved"
+            elif state.status == "open":
+                has_active_handoff = any(h.status in {"done", "dispatched", "pending_dispatch"} for h in state.handoffs)
+                state.status = "waiting_department" if has_active_handoff else "waiting_customer"
+            state.updated_at = now_str
+            self.store.save(state, expected_version=ver)
+            rid = run_id or f"run_cs_sent_{uuid4().hex[:8]}"
+            self._record_audit(
+                rid,
+                ident,
+                "cs_web.mark_sent",
+                "allow",
+                f"case:{state.case_id}",
+                resource="cs.case",
+                action="write",
+                via="manual",
+            )
+            return state
 
     def close(self) -> None:
         """Đóng tài nguyên nếu có (giữ chuẩn interface Workflow để tái tạo khi restart)."""

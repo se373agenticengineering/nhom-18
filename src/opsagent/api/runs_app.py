@@ -51,6 +51,11 @@ class RunCreated(BaseModel):
     events_url: str
 
 
+class DraftCancelBody(BaseModel):
+    draft_id: str = Field(min_length=1, max_length=80)
+    revision: int = Field(ge=1)
+
+
 def create_app(
     service: RunService | None = None,
     *,
@@ -168,6 +173,16 @@ def create_app(
         if thread is None:
             raise HTTPException(status_code=404, detail=f"Không có phiên hội thoại {thread_id}")
         return thread
+
+    @app.post("/threads/{thread_id}/draft/cancel")
+    def cancel_draft(thread_id: str, body: DraftCancelBody, request: Request) -> dict[str, Any]:
+        viewer = _viewer(request)
+        cancel_fn = getattr(svc.agent, "cancel_draft", None)
+        if not callable(cancel_fn):
+            raise HTTPException(status_code=404, detail="Backend này không hỗ trợ bản nháp chat.")
+        if not cancel_fn(viewer, thread_id, body.draft_id, body.revision):
+            raise HTTPException(status_code=409, detail="Bản nháp đã thay đổi hoặc không còn hoạt động.")
+        return {"cancelled": True, "thread_id": thread_id, "draft_id": body.draft_id}
 
     @app.delete("/threads/{thread_id}")
     def delete_thread(thread_id: str, request: Request) -> dict[str, Any]:

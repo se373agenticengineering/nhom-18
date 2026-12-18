@@ -794,7 +794,7 @@ def test_live_llm_reject_handler_replies_naturally_and_blocks_security_risks(tmp
 
 
 def test_sop_contextualize_skips_non_sop_history() -> None:
-    from opsagent.api.demo_agent import _contextualize_sop_query
+    from opsagent.assistant.sop import _contextualize_sop_query
 
     non_sop_history = [{"user": "Xem danh sách chuyến chuyển hàng được giao cho tôi", "route": "single"}]
     q_standalone = '"Quy trình nhận hàng tại kho thế nào?"'
@@ -802,7 +802,7 @@ def test_sop_contextualize_skips_non_sop_history() -> None:
 
 
 def test_sop_contextualize_skips_standalone_sop_questions() -> None:
-    from opsagent.api.demo_agent import _contextualize_sop_query
+    from opsagent.assistant.sop import _contextualize_sop_query
 
     sop_history = [{"user": "Nhân viên chính thức có bao nhiêu ngày phép năm?", "route": "sop"}]
     for q in ("Quy định đi trễ thế nào?", "Thế nào là nhân viên chính thức?"):
@@ -810,7 +810,7 @@ def test_sop_contextualize_skips_standalone_sop_questions() -> None:
 
 
 def test_sop_contextualize_glues_followup_questions() -> None:
-    from opsagent.api.demo_agent import _contextualize_sop_query
+    from opsagent.assistant.sop import _contextualize_sop_query
 
     anchor = "Nhân viên chính thức có bao nhiêu ngày phép năm?"
     sop_history = [{"user": anchor, "route": "sop"}]
@@ -824,7 +824,7 @@ def test_sop_contextualize_glues_followup_questions() -> None:
 
 
 def test_admin_role_capabilities_excludes_business_ops() -> None:
-    from opsagent.api.demo_agent import _role_capabilities_vi
+    from opsagent.assistant.small_talk import _role_capabilities_vi
     from opsagent.core.schemas import Identity
 
     admin_cap = _role_capabilities_vi(

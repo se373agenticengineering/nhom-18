@@ -155,11 +155,12 @@
   };
 
   class ApiError extends Error {
-    constructor(status, code, message, field) {
+    constructor(status, code, message, field, outcome) {
       super(message);
       this.status = status;
       this.code = code;
       this.field = field;
+      this.outcome = outcome;
     }
   }
 
@@ -208,8 +209,10 @@
   }
 
   /** Gọi action dùng chung; trả ActionResult. Lỗi nghiệp vụ không ném, nằm ở result.error. */
-  async function action(name, inputs) {
-    const r = await api("/api/actions/" + encodeURIComponent(name), { body: { inputs: inputs || {} } });
+  async function action(name, inputs, draftMeta) {
+    const r = await api("/api/actions/" + encodeURIComponent(name), {
+      body: { inputs: inputs || {}, ...(draftMeta || {}) },
+    });
     if (r && r.status === "failed" && r.error) r.message = messageFor(0, r.error.code, r.error.message);
     return r;
   }
@@ -789,29 +792,47 @@
     return [...new Set([...pageList, ...roleList])].slice(0, 5);
   }
 
-  const DEPT_STEP = { ops: "Vận hành", hr: "Nhân sự", finance: "Kế toán", sales: "Bán hàng", marketing: "Tiếp thị", cs: "CSKH" };
+  const AGENT_DEPT_LABEL = { ...DEPT_LABEL, orchestrator: "Điều phối" };
+  const agentLabel = (department) => department ? "Agent " + (AGENT_DEPT_LABEL[department] || department) : "Việc";
 
   /** Dựng câu trả lời của trợ lý thành tiêu đề, đoạn và danh sách; chỉ dùng textContent. */
   function richText(text) {
     const box = el("div", { class: "ws-rich" });
+    const inline = (line) => line.split(/(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^\s)]+\))/).map((part, i) => {
+      if (i % 2 === 0) return document.createTextNode(part);
+      if (part.startsWith("**")) return el("strong", { text: part.slice(2, -2) });
+      if (part.startsWith("*")) return el("em", { text: part.slice(1, -1) });
+      if (part.startsWith("`")) return el("code", { text: part.slice(1, -1) });
+      const link = /^\[([^\]]+)\]\((.+)\)$/.exec(part);
+      return el("a", { href: link[2], text: link[1], rel: "noopener noreferrer", target: "_blank" });
+    });
     let list = null;
     for (const raw of String(text).split("\n")) {
       const line = raw.trimEnd();
-      const bullet = /^\s*(?:[•\-*])\s+(.*)$/.exec(line);
+      const bullet = /^\s*([•\-*]|\d+[.)])\s+(.*)$/.exec(line);
       if (bullet) {
-        if (!list) {
-          list = el("ul", { class: "ws-rich-list" });
+        const ordered = /^\d/.test(bullet[1]);
+        const tag = ordered ? "OL" : "UL";
+        if (!list || list.tagName !== tag) {
+          list = el(tag.toLowerCase(), ordered ? { start: parseInt(bullet[1], 10) } : { class: "ws-rich-list" });
           box.append(list);
         }
-        list.append(el("li", { text: bullet[1] }));
+        list.append(el("li", {}, ...inline(bullet[2])));
         continue;
       }
       list = null;
       if (!line.trim()) continue;
-      if (line.startsWith("# ")) box.append(el("p", { class: "ws-rich-h", text: line.slice(2) }));
-      else box.append(el("p", { text: line }));
+      const heading = /^#{1,6}\s+(.+)$/.exec(line);
+      if (heading) box.append(el("p", { class: "ws-rich-h" }, ...inline(heading[1])));
+      else if (line.startsWith("> ")) box.append(el("blockquote", {}, ...inline(line.slice(2))));
+      else box.append(el("p", {}, ...inline(line)));
     }
     return box;
+  }
+
+  // `crypto.randomUUID` chỉ có trên HTTPS/localhost; `getRandomValues` chạy được cả khi mở bằng http://<IP>.
+  function randomId() {
+    return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
   }
 
   const assistant = {
@@ -823,6 +844,9 @@
     historyOpen: false,
     busy: false,
     threadId: null,
+    viewSeq: 0, // tăng mỗi khi khung chat đổi nội dung, để bỏ phản hồi tải đoạn chat đến muộn
+    draftSlot: null,
+    activeDraft: null,
     storageKey() {
       const uid = (state.me && state.me.identity && state.me.identity.user_id) || "anon";
       return "gm_asst_thread_" + uid;
@@ -840,9 +864,41 @@
       }
       return el("div", { class: "ws-msg bot", text: "Chào " + ((state.me && state.me.name) || "bạn") + ". Tôi làm thay các việc nằm trong quyền của bạn; việc ghi luôn tạo phiếu chờ duyệt." });
     },
+    setActiveDraft(draft) {
+      this.activeDraft = draft && draft.status !== "created" && draft.status !== "cancelled" ? draft : null;
+      if (!this.draftSlot) return;
+      this.draftSlot.replaceChildren();
+      if (this.activeDraft) this.draftSlot.append(draftCard(this.activeDraft, (d) => this.cancelDraft(d)));
+    },
+    // Còn đang xem đúng bản nháp (cùng hội thoại, cùng draft, cùng revision) đã chụp lúc bấm nút hay không.
+    isViewingDraft(meta) {
+      return Boolean(
+        meta && this.threadId === meta.thread_id && this.activeDraft
+          && this.activeDraft.draft_id === meta.draft_id && this.activeDraft.revision === meta.revision
+      );
+    },
+    async cancelDraft(draft) {
+      if (!this.threadId || !draft || !draft.draft_id || !draft.revision) return;
+      // Chụp ngữ cảnh lúc bấm: phản hồi đến muộn không được tác động lên hội thoại khác.
+      const meta = { thread_id: this.threadId, draft_id: draft.draft_id, revision: draft.revision };
+      const card = this.draftSlot && this.draftSlot.querySelector(".ws-draft");
+      if (card) card.querySelectorAll("button").forEach((button) => { button.disabled = true; });
+      try {
+        await api("/api/assistant/threads/" + encodeURIComponent(meta.thread_id) + "/draft/cancel", {
+          body: { draft_id: meta.draft_id, revision: meta.revision },
+        });
+        if (this.isViewingDraft(meta)) this.setActiveDraft(null);
+        toast("Đã hủy bản nháp.");
+      } catch (err) {
+        if (card) card.querySelectorAll("button").forEach((button) => { button.disabled = false; });
+        toast(err.message, { tone: "bad" });
+      }
+    },
     resetChat() {
       if (this.busy) return;
+      this.viewSeq += 1;
       this.saveThread(null);
+      this.setActiveDraft(null);
       this.toggleHistory(false);
       if (this.chat) this.chat.replaceChildren(this.welcomeNode());
       if (this.input) this.input.focus();
@@ -906,26 +962,31 @@
         this.historyBox.replaceChildren(el("p", { class: "ws-sub", style: "margin:4px 6px;color:var(--bad)", text: err.message }));
       }
     },
+    // Trả `true` khi đã hiện đoạn chat; `false` nếu người dùng đã chuyển sang nội dung khác trong lúc chờ.
     async openThread(threadId) {
-      if (this.busy) return;
+      if (this.busy) return false;
+      const seq = ++this.viewSeq;
       const data = await api("/api/assistant/threads/" + encodeURIComponent(threadId));
+      if (seq !== this.viewSeq || this.busy) return false;
       this.toggleHistory(false);
       this.saveThread(data.thread_id || threadId);
       const nodes = [this.welcomeNode()];
       for (const turn of data.turns || []) {
-        nodes.push(el("div", { class: "ws-msg me", text: turn.user_message }));
+        if (turn.user_message) nodes.push(el("div", { class: "ws-msg me", text: turn.user_message }));
         const bot = el("div", { class: "ws-msg bot" });
         this.render(
           bot,
           { ...(turn.meta || {}), answer: turn.assistant_answer, route: turn.route, thread_id: data.thread_id || threadId },
           turn.run_id,
-          { skipSaveThread: true }
+          { skipSaveThread: true, skipDraftSlot: true }
         );
         nodes.push(bot);
       }
       this.chat.replaceChildren(...nodes);
+      this.setActiveDraft(data.active_draft || null);
       this.chat.scrollTop = this.chat.scrollHeight;
       if (this.input) this.input.focus();
+      return true;
     },
     attach() {
       if (document.body.dataset.noAssistant !== undefined) return;
@@ -991,8 +1052,9 @@
       this.historyOpen = false;
       this.historyBox = el("div", { class: "ws-history-panel", hidden: true, role: "region", "aria-label": "Lịch sử đoạn chat" });
       this.chat.append(this.welcomeNode());
+      this.draftSlot = el("div", { class: "ws-active-draft-slot", "aria-live": "polite" });
       const wrap = container || el("section", { class: "ws-drawer", hidden: true, role: "dialog", "aria-modal": "false", "aria-labelledby": "ws-asst-t" });
-      wrap.append(head, this.historyBox, this.chat, el("div", { class: "ws-compose" }, chips, form));
+      wrap.append(head, this.historyBox, this.chat, this.draftSlot, el("div", { class: "ws-compose" }, chips, form));
       const params = new URLSearchParams(location.search);
       const requestedThread = params.get("thread");
       let savedThread = requestedThread;
@@ -1030,6 +1092,8 @@
     async send(text) {
       const msg = String(text || "").trim();
       if (!msg || this.busy) return;
+      if (!this.threadId) this.saveThread("chat_" + randomId());
+      this.viewSeq += 1;
       this.busy = true;
       this.input.value = "";
       this.chat.append(el("div", { class: "ws-msg me", text: msg }));
@@ -1039,7 +1103,7 @@
       this.chat.append(bot);
       this.chat.scrollTop = this.chat.scrollHeight;
       try {
-        const payload = this.threadId ? { message: msg, inputs: { thread_id: this.threadId } } : { message: msg };
+        const payload = { message: msg, inputs: { thread_id: this.threadId } };
         const created = await api("/api/assistant/runs", { body: payload });
         await this.stream(created.run_id, bot, steps);
       } catch (err) {
@@ -1055,7 +1119,7 @@
         const es = new EventSource("/api/assistant/runs/" + encodeURIComponent(runId) + "/events");
         es.addEventListener("step", (m) => {
           const d = (JSON.parse(m.data) || {}).data || {};
-          const label = d.department ? (DEPT_STEP[d.department] || d.department) + " · " + (d.summary || d.action || "đang xử lý") : d.summary || d.node || d.tool;
+          const label = d.department ? agentLabel(d.department) + " · " + (d.summary || d.action || "đang xử lý") : d.summary || d.node || d.tool;
           if (label) steps.append(el("li", {}, el("span", { text: label }), d.status ? badge(d.status) : null));
           this.chat.scrollTop = this.chat.scrollHeight;
         });
@@ -1091,16 +1155,14 @@
         const drafts = [];
         for (const s of results) {
           const st = s && s.error && s.error.code === "policy_denied" ? "denied" : (s && s.status) || "done";
-          const stepStatus = badge(st);
-          ul.append(el("li", {}, el("span", { text: (DEPT_STEP[s.department] || s.department || "Việc") + (s.summary && !answer.includes(s.summary.slice(0, 40)) ? " · " + s.summary : "") }), stepStatus));
-          if (s.status === "needs_confirmation" && s.output?.draft) {
-            drafts.push(draftCard(s.output.draft, (label, tone) => {
-              stepStatus.textContent = label;
-              stepStatus.className = "ws-badge " + tone;
-            }));
-          }
+          ul.append(el("li", {}, el("span", { text: agentLabel(s.department) + (s.summary && !answer.includes(s.summary.slice(0, 40)) ? " · " + s.summary : "") }), badge(st)));
         }
-        bot.append(ul, ...drafts);
+        bot.append(ul);
+      }
+      const resultDraft = results.find((s) => s && s.status === "needs_confirmation" && s.output && s.output.draft);
+      if (!(opts && opts.skipDraftSlot)) {
+        if (Object.prototype.hasOwnProperty.call(r, "active_draft")) this.setActiveDraft(r.active_draft);
+        else if (resultDraft) this.setActiveDraft(resultDraft.output.draft);
       }
       const ids = new Set([r.approval_id, ...results.map((s) => s && s.approval_id), ...(r.pending_approvals || []).map((p) => (typeof p === "string" ? p : p && p.approval_id))].filter(Boolean));
       const acts = el("div", { class: "ws-acts" });
@@ -1148,7 +1210,7 @@
         const nextThread = r.thread_id || this.threadId || runId || null;
         this.saveThread(nextThread);
       }
-      for (const aid of ids) acts.append(el("a", { class: "ws-btn is-ghost", href: "/approvals", "data-approval": aid, text: "Xem phiếu duyệt " + aid }));
+      for (const aid of ids) acts.append(el("a", { class: "ws-btn is-ghost", href: "/approvals#" + encodeURIComponent(aid), "data-approval": aid, text: "Xem phiếu duyệt " + aid }));
       const rk = roleKey(state.me && state.me.identity);
       if (runId && (rk === "director" || rk === "admin")) acts.append(el("a", { class: "ws-btn is-ghost", href: "/audit?run_id=" + encodeURIComponent(runId), text: "Xem trace" }));
       if (acts.childNodes.length) bot.append(acts);
@@ -1159,20 +1221,27 @@
   // ---------------------------------------------------------------- ô xác nhận Tạo / Chỉnh sửa cho việc ghi của trợ lý
   const BRANCH_OPTS = [["q1", "Quán Quận 1"], ["q3", "Quán Quận 3"], ["binh_thanh", "Quán Bình Thạnh"], ["phu_nhuan", "Quán Phú Nhuận"], ["thu_duc", "Quán Thủ Đức"], ["kho_go_vap", "Kho Gò Vấp"], ["hq", "Văn phòng"]];
   const DRAFT_FIELDS = {
-    "ops.create_stock_request": [["sku", "Mã mặt hàng", "text"], ["qty", "Số lượng", "number"], ["branch", "Chi nhánh", BRANCH_OPTS]],
-    "hr.review_leave": [["message", "Nội dung đơn", "textarea"]],
+    "ops.create_stock_request": [["sku", "Mã mặt hàng", "text"], ["qty", "Số lượng", "number"], ["branch", "Chi nhánh nhận hàng", BRANCH_OPTS]],
+    "hr.review_leave": [
+      ["reason", "Lý do", "textarea"],
+      ["date_from", "Ngày bắt đầu", "date"],
+      ["date_to", "Ngày kết thúc", "date"],
+      ["leave_type", "Loại phép", [["annual", "Phép năm"], ["unpaid", "Nghỉ không lương"]]],
+      ["session", "Buổi nghỉ", [["full_day", "Cả ngày"], ["morning", "Buổi sáng"], ["afternoon", "Buổi chiều"]]],
+    ],
     "hr.create_employee": [
       ["name", "Họ và tên", "text"],
       ["department", "Phòng ban", [["ops", "Vận hành"], ["sales", "Bán hàng"], ["hr", "Nhân sự"], ["finance", "Kế toán"], ["marketing", "Marketing"], ["cs", "Chăm sóc khách hàng"]]],
-      ["role", "Vai trò", [["staff", "Nhân viên"], ["manager", "Quản lý"]]],
+      ["role", "Vai trò", [["staff", "Nhân viên"], ["manager", "Quản lý"], ["driver", "Tài xế"]]],
       ["branch", "Nơi làm việc", BRANCH_OPTS],
       ["joined_date", "Ngày vào làm", "date"],
+      ["manager_id", "Mã quản lý trực tiếp", "text", true],
     ],
-    "finance.prepare_payment": [["supplier_id", "MST nhà cung cấp", "text"], ["amount", "Số tiền (₫)", "number"], ["ref", "Số PO", "text", true], ["reason", "Lý do", "text", true]],
+    "finance.prepare_payment": [["supplier_id", "Mã số thuế nhà cung cấp", "text"], ["amount", "Số tiền (₫)", "number"], ["ref", "Số PO", "text", true], ["reason", "Lý do thanh toán", "textarea"]],
   };
   let draftSeq = 0;
 
-  function draftCard(draft, updateStep) {
+  function draftCard(draft, onCancel, { standalone = false, onCreated } = {}) {
     const fields = DRAFT_FIELDS[draft.action] || [];
     const values = { ...(draft.inputs || {}) };
     const missing = new Set(draft.missing || []);
@@ -1230,43 +1299,76 @@
       }
       create.setAttribute("aria-busy", "true");
       create.disabled = edit.disabled = true;
+      if (onCancel) box.querySelectorAll(".ws-actions button").forEach((button) => { button.disabled = true; });
       status.textContent = "";
       const body = Object.fromEntries(Object.entries(values).filter(([, v]) => v !== "" && v != null));
+      // Chụp hội thoại, draft và revision ngay lúc bấm; chỉ cập nhật giao diện chung nếu người dùng vẫn đang xem đúng bản nháp đó.
+      const draftMeta = draft.draft_id && draft.revision != null
+        ? { draft_id: draft.draft_id, thread_id: assistant.threadId, revision: draft.revision }
+        : null;
+      const stillViewing = () => !draftMeta || assistant.isViewingDraft(draftMeta);
       try {
-        const r = await action(draft.action, body);
-        if (r.status === "failed") throw new ApiError(0, r.error && r.error.code, r.message || r.summary);
+        const r = await action(draft.action, body, draftMeta);
+        const viewing = stillViewing(); // kiểm một lần: setActiveDraft(null) bên dưới làm phép kiểm này luôn sai
+        if (r.status === "failed") throw new ApiError(0, r.error && r.error.code, r.message || r.summary, r.field, r.outcome);
         setEditing(false);
-        if (draft.action === "hr.review_leave" && !r.approval_id) {
-          setStatus("Chưa gửi", "t-warn");
-          status.textContent = r.output?.recommendation === "recommend_approve"
-            ? "Đơn chưa được gửi tới quản lý. Hãy kiểm tra lại trước khi gửi."
-            : r.summary;
-          return;
-        }
+        if (draftMeta && viewing) assistant.setActiveDraft(null);
         create.remove();
         edit.remove();
         box.classList.add("is-done");
-        setStatus(r.approval_id ? "Chờ duyệt" : "Đã tạo", r.approval_id ? "t-warn" : "t-ok");
+        tag.className = "ws-badge " + (r.approval_id ? "t-warn" : "t-ok");
+        tag.textContent = r.approval_id ? "Chờ duyệt" : "Đã tạo";
+        tag.hidden = false;
         status.replaceChildren(el("span", { text: r.summary + " " }));
-        if (r.approval_id) status.append(el("a", { href: "/approvals", text: "Xem phiếu " + r.approval_id }));
+        if (r.approval_id) {
+          const approvalHref = "/approvals#" + encodeURIComponent(r.approval_id);
+          const detailLabel = draft.action === "hr.review_leave" ? "Mở chi tiết đơn nghỉ phép" : "Mở chi tiết phiếu duyệt";
+          const notice = el("div", { class: "ws-msg bot" }, richText(r.summary));
+          notice.append(el("p", { class: "ws-acts" }, el("a", { class: "ws-btn is-ghost", href: approvalHref, text: detailLabel })));
+          if (standalone) status.append(el("a", { href: approvalHref, text: detailLabel }));
+          else if (viewing) {
+            assistant.chat.append(notice);
+            assistant.chat.scrollTop = assistant.chat.scrollHeight;
+          }
+        }
+        onCreated?.();
         loadCounts();
       } catch (e) {
         status.textContent = e.message;
-      } finally {
+        // Máy chủ đã đổi phiên bản bản nháp (xung đột 409 hoặc gửi lỗi rồi mở lại): tải lại đoạn chat để thẻ
+        // dùng phiên bản mới. Lỗi 409 không có lượt chat nào được lưu nên thêm thông báo sau khi tải lại.
+        const serverChanged = e.status === 409 || (e.status === 0 && e.code !== "network" && e.outcome !== "unknown");
+        if (!standalone && serverChanged && draft.draft_id && assistant.threadId && stillViewing()) {
+          assistant.openThread(assistant.threadId).then((applied) => {
+            if (!applied || e.status !== 409) return;
+            assistant.chat.append(el("div", { class: "ws-msg bot" }, richText(e.message)));
+            assistant.chat.scrollTop = assistant.chat.scrollHeight;
+          }).catch(() => {});
+        }
+        if (e.outcome === "unknown") {
+          // Chưa rõ phiếu đã được ghi hay chưa: giữ thẻ để hiện thông báo nhưng khóa mọi nút, không cho gửi lại.
+          box.querySelectorAll(".ws-actions button").forEach((button) => { button.hidden = true; });
+          status.textContent = e.message + " Hãy kiểm tra mục Phê duyệt trước khi gửi lại.";
+          return;
+        }
         create.disabled = edit.disabled = false;
+        if (onCancel) box.querySelectorAll(".ws-actions button").forEach((button) => { button.disabled = false; });
         create.removeAttribute("aria-busy");
       }
     };
     paintView();
-    const tag = el("span", { class: "ws-badge t-info", text: "Bản nháp" });
-    function setStatus(label, tone) {
-      tag.textContent = label;
-      tag.className = "ws-badge " + tone;
-      updateStep(label, tone);
-    }
+    const tag = el("span", { class: "ws-badge t-info", text: "Bản nháp", hidden: standalone });
+    const cancel = onCancel && draft.draft_id
+      ? el("button", { class: "ws-btn is-ghost", type: "button", text: "Hủy bản nháp" })
+      : null;
+    if (cancel) cancel.onclick = () => onCancel(draft);
     box.append(el("div", { class: "ws-item-head" }, el("strong", { text: draft.title }), tag),
-      view, form, el("div", { class: "ws-actions" }, create, edit), status);
-    if (missing.size) setTimeout(() => setEditing(true), 0);
+      view, form, el("div", { class: "ws-actions" }, create, edit, cancel), status);
+    if (standalone) {
+      form.hidden = false;
+      view.hidden = true;
+      edit.hidden = true;
+    } else if (missing.size) setTimeout(() => setEditing(true), 0);
     return box;
   }
 
@@ -1505,6 +1607,7 @@
   });
 
   window.ws = {
+    draftCard,
     el, icon, fmt, api, action, toast, confirm: confirmDialog, empty, errorBox, skeleton, badge, approvalBadge,
     mount, ready, state, can, roleKey, ROLE_LABEL, DEPT_LABEL, listApprovals, isPending, loadCounts, assistant,
     vnDate, vnToday, vnShift, vnWeekday, miniCalendar, barChart, ApiError, messageFor, paymentApprovalDetails,

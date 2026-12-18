@@ -215,6 +215,7 @@ Chủ: truongto1110 · UC-03
 ### State và Checkpoint bền vững
 Chủ: truongto1110, huynhhoangtuvan-ops, ngocxuyen0629 · UC-01, UC-03, UC-04, UC-06
 
+- Trợ lý lưu một bản nháp hiện hành theo chủ sở hữu và đoạn chat. Máy chủ kiểm tra phiên bản khi cập nhật hoặc gửi để tránh ghi đè hay gửi trùng. Trợ lý dùng kết quả lịch ca đã lưu để xác định ngày người dùng nhắc tới. Sau khi gửi đơn, lịch sử lưu mã phiếu để mở đúng chi tiết phê duyệt.
 - **Vấn đề:** tiến trình khởi động lại khi đang chờ người duyệt hoặc giữa chừng chạy báo cáo nhiều phòng ban làm mất trạng thái hoặc gửi/trừ phép lặp.
 - **Cách làm:** `open_checkpointer` (LangGraph `SqliteSaver` cục bộ hoặc `PostgresSaver` trên Neon PostgreSQL khi bật `OPSAGENT_USE_CLOUD_DB=1`) lưu state theo `thread_id`; `ChatThreadStore` lưu phiên `/assistant` gắn chặt `user_id` với cửa sổ ngữ cảnh trượt + nén cuốn chiếu, cô lập `<conversation_context><untrusted_data>`, áp `redact` lên `meta_json` + `redact_text` che bí mật/credential trước khi ghi và hỗ trợ dọn phiên hết hạn (`purge_expired`, thời hạn giữ mặc định 30 ngày hoặc xoá ngay qua `DELETE /api/assistant/threads/{thread_id}`); UC-06 giữ thêm `RunStore` với khoá idempotency `job_id:period` và cơ chế lease/claim chống chạy trùng đa tiến trình.
 - **Lý do chọn:** hỗ trợ song song SQLite cục bộ (chạy test không cần mạng) và Neon PostgreSQL (bền vững trên cloud), giữ ngữ cảnh nối tiếp nhiều lượt mà không làm phình token hay trộn phiên giữa các người dùng.

@@ -37,6 +37,41 @@ jobs:
           git fetch --prune origin test
           git checkout -B test origin/test
           git reset --hard origin/test
+          # Tự đồng bộ TELEGRAM_BOT_USERNAME từ TELEGRAM_BOT_TOKEN (gọi getMe, không in token) nếu chưa cấu hình.
+          python3 - <<'PY'
+          import json, re, urllib.request
+          from pathlib import Path
+
+          env_path = Path(".env.production")
+          if env_path.is_file():
+              text = env_path.read_text(encoding="utf-8")
+              has_user = bool(re.search(r"^TELEGRAM_BOT_USERNAME=.+$", text, flags=re.M))
+              m = re.search(r"^TELEGRAM_BOT_TOKEN=(.+)$", text, flags=re.M)
+              if not has_user and m:
+                  tok = m.group(1).strip().strip('"').strip("'")
+                  if tok:
+                      try:
+                          with urllib.request.urlopen(f"https://api.telegram.org/bot{tok}/getMe", timeout=10) as resp:
+                              data = json.loads(resp.read().decode("utf-8"))
+                          user = str((data.get("result") or {}).get("username") or "").strip().lstrip("@")
+                          if re.fullmatch(r"[A-Za-z0-9_]{5,32}", user):
+                              if re.search(r"^TELEGRAM_BOT_USERNAME=\s*$", text, flags=re.M):
+                                  text = re.sub(
+                                      r"^TELEGRAM_BOT_USERNAME=\s*$",
+                                      f"TELEGRAM_BOT_USERNAME={user}",
+                                      text,
+                                      count=1,
+                                      flags=re.M,
+                                  )
+                              else:
+                                  if not text.endswith("\n"):
+                                      text += "\n"
+                                  text += f"TELEGRAM_BOT_USERNAME={user}\n"
+                              env_path.write_text(text, encoding="utf-8")
+                              print(f"Synced TELEGRAM_BOT_USERNAME={user}")
+                      except Exception as exc:
+                          print(f"Skipped TELEGRAM_BOT_USERNAME sync: {type(exc).__name__}")
+          PY
           docker compose up -d --build
           REMOTE
 
@@ -61,4 +96,5 @@ jobs:
           cd ~/app
           docker compose ps
           docker compose exec -T postgres sh -c 'pg_isready -U "${POSTGRES_USER:-gomoc}" -d "${POSTGRES_DB:-gomoc}"' < /dev/null
+          grep -E "^TELEGRAM_BOT_USERNAME=" .env.production || echo "TELEGRAM_BOT_USERNAME=MISSING"
           REMOTE

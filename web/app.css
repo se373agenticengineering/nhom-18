@@ -3286,3 +3286,13 @@ button.ws-row:hover {
 
 .ws-static { min-height: 44px; display: flex; align-items: center; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
 .ws-field select { appearance: none; -webkit-appearance: none; padding-right: 38px; cursor: pointer; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23666' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 14px center; }
+
+/* Từng bước: chỉ hiện tiêu đề, bấm để xem chi tiết */
+.ws-msg .ws-steps li.ws-step { display: block; }
+.ws-step-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; cursor: default; }
+.ws-step details > summary.ws-step-head { cursor: pointer; list-style: none; }
+.ws-step details > summary.ws-step-head::-webkit-details-marker { display: none; }
+.ws-step details > summary.ws-step-head::before { content: "▸"; color: var(--muted); margin-right: 6px; }
+.ws-step details[open] > summary.ws-step-head::before { content: "▾"; }
+.ws-step-title { flex: 1; min-width: 0; }
+.ws-step-detail { margin: 6px 0 2px 16px; padding: 8px 10px; border-left: 2px solid var(--line); font-size: 13px; color: var(--ink); }

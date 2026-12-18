@@ -1,7 +1,7 @@
 """inventory_mcp: MCP server cho tồn kho và phiếu nhập kho hư cấu (contracts §6, Issue #93).
 
-Allowlist 4 tools:
-- Đọc: `get_stock(sku, branch?)`, `list_below_min(branch?)`, `list_stock_transfers()`
+Allowlist 5 tools:
+- Đọc: `get_stock(sku, branch?)`, `list_stock(branch?)`, `list_below_min(branch?)`, `list_stock_transfers()`
 - Ghi: `create_stock_request(sku, branch, quantity)` (chỉ `pending_approval`)
 
 Chạy stdio:
@@ -30,7 +30,7 @@ from .client import MCPClient, stdio_params
 from .server import build_server
 
 SERVER = "inventory_mcp"
-READ_TOOLS = frozenset({"get_stock", "list_below_min", "list_stock_transfers"})
+READ_TOOLS = frozenset({"get_stock", "list_stock", "list_below_min", "list_stock_transfers"})
 WRITE_TOOLS = frozenset({"create_stock_request"})
 TOOLS = tuple(sorted(READ_TOOLS | WRITE_TOOLS))
 
@@ -157,6 +157,21 @@ class InventoryTools:
             "total_quantity": sum(int(r["quantity"]) for r in rows),
         }
 
+    def _list_stock(self, ident: Identity, branch: str | None = None) -> dict[str, Any]:
+        scoped_branch = self._resolve_branch_scope(ident, branch)
+        sql = (
+            "SELECT s.sku, i.name, i.unit, i.category, s.branch, s.quantity, i.min_stock_level, s.updated_at "
+            "FROM stocks s JOIN items i ON s.sku = i.sku"
+        )
+        params: list[Any] = []
+        if scoped_branch:
+            sql += " WHERE s.branch = ?"
+            params.append(scoped_branch)
+        sql += " ORDER BY s.branch, i.name"
+        with closing(self._connect()) as conn:
+            rows = [dict(r) for r in conn.execute(sql, params).fetchall()]
+        return {"items": rows, "count": len(rows), "branch": scoped_branch}
+
     def _list_below_min(self, ident: Identity, branch: str | None = None) -> dict[str, Any]:
         scoped_branch = self._resolve_branch_scope(ident, branch)
         sql = (
@@ -220,6 +235,8 @@ class InventoryTools:
                 raise InventoryFailure(exc.code, str(exc)) from exc
         if name == "get_stock":
             return self._get_stock(ident, kwargs.get("sku", ""), kwargs.get("branch"))
+        if name == "list_stock":
+            return self._list_stock(ident, kwargs.get("branch"))
         if name == "list_below_min":
             return self._list_below_min(ident, kwargs.get("branch"))
         if name == "create_stock_request":
@@ -292,6 +309,10 @@ def build_inventory_server(tools: InventoryTools) -> MCPServer:
         """Read current stock quantity of an item SKU at a specific branch or across allowed branches."""
         return tools.call("get_stock", identity, run_id=run_id, sku=sku, branch=branch)
 
+    def list_stock(identity: dict, run_id: str, branch: str | None = None) -> dict[str, Any]:
+        """List every item with its current quantity at a branch (or all allowed branches)."""
+        return tools.call("list_stock", identity, run_id=run_id, branch=branch)
+
     def list_below_min(identity: dict, run_id: str, branch: str | None = None) -> dict[str, Any]:
         """List items whose stock quantity is at or below min_stock_level."""
         return tools.call("list_below_min", identity, run_id=run_id, branch=branch)
@@ -302,7 +323,7 @@ def build_inventory_server(tools: InventoryTools) -> MCPServer:
 
     return build_server(
         SERVER,
-        [get_stock, list_below_min, list_stock_transfers, create_stock_request],
+        [get_stock, list_stock, list_below_min, list_stock_transfers, create_stock_request],
         instructions="Fictional inventory system of Go Moc Coffee. Every tool checks caller identity and branch scope.",
     )
 

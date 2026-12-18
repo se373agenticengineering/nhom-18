@@ -156,6 +156,7 @@ def test_inventory_mcp_tools_and_branch_scope(tmp_path: Path, transport: str) ->
         assert set(client.client.list_tools()) == {
             "get_stock",
             "list_below_min",
+            "list_stock",
             "list_stock_transfers",
             "create_stock_request",
         }
@@ -174,6 +175,12 @@ def test_inventory_mcp_tools_and_branch_scope(tmp_path: Path, transport: str) ->
 
         below = client.call("list_below_min", OPS_KHO, run_id="run_inv_mcp")
         assert isinstance(below["items"], list)
+
+        # list_stock: quản lý Q1 chỉ thấy tồn kho quán mình, có tên mặt hàng; chi nhánh khác bị chặn
+        full_q1 = client.call("list_stock", OPS_Q1, run_id="run_inv_mcp")
+        assert full_q1["items"] and {i["branch"] for i in full_q1["items"]} == {"q1"}
+        assert all(i["name"] for i in full_q1["items"])
+        assert client.call("list_stock", OPS_Q1, run_id="run_inv_mcp", branch="q3")["error"]["code"] == "policy_denied"
 
         req = client.call(
             "create_stock_request",
@@ -392,3 +399,11 @@ def test_mcp_idempotency_validation_and_atomic_approvals(tmp_path: Path) -> None
     # Mọi lỗi đều audit decision="deny"
     lines = [json.loads(line) for line in audit_path.read_text(encoding="utf-8").splitlines()]
     assert any(e["decision"] == "deny" and e["reason"] == "validation_failed" for e in lines)
+
+
+def test_ops_agent_split_title() -> None:
+    from opsagent.assistant.departments.ops_agent import split_title
+
+    assert split_title("Title: Kiểm tra tồn Q1\n\nCó 1 mặt hàng") == ("Kiểm tra tồn Q1", "Có 1 mặt hàng")
+    assert split_title("**Title:** Xem tồn\nNội dung") == ("Xem tồn", "Nội dung")
+    assert split_title("Không có tiêu đề") == (None, "Không có tiêu đề")

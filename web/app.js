@@ -942,6 +942,13 @@
   const agentLabel = (department) => department ? "Agent " + (AGENT_DEPT_LABEL[department] || department) : "Việc";
 
   /** Dựng câu trả lời của trợ lý thành tiêu đề, đoạn và danh sách; chỉ dùng textContent. */
+  // Một bước xử lý: mặc định chỉ hiện tiêu đề (do agent đặt) và trạng thái; bấm mới mở phần chi tiết dạng markdown.
+  function stepItem(title, status, detail) {
+    const head = [el("span", { class: "ws-step-title", text: title }), status ? badge(status) : null];
+    if (!detail || !String(detail).trim()) return el("li", { class: "ws-step" }, el("div", { class: "ws-step-head" }, ...head));
+    return el("li", { class: "ws-step" }, el("details", {}, el("summary", { class: "ws-step-head" }, ...head), el("div", { class: "ws-step-detail" }, richText(String(detail)))));
+  }
+
   function richText(text) {
     const box = el("div", { class: "ws-rich" });
     const inline = (line) => line.split(/(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^\s)]+\))/).map((part, i) => {
@@ -1279,9 +1286,11 @@
         const es = new EventSource("/api/assistant/runs/" + encodeURIComponent(runId) + "/events");
         es.addEventListener("step", (m) => {
           const d = (JSON.parse(m.data) || {}).data || {};
-          const label = d.department ? agentLabel(d.department) + " · " + (d.summary || d.action || "đang xử lý") : d.summary || d.node || d.tool;
-          if (label) {
-            steps.append(el("li", {}, el("span", { text: label }), d.status ? badge(d.status) : null));
+          const out = d.output && typeof d.output === "object" ? d.output : {};
+          const title = d.title || out.title || (d.department ? agentLabel(d.department) + " · " + (d.action || "đang xử lý") : d.node || d.tool || d.name);
+          const detail = d.summary || out.summary || "";
+          if (title) {
+            steps.append(stepItem(String(title), d.status || out.status, detail));
             if (trace) trace.refresh();
             steps.scrollTop = steps.scrollHeight;
           }
@@ -1319,7 +1328,7 @@
         const drafts = [];
         for (const s of results) {
           const st = s && s.error && s.error.code === "policy_denied" ? "denied" : (s && s.status) || "done";
-          ul.append(el("li", {}, el("span", { text: agentLabel(s.department) + (s.summary && !answer.includes(s.summary.slice(0, 40)) ? " · " + s.summary : "") }), badge(st)));
+          ul.append(stepItem(s.title || agentLabel(s.department), st, s.summary));
         }
         bot.append(this.traceBox(ul, false));
       }

@@ -48,6 +48,13 @@ def _stock_summary(out: dict[str, Any]) -> str:
         return "Không có dữ liệu tồn kho."
     it = items[0]
     name = it.get("name") or it.get("sku")
+    stocks = it.get("stocks") or []
+    if stocks and "quantity" not in it:  # get_stock trả tồn theo từng chi nhánh trong `stocks`
+        if len(stocks) == 1:
+            return f"Tồn {name} tại {stocks[0].get('branch', '')}: {stocks[0].get('quantity')} {it.get('unit', '')}."
+        return f"Tồn {name}: {it.get('total_quantity')} {it.get('unit', '')} ở {len(stocks)} chi nhánh."
+    if "quantity" not in it:
+        return f"Không có tồn kho của {name} tại chi nhánh này."
     return f"Tồn {name} tại {it.get('branch', '')}: {it.get('quantity')} {it.get('unit', '')}."
 
 
@@ -93,6 +100,13 @@ _SPECS = [
         required=("sku",),
         map_inputs=lambda d: _pick(d, sku="sku", branch="branch"),
         summarize=_stock_summary,
+    ),
+    ActionSpec(
+        "ops.list_stock",
+        "inventory",
+        "list_stock",
+        map_inputs=lambda d: _pick(d, branch="branch"),
+        summarize=lambda out: f"Có {len(out.get('items') or [])} mặt hàng trong kho.",
     ),
     ActionSpec(
         "ops.list_below_min",

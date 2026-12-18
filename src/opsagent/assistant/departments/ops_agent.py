@@ -8,6 +8,7 @@ Danh tính do harness tiêm vào tool; model chỉ chọn tên tool và tham s�
 """
 
 import json
+import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, Any
@@ -164,13 +165,24 @@ class OpsAgentHandler:
         )
         if not outcome.ok:
             return self.fallback.handle(subtask, identity)
+        title, answer = split_title(str(outcome.answer))
         return SubtaskResult(
             subtask_id=subtask.id,
             department=DEPARTMENT,
             status="done",
-            summary=str(outcome.answer),
+            title=title,
+            summary=answer,
             output=shape_output(subtask, identity, outcome.records),
         )
+
+
+def split_title(text: str) -> tuple[str | None, str]:
+    """Tách dòng `Title: ...` đầu câu trả lời của agent; không có thì giữ nguyên nội dung."""
+    first, _, rest = text.lstrip().partition("\n")
+    match = re.match(r"^\s*(?:\*\*)?Title:(?:\*\*)?\s*(.+?)\s*$", first, re.IGNORECASE)
+    if not match or not rest.strip():
+        return None, text
+    return match.group(1).strip("*` ")[:80] or None, rest.strip()
 
 
 def make_ops_agent_handler(

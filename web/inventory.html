@@ -21,15 +21,17 @@
 
   const toolbarCard = el("section", { class: "ws-card", "aria-labelledby": "t-filter" });
   const listCard = el("section", { class: "ws-card", "aria-labelledby": "t-list" });
+  const allCard = el("section", { class: "ws-card", "aria-labelledby": "t-all" });
   const lookupCard = el("section", { class: "ws-card ws-span-5", "aria-labelledby": "t-look" });
   const formCard = el("section", { class: "ws-card ws-span-7", id: "new", "aria-labelledby": "t-new", tabindex: "-1" });
-  const content = el("div", { class: "ws-content" }, toolbarCard, listCard, el("div", { class: "ws-cols" }, formCard, lookupCard));
+  const content = el("div", { class: "ws-content" }, toolbarCard, listCard, allCard, el("div", { class: "ws-cols" }, formCard, lookupCard));
   content.prepend(el("a", {href:"/transfers",class:"ws-btn is-ghost",text:"Hàng đang về / Soạn hàng"}));
   formCard.hidden = !canCreate;
   ws.mount({ title: "Kho", content });
 
   let branch = isDirector ? "q1" : id.branch;
   let rows = [];
+  let allItems = [];
   const picked = new Set();
 
   // ---------- bộ lọc
@@ -65,6 +67,7 @@
       return;
     }
     rows = r.output.items || [];
+    loadAll();
     if (!rows.length) {
       listCard.replaceChildren(head, ws.empty("Mọi mặt hàng đều đủ mức tồn. Không cần nhập thêm."));
       return;
@@ -94,6 +97,33 @@
     fillSkus();
   }
 
+  // ---------- toàn bộ tồn kho của chi nhánh
+  async function loadAll() {
+    const mine = branch;
+    allCard.replaceChildren(el("div", { class: "ws-card-head" }, el("h2", { id: "t-all", text: "Toàn bộ tồn kho" })), ws.skeleton(3));
+    try {
+      const r = await ws.action("ops.list_stock", { branch: mine });
+      if (mine !== branch) return; // đã đổi chi nhánh trong lúc chờ
+      if (r.status !== "done") throw new Error(r.message || r.summary);
+      allItems = r.output.items || [];
+      fillSkus();
+      const tb = el("tbody");
+      for (const it of allItems) {
+        const low = it.quantity <= it.min_stock_level;
+        tb.append(el("tr", {},
+          el("td", { "data-label": "Mặt hàng" }, el("span", {}, el("strong", { text: it.name }), el("span", { class: "ws-sub", style: "display:block", text: it.sku }))),
+          el("td", { "data-label": "Tồn kho", text: fmt.num(it.quantity) + " " + it.unit }),
+          el("td", { "data-label": "Tối thiểu", text: fmt.num(it.min_stock_level) + " " + it.unit }),
+          el("td", { "data-label": "Tình trạng" }, el("span", { class: "ws-badge " + (low ? "t-warn" : "t-ok"), text: low ? "Dưới mức" : "Đủ" })),
+          el("td", { "data-label": "Cập nhật", text: fmt.when(it.updated_at) })));
+      }
+      const t = el("table", { class: "ws-table" }, el("thead", {}, el("tr", {}, ...["Mặt hàng", "Tồn kho", "Tối thiểu", "Tình trạng", "Cập nhật"].map((x) => el("th", { scope: "col", text: x })))), tb);
+      allCard.replaceChildren(el("div", { class: "ws-card-head" }, el("h2", { id: "t-all", text: "Toàn bộ tồn kho" })), allItems.length ? t : ws.empty("Chi nhánh chưa có dữ liệu tồn kho."));
+    } catch (e) {
+      allCard.replaceChildren(el("div", { class: "ws-card-head" }, el("h2", { id: "t-all", text: "Toàn bộ tồn kho" })), ws.errorBox(e, loadAll));
+    }
+  }
+
   // ---------- form yêu cầu chuyển hàng
   const sku = el("select", { id: "n-sku", required: true, "aria-describedby": "n-sku-err" });
   const qty = el("input", { id: "n-qty", type: "number", min: "1", step: "1", required: true, inputmode: "numeric", "aria-describedby": "n-qty-err" });
@@ -109,11 +139,12 @@
   formCard.append(el("div", { class: "ws-card-head" }, el("h2", { id: "t-new", text: "Tạo yêu cầu chuyển hàng" })), form);
 
   function fillSkus() {
+    const source = allItems.length ? allItems : rows;
     for (const sel of [sku, lq]) {
       const keep = sel.value;
-      sel.replaceChildren(el("option", { value: "", text: rows.length ? "Chọn mặt hàng…" : "Chưa có mặt hàng dưới mức tồn" }),
-        ...rows.map((r) => el("option", { value: r.sku, text: r.name + " (" + r.sku + ")" })));
-      if (rows.some((r) => r.sku === keep)) sel.value = keep;
+      sel.replaceChildren(el("option", { value: "", text: source.length ? "Chọn mặt hàng…" : "Chưa có dữ liệu mặt hàng" }),
+        ...source.map((r) => el("option", { value: r.sku, text: r.name + " (" + r.sku + ")" })));
+      if (source.some((r) => r.sku === keep)) sel.value = keep;
     }
   }
 
@@ -145,7 +176,7 @@
     setErr(sku, skuErr, s ? "" : "Chọn mặt hàng.");
     setErr(qty, qtyErr, Number.isInteger(q) && q > 0 ? "" : "Số lượng phải là số nguyên dương.");
     if (!s || !(Number.isInteger(q) && q > 0)) return;
-    const item = rows.find((r) => r.sku === s);
+    const item = allItems.find((r) => r.sku === s) || rows.find((r) => r.sku === s);
     const ok = await ws.confirm({ title: "Tạo yêu cầu chuyển hàng?", lines: [(item ? item.name : s) + " · " + fmt.num(q) + (item ? " " + item.unit : ""), "Chi nhánh: " + branchName(branch), "Từ: Kho Gò Vấp → Đến: " + branchName(branch) + ". Hệ thống tự xác định khẩn; phiếu vẫn cần người duyệt độc lập."], ok: "Tạo phiếu" });
     if (!ok) return;
     submit.setAttribute("aria-busy", "true");

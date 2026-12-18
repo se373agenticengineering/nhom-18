@@ -8,6 +8,8 @@ actions:                # danh sách action orchestrator được giao (contract
     inputs: {sku: str, branch: str}
   - name: list_below_min
     inputs: {branch: str}
+  - name: list_stock   # xem toàn bộ tồn kho của chi nhánh (chỉ đọc)
+    inputs: {branch: str}
   - name: create_stock_request   # bỏ trống: lấy NCC của PO gần nhất cho SKU
     inputs: {sku: str | None, branch: str | None, qty: float | None, supplier_id: str | None, field_evidence: dict | None}
     fields:
@@ -33,7 +35,7 @@ actions:                # danh sách action orchestrator được giao (contract
     inputs: {}
   - name: list_approvals   # xem đơn/phiếu đang chờ duyệt hoặc đã gửi của người gọi (chỉ đọc)
     inputs: {status: str | None, kind: str | None, scope: str | None}
-tools: [inventory_mcp.list_stock_transfers, inventory_mcp.get_stock, inventory_mcp.list_below_min, inventory_mcp.create_stock_request, kb_search]
+tools: [inventory_mcp.list_stock_transfers, inventory_mcp.get_stock, inventory_mcp.list_below_min, inventory_mcp.list_stock, inventory_mcp.create_stock_request, kb_search]
 approval_tools: [inventory_mcp.create_stock_request]
 skills: [weekly-ops-report]
 scope:

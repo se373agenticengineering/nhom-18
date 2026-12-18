@@ -257,7 +257,7 @@ class ActionExecutor:
             )
             res = service.process_email(identity, email, run_id=rid, existing_case_id=kwargs.get("case_id"))
             return {**res.model_dump(), "summary": f"Case {res.case_id} ({res.classification.category}, bản nháp)."}
-        if spec.service == "inventory" and "branch" not in kwargs and spec.tool != "list_below_min":
+        if spec.service == "inventory" and "branch" not in kwargs and spec.tool not in ("list_below_min", "list_stock"):
             kwargs["branch"] = identity.branch
         return service.call(spec.tool, identity, run_id=rid, **kwargs)
 

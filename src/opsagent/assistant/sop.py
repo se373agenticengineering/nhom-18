@@ -41,19 +41,48 @@ def _bm25_sop_search(kb_dir: Path, identity: Identity, query: str, k: int = 3) -
 
 
 def _contextualize_sop_query(message: str, history: list[dict[str, str]]) -> str:
-    """Bổ sung chủ đề câu SOP trước nếu người dùng hỏi ngắn/nối tiếp trong cùng phiên chat."""
+    """Bổ sung chủ đề câu SOP trước nếu người dùng hỏi nối tiếp cho một câu SOP trước đó trong cùng phiên chat."""
     if not history:
         return message
-    plain = strip_accents(message).strip()
+    sop_prev = [t for t in history if t.get("route") == "sop" and t.get("user")]
+    if not sop_prev:
+        return message
+    plain = strip_accents(message).strip().strip("\"'“”")
     words = plain.split()
-    cues = ("con ", "vay ", "the ", "noi ro", "chi tiet", "tiep", "y tren", "do thi sao", "thi sao")
-    is_followup = len(words) <= 12 and (
-        any(plain.startswith(c) or f" {c}" in f" {plain}" for c in cues) or len(words) <= 6
+    standalone_starts = (
+        "quy trinh ",
+        "quy dinh ",
+        "chinh sach ",
+        "huong dan ",
+        "nhan vien ",
+        "doi ca ",
+        "nghi phep ",
+        "gio mo cua",
     )
+    followup_starts = ("con ", "vay ")
+    followup_refs = (
+        "noi ro",
+        "chi tiet",
+        "tiep theo",
+        "y tren",
+        "do thi sao",
+        "thi sao",
+        "truong hop do",
+        "muc do",
+        "dieu do",
+        "quy dinh do",
+    )
+    starts_with_followup = plain.startswith(followup_starts) or (
+        plain.startswith("the ") and not plain.startswith("the nao")
+    )
+    has_followup_ref = any(f" {ref}" in f" {plain}" for ref in followup_refs)
+    has_followup_cue = starts_with_followup or has_followup_ref
+    if plain.startswith(standalone_starts) and not has_followup_cue:
+        return message
+    is_followup = len(words) <= 12 and has_followup_cue
     if not is_followup:
         return message
-    sop_prev = [t for t in history if t.get("route") == "sop" and t.get("user")]
-    anchor = (sop_prev[-1] if sop_prev else history[-1]).get("user", "").strip()
+    anchor = sop_prev[-1].get("user", "").strip()
     if not anchor or anchor == message.strip():
         return message
     return f"{anchor} — {message}"

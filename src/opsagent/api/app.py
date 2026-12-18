@@ -542,6 +542,17 @@ def create_app(
             "job": value.job.model_dump(mode="json") if value.job else None,
         }
 
+    @application.get("/favicon.ico", include_in_schema=False)
+    def favicon():
+        svg = (
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">'
+            '<rect width="32" height="32" rx="8" fill="#5c3d2e"/>'
+            '<path d="M9 12h11v7a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5zm11 2h2a2 2 0 0 1 0 4h-2" '
+            'fill="none" stroke="#f6efe7" stroke-width="2" stroke-linecap="round"/>'
+            "</svg>"
+        )
+        return Response(content=svg, media_type="image/svg+xml", headers={"Cache-Control": "public, max-age=86400"})
+
     @application.get("/usage", response_class=HTMLResponse)
     def usage_page():
         return (ROOT / "web/usage.html").read_text(encoding="utf-8")

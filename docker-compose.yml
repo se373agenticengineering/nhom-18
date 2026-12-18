@@ -16,6 +16,7 @@ services:
       retries: 10
 
   app:
+    image: gomoc-opsagent:latest
     build: .
     restart: unless-stopped
     depends_on:
@@ -30,6 +31,23 @@ services:
       - ./traces:/app/traces
     expose:
       - "8000"
+
+  bot:
+    image: gomoc-opsagent:latest
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      app:
+        condition: service_started
+    env_file: .env.production
+    environment:
+      OPSAGENT_DEV: "0"
+    volumes:
+      - ./var:/app/var
+      - ./audit:/app/audit
+      - ./traces:/app/traces
+    command: ["python", "-m", "opsagent.bot", "--with-demo-api", "--with-hr"]
 
   caddy:
     image: caddy:2

@@ -960,8 +960,26 @@
       return el("a", { href: link[2], text: link[1], rel: "noopener noreferrer", target: "_blank" });
     });
     let list = null;
+    let table = [];
+    const cells = (row) => row.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
+    const flushTable = () => {
+      if (!table.length) return;
+      const hasSep = table.length > 1 && /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(table[1]);
+      const head = hasSep ? cells(table[0]) : null;
+      const body = table.slice(hasSep ? 2 : 0).map(cells);
+      box.append(el("div", { class: "ws-rich-table" }, el("table", {},
+        head ? el("thead", {}, el("tr", {}, ...head.map((c) => el("th", {}, ...inline(c))))) : null,
+        el("tbody", {}, ...body.map((r) => el("tr", {}, ...r.map((c) => el("td", {}, ...inline(c)))))))));
+      table = [];
+    };
     for (const raw of String(text).split("\n")) {
       const line = raw.trimEnd();
+      if (/^\s*\|.*\|\s*$/.test(line)) {
+        list = null;
+        table.push(line);
+        continue;
+      }
+      flushTable();
       const bullet = /^\s*([•\-*]|\d+[.)])\s+(.*)$/.exec(line);
       if (bullet) {
         const ordered = /^\d/.test(bullet[1]);
@@ -980,6 +998,7 @@
       else if (line.startsWith("> ")) box.append(el("blockquote", {}, ...inline(line.slice(2))));
       else box.append(el("p", {}, ...inline(line)));
     }
+    flushTable();
     return box;
   }
 

@@ -3296,3 +3296,9 @@ button.ws-row:hover {
 .ws-step details[open] > summary.ws-step-head::before { content: "▾"; }
 .ws-step-title { flex: 1; min-width: 0; }
 .ws-step-detail { margin: 6px 0 2px 16px; padding: 8px 10px; border-left: 2px solid var(--line); font-size: 13px; color: var(--ink); }
+
+/* Bảng markdown trong câu trả lời */
+.ws-rich-table { overflow-x: auto; margin: 8px 0; white-space: normal; }
+.ws-rich-table table { border-collapse: collapse; font-size: 13px; min-width: 60%; }
+.ws-rich-table th, .ws-rich-table td { border: 1px solid var(--line); padding: 6px 10px; text-align: left; vertical-align: top; }
+.ws-rich-table th { background: var(--surface, var(--bg)); font-weight: 600; }

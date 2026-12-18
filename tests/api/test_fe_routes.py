@@ -85,6 +85,7 @@ def test_fe_pages_served_without_innerhtml(tmp_path: Path) -> None:
         assert "cite-ref" in sop_html and "superseded" in sop_html
         hr_html = client.get("/hr").text
         assert "/api/attendance" in hr_html
+        assert "/api/leave" in hr_html and "leave-msg" in hr_html and "ws-chips" in hr_html and "clarifyForm" in hr_html
         assert "Phép còn lại" in hr_html and "Mã đơn" in hr_html and "Ghi chú duyệt" in hr_html
         assert "personLabel" in hr_html and "personLabel" in client.get("/home").text
 

@@ -72,7 +72,10 @@ def test_hr_page_uses_workspace_shell(client):
     response = client.get("/hr")
     assert response.status_code == 200
     assert "/web/app.js" in response.text
-    assert 'ws.draftCard({ action: "hr.review_leave"' in response.text
+    assert "/api/leave" in response.text
+    assert 'id: "leave-msg"' in response.text
+    assert "clarifyForm" in response.text
+    assert "ws-chips" in response.text
     assert "innerHTML" not in response.text
 
 

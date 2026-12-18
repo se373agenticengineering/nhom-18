@@ -172,6 +172,10 @@ class Leave(Payload):
     message: str = Field(min_length=1, max_length=4000)
     submitted_at: datetime | None = None
     request_approval: bool = False
+    date_from: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    date_to: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    leave_type: Literal["annual", "unpaid"] | None = None
+    session: Literal["full_day", "morning", "afternoon"] | None = None
 
 
 class Decision(Payload):
@@ -845,6 +849,16 @@ def create_app(
         submitted = payload.submitted_at or datetime.now(ZoneInfo("Asia/Ho_Chi_Minh"))
         if submitted.tzinfo is None:
             raise HTTPException(422, "submitted_at phải có múi giờ.")
+        form_data = {
+            k: v
+            for k, v in (
+                ("date_from", payload.date_from),
+                ("date_to", payload.date_to),
+                ("leave_type", payload.leave_type),
+                ("session", payload.session),
+            )
+            if v is not None
+        }
         with audit.via_context("manual"):
             return result(
                 application.state.workflow.review(
@@ -852,6 +866,7 @@ def create_app(
                     payload.message,
                     submitted.isoformat(),
                     request_approval=payload.request_approval,
+                    form=form_data or None,
                 )
             )
 

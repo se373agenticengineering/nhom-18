@@ -26,6 +26,7 @@ class HRState(TypedDict, total=False):
     message: str
     submitted_at: str
     request_approval: bool
+    form: dict
     decision: dict
     approval_id: str
     resume_payload: dict
@@ -35,11 +36,18 @@ class HRState(TypedDict, total=False):
 
 class HRWorkflow:
     def __init__(
-        self, data_dir="var/uc03", fixture_dir="data/hr", llm=None, mcp_transport=None, include_full_skill=False
+        self,
+        data_dir="var/uc03",
+        fixture_dir="data/hr",
+        llm=None,
+        mcp_transport=None,
+        include_full_skill=False,
+        *,
+        company_db=None,
     ):
         self.data_dir = Path(data_dir)
         self.data_dir.mkdir(parents=True, exist_ok=True)
-        self.repository = HRRepository(self.data_dir / "hr.db", fixture_dir)
+        self.repository = HRRepository(self.data_dir / "hr.db", fixture_dir, company_db=company_db)
         self.repository.seed()
         self.trace = Trace(self.data_dir / "traces")
         # Agent HR gọi tool qua hr_mcp; HRTools chỉ chạy phía server (kiểm policy tầng 2).
@@ -85,7 +93,9 @@ class HRWorkflow:
         }
 
     def _review_node(self, state):
-        decision = self.agent.review(state["identity"], state["message"], state["submitted_at"], state["run_id"])
+        decision = self.agent.review(
+            state["identity"], state["message"], state["submitted_at"], state["run_id"], form=state.get("form")
+        )
         result = self._result(
             state["run_id"],
             decision,
@@ -223,7 +233,7 @@ class HRWorkflow:
         )
         return {"result": self._result(state["run_id"], output, "done", state["approval_id"])}
 
-    def review(self, identity, message, submitted_at, run_id=None, request_approval=False):
+    def review(self, identity, message, submitted_at, run_id=None, request_approval=False, form=None):
         run_id = run_id or "run_" + uuid4().hex
         identity = _identity(identity)
         with self._lock:
@@ -236,6 +246,7 @@ class HRWorkflow:
                         or previous.values.get("message") != message
                         or previous.values.get("submitted_at") != submitted_at
                         or previous.values.get("request_approval") != request_approval
+                        or previous.values.get("form", {}) != (form or {})
                     ):
                         raise HRFailure(
                             "validation_failed",
@@ -249,6 +260,7 @@ class HRWorkflow:
                         "message": message,
                         "submitted_at": submitted_at,
                         "request_approval": request_approval,
+                        "form": form or {},
                         "retry_apply": False,
                     },
                     self._config(run_id),
@@ -262,6 +274,20 @@ class HRWorkflow:
         run_id = None
         with self._lock:
             try:
+                if self.repository.has_employee_request(approval_id):
+                    run_id = approval_id
+                    res = self.repository.decide_employee_request(identity, approval_id, decision, note)
+                    self.trace.audit(
+                        run_id,
+                        identity,
+                        "decide_employee_request",
+                        "allow",
+                        decision,
+                        resource="hr.employee_request",
+                        action="decide",
+                        approval_id=approval_id,
+                    )
+                    return {"status": res.get("status", decision), "approval_id": approval_id, "output": res}
                 approval = self.repository.get_approval(approval_id)
                 run_id = approval["run_id"]
                 # Gateway boundary authorization before changing graph state.
@@ -323,7 +349,8 @@ class HRWorkflow:
         return self._result(run_id, status="failed", approval_id=approval_id, error=error)
 
     def approvals(self, identity):
-        return self.repository.list_approvals(_identity(identity))
+        who = _identity(identity)
+        return self.repository.list_approvals(who) + self.repository.employee_requests(who, status=None)
 
     def attendance(self, identity, branch, date_from, date_to, run_id=None):
         run_id = run_id or "run_" + uuid4().hex

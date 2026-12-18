@@ -201,7 +201,14 @@ class ApprovalRequest(BaseModel):
 
     approval_id: str
     run_id: str
-    kind: Literal["leave_request", "payment_request", "scheduled_job", "supplier_bank_change", "stock_request"]
+    kind: Literal[
+        "leave_request",
+        "payment_request",
+        "scheduled_job",
+        "supplier_bank_change",
+        "stock_request",
+        "marketing_content_plan",
+    ]
     title: str
     payload: dict[str, Any] = Field(default_factory=dict)
     requested_by: str
@@ -234,6 +241,9 @@ class Message(BaseModel):
     tool_calls: list[ToolCall] = Field(default_factory=list)
     tool_call_id: str | None = None
     name: str | None = None
+    # Khối nội dung riêng của provider (vd. khối `thinking` của Claude) cần gửi lại nguyên vẹn cùng kết quả tool.
+    # `exclude=True`: không vào model_dump / trace / DB chat; client OpenAI bỏ qua trường này.
+    provider_blocks: list[dict[str, Any]] | None = Field(default=None, exclude=True, repr=False)
 
 
 class AssistantTurn(BaseModel):
@@ -242,6 +252,7 @@ class AssistantTurn(BaseModel):
     content: str | None = None
     tool_calls: list[ToolCall] = Field(default_factory=list)
     usage: Usage = Field(default_factory=lambda: Usage())
+    provider_blocks: list[dict[str, Any]] | None = Field(default=None, exclude=True, repr=False)
 
 
 ToolStatus = Literal["ok", "no_data", "invalid_param", "denied", "error"]
@@ -267,7 +278,8 @@ class Usage(BaseModel):
 
     tokens_in: int = Field(default=0, ge=0)
     tokens_out: int = Field(default=0, ge=0)
-    cached_tokens: int = Field(default=0, ge=0)
+    cached_tokens: int = Field(default=0, ge=0)  # phần đọc từ cache, đã nằm trong tokens_in
+    cache_write_tokens: int = Field(default=0, ge=0)  # phần ghi cache (Claude), cũng đã nằm trong tokens_in
     cost_usd: float = Field(default=0.0, ge=0.0)
 
     def add(self, other: Usage) -> Usage:
@@ -275,6 +287,7 @@ class Usage(BaseModel):
         self.tokens_in += other.tokens_in
         self.tokens_out += other.tokens_out
         self.cached_tokens += other.cached_tokens
+        self.cache_write_tokens += other.cache_write_tokens
         self.cost_usd = round(self.cost_usd + other.cost_usd, 6)
         return self
 
@@ -287,6 +300,7 @@ class LLMResponse(BaseModel):
     usage: Usage = Field(default_factory=Usage)
     model: str = ""
     provider: str = ""
+    provider_blocks: list[dict[str, Any]] | None = Field(default=None, exclude=True, repr=False)
 
 
 # -----------------------------------------------------------------------------

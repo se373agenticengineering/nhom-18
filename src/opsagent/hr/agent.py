@@ -79,6 +79,32 @@ class ToolFailure(Exception):
         super().__init__(error.get("message", "HR tool failed"))
 
 
+def _apply_form(extracted, form):
+    """Giá trị người dùng chọn trên form thắng giá trị suy ra từ câu chữ; giá trị sai định dạng thì bỏ qua."""
+    if not form or "error" in extracted:
+        return extracted
+    chosen = {}
+    for key in ("date_from", "date_to"):
+        try:
+            chosen[key] = date.fromisoformat(str(form.get(key))).isoformat()
+        except ValueError:
+            pass
+    for key, allowed in (("leave_type", ("annual", "unpaid")), ("session", ("full_day", "morning", "afternoon"))):
+        if form.get(key) in allowed:
+            chosen[key] = form[key]
+    result = {**extracted, **chosen}
+    dates_changed = "date_from" in chosen or "date_to" in chosen
+    missing = [
+        name
+        for name in result.get("missing_info", [])
+        if name not in chosen and not (dates_changed and name == "date_range")
+    ]
+    if dates_changed and result.get("date_from") and result.get("date_to") and result["date_from"] > result["date_to"]:
+        missing.append("date_range")
+    result["missing_info"] = missing
+    return result
+
+
 class HRAgent:
     mode = "offline_deterministic"
 
@@ -202,8 +228,14 @@ class HRAgent:
             r"(?<![\d/-])(?:ngay\s+)?(\d{1,2})\s+(?:va|den(?:\s+het)?)\s+(\d{1,2})[/-](\d{1,2})[/-](\d{4})",
             text,
         )
+        form_dates = re.search(
+            r"(?m)^ngay bat dau: (\d{4}-\d{2}-\d{2})\s*\nngay ket thuc: (\d{4}-\d{2}-\d{2})$",
+            text,
+        )
         try:
-            if natural_range or short_range:
+            if form_dates:
+                dates = [date.fromisoformat(value) for value in form_dates.groups()]
+            elif natural_range or short_range:
                 first, last, month, year = map(int, (natural_range or short_range).groups())
                 dates = [date(year, month, first), date(year, month, last)]
             else:
@@ -242,7 +274,7 @@ class HRAgent:
             "missing_info": missing,
         }
 
-    def review(self, identity, message, submitted_at, run_id):
+    def review(self, identity, message, submitted_at, run_id, form=None):
         identity = _identity(identity)
         self._event(run_id, "node", "identity_policy", identity)
         try:
@@ -280,7 +312,7 @@ class HRAgent:
                     "progressive_disclosure": not self.include_full_skill,
                 },
             )
-            extracted = self._extract(message, submitted_at, run_id, identity)
+            extracted = _apply_form(self._extract(message, submitted_at, run_id, identity), form)
             self._event(run_id, "node", "extract_validate", identity, extracted)
             result = {
                 **extracted,

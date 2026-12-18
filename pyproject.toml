@@ -17,11 +17,13 @@ dependencies = [
   "httpx",
   "pdfplumber",
   "pillow",
+  "pytesseract",
   "numpy",
   "pyyaml",
   "tzdata",
   "python-dotenv",
   "openai==3.36.1",
+  "anthropic>=2.21,<3",  # client Claude gốc (core/llm_anthropic.py); đã kiểm với 2.21.0
 ]
 
 [project.optional-dependencies]

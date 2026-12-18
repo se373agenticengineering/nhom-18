@@ -254,7 +254,7 @@ def test_tidb_ddl_conversion_url_normalization_seed_and_audit():
         assert "employees" in created and "audit_log" in created
 
         counts = seed_company_to_tidb(engine)
-        assert counts["employees"] == 36
+        assert counts["employees"] == 37
         assert counts["branches"] == 7
         assert counts["items"] == 8
 

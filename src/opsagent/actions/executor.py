@@ -6,12 +6,13 @@ Thứ tự: tra registry → kiểm tham số bắt buộc → policy tầng 1 (
 
 from __future__ import annotations
 
+from datetime import date
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
 from opsagent.actions.registry import REGISTRY, ActionSpec
-from opsagent.actions.schemas import ActionResult, Via
+from opsagent.actions.schemas import ActionResult, Via, WriteOutcome
 from opsagent.core.schemas import ErrorInfo, Identity, Subtask
 from opsagent.graph.classify import current_time
 from opsagent.policy import audit
@@ -19,7 +20,27 @@ from opsagent.policy.hooks import check_dispatch
 
 DENIED_MESSAGE = "Bạn không có quyền thực hiện việc này."
 
+# Mã lỗi do tool trả về mà chắc chắn chưa ghi gì (từ chối quyền, sai tham số, không tìm thấy).
+_NOT_WRITTEN_CODES = {"policy_denied", "validation_failed", "not_found"}
+
 INVOICE_DIR = Path(__file__).resolve().parents[3] / "data" / "invoices"
+
+
+def _leave_form_error(inputs: dict[str, Any]) -> tuple[str, str] | None:
+    """Ô form sai thì báo đúng ô đó; không được để lớp HR đoán lại từ câu chữ trong lý do."""
+    dates = {}
+    for key, label in (("date_from", "Ngày bắt đầu"), ("date_to", "Ngày kết thúc")):
+        try:
+            dates[key] = date.fromisoformat(str(inputs[key]))
+        except ValueError:
+            return key, f"{label} không hợp lệ (cần dạng YYYY-MM-DD)."
+    if dates["date_from"] > dates["date_to"]:
+        return "date_to", "Ngày kết thúc phải từ ngày bắt đầu trở đi."
+    if inputs["leave_type"] not in ("annual", "unpaid"):
+        return "leave_type", "Loại phép không hợp lệ."
+    if inputs["session"] not in ("full_day", "morning", "afternoon"):
+        return "session", "Buổi nghỉ không hợp lệ."
+    return None
 
 
 def _invoice_path(raw: Any) -> str:
@@ -44,6 +65,7 @@ class ActionExecutor:
         hr: Any = None,
         finance: Any = None,
         approvals: Any = None,
+        cs: Any = None,
         policy_engine: Any = None,
         audit_path: Path | str | None = None,
     ) -> None:
@@ -54,6 +76,7 @@ class ActionExecutor:
             "hr": hr,
             "finance": finance,
             "approvals": approvals,
+            "cs": cs,
         }
         self.policy_engine = policy_engine
         self.audit_path = audit_path
@@ -96,12 +119,22 @@ class ActionExecutor:
         inputs = dict(inputs or {})
         spec = REGISTRY.get(action)
         if spec is None:
-            return self._fail(action, rid, via, "validation_failed", f"Không có thao tác {action}.")
+            return self._fail(
+                action, rid, via, "validation_failed", f"Không có thao tác {action}.", outcome="not_written"
+            )
         if "identity" in inputs:
-            return self._fail(action, rid, via, "validation_failed", "Không được gửi danh tính trong dữ liệu.")
+            return self._fail(
+                action, rid, via, "validation_failed", "Không được gửi danh tính trong dữ liệu.", outcome="not_written"
+            )
         for key in spec.required:
             if inputs.get(key) in (None, ""):
-                return self._fail(action, rid, via, "validation_failed", f"Thiếu {key}.", field=key)
+                return self._fail(
+                    action, rid, via, "validation_failed", f"Thiếu {key}.", field=key, outcome="not_written"
+                )
+
+        if action == "hr.review_leave" and (problem := _leave_form_error(inputs)):
+            field, message = problem
+            return self._fail(action, rid, via, "validation_failed", message, field=field, outcome="not_written")
 
         subtask = Subtask(id="t1", department=spec.department, action=spec.action, inputs=inputs)
         try:
@@ -112,15 +145,17 @@ class ActionExecutor:
         except Exception:  # noqa: BLE001 - lỗi kiểm quyền coi như từ chối (fail closed)
             allowed = False
         if not allowed:
-            return self._fail(action, rid, via, "policy_denied", DENIED_MESSAGE)
+            return self._fail(action, rid, via, "policy_denied", DENIED_MESSAGE, outcome="not_written")
 
         service = self.services.get(spec.service)
         if service is None:
-            return self._fail(action, rid, via, "tool_error", "Dịch vụ chưa sẵn sàng.")
+            # Chưa gọi tool nào nên chắc chắn chưa ghi gì.
+            return self._fail(action, rid, via, "tool_error", "Dịch vụ chưa sẵn sàng.", outcome="not_written")
         try:
             raw = self._call(spec, service, identity, inputs, rid)
         except Exception as exc:  # noqa: BLE001 - lỗi tool không được làm sập request
-            return self._fail(action, rid, via, "tool_error", f"Lỗi khi thực hiện: {exc}")
+            # Ngoại lệ giữa lúc gọi tool: có thể đã ghi một phần, không thể khẳng định.
+            return self._fail(action, rid, via, "tool_error", f"Lỗi khi thực hiện: {exc}", outcome="unknown")
         return self._normalize(spec, raw, rid, via)
 
     # ----------------------------------------------------------------- helpers
@@ -129,12 +164,29 @@ class ActionExecutor:
         if spec.service == "hr":
             today = current_time().date().isoformat()
             if spec.tool == "review":
+                message = kwargs["message"]
+                if kwargs.get("date_from"):
+                    message += f"\nNgày bắt đầu: {kwargs['date_from']}"
+                if kwargs.get("date_to"):
+                    message += f"\nNgày kết thúc: {kwargs['date_to']}"
+                leave_type = {"annual": "phép năm", "unpaid": "nghỉ không lương"}.get(kwargs.get("leave_type"))
+                if leave_type:
+                    message += f"\nLoại phép: {leave_type}"
+                session = {"full_day": "cả ngày", "morning": "buổi sáng", "afternoon": "buổi chiều"}.get(
+                    kwargs.get("session")
+                )
+                if session:
+                    message += f"\nBuổi nghỉ: {session}"
+                # Giá trị người dùng đã chọn trên form đi riêng: lý do có chữ "buổi sáng" không được đổi lựa chọn.
+                fields = ("date_from", "date_to", "leave_type", "session")
+                form = {key: kwargs[key] for key in fields if kwargs.get(key)}
                 return service.review(
                     identity.model_dump(),
-                    kwargs["message"],
+                    message,
                     current_time().isoformat(),  # thời điểm nộp do server ghi
                     run_id=rid,
                     request_approval=True,
+                    **({"form": form} if form else {}),
                 )
             if spec.tool == "attendance":
                 return service.attendance(
@@ -162,6 +214,45 @@ class ActionExecutor:
             kind_val = str(kwargs.get("kind") or "").strip() or None
             items = service.list_approvals(identity, status=status_val, kind=kind_val)
             return {"items": items, "count": len(items), "status": status_val or "all", "kind": kind_val}
+        if spec.service == "cs":
+            if spec.tool == "review_case":
+                cid = str(kwargs.get("case_id") or "").strip()
+                if cid:
+                    found = service.get_case(cid)
+                    if found is None:
+                        return {
+                            "error": {"code": "not_found", "message": "Không tìm thấy case CSKH.", "retryable": False}
+                        }
+                    return {"case": found.model_dump(), "summary": f"Case {found.case_id} ({found.status})."}
+                cases = [c.model_dump() for c in service.list_cases()]
+                return {"cases": cases, "count": len(cases), "summary": f"Có {len(cases)} case CSKH đang lưu."}
+            if spec.tool == "reply_followup":
+                res = service.reply_followup(identity, kwargs["case_id"], kwargs["message"], run_id=rid)
+                return {**res.model_dump(), "summary": f"Đã soạn nháp cho case {res.case_id} (lượt {res.turn_no})."}
+            if spec.tool == "triage_inbox" and kwargs.get("email_id"):
+                from opsagent.cs.policy_catalog import to_email_message
+
+                items = {it["email_id"]: it for it in service.read_inbox()}
+                item = items.get(str(kwargs["email_id"]))
+                if item is None:
+                    return {"error": {"code": "not_found", "message": "Không tìm thấy email mẫu.", "retryable": False}}
+                res = service.process_email(identity, to_email_message(item), run_id=rid)
+                return {**res.model_dump(), "summary": f"Đã xử lý {item['email_id']} ({res.classification.category})."}
+            from opsagent.core.schemas import now_vn
+            from opsagent.cs.schemas import EmailMessage
+
+            email = EmailMessage(
+                email_id=f"mail_act_{rid}",
+                thread_id=str(kwargs.get("case_id") or f"cs_act_{rid}"),
+                sender_email=str(kwargs.get("sender_email") or "customer@example.com"),
+                customer_id=kwargs.get("customer_id"),
+                branch_hint=kwargs.get("branch"),
+                subject=str(kwargs.get("subject") or "Yêu cầu CSKH"),
+                body=str(kwargs.get("message") or ""),
+                received_at=now_vn().isoformat(),
+            )
+            res = service.process_email(identity, email, run_id=rid, existing_case_id=kwargs.get("case_id"))
+            return {**res.model_dump(), "summary": f"Case {res.case_id} ({res.classification.category}, bản nháp)."}
         if spec.service == "inventory" and "branch" not in kwargs and spec.tool != "list_below_min":
             kwargs["branch"] = identity.branch
         return service.call(spec.tool, identity, run_id=rid, **kwargs)
@@ -179,10 +270,26 @@ class ActionExecutor:
                 error=ErrorInfo(code=info.code, message=message, retryable=info.retryable),
                 run_id=rid,
                 via=via,
+                # Tool tự từ chối/kiểm tra tham số thì chưa ghi; các lỗi còn lại (tool_timeout, tool_error...) chưa rõ.
+                outcome="not_written" if info.code in _NOT_WRITTEN_CODES else "unknown",
             )
         # workflow HR / finance bọc kết quả trong {"status", "output", "approval_id"}
         output = raw.get("output") if isinstance(raw.get("output"), dict) else raw
         approval_id = raw.get("approval_id") or output.get("approval_id")
+        if spec.name == "hr.review_leave" and not approval_id:
+            summary = spec.summarize(output)
+            if not summary.startswith("Đơn chưa gửi:"):
+                summary = "Đơn chưa được gửi tới người duyệt. " + summary
+            return ActionResult(
+                action=spec.name,
+                status="failed",
+                summary=summary,
+                output=output,
+                error=ErrorInfo(code="validation_failed", message=summary, retryable=False),
+                run_id=rid,
+                via=via,
+                outcome="not_written",
+            )
         status = "waiting_approval" if approval_id else "done"
         return ActionResult(
             action=spec.name,
@@ -195,7 +302,15 @@ class ActionExecutor:
         )
 
     @staticmethod
-    def _fail(action: str, rid: str, via: Via, code: str, message: str, field: str | None = None) -> ActionResult:
+    def _fail(
+        action: str,
+        rid: str,
+        via: Via,
+        code: str,
+        message: str,
+        field: str | None = None,
+        outcome: WriteOutcome | None = None,
+    ) -> ActionResult:
         return ActionResult(
             action=action,
             status="failed",
@@ -204,4 +319,5 @@ class ActionExecutor:
             run_id=rid,
             via=via,
             field=field,
+            outcome=outcome,
         )

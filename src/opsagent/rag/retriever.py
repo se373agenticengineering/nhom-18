@@ -90,6 +90,17 @@ class HybridRetriever:
         self.reranker = reranker
         self.candidates = candidates
 
+    def get_document(self, identity: Requester, doc_id: str) -> list[KbChunk]:
+        """Lấy đủ các mục của tài liệu đã biết mã, trong phạm vi quyền đọc của người hỏi."""
+        scope = access_where(identity)
+        document = {"doc_id": doc_id}
+        where = {"$and": [scope, document]} if scope else document
+        chunks = self.store.all_chunks(where=where)
+        for chunk in chunks:
+            if chunk.doc_id != doc_id or not can_read(identity, chunk.access_level, chunk.department):
+                raise KbAccessViolation(f"chunk {chunk.chunk_id} lọt qua bộ lọc tài liệu hoặc quyền đọc")
+        return sorted(chunks, key=lambda chunk: chunk.chunk_id)
+
     def _bm25(self, query: str, where: dict | None) -> tuple[list[KbChunk], list[KbChunk]]:
         # Dựng lại chỉ mục mỗi lần tìm (kho chỉ vài trăm chunk) để luôn theo đúng dữ liệu và quyền mới nhất sau reindex.
         # Chỉ lấy các chunk người hỏi được đọc, nên chunk bị cấm không bao giờ được chấm điểm.

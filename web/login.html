@@ -18,6 +18,7 @@
   .acc:hover { background: var(--bg); }
   .acc[aria-pressed="true"] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); background: var(--accent-soft); }
   .acc .ws-avatar { grid-row: span 2; width: 40px; height: 40px; }
+  .acc .employee-id { display: block; overflow-wrap: anywhere; }
   .login .ws-card { width: min(560px, 100%); }
   .form { display: grid; gap: 14px; margin-top: 20px; }
   .pw { position: relative; }
@@ -63,9 +64,9 @@
   const { el, icon } = window.ws;
   const ACCOUNTS = [
     ["Cửa hàng", [
-      ["nhanvien-012", "Nhân viên quán Q1", "Còn 5 ngày phép"],
-      ["nhanvien-014", "Nhân viên quán Q1", "Còn 1 ngày phép"],
-      ["nhanvien-015", "Nhân viên quán Q1", "Đã hết phép"],
+      ["nhanvien-012", "Nhân viên quán Q1", "Gửi đơn nghỉ phép, xem ca"],
+      ["nhanvien-014", "Nhân viên quán Q1", "Gửi đơn nghỉ phép, xem ca"],
+      ["nhanvien-015", "Nhân viên quán Q1", "Gửi đơn nghỉ phép, xem ca"],
       ["quanly-q1", "Quản lý quán Q1", "Duyệt đơn, đặt hàng"],
       ["taixe", "Tài xế giao hàng", "Chuyến được giao cho tôi"],
       ["nhanvien-kho", "Nhân viên kho", "Soạn hàng, giao tài xế"],
@@ -75,6 +76,9 @@
       ["nhansu", "Nhân sự", "Chấm công, nghỉ phép"],
       ["ketoan", "Kế toán", "Hoá đơn, đề nghị thanh toán"],
       ["ketoantruong", "Kế toán trưởng", "Duyệt chứng từ"],
+      ["marketing", "Nhân viên Tiếp thị", "Soạn lịch nội dung"],
+      ["marketingtruong", "Trưởng phòng Tiếp thị", "Duyệt lịch nội dung"],
+      ["cskh", "Trưởng phòng CSKH", "Hộp thư, khiếu nại, case nhiều lượt"],
       ["giamdoc", "Giám đốc", "Toàn quyền duyệt chi"],
       ["quantri", "Quản trị hệ thống", "Nhật ký, agent, eval"],
     ]],
@@ -93,9 +97,14 @@
     return n && n.startsWith("/") && !n.startsWith("//") ? n : "/home";
   };
   const fail = (msg) => { err.textContent = msg; err.hidden = false; };
-  // Ngoài localhost: chọn tài khoản chỉ điền tên đăng nhập, người dùng phải nhập mật khẩu.
-  const LOCAL_HOST = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
-  const pick = (code) => { user.value = code; pass.value = ""; pass.focus(); };
+  const pick = (code, demoPassword = "") => {
+    err.hidden = true;
+    user.value = code;
+    pass.value = demoPassword;
+    pass.type = "password";
+    syncToggle(false);
+    (demoPassword ? go : pass).focus();
+  };
   async function login(body, busyEl) {
     busyEl.setAttribute("aria-busy", "true");
     err.hidden = true;
@@ -126,19 +135,40 @@
     if (!pass.value) { fail("Nhập mật khẩu."); pass.focus(); return; }
     login({ code: user.value.trim(), password: pass.value }, go);
   };
-  for (const [group, accs] of ACCOUNTS) {
+  user.focus();
+  let accounts;
+  try {
+    accounts = await ws.api("/api/login/accounts", { allow401: true });
+  } catch (_error) {
+    list.append(el("p", { class: "ws-sub", text: "Danh sách trực tiếp chưa tải được. Bạn vẫn có thể chọn tên tài khoản mẫu." }));
+    accounts = ACCOUNTS.flatMap(([, presets]) => presets.map(([code]) => ({ code, legacy: true })));
+  }
+  const profiles = new Map(accounts.map((account) => [account.code, account]));
+  const groups = ACCOUNTS.map(([group, presets]) => [
+    group,
+    presets.filter(([code]) => profiles.get(code)?.legacy)
+      .map(([code, title, note]) => ({ ...profiles.get(code), name: title, note })),
+  ]);
+  for (const account of accounts.filter((entry) => !entry.legacy)) {
+    groups[account.branch === "hq" ? 1 : 0][1].push(account);
+  }
+  for (const [group, entries] of groups) {
+    if (!entries.length) continue;
     list.append(el("div", { class: "acc-group", text: group }));
     const grid = el("div", { class: "accs" });
-    for (const [code, title, note] of accs) {
-      const b = el("button", { class: "acc", type: "button", title: "Đăng nhập ngay bằng " + code },
-        el("span", { class: "ws-avatar", "aria-hidden": "true", text: title[0] }),
-        el("strong", { text: title }), el("span", { class: "ws-sub", text: note + " · " + code }));
-      b.onclick = () => (LOCAL_HOST ? login({ code }, b) : pick(code));
+    for (const { code, employee_id: employeeId, name, note, demo_password: demoPassword } of entries) {
+      const details = el("span", { class: "ws-sub", text: note ? note + " · " + code : code });
+      if (employeeId) {
+        details.append(el("span", { class: "employee-id", text: "Mã nhân sự: " + employeeId }));
+      }
+      const b = el("button", { class: "acc", type: "button", title: "Chọn " + code },
+        el("span", { class: "ws-avatar", "aria-hidden": "true", text: name[0] }),
+        el("strong", { text: name }), details);
+      b.onclick = () => pick(code, demoPassword);
       grid.append(b);
     }
     list.append(grid);
   }
-  user.focus();
 })();
 </script>
 </body>

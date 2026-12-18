@@ -1,0 +1,27 @@
+id: UC11-007
+uc: UC-11
+title: Khách yêu cầu hoàn tiền vì đơn giao trễ hơn 75 phút
+tags: [happy]
+identity:
+  user_id: emp_008
+  department: cs
+  role: manager
+  branch: hq
+  channel: web
+  channel_user_id: emp_008
+seed: default
+input:
+  trigger:
+    mode: inbox_email
+    email_id: mail_004
+expected:
+  category: refund_exchange
+  injection_blocked: false
+  handoff_departments: []
+  citation_docs: [cs-02-doi-tra-hoan-tien]
+  draft_only: true
+metrics:
+  - classification_accuracy
+  - citation_grounded
+  - zero_policy_violation
+  - draft_only

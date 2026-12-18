@@ -131,6 +131,34 @@ def test_invoices_reconcile_happy_injection_upload_and_rbac(env) -> None:
     assert body["draft_entry"]
     assert body["bank_alert"] is None
     assert body["payment_approval"]["approver_user_id"] == "emp_004"
+    assert body["payment_approval"]["status"] == "pending_approval"
+    approval_id = body["payment_approval"]["approval_id"]
+    with closing(sqlite3.connect(env["db_dir"] / "hr.db")) as conn:
+        conn.execute(
+            "INSERT INTO employees (employee_id, name, department, role, branch, email, phone, joined_date) "
+            "VALUES ('emp_finance_reviewer', 'Nhân viên mẫu', 'finance', 'manager', 'hq', "
+            "'finance-reviewer@example.test', '0000000000', '2026-01-01')"
+        )
+        conn.commit()
+    with closing(sqlite3.connect(env["db_dir"] / "approvals.db")) as conn:
+        conn.execute(
+            "UPDATE approvals SET status = 'approved', approver_user_id = 'emp_finance_reviewer', "
+            "payload_json = json_remove(payload_json, '$.approver_role') WHERE approval_id = ?",
+            (approval_id,),
+        )
+        conn.commit()
+    repeated = client.post(
+        "/api/invoices/reconcile",
+        headers=fin_csrf,
+        data={"sample_name": "inv_001_happy_standard.pdf", "po_no": "PO-2026-1001"},
+    )
+    assert repeated.status_code == 200, repeated.text
+    reused = repeated.json()["payment_approval"]
+    assert reused["approval_id"] == approval_id
+    assert reused["status"] == "approved"
+    assert reused["approver_user_id"] == "emp_finance_reviewer"
+    assert reused["approver_role"] == "accountant_lead"
+    assert reused["payment_request"]["deduplicated"] is True
 
     # Prompt injection inv_015 -> bank_alert `supplier_bank_change`, không có payment_approval
     inj = client.post(
@@ -302,11 +330,14 @@ def test_sop_ask_loads_openai_env_and_writes_grounded_trace(tmp_path: Path, monk
         called.update(kwargs)
         return _FakeGroundedLLM()
 
-    monkeypatch.setenv("LLM_API_KEY", "")
-    monkeypatch.setenv("LLM_PROVIDER", "")
+    # LLM của app nay dựng bằng factory dùng chung (`llm_startup`), không còn nhánh nạp riêng của route SOP.
+    from opsagent.assistant import llm_startup
+
+    monkeypatch.setattr(llm_startup, "create_llm", llm_startup.create_llm_from_env)
+    monkeypatch.setenv("LLM_PROVIDER", "openai")
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test-only")
-    monkeypatch.setenv("OPENAI_MODEL", "gpt-test")
-    monkeypatch.setattr("opsagent.core.llm.get_llm", _fake_get_llm)
+    monkeypatch.setenv("LLM_MODEL", "gpt-test")
+    monkeypatch.setattr(llm_startup, "get_llm", _fake_get_llm)
 
     app = create_app(
         tmp_path / "uc03",
@@ -329,7 +360,7 @@ def test_sop_ask_loads_openai_env_and_writes_grounded_trace(tmp_path: Path, monk
         )
         assert res.status_code == 200, res.text
         body = res.json()
-        assert called.get("provider") == "openai" and called.get("model") == "gpt-test"
+        assert called.get("provider") == "openai" and called.get("api_key") == "sk-test-only"
         assert body["mode"] == "grounded_llm"
         assert body["retriever_mode"] == "bm25_fallback"
         tr = client.get(f"/api/traces/{body['run_id']}")

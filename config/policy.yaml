@@ -109,11 +109,28 @@ rules:
     allow:
       - {departments: [sales], roles: [staff, manager, director]}
       - {roles: [director]}
+  - id: cs-inbox-read
+    resource: cs.inbox
+    actions: [read]
+    allow:
+      - {departments: [cs], roles: [staff, manager, director]}
+      - {roles: [director]}
+  - id: cs-case-access
+    resource: cs.case
+    actions: [read, write]
+    allow:
+      - {departments: [cs], roles: [staff, manager, director]}
+      - {roles: [director]}
   - id: kb-document-read
     resource: kb.document
     actions: [read]                   # kb_search tự lọc access_level theo identity
     allow:
       - {roles: [staff, manager, director, admin]}
+  - id: orchestrator-chat-use
+    resource: orchestrator.chat
+    actions: [use]                    # tool delegate / propose_schedule của orchestrator; quyền từng việc kiểm ở tầng 1 và tại tool
+    allow:
+      - {roles: [staff, manager, director, driver]}
   - id: chat-message-send
     resource: chat.message
     actions: [send]
@@ -124,6 +141,21 @@ rules:
     actions: [create]
     allow:
       - {roles: [manager, director]}
+  - id: marketing-content-plan-draft
+    resource: marketing.content_plan
+    actions: [read, create]
+    allow:
+      - {departments: [marketing], roles: [staff, manager]}
+  - id: marketing-content-plan-request
+    resource: marketing.content_plan
+    actions: [request]
+    allow:
+      - {departments: [marketing], roles: [staff]}
+  - id: marketing-content-plan-approve
+    resource: marketing.content_plan
+    actions: [approve]
+    allow:
+      - {departments: [marketing], roles: [manager]}
   - id: audit-log-read
     resource: audit.log
     actions: [read]
@@ -158,6 +190,11 @@ actions:
   ops.list_approvals: {resource: approval.queue, action: read}
   sales.get_sales_summary: {resource: sales.report, action: read}
   sales.search_customer: {resource: sales.crm, action: read}
+  marketing.generate_content_plan: {resource: marketing.content_plan, action: create}
+  cs.triage_inbox: {resource: cs.inbox, action: read}
+  cs.handle_email: {resource: cs.case, action: write}
+  cs.reply_followup: {resource: cs.case, action: write}
+  cs.review_case: {resource: cs.case, action: read}
 
 # Tầng 2: tool → tài nguyên + hành động, kèm allowlist agent được gọi (contracts §6).
 tools:
@@ -172,19 +209,27 @@ tools:
   ledger_mcp.get_po: {resource: finance.ledger, action: read, agents: [finance]}
   ledger_mcp.get_receipt: {resource: finance.ledger, action: read, agents: [finance]}
   ledger_mcp.find_invoice: {resource: finance.invoice, action: read, agents: [finance]}
-  ledger_mcp.get_supplier: {resource: finance.supplier, action: read, agents: [finance, orchestrator]}
+  ledger_mcp.get_supplier: {resource: finance.supplier, action: read, agents: [finance]}
   ledger_mcp.create_entry: {resource: finance.ledger, action: write, agents: [finance]}
   ledger_mcp.create_payment_request: {resource: finance.payment, action: request, agents: [finance]}
   inventory_mcp.list_stock_transfers: {resource: ops.transfer, action: read, agents: [ops]}
-  inventory_mcp.get_stock: {resource: ops.inventory, action: read, agents: [ops, orchestrator]}
+  inventory_mcp.get_stock: {resource: ops.inventory, action: read, agents: [ops]}
   inventory_mcp.list_below_min: {resource: ops.inventory, action: read, agents: [ops]}
   inventory_mcp.create_stock_request: {resource: ops.inventory, action: request, agents: [ops]}
-  crm_mcp.search_customer: {resource: sales.crm, action: read, agents: [sales]}
+  crm_mcp.search_customer: {resource: sales.crm, action: read, agents: [sales, cs]}
   crm_mcp.get_sales_summary: {resource: sales.report, action: read, agents: [sales]}
+  cs_inbox.read_inbox: {resource: cs.inbox, action: read, agents: [cs]}
+  cs_inbox.get_case: {resource: cs.case, action: read, agents: [cs]}
+  cs_inbox.save_case: {resource: cs.case, action: write, agents: [cs]}
+  cs_inbox.draft_reply: {resource: cs.case, action: write, agents: [cs]}
   kb_search: {resource: kb.document, action: read, agents: [orchestrator, hr, finance, ops, sales, marketing, cs]}
   ocr_invoice: {resource: finance.invoice, action: read, agents: [finance]}
   send_chat_message: {resource: chat.message, action: send, agents: [orchestrator]}
   schedule_job: {resource: scheduler.job, action: create, agents: [orchestrator]}
+  # Orchestrator ở chế độ agent (#238): ba tool cố định. Quyền ghi lịch kiểm riêng ở propose_schedule (scheduler.job:create).
+  delegate: {resource: orchestrator.chat, action: use, agents: [orchestrator]}
+  search_policy: {resource: kb.document, action: read, agents: [orchestrator]}
+  propose_schedule: {resource: orchestrator.chat, action: use, agents: [orchestrator]}
 
 # UC-06: giới hạn job theo lịch (đọc bởi opsagent.scheduler.schemas.ScheduleLimits).
 schedule:

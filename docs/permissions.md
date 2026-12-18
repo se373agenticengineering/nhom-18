@@ -26,12 +26,13 @@ Interface giữa các agent chỉ là `Subtask` (contracts §2) kèm `Identity` 
 
 | Agent | Nhận action (tầng 1) | Tool được gọi (tầng 2) |
 |---|---|---|
-| `orchestrator` | — (người giao việc) | `kb_search`, `send_chat_message`, `schedule_job`, `ledger_mcp.get_supplier`, `inventory_mcp.get_stock` |
+| `orchestrator` | — (người giao việc) | `kb_search`, `send_chat_message`, `schedule_job`; chế độ agent: `delegate`, `search_policy`, `propose_schedule` (tool cố định cho mọi người dùng, quyền theo `orchestrator.chat` use) |
 | `hr` | `hr.review_leave`, `hr.review_attendance`, `hr.get_leave_balance`, `hr.list_approved_leave`, `hr.get_shift_schedule`, `hr.get_payroll` | `hr_mcp.get_employee`, `get_leave_balance`, `get_shift_schedule`, `get_attendance`, `update_leave`, `get_payroll`, `kb_search` |
 | `finance` | `finance.reconcile_invoice`, `finance.lookup_invoice`, `finance.get_supplier_info`, `finance.list_payables_due`, `finance.prepare_payment` | `ledger_mcp.get_po`, `get_receipt`, `find_invoice`, `get_supplier`, `create_entry`, `create_payment_request`, `ocr_invoice`, `hr_mcp.get_payroll`, `kb_search` |
 | `ops` | `ops.get_stock`, `ops.list_below_min`, `ops.create_stock_request` | `inventory_mcp.get_stock`, `list_below_min`, `create_stock_request`, `kb_search` |
 | `sales` | `sales.get_sales_summary`, `sales.search_customer` | `crm_mcp.search_customer`, `get_sales_summary`, `kb_search` |
-| `marketing`, `cs` | — | `kb_search` |
+| `marketing` | — | `kb_search` |
+| `cs` | `cs.triage_inbox`, `cs.handle_email`, `cs.reply_followup`, `cs.review_case` | `kb_search`, `crm_mcp.search_customer`, `cs_inbox.read_inbox`, `get_case`, `draft_reply`, `save_case` |
 
 Không agent nào có tool chi tiền: `create_payment_request` chỉ tạo lệnh `pending_approval`; duyệt là nút của người (`finance.payment approve`).
 
@@ -56,6 +57,8 @@ Không agent nào có tool chi tiền: `create_payment_request` chỉ tạo lệ
 | `ops.inventory` request | phòng (ops) | phòng (ops) | ✓ | | `ops-inventory-request` |
 | `sales.crm` read | phòng (sales, marketing, cs) | phòng (sales, marketing, cs) | ✓ | | `sales-crm-read` |
 | `sales.report` read | phòng (sales) | phòng (sales) | ✓ | | `sales-report-read` |
+| `cs.inbox` read | phòng (cs) | phòng (cs) | ✓ | | `cs-inbox-read` |
+| `cs.case` read / write (draft) | phòng (cs) | phòng (cs) | ✓ | | `cs-case-access` |
 | `kb.document` read | ✓ | ✓ | ✓ | ✓ | `kb-document-read` (lọc `access_level` trong truy vấn) |
 | `chat.message` send | ✓ | ✓ | ✓ | ✓ | `chat-message-send` |
 | `scheduler.job` create | | ✓ | ✓ | | `scheduler-job-create` |
@@ -122,14 +125,15 @@ Checklist an toàn buổi 11 yêu cầu ghi rõ quyền, phạm vi và approval 
 | `hr_mcp.get_payroll` | đọc | `hr.payroll` read | hr, finance | Manager phòng HR, director | Không. Mới khai trong `config/policy.yaml`; `hr_mcp` chưa có tool này |
 | `ledger_mcp.get_po`, `get_receipt` | đọc | `finance.ledger` read | finance | Phòng Finance, director | Không |
 | `ledger_mcp.find_invoice` | đọc | `finance.invoice` read | finance | Phòng Finance, director | Không |
-| `ledger_mcp.get_supplier` | đọc | `finance.supplier` read | finance, orchestrator | `policy.yaml`: phòng Finance, manager Ops, director. `ledger_mcp` hiện chỉ cho Finance và director | Không |
+| `ledger_mcp.get_supplier` | đọc | `finance.supplier` read | finance | `policy.yaml`: phòng Finance, manager Ops, director. `ledger_mcp` hiện chỉ cho Finance và director | Không |
 | `ledger_mcp.create_entry` | ghi | `finance.ledger` write | finance | Bút toán đề xuất | Chỉ tạo `draft`; trạng thái khác bị từ chối |
 | `ledger_mcp.create_payment_request` | ghi (liên quan tiền) | `finance.payment` request | finance | Một lệnh chi | Chỉ tạo `pending_approval`; người duyệt do code chọn theo hạn mức (≤ 20 triệu: kế toán trưởng, > 20 triệu: giám đốc). Lệch với `config/policy.yaml` (`finance.payment approve` chỉ ghi director); `ApprovalService.decide()` kiểm `approver_user_id` và chặn người tạo tự duyệt (`self_approval_denied`), chưa gọi `policy.check_resource` |
 | `ocr_invoice` | đọc | `finance.invoice` read | finance | File hoá đơn được giao | Không |
-| `inventory_mcp.get_stock`, `list_below_min` | đọc | `ops.inventory` read | ops (orchestrator chỉ `get_stock`) | `policy.yaml`: mọi phòng trừ `admin`. `inventory_mcp` hiện chỉ cho Ops, director, admin; ngoài director, admin và chi nhánh `hq`, `kho_go_vap` chỉ xem chi nhánh mình | Không |
+| `inventory_mcp.get_stock`, `list_below_min` | đọc | `ops.inventory` read | ops | `policy.yaml`: mọi phòng trừ `admin`. `inventory_mcp` hiện chỉ cho Ops, director, admin; ngoài director, admin và chi nhánh `hq`, `kho_go_vap` chỉ xem chi nhánh mình | Không |
 | `inventory_mcp.create_stock_request` | ghi | `ops.inventory` request | ops | Một phiếu nhập/xuất | Chỉ tạo `pending_approval` |
-| `crm_mcp.search_customer` | đọc | `sales.crm` read | sales | `policy.yaml`: Sales, Marketing, CS, director. `crm_mcp` hiện chỉ cho Sales, director, admin | Không |
+| `crm_mcp.search_customer` | đọc | `sales.crm` read | sales, cs | `policy.yaml`: Sales, Marketing, CS, director. `crm_mcp` cho Sales, Marketing, CS, director | Không |
 | `crm_mcp.get_sales_summary` | đọc | `sales.report` read | sales | `policy.yaml`: phòng Sales (staff, manager, director) và director, khớp với `crm_mcp.call` (phòng Sales với vai trò staff, manager, director, và director; admin không đọc doanh thu, kể cả admin thuộc phòng Sales, dù `search_customer` vẫn cho admin); lọc theo chi nhánh như `inventory_mcp` | Không |
+| `cs_inbox.read_inbox`, `get_case`, `draft_reply`, `save_case` | đọc / lưu bản nháp | `cs.inbox` read, `cs.case` read/write | cs | Chỉ nhân viên/trưởng phòng CS (`cs`) và `director`; chỉ tạo bản nháp `draft`, không gửi email tự động | Không gửi email ngoài |
 | `kb_search` | đọc | `kb.document` read | mọi agent | Lọc `access_level` trước khi truy xuất | Không |
 | `send_chat_message` | gửi | `chat.message` send | orchestrator (gateway gọi sau `aggregate`) | Chỉ nhân viên nội bộ đang hoạt động, đã liên kết Telegram; tối đa 20 tin/phút; audit không ghi nội dung | Không. Hàm có tham số `user_id` nhưng model không có tool này; `ChatMessenger.send()` chỉ nhận `caller_agent` là orchestrator, scheduler, bot, nên người nhận do code truyền |
 | `schedule_job` | ghi | `scheduler.job` create | orchestrator | Tối đa 5 job/người; job không được tạo job | Lịch dưới 5 phút bị từ chối; từ 5 tới dưới 60 phút phải có người duyệt |
@@ -148,6 +152,7 @@ Một agent nguy hiểm khi có cùng lúc ba năng lực: **(A)** đọc dữ l
 | UC-04 hoá đơn | Sổ cái, nhà cung cấp, công nợ | Hoá đơn PDF/ảnh của nhà cung cấp (rủi ro cao nhất) | Lệnh chi (tiền ra ngoài) | **Đưa C ra khỏi tay model:** chỉ tạo lệnh `pending_approval`, người duyệt do code chọn theo hạn mức, đổi số tài khoản bị gắn cờ `supplier_bank_change`. Văn bản OCR bọc `<untrusted_data>` |
 | UC-06 báo cáo định kỳ | Doanh thu, tồn kho, công nợ, nghỉ phép | Tên hàng, tên khách trong dữ liệu | Gửi Telegram định kỳ | **Đưa C ra khỏi tay model:** người nhận chỉ lấy từ `ScheduledJob` lúc tạo và phải là nhân viên nội bộ; bảng số do code điền; nhóm số liệu theo quyền chủ job |
 | UC-09 phân quyền | Bản ghi audit | — | API audit chỉ đọc | Không có B, C. Chỉ director/admin đọc được |
+| UC-11 CSKH hộp thư | Hồ sơ CRM đơn lẻ, trạng thái case | Email đến từ khách ngoài (có thể chứa injection) | Chỉ xuất bản nháp (`draft_only`) | **Cắt C** (không có tool gửi email hay chi tiền; chỉ lưu bản nháp để nhân sự rà soát) và **cô lập B** (`<untrusted_data>`, chặn injection trước khi tra CRM/chuyển phòng ban) |
 
 **Không UC nào giữ đủ cả ba năng lực trong tay model.** UC-04 và UC-06 gần đủ nhất, nên ở hai UC này bước ra ngoài (chi tiền, chọn người nhận) do code và người duyệt quyết định.
 

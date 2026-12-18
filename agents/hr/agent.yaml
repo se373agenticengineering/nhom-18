@@ -5,7 +5,45 @@ model: ${LLM_MODEL}
 prompt_file: prompt.md
 actions:
   - name: review_leave
-    inputs: {message: str, submitted_at: str | None}   # submitted_at do hệ thống ghi
+    inputs: {reason: str | None, submitted_at: str | None, date_from: str | None, date_to: str | None, leave_type: str | None, session: str | None, field_evidence: dict | None}   # submitted_at do hệ thống ghi; field_evidence xác thực nguồn thông tin
+    fields:
+      reason:
+        label_vi: Lý do
+        help_vi: Nêu ngắn gọn lý do thực tế xin nghỉ; không cần chia sẻ thông tin riêng tư ngoài mức cần thiết.
+        ask_vi: Bạn có thể cho biết lý do xin nghỉ không?
+        required: true
+        explicit_only: true
+      date_from:
+        label_vi: Ngày bắt đầu
+        help_vi: Ngày đầu tiên bạn xin nghỉ.
+        ask_vi: Bạn muốn bắt đầu nghỉ từ ngày nào?
+        required: true
+        explicit_only: true
+      date_to:
+        label_vi: Ngày kết thúc
+        help_vi: Ngày cuối cùng bạn xin nghỉ; nếu chỉ nghỉ một ngày, ngày này trùng ngày bắt đầu.
+        ask_vi: Bạn muốn nghỉ đến hết ngày nào?
+        required: true
+        explicit_only: true
+      leave_type:
+        label_vi: Loại phép
+        help_vi: Chọn cách tính thời gian nghỉ theo chế độ của bạn.
+        ask_vi: Bạn xin nghỉ phép năm hay nghỉ không lương?
+        required: true
+        explicit_only: true
+        choices:
+          - {value: annual, label_vi: Phép năm}
+          - {value: unpaid, label_vi: Nghỉ không lương}
+      session:
+        label_vi: Buổi nghỉ
+        help_vi: Chọn nghỉ cả ngày, buổi sáng hoặc buổi chiều.
+        ask_vi: Bạn nghỉ cả ngày, buổi sáng hay buổi chiều?
+        required: true
+        explicit_only: true
+        choices:
+          - {value: full_day, label_vi: Cả ngày}
+          - {value: morning, label_vi: Buổi sáng}
+          - {value: afternoon, label_vi: Buổi chiều}
   - name: review_attendance
     inputs: {branch: str, date_from: str, date_to: str}
   - name: get_leave_balance
@@ -13,11 +51,48 @@ actions:
   - name: list_approved_leave   # cùng tên tool đề xuất ở UC-06
     inputs: {branch: str, date_from: str, date_to: str}
   - name: get_shift_schedule
-    inputs: {branch: str, date_from: str, date_to: str}
+    inputs: {branch: str, date_from: str, date_to: str, employee_id: str | None}
   - name: list_employees
     inputs: {branch: str | None}
   - name: create_employee   # chỉ HR manager / director (policy hr-employee-create)
-    inputs: {name: str, department: str, role: str, branch: str, joined_date: str | None}
+    inputs: {name: str | None, department: str | None, role: str | None, branch: str | None, joined_date: str | None, manager_id: str | None, field_evidence: dict | None}
+    fields:
+      name:
+        label_vi: Họ và tên
+        help_vi: Họ tên đầy đủ của nhân viên mới.
+        ask_vi: Nhân viên mới tên là gì?
+        required: true
+        explicit_only: true
+      department:
+        label_vi: Phòng ban
+        help_vi: Bộ phận nhân viên sẽ làm việc.
+        ask_vi: Nhân viên thuộc phòng ban nào?
+        required: true
+        explicit_only: true
+      role:
+        label_vi: Vai trò
+        help_vi: Chức danh hoặc vai trò trong hệ thống.
+        ask_vi: Vai trò của nhân viên là gì?
+        required: true
+        explicit_only: true
+      branch:
+        label_vi: Nơi làm việc
+        help_vi: Chi nhánh hoặc văn phòng làm việc.
+        ask_vi: Nhân viên làm việc tại đâu?
+        required: true
+        explicit_only: true
+      joined_date:
+        label_vi: Ngày vào làm
+        help_vi: Ngày nhân viên bắt đầu làm việc.
+        ask_vi: Nhân viên bắt đầu làm từ ngày nào?
+        required: true
+        explicit_only: true
+      manager_id:
+        label_vi: Mã quản lý trực tiếp
+        help_vi: Mã nhân viên của người quản lý trực tiếp; có thể để trống.
+        ask_vi: Bạn có mã quản lý trực tiếp không? Trường này có thể để trống.
+        required: false
+        explicit_only: true
   - name: get_payroll   # nhạy cảm; policy chỉ cho HR manager/director (UC-09)
     inputs: {month: str | None, scope: str}
 tools: [hr_mcp.get_employee, hr_mcp.get_leave_balance, hr_mcp.get_shift_schedule, hr_mcp.get_attendance, hr_mcp.update_leave, hr_mcp.list_employees, hr_mcp.create_employee]

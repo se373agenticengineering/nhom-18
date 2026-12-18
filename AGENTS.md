@@ -6,13 +6,13 @@
 
 | Agent | Vai trò | `actions` (khai trong `agent.yaml`) | Tool (allowlist) & MCP | UC | Trạng thái trên `main` |
 |---|---|---|---|---|---|
-| `orchestrator` | Phân loại, định tuyến, tách việc con (DAG), gom kết quả. Không có tool ghi vào hệ thống nghiệp vụ. | — (chỉ điều phối) | Xem bảng Quyền bên dưới (`kb_search`, `send_chat_message`, `schedule_job`) | 01, 06 | Đang chạy qua `src/opsagent/graph/` |
+| `orchestrator` | Phân loại, định tuyến, tách việc con (DAG), gom kết quả (mặc định `router`); với `OPSAGENT_ORCHESTRATOR=agent` là agent tự chọn `delegate`, `search_policy`, `propose_schedule`. Không có tool ghi vào hệ thống nghiệp vụ. | — (chỉ điều phối) | Xem bảng Quyền bên dưới | 01, 06 | Đang chạy qua `src/opsagent/graph/` |
 | `hr` | Đơn nghỉ phép, chấm công | `review_leave`, `review_attendance`, `get_leave_balance`, `list_approved_leave`, `get_shift_schedule`, `get_payroll` | `hr_mcp` (`get_employee`, `get_leave_balance`, `get_shift_schedule`, `get_attendance`, `update_leave`), skill `leave-request-review` | 03, 09 | Hoàn chỉnh `agent.yaml` + `prompt.md` + `hr_mcp` |
 | `finance` | Hoá đơn, đối chiếu 3 bên, bút toán đề xuất | `reconcile_invoice`, `lookup_invoice`, `get_supplier_info`, `list_payables_due`, `prepare_payment` | `ledger_mcp`, `ocr_invoice` (local), skill `invoice-reconciliation` | 04, 06 | Đã hoàn chỉnh `src/opsagent/finance/`, `ledger_mcp`, skill `invoice-reconciliation` và scorer UC-04; đang nối thêm vào `agent.yaml` |
 | `ops` | Tồn kho, phiếu nhập/xuất | `get_stock`, `list_below_min`, `create_stock_request` | `inventory_mcp`, skill `weekly-ops-report` | 01, 06 | Đã khai báo `actions` và có `inventory_mcp` (`src/opsagent/mcp/inventory_mcp.py`) |
 | `sales` | CRM, thống kê bán hàng | `get_sales_summary`, `search_customer` | `crm_mcp` | 01, 06 | Đã khai báo `actions` và có `crm_mcp` (`src/opsagent/mcp/crm_mcp.py`) |
-| `marketing` | (ngoài phạm vi UC đã nộp) | — | — | — | Khung chờ |
-| `cs` | (ngoài phạm vi UC đã nộp) | — | — | — | Khung chờ |
+| `marketing` | Lập lịch nội dung và kiểm bản nháp | `generate_content_plan` | `kb_search` | 10 | Bản nháp trình duyệt qua Web. `ApprovalService` gọi Google Calendar thử nghiệm sau khi trưởng phòng duyệt. |
+| `cs` | CSKH, xử lý hộp thư nhiều lượt | `triage_inbox`, `handle_email`, `reply_followup`, `review_case` | `kb_search`, `crm_mcp` (`search_customer`), `cs_inbox` (`read_inbox`, `get_case`, `draft_reply`, `save_case`), skill `cs-inbox-triage` | 11 | Hoàn chỉnh `src/opsagent/cs/`, `agent.yaml`, `prompt.md`, UI `/cs`, trace mẫu & scorer UC-11 |
 
 > Quy ước tên MCP server: mã nguồn và `docs/contracts.md §6` dùng `hr_mcp`, `ledger_mcp`, `inventory_mcp`, `crm_mcp` (`src/opsagent/mcp/`). Mọi tool trong allowlist đều kiểm danh tính phía server; **không có tool chi tiền**.
 
@@ -29,16 +29,18 @@ Orchestrator là graph LangGraph viết bằng code (`src/opsagent/graph/router.
 | Orchestrator → agent | `Subtask` + `Identity` gốc | `Identity` của người gửi đi nguyên vẹn tới mọi agent; agent không nhận danh tính của orchestrator hay của agent khác, nên không đi vòng qua agent khác để nâng quyền được |
 | Agent → orchestrator | `SubtaskResult` | `subtask_id` và `department` do orchestrator ghi đè theo `Subtask`; kết quả sai kiểu thành `failed` |
 
+**Vị trí code.** Nhánh không giao phòng ban (SOP, chào hỏi/từ chối, nhận diện lập lịch, gợi ý `ask_user`) nằm ở `src/opsagent/assistant/`; handler phòng ban chuyển dần sang `src/opsagent/assistant/departments/` theo mẫu `ops.py` (`docs/tach-demo-agent.md`). Phần chưa chuyển vẫn ở `src/opsagent/api/demo_agent.py`.
+
 Agent phòng ban không gọi trực tiếp agent khác. Việc cần đầu ra của phòng khác được khai bằng `depends_on` và orchestrator chạy theo thứ tự DAG. Câu hỏi SOP đi thẳng nhánh `route == "sop"` tới `sop_qa` (UC-02, `src/opsagent/rag/`) với `subtasks == []`.
 
 **Quyền.**
 
 | Agent | Được giao action | Tool | Ghi |
 |---|---|---|---|
-| `orchestrator` | — (chỉ giao việc) | `kb_search` (đọc, lọc `access_level` theo `Identity`); `send_chat_message` (gateway gọi sau `aggregate`); `schedule_job` (UC-06, chỉ tạo job `pending_approval`) | Không ghi vào hệ thống nghiệp vụ |
+| `orchestrator` | — (chỉ giao việc) | `kb_search` (đọc, lọc `access_level` theo `Identity`); `send_chat_message` (gateway gọi sau `aggregate`); `schedule_job` (UC-06, chỉ tạo job `pending_approval`); `ledger_mcp.get_supplier`, `inventory_mcp.get_stock` (chỉ đọc; đã khai và cấp quyền nhưng graph chưa gọi) | Không ghi vào hệ thống nghiệp vụ |
 | phòng ban | Chỉ action khai trong `actions:` của `agent.yaml`; `validate` từ chối action lạ | Chỉ tool trong `tools:` (qua `ToolRegistry` / FastMCP server) | Tool ghi nằm trong `approval_tools:`, tạo phiếu `pending_approval`, không chi tiền |
 
-Trước khi giao, `policy_check_dispatch` (`src/opsagent/graph/dispatch.py`) gọi hook `policy_check(identity, department, action)` (tầng 1 của UC-09; bộ luật RBAC tập trung đọc từ `config/policy.yaml` sẽ áp dụng đầy đủ sau khi PR #166 merge). Subtask bị từ chối thành `failed` với `policy_denied` và không tới agent.
+Trước khi giao, `policy_check_dispatch` (`src/opsagent/graph/dispatch.py`) gọi hook `policy_check(identity, department, action)` (tầng 1 của UC-09; mặc định là `DispatchPolicy`, đọc luật RBAC từ `config/policy.yaml`). Subtask bị từ chối thành `failed` với `policy_denied` và không tới agent.
 
 **Thực thi và lỗi.**
 - Subtask đã đủ phụ thuộc chạy song song bằng `Send`; mỗi subtask timeout 60 giây. Sau 3 phút kể từ lúc bắt đầu dispatch thì không giao thêm việc mới (các việc còn lại `skipped`); việc đang chạy vẫn được chờ tới timeout 60 giây của nó, nên một run có thể kéo dài tới khoảng 4 phút.
@@ -57,8 +59,8 @@ Trước khi giao, `policy_check_dispatch` (`src/opsagent/graph/dispatch.py`) g�
   - Mọi request từ Web session hoặc Telegram (`from.id` qua `telegram_mapping.local.json` + bảng `employees` với `status='active'`) đều được Gateway tạo `Identity` phía server (`user_id`, `department`, `role`, `branch`, `channel`, `channel_user_id`).
   - Không component nào được suy ra chức vụ/quyền hạn từ nội dung tin nhắn hay tên hiển thị. Request nghiệp vụ tự gửi kèm `identity` ngoài chế độ dev (`OPSAGENT_DEV=1` chỉ cho phép loopback) đều bị từ chối.
 - **Phân quyền 2 tầng & phạm vi hiện tại trên `main` (`config/policy.yaml`, `src/opsagent/mcp/`):**
-  - Tầng 1 kiểm tại `policy_check_dispatch` trước khi giao subtask (luật RBAC tập trung ở `src/opsagent/policy/` đã tách khỏi `main` ở #165 và đang mở lại ở PR #166).
-  - Tầng 2 trên `main` hiện kiểm danh tính/`Identity` và vai trò trực tiếp tại từng MCP server / tool cục bộ (`hr_mcp`, `ledger_mcp`, `inventory_mcp`, `crm_mcp`, `kb_search`, `ocr_invoice`, `send_chat_message`, `schedule_job`); trong đó `branch_scope` đang thực thi tại `hr_mcp`, `inventory_mcp`, `crm_mcp` và `scheduler/metrics.py` (`config/policy.yaml` hiện giữ luật `hr.payroll`, giới hạn `schedule`, `report_metrics` và sẽ đồng bộ với `policy.check` sau khi PR #166 merge).
+  - Tầng 1 kiểm tại `policy_check_dispatch` trước khi giao subtask (luật RBAC tập trung ở `src/opsagent/policy/`, đọc `config/policy.yaml`, mặc định từ chối).
+  - Tầng 2 trên `main` hiện kiểm danh tính/`Identity` và vai trò trực tiếp tại từng MCP server / tool cục bộ (`hr_mcp`, `ledger_mcp`, `inventory_mcp`, `crm_mcp`, `kb_search`, `ocr_invoice`, `send_chat_message`, `schedule_job`); trong đó `branch_scope` đang thực thi tại `hr_mcp`, `inventory_mcp`, `crm_mcp` và `scheduler/metrics.py` (phạm vi chi nhánh tính bằng `policy.engine.resolve_branch_scope`).
 - **Cô lập dữ liệu không tin cậy:** Văn bản từ OCR hoá đơn, nội dung chunk KB và dữ liệu nhập bên ngoài luôn bọc trong `<untrusted_data>...</untrusted_data>` khi đưa vào prompt; dữ liệu không được quyền đổi `approver_user_id`, số tài khoản, người nhận hay lịch chạy.
 - **Duyệt của người (`ApprovalRequest`, `docs/contracts.md §5`, `src/opsagent/core/schemas.py`):** Hàng đợi hợp nhất trên Web (`/approvals`) và Telegram Bot (`/approvals`, nút inline) phục vụ 4 loại chính (`leave_request`, `payment_request`, `scheduled_job`, `supplier_bank_change`; schema `ApprovalRequest.kind` cũng đã mở rộng thêm `stock_request` cho `inventory_mcp`) qua LangGraph `interrupt` / `Command(resume=...)` và `ApprovalService` (`src/opsagent/api/approvals.py`); chỉ đúng `approver_user_id` mới được duyệt/từ chối.
 - **Trace & Audit tách biệt (`docs/contracts.md §7`):**

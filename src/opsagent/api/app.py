@@ -4,9 +4,11 @@ The demo codes are public test identities, not production authentication.
 Business requests cannot supply an Identity; it comes from a server session.
 """
 
+import asyncio
 import json
 import logging
 import os
+import re
 import secrets
 import time
 import uuid
@@ -22,13 +24,18 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from opsagent.api.audit_routes import audit_router
+from opsagent.api.cs_routes import cs_router
+from opsagent.api.employee_directory import EmployeeDirectory, EmployeeForm, matches_password
 from opsagent.api.invoices_routes import invoices_router
 from opsagent.api.sop_routes import _UNSET as _SOP_UNSET
 from opsagent.api.sop_routes import sop_router
 from opsagent.api.trace_routes import trace_router
 from opsagent.api.usage_routes import usage_router
 from opsagent.api.workspace_routes import build_executor, mount_assistant, workspace_router
+from opsagent.assistant.llm_startup import LLMStartup
 from opsagent.core.schemas import Identity
+from opsagent.gateway.telegram import TelegramGateway
+from opsagent.gateway.telegram_links import LINK_TTL, LinkError, TelegramLinks
 from opsagent.hr.schemas import HRFailure
 from opsagent.policy import audit, hooks
 from opsagent.policy.messages import denial_message
@@ -73,6 +80,9 @@ DEMO_CODES = {
     "nhansu": "emp_002",
     "ketoan": "emp_005",
     "ketoantruong": "emp_004",
+    "marketing": "emp_036",
+    "marketingtruong": "emp_007",
+    "cskh": "emp_008",
     "giamdoc": "emp_001",
     "quantri": "admin",
 }
@@ -123,29 +133,6 @@ def _default_schedule(data_dir, llm=None):
                 raise HTTPException(503, "Scheduler chưa sẵn sàng (thiếu sqlalchemy).")
 
         return _FallbackSchedule()
-
-
-def _resolve_live_llm():
-    try:
-        from dotenv import load_dotenv
-
-        load_dotenv(ROOT / ".env")
-    except ImportError:
-        pass
-    if os.environ.get("OPSAGENT_LIVE_LLM") != "1":
-        return None
-    from opsagent.core.llm import get_llm
-
-    if os.getenv("LLM_API_KEY") or os.getenv("LLM_PROVIDER") in {"local", "fake"}:
-        return get_llm()
-    if os.getenv("OPENAI_API_KEY"):
-        return get_llm(
-            provider="openai",
-            model=os.getenv("OPENAI_MODEL") or None,
-            api_key=os.getenv("OPENAI_API_KEY"),
-            base_url=os.getenv("OPENAI_BASE_URL") or None,
-        )
-    return None
 
 
 class Payload(BaseModel):
@@ -232,17 +219,30 @@ def create_app(
     sop_retriever=_SOP_UNSET,
     sop_llm=_SOP_UNSET,
     enable_scheduler=None,
+    marketing_retriever=None,
+    marketing_calendar=None,
 ):
     """Construct local demo, with injectable workflow and schedule service for isolated HTTP tests."""
     if not demo:
         raise ValueError("Production authentication adapter is not configured.")
+    has_custom_data_dir = data_dir is not None
     fixture_dir = Path(fixture_dir or ROOT / "data/hr")
     data_dir = Path(data_dir or ROOT / "var/uc03")
+    # LLM bắt buộc: truyền sẵn (test) thì bỏ qua lượt gọi thử; không thì dựng từ môi trường và kiểm tra trong lifespan.
+    llm_startup = LLMStartup.resolve(llm)
+    active_llm = llm_startup.llm
+    # Phần nghiệp vụ chỉ nhận LLM thật: provider fake/demo (chỉ có trong test) giữ đường offline có sẵn.
+    offline_provider = getattr(active_llm, "provider", "") in {"fake", "demo", "mock"}
+    live_llm = None if (llm is None and offline_provider) else active_llm
+
+    def app_mode() -> str:
+        return "live_llm" if llm_startup.ready else "llm_not_ready"
+
     resolved_schedule_dir = Path(schedule_dir or ROOT / "var")
-    resolved_db_dir = Path(db_dir or os.getenv("DB_DIR", ROOT / "var"))
+    default_db_dir = data_dir / "_company" if has_custom_data_dir else ROOT / "var"
+    resolved_db_dir = Path(db_dir or os.getenv("DB_DIR") or default_db_dir)
     employees = _load_demo_employees(fixture_dir)
-    active_llm = llm if llm is not None else (_resolve_live_llm() if workflow_factory is None else None)
-    app_mode = "live_llm" if active_llm is not None else "offline_rule_engine_demo"
+    directory = EmployeeDirectory(data_dir / "hr.db", resolved_db_dir / "hr.db", fixture_dir, employees, DEMO_CODES)
     run_scheduler = (
         bool(enable_scheduler) if enable_scheduler is not None else os.getenv("OPSAGENT_ENABLE_SCHEDULER") == "1"
     )
@@ -279,23 +279,36 @@ def create_app(
             application.state.report_wf = ReportWorkflow(
                 data_dir=_schedule_data_dir(),
                 db_dir=resolved_db_dir,
-                narrator=LLMNarrator(active_llm) if active_llm is not None else None,
+                narrator=LLMNarrator(live_llm) if live_llm is not None else None,
                 sender=build_report_sender(get_report_inbox(), _telegram_sender()),
             )
         return application.state.report_wf
 
     @asynccontextmanager
     async def lifespan(application):
+        # Kiểm tra LLM lúc khởi động (không phải lúc import): hard error làm app không khởi động.
+        await asyncio.to_thread(llm_startup.start)  # probe chờ mạng, không chặn event loop
+        try:
+            async with _lifespan_body(application):
+                yield
+        finally:
+            llm_startup.stop()
+
+    @asynccontextmanager
+    async def _lifespan_body(application):
         if workflow_factory is not None:
             application.state.workflow = workflow_factory(data_dir, fixture_dir)
         else:
             from opsagent.hr.workflow import HRWorkflow
 
-            application.state.workflow = HRWorkflow(data_dir, fixture_dir, llm=active_llm)
+            application.state.workflow = HRWorkflow(
+                data_dir, fixture_dir, llm=live_llm, company_db=resolved_db_dir / "hr.db"
+            )
+        directory.seed()
         if schedule_factory is not None:
             application.state.schedule = schedule_factory(resolved_schedule_dir)
         else:
-            application.state.schedule = _default_schedule(resolved_schedule_dir, llm=active_llm)
+            application.state.schedule = _default_schedule(resolved_schedule_dir, llm=live_llm)
 
         application.state.job_scheduler = None
         application.state.report_wf = None
@@ -368,15 +381,100 @@ def create_app(
         current = application.state.sessions.get(request.cookies.get(COOKIE, ""))
         if current is None:
             raise HTTPException(401, "Hãy đăng nhập bằng mã demo.")
+        directory.validate_session(current)
         if request.method not in {"GET", "HEAD", "OPTIONS"}:
             supplied = request.headers.get("x-csrf-token", "")
             if not supplied or not secrets.compare_digest(current["csrf_token"], supplied):
                 raise HTTPException(403, "CSRF token không hợp lệ.")
         return current
 
+    from opsagent.api.marketing_routes import marketing_router
+
+    telegram_db = resolved_db_dir / "hr.db"
+    telegram_links = TelegramLinks(TelegramGateway(db_path=telegram_db), telegram_db)
+
+    def telegram_bot_username() -> str:
+        username = os.getenv("TELEGRAM_BOT_USERNAME", "").strip().removeprefix("@")
+        return username if re.fullmatch(r"[A-Za-z0-9_]{5,32}", username) else ""
+
+    def require_telegram_credentials(request: Request, current: dict) -> None:
+        if not current.get("credential_revision") and not _is_direct_local_request(request):
+            raise HTTPException(403, "Hãy đăng nhập bằng mật khẩu riêng để quản lý liên kết Telegram.")
+
+    @application.get("/api/me/telegram")
+    def telegram_link_status(current: Annotated[dict, Depends(session)]):
+        return {
+            "linked": telegram_links.status(current["identity"]["user_id"]),
+            "available": bool(telegram_bot_username()),
+        }
+
+    @application.post("/api/me/telegram/link")
+    def issue_telegram_link(request: Request, response: Response, current: Annotated[dict, Depends(session)]):
+        username = telegram_bot_username()
+        if not username:
+            raise HTTPException(503, "Chưa cấu hình tên tài khoản bot Telegram.")
+        require_telegram_credentials(request, current)
+        try:
+            payload = telegram_links.issue(current["identity"], current["name"])
+        except LinkError as exc:
+            raise HTTPException(exc.status, {"code": "validation_failed", "message": str(exc)}) from exc
+        response.headers["Cache-Control"] = "no-store"
+        return {"url": f"https://t.me/{username}?start={payload}", "expires_in": LINK_TTL}
+
+    @application.delete("/api/me/telegram")
+    def unlink_telegram(request: Request, current: Annotated[dict, Depends(session)]):
+        require_telegram_credentials(request, current)
+        try:
+            telegram_links.unlink(current["identity"], current["name"])
+        except LinkError as exc:
+            raise HTTPException(exc.status, {"code": "validation_failed", "message": str(exc)}) from exc
+        return {"linked": False}
+
     from opsagent.api.transfer_routes import transfer_router
 
     application.include_router(transfer_router(session, resolved_db_dir))
+    from opsagent.api.notification_routes import notification_router
+    from opsagent.api.request_routes import request_router
+    from opsagent.api.search_routes import search_router
+
+    application.include_router(
+        request_router(session, resolved_db_dir, hr_workflow=_LazyState(application, "workflow"))
+    )
+    application.include_router(
+        search_router(
+            session,
+            resolved_db_dir,
+            hr_workflow=_LazyState(application, "workflow"),
+            employees=lambda current: directory.list(current),
+        )
+    )
+
+    application.include_router(
+        notification_router(
+            session,
+            resolved_db_dir,
+            hr_workflow=_LazyState(application, "workflow"),
+            reports=lambda user_id: get_report_inbox().list(user_id, limit=50),
+        )
+    )
+    application.include_router(
+        marketing_router(
+            session,
+            db_dir=resolved_db_dir,
+            llm=live_llm,
+            retriever=marketing_retriever,
+            calendar=marketing_calendar,
+        )
+    )
+    application.include_router(
+        cs_router(
+            session,
+            db_dir=resolved_db_dir,
+            kb_dir=Path(kb_dir or ROOT / "data" / "kb"),
+            llm=live_llm,
+            trace_root=trace_dir if trace_dir is not None else trace_root,
+        )
+    )
     application.include_router(audit_router(lambda request: session(request)["identity"]))
     application.include_router(usage_router(lambda request: session(request)["identity"]))
     application.include_router(
@@ -384,7 +482,7 @@ def create_app(
             session,
             db_dir=resolved_db_dir,
             workflow_dir=resolved_db_dir / "uc04",
-            llm=active_llm,
+            llm=live_llm,
         )
     )
     application.include_router(
@@ -392,7 +490,8 @@ def create_app(
             session,
             kb_dir=kb_dir,
             retriever=sop_retriever,
-            llm=sop_llm if sop_llm is not _SOP_UNSET else (active_llm if active_llm is not None else _SOP_UNSET),
+            llm=sop_llm if sop_llm is not _SOP_UNSET else live_llm,
+            llm_ready=lambda: llm_startup.ready,
             trace_root=trace_dir if trace_dir is not None else trace_root,
         )
     )
@@ -405,6 +504,7 @@ def create_app(
             session,
             root=ROOT,
             executor_factory=lambda: build_executor(resolved_db_dir, application.state.workflow),
+            draft_store_provider=lambda: getattr(application.state, "chat_threads", None),
         )
     )
     try:
@@ -416,7 +516,9 @@ def create_app(
             kb_dir=Path(kb_dir or ROOT / "data/kb"),
             hr_workflow=_LazyState(application, "workflow"),
             schedule_service=_LazyState(application, "schedule"),
+            llm_ready=lambda: llm_startup.ready,
             trace_dir=trace_dir if trace_dir is not None else trace_root,
+            marketing_calendar=marketing_calendar,
         )
     except Exception:  # trợ lý lỗi khởi tạo không được làm hỏng phần nghiệp vụ
         logging.getLogger(__name__).exception("Không gắn được trợ lý vào /api/assistant")
@@ -424,7 +526,11 @@ def create_app(
 
     @application.get("/api/workspace")
     def workspace_info():
-        return {"assistant": bool(getattr(application.state, "assistant_enabled", False)), "mode": app_mode}
+        return {
+            "assistant": bool(getattr(application.state, "assistant_enabled", False)),
+            "mode": app_mode(),
+            **{f"assistant_{k}": v for k, v in llm_startup.status().items()},
+        }
 
     def result(value):
         if isinstance(value, dict) and value.get("error"):
@@ -448,6 +554,10 @@ def create_app(
     def hr_page():
         return (ROOT / "web/hr.html").read_text(encoding="utf-8")
 
+    @application.get("/requests", response_class=HTMLResponse)
+    def requests_page():
+        return (ROOT / "web/requests.html").read_text(encoding="utf-8")
+
     @application.get("/jobs", response_class=HTMLResponse)
     def jobs_page():
         return (ROOT / "web/jobs.html").read_text(encoding="utf-8")
@@ -462,6 +572,17 @@ def create_app(
             "message": value.message,
             "job": value.job.model_dump(mode="json") if value.job else None,
         }
+
+    @application.get("/favicon.ico", include_in_schema=False)
+    def favicon():
+        svg = (
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">'
+            '<rect width="32" height="32" rx="8" fill="#5c3d2e"/>'
+            '<path d="M9 12h11v7a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5zm11 2h2a2 2 0 0 1 0 4h-2" '
+            'fill="none" stroke="#f6efe7" stroke-width="2" stroke-linecap="round"/>'
+            "</svg>"
+        )
+        return Response(content=svg, media_type="image/svg+xml", headers={"Cache-Control": "public, max-age=86400"})
 
     @application.get("/usage", response_class=HTMLResponse)
     def usage_page():
@@ -613,28 +734,68 @@ def create_app(
         with audit.via_context("manual"):
             return job_result(application.state.schedule.delete(Identity(**current["identity"]), job_id))
 
+    @application.get("/api/login/accounts")
+    def login_accounts(request: Request, response: Response):
+        response.headers["Cache-Control"] = "no-store"
+        records, accounts = directory.snapshot()
+        local = _is_direct_local_request(request)
+        configured_password = os.environ.get("OPSAGENT_DEMO_PASSWORD", "")
+        demo_autofill = local and configured_password in {"", DEMO_PASSWORD_DEFAULT}
+        return [
+            {
+                "code": code,
+                "employee_id": employee_id,
+                "name": records[employee_id]["name"],
+                "branch": records[employee_id]["branch"],
+                "legacy": employee_id not in accounts,
+                "quick": local and employee_id not in accounts,
+                **({"demo_password": DEMO_PASSWORD_DEFAULT} if demo_autofill and employee_id not in accounts else {}),
+            }
+            for code, employee_id in directory.login_entries(records, accounts).items()
+            if local or employee_id not in accounts
+        ]
+
+    @application.get("/api/hr/employees")
+    def list_staff(current: Annotated[dict, Depends(session)]):
+        return directory.list(current)
+
+    @application.post("/api/hr/employees", status_code=201)
+    def create_staff(payload: EmployeeForm, current: Annotated[dict, Depends(session)]):
+        return directory.save(current, form=payload)
+
+    @application.put("/api/hr/employees/{employee_id}")
+    def update_staff(employee_id: str, payload: EmployeeForm, current: Annotated[dict, Depends(session)]):
+        return directory.save(current, employee_id, payload, schedule_dir=_schedule_data_dir())
+
+    @application.delete("/api/hr/employees/{employee_id}")
+    def remove_staff(employee_id: str, current: Annotated[dict, Depends(session)]):
+        return directory.save(current, employee_id, schedule_dir=_schedule_data_dir())
+
     @application.post("/api/login")
     def login(payload: Login, request: Request, response: Response):
-        employee_id = DEMO_CODES.get(payload.code.strip().lower())
-        employee = employees.get(employee_id)
-        if employee is None or employee.get("status") != "active":
+        records, accounts = directory.snapshot()
+        employee_id = directory.login_entries(records, accounts).get(payload.code.strip().lower())
+        if employee_id is None:
             raise HTTPException(401, "Tên đăng nhập hoặc mật khẩu không đúng.")
+        employee = records[employee_id]
+        account = accounts.get(employee_id)
         is_local = _is_direct_local_request(request)
-        # Host công khai luôn bắt buộc mật khẩu; chỉ localhost mới được đăng nhập chọn nhanh không mật khẩu.
-        if payload.password is None and not is_local:
-            raise HTTPException(401, "Tên đăng nhập hoặc mật khẩu không đúng.")
         key = (request.client.host if request.client else "", employee_id)
         if _too_many_failures(key):
             raise HTTPException(429, "Đăng nhập sai quá nhiều lần, thử lại sau vài phút.")
-        if payload.password is not None:
+        if account:
+            valid = matches_password(account, payload.password)
+        elif payload.password is None:
+            valid = is_local
+        else:
             configured = os.environ.get("OPSAGENT_DEMO_PASSWORD", "")
-            # Ngoài localhost không có mật khẩu cấu hình thì từ chối (không rơi về mật khẩu mặc định).
-            if not configured and not is_local:
-                raise HTTPException(401, "Tên đăng nhập hoặc mật khẩu không đúng.")
             expected = configured or DEMO_PASSWORD_DEFAULT
-            if not secrets.compare_digest(payload.password.encode(), expected.encode()):
-                _record_failure(key)
-                raise HTTPException(401, "Tên đăng nhập hoặc mật khẩu không đúng.")
+            valid = (bool(configured) or is_local) and secrets.compare_digest(
+                payload.password.encode(), expected.encode()
+            )
+        if not valid:
+            _record_failure(key)
+            raise HTTPException(401, "Tên đăng nhập hoặc mật khẩu không đúng.")
         old = request.cookies.get(COOKIE)
         application.state.sessions.pop(old, None)
         token = secrets.token_urlsafe(32)
@@ -650,7 +811,7 @@ def create_app(
             "name": employee["name"],
             "csrf_token": secrets.token_urlsafe(32),
         }
-        application.state.sessions[token] = current
+        application.state.sessions[token] = current | {"credential_revision": account["revision"] if account else 0}
         response.set_cookie(
             COOKIE,
             token,
@@ -659,11 +820,11 @@ def create_app(
             path="/",
             secure=os.environ.get("OPSAGENT_COOKIE_SECURE") == "1",
         )
-        return {**current, "mode": app_mode}
+        return {**current, "mode": app_mode()}
 
     @application.get("/api/me")
     def me(current: Annotated[dict, Depends(session)]):
-        return {**current, "mode": app_mode}
+        return {k: v for k, v in current.items() if k != "credential_revision"} | {"mode": app_mode()}
 
     @application.post("/api/logout")
     def logout(request: Request, response: Response, current: Annotated[dict, Depends(session)]):

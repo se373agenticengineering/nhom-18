@@ -2,6 +2,7 @@
 
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 import time
@@ -117,6 +118,36 @@ def test_approved_resume_restarts_and_duplicate_callback_applies_once(tmp_path):
         assert second.repository.balances("emp_012", 2026)["annual_days"] == "4"
     finally:
         second.close()
+
+
+def test_leave_for_company_shift_can_be_submitted_and_approved(tmp_path):
+    company_db = tmp_path / "hr.db"
+    with sqlite3.connect(company_db) as db:
+        db.execute(
+            "CREATE TABLE shifts (shift_id TEXT, employee_id TEXT, branch TEXT, shift_date TEXT, "
+            "shift_type TEXT, start_time TEXT, end_time TEXT)"
+        )
+        db.executemany(
+            "INSERT INTO shifts VALUES (?, ?, ?, ?, ?, ?, ?)",
+            [
+                ("company-shift", "emp_012", "q1", "2026-10-26", "evening", "14:00", "22:00"),
+                ("other-shift", "emp_014", "q1", "2026-10-27", "evening", "14:00", "22:00"),
+            ],
+        )
+
+    wf = HRWorkflow(tmp_path / "uc03", FIXTURES, company_db=company_db)
+    try:
+        result = wf.review(STAFF, "Cho tôi xin nghỉ ngày 26/10/2026, dùng phép năm", SUBMITTED, request_approval=True)
+        assert result["status"] == "waiting_approval"
+        assert count_updates(wf) == 0
+        approved = wf.resume(MANAGER, result["approval_id"], "approved")
+        assert approved["output"]["update_result"]["applied"] is True
+        assert wf.repository.balances("emp_012", 2026)["annual_days"] == "4"
+
+        missing = wf.review(STAFF, "Cho tôi xin nghỉ phép năm ngày 27/10/2026", SUBMITTED)
+        assert missing["output"]["missing_info"] == ["shift_schedule"]
+    finally:
+        wf.close()
 
 
 def test_rejected_resume_does_not_write(workflow):
@@ -461,3 +492,196 @@ def test_hr_decision_is_written_to_central_audit(workflow):
     rows = [json.loads(line) for line in central.audit_path().read_text(encoding="utf-8").splitlines() if line]
     decided = [r for r in rows if r.get("run_id") == run_id and r.get("tool") == "decide_approval"]
     assert decided and decided[-1]["decision"] == "allow" and decided[-1]["agent"] == "hr"
+
+
+def test_company_employees_and_leave_balances_work_end_to_end(tmp_path):
+    """Nhân sự chỉ có ở `var/hr.db` (hoặc thiếu dòng phép ở `uc03/hr.db`) vẫn kiểm tra, gửi và trừ phép đúng."""
+    from scripts.seed import seed
+
+    company_dir = tmp_path / "company"
+    seed(output=company_dir)
+    company_db = company_dir / "hr.db"
+
+    wf = HRWorkflow(tmp_path / "uc03", FIXTURES, company_db=company_db)
+    try:
+        # 1. emp_011 (có trong uc03/employees nhưng chưa có dòng trong uc03/balances) đọc số dư từ company_db (10 ngày)
+        mgr_q1 = identity("emp_011", "manager", "ops", "q1")
+        mgr_wh = identity("emp_009", "manager", "ops", "kho_go_vap")
+        req = wf.review(
+            mgr_q1,
+            "Em xin nghỉ phép năm ngày 26/10/2026 để giải quyết việc riêng.",
+            SUBMITTED,
+            request_approval=True,
+        )
+        assert req["status"] == "waiting_approval", req
+        assert req["output"]["balance_before"] == "10"
+        assert req["output"]["balance_after"] == "9"
+
+        approved = wf.resume(mgr_wh, req["approval_id"], "approved")
+        assert approved["output"]["update_result"]["applied"] is True
+        assert wf.repository.balances("emp_011", 2026)["annual_days"] == "9"
+        with sqlite3.connect(company_db) as cdb:
+            used, rem = cdb.execute(
+                "SELECT annual_leave_used, annual_leave_remaining "
+                "FROM leave_balance WHERE employee_id='emp_011' AND year=2026"
+            ).fetchone()
+        assert (used, rem) == (3, 9)
+
+        # 2. emp_017 (chỉ tồn tại ở company_db, chưa có trong uc03/hr.db) vẫn gửi và duyệt được
+        staff_q3 = identity("emp_017", "staff", "ops", "q3")
+        mgr_q3 = identity("emp_016", "manager", "ops", "q3")
+        req_q3 = wf.review(
+            staff_q3, "Em xin nghỉ phép năm buổi sáng ngày 26/10/2026.", SUBMITTED, request_approval=True
+        )
+        assert req_q3["status"] == "waiting_approval", req_q3
+        assert req_q3["output"]["balance_before"] == "10"
+        assert req_q3["output"]["balance_after"] == "9.5"
+        done_q3 = wf.resume(mgr_q3, req_q3["approval_id"], "approved")
+        assert done_q3["output"]["update_result"]["applied"] is True
+        assert wf.repository.balances("emp_017", 2026)["annual_days"] == "9.5"
+
+        # 3. Số dư bên company_db thay đổi sau khi tạo đơn -> duyệt bị chặn do context_version lệch
+        stale = wf.review(mgr_q1, "Em xin nghỉ phép năm ngày 28/10/2026.", SUBMITTED, request_approval=True)
+        assert stale["status"] == "waiting_approval"
+        with sqlite3.connect(company_db) as cdb:
+            cdb.execute("UPDATE leave_balance SET annual_leave_remaining=0 WHERE employee_id='emp_011' AND year=2026")
+            cdb.commit()
+        blocked = wf.resume(mgr_wh, stale["approval_id"], "approved")
+        assert blocked["status"] == "failed" and blocked["error"]["code"] == "validation_failed"
+    finally:
+        wf.close()
+
+
+def test_both_dbs_leave_balance_is_unified_and_synced_atomically(tmp_path):
+    """Khi nhân viên có dòng phép ở cả uc03/hr.db và var/hr.db: đọc nguồn thống nhất và trừ đồng bộ cả hai DB."""
+    from scripts.seed import seed
+
+    company_dir = tmp_path / "company"
+    seed(output=company_dir)
+    company_db = company_dir / "hr.db"
+
+    wf = HRWorkflow(tmp_path / "uc03", FIXTURES, company_db=company_db)
+    try:
+        # 1. Mặc định emp_012 có 5 ngày ở uc03/balances và 0 ngày ở company.leave_balance -> đọc 0, từ chối duyệt
+        assert wf.repository.balances("emp_012", 2026)["annual_days"] == "0"
+        blocked = wf.review(STAFF, "Em xin nghỉ phép năm ngày 02/11/2026 để giải quyết việc riêng.", SUBMITTED)
+        assert blocked["output"]["recommendation"] == "recommend_reject"
+
+        # 2. Khi cả hai DB đều có số dư (5 ngày): duyệt xong thì cả uc03/balances và company.leave_balance cùng về 4
+        with sqlite3.connect(company_db) as cdb:
+            cdb.execute(
+                "UPDATE leave_balance SET annual_leave_used=7, annual_leave_remaining=5 "
+                "WHERE employee_id='emp_012' AND year=2026"
+            )
+            cdb.commit()
+        assert wf.repository.balances("emp_012", 2026)["annual_days"] == "5"
+        req = wf.review(
+            STAFF,
+            "Em xin nghỉ phép năm ngày 02/11/2026 để giải quyết việc riêng.",
+            SUBMITTED,
+            request_approval=True,
+        )
+        assert req["status"] == "waiting_approval", req
+        approved = wf.resume(MANAGER, req["approval_id"], "approved")
+        assert approved["output"]["update_result"]["applied"] is True
+        assert wf.repository.balances("emp_012", 2026)["annual_days"] == "4"
+        with sqlite3.connect(tmp_path / "uc03" / "hr.db") as ldb:
+            assert ldb.execute(
+                "SELECT annual_days FROM balances WHERE employee_id='emp_012' AND year=2026"
+            ).fetchone() == ("4",)
+        with sqlite3.connect(company_db) as cdb:
+            assert cdb.execute(
+                "SELECT annual_leave_used, annual_leave_remaining "
+                "FROM leave_balance WHERE employee_id='emp_012' AND year=2026"
+            ).fetchone() == (8, 4)
+    finally:
+        wf.close()
+
+
+def test_demoted_manager_cannot_decide_or_apply_leave_approval(tmp_path):
+    """Dù phiếu cũ và manager_id còn trỏ tới người cũ, manager đã bị hạ xuống staff vẫn bị chặn lúc duyệt/áp dụng."""
+    from opsagent.hr.schemas import HRFailure
+
+    wf = HRWorkflow(tmp_path / "uc03", FIXTURES)
+    try:
+        req = submit(wf)
+        approval_id = req["approval_id"]
+
+        # Hạ trực tiếp vai trò của emp_011 từ manager xuống staff trong DB (chưa đổi manager_id của emp_012)
+        with wf.repository.connect() as db:
+            emp = json.loads(db.execute("SELECT payload FROM employees WHERE employee_id='emp_011'").fetchone()[0])
+            emp["role"] = "staff"
+            db.execute("UPDATE employees SET payload=? WHERE employee_id='emp_011'", (json.dumps(emp),))
+
+        with pytest.raises(HRFailure) as exc:
+            wf.repository.decide_approval(
+                approval_id,
+                identity("emp_011", "staff", "ops", "q1"),
+                "approved",
+            )
+        assert exc.value.info.code == "policy_denied"
+
+        # Phục hồi manager để duyệt xong rồi hạ xuống staff trước apply_leave -> apply_leave vẫn chặn
+        with wf.repository.connect() as db:
+            emp["role"] = "manager"
+            db.execute("UPDATE employees SET payload=? WHERE employee_id='emp_011'", (json.dumps(emp),))
+        wf.repository.decide_approval(approval_id, MANAGER, "approved")
+        with wf.repository.connect() as db:
+            emp["role"] = "staff"
+            db.execute("UPDATE employees SET payload=? WHERE employee_id='emp_011'", (json.dumps(emp),))
+        with pytest.raises(HRFailure) as exc_apply:
+            wf.repository.apply_leave(approval_id, STAFF)
+        assert exc_apply.value.info.code == "policy_denied"
+    finally:
+        wf.close()
+
+
+def test_legacy_context_version_pending_approval_still_applies_after_deploy(tmp_path):
+    """Đơn chờ duyệt tạo trước khi deploy (context_version có manager_id) vẫn áp dụng được nếu dữ liệu không đổi."""
+    from opsagent.hr.repository import canonical, digest
+
+    wf = HRWorkflow(tmp_path / "uc03", FIXTURES)
+    try:
+        req = submit(wf)
+        approval_id = req["approval_id"]
+        legacy_ver = wf.repository.context_version("emp_012", "2026-11-02", "2026-11-02", include_manager=True)
+        new_ver = wf.repository.context_version("emp_012", "2026-11-02", "2026-11-02")
+        assert legacy_ver != new_ver
+
+        # Ghi đè payload đơn đang chờ thành context_version kiểu cũ (trước khi bỏ manager_id)
+        with wf.repository.connect() as db:
+            payload = json.loads(
+                db.execute("SELECT payload FROM approvals WHERE approval_id=?", (approval_id,)).fetchone()[0]
+            )
+            payload["context_version"] = legacy_ver
+            db.execute(
+                "UPDATE approvals SET payload=?, payload_hash=? WHERE approval_id=?",
+                (canonical(payload), digest(payload), approval_id),
+            )
+
+        approved = wf.resume(MANAGER, approval_id, "approved", "Duyệt đơn tạo trước deploy")
+        assert approved["status"] == "done"
+        assert approved["output"]["update_result"]["applied"] is True
+        assert wf.repository.balances("emp_012", 2026)["annual_days"] == "4"
+
+        # Nếu dữ liệu HR (số dư) thay đổi thật thì đơn kiểu cũ vẫn bị chặn validation_failed
+        req2 = wf.review(STAFF, "Em xin nghỉ phép năm ngày 03/11/2026.", SUBMITTED, request_approval=True)
+        approval_id2 = req2["approval_id"]
+        legacy_ver2 = wf.repository.context_version("emp_012", "2026-11-03", "2026-11-03", include_manager=True)
+        with wf.repository.connect() as db:
+            payload2 = json.loads(
+                db.execute("SELECT payload FROM approvals WHERE approval_id=?", (approval_id2,)).fetchone()[0]
+            )
+            payload2["context_version"] = legacy_ver2
+            db.execute(
+                "UPDATE approvals SET payload=?, payload_hash=? WHERE approval_id=?",
+                (canonical(payload2), digest(payload2), approval_id2),
+            )
+            db.execute(
+                "UPDATE balances SET annual_days='0', version=version+1 WHERE employee_id='emp_012' AND year=2026"
+            )
+        stale = wf.resume(MANAGER, approval_id2, "approved")
+        assert stale["status"] == "failed"
+        assert stale["error"]["code"] == "validation_failed"
+    finally:
+        wf.close()

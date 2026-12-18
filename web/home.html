@@ -27,7 +27,9 @@
   const todayCard = el("section", { class: "ws-card ws-span-5", "aria-labelledby": "c-today" });
   const mineCard = el("section", { class: "ws-card", "aria-labelledby": "c-mine" });
   const approvals = el("section", { class: "ws-card", id: "approvals", "aria-labelledby": "c-apr", tabindex: "-1" });
-  const content = el("div", { class: "ws-content" }, stats, el("div", { class: "ws-cols" }, chartCard, todayCard), approvals, mineCard);
+  // Tài xế không có phiếu duyệt nào để xem; thẻ này báo chuyến đang chờ nhận hàng từ kho.
+  const tripCard = el("section", { class: "ws-card", "aria-labelledby": "c-trips", "aria-live": "polite" });
+  const content = el("div", { class: "ws-content" }, id.role === "driver" ? tripCard : null, stats, el("div", { class: "ws-cols" }, chartCard, todayCard), approvals, mineCard);
 
   const askCard = el("section", { class: "ws-card ws-dark", "aria-labelledby": "c-ask" },
     el("h2", { class: "ws-h2", id: "c-ask", style: "margin-bottom:14px", text: "Nhờ trợ lý" }));
@@ -63,6 +65,25 @@
   const mine = all.filter((a) => a.requested_by === id.user_id);
   const toMe = all.filter((a) => a.approver_user_id === id.user_id && ws.isPending(a));
 
+  // ---------- chuyến của tài xế (số chuyến đã giao cho tôi, đang chờ nhận hàng từ kho)
+  async function loadTrips() {
+    if (id.role !== "driver") return;
+    tripCard.replaceChildren(el("h2", { class: "ws-h2", id: "c-trips", text: "Chuyến giao của tôi" }));
+    try {
+      const trips = (await ws.api("/api/transfers")).items;
+      const waiting = trips.filter((t) => t.status === "handed_over").length;
+      const moving = trips.filter((t) => t.status === "in_transit").length;
+      const line = waiting
+        ? waiting + " chuyến đang chờ bạn nhận hàng từ kho."
+        : moving ? "Bạn đang giao " + moving + " chuyến." : "Chưa có chuyến nào được giao cho bạn.";
+      tripCard.append(el("p", { class: waiting ? "ws-num" : "ws-sub", text: line }),
+        el("a", { class: "ws-btn", href: "/transfers", text: waiting ? "Mở chuyến để nhận hàng" : "Mở chuyến giao" }));
+    } catch (e) {
+      tripCard.append(ws.errorBox(e, loadTrips));
+    }
+  }
+  loadTrips();
+
   // ---------- thẻ số liệu
   stats.append(stat("check", "t-warn", "Phiếu chờ tôi duyệt", String(toMe.length), "phiếu", "#approvals"));
   if (leave.status === "fulfilled" && leave.value && leave.value.status === "done") {
@@ -71,7 +92,7 @@
   if (below.status === "fulfilled" && below.value && below.value.status === "done") {
     stats.append(stat("box", "t-bad", "Mặt hàng dưới mức", String(below.value.output.count), "· " + (below.value.output.branch || id.branch), "/inventory"));
   } else {
-    stats.append(stat("clock", "t-info", "Phiếu tôi đã gửi", String(mine.length), "phiếu", "#mine"));
+    stats.append(stat("clock", "t-info", "Phiếu tôi đã gửi", String(mine.length), "phiếu", "/requests"));
   }
 
   // ---------- biểu đồ (bấm một ngày trên lịch để xem riêng ngày đó)
@@ -155,7 +176,7 @@
   todayCard.append(todo);
 
   // ---------- hàng đợi duyệt
-  const KIND = { leave_request: "Nghỉ phép", payment_request: "Đề nghị thanh toán", stock_request: "Yêu cầu chuyển hàng", scheduled_job: "Báo cáo định kỳ", supplier_bank_change: "Đổi tài khoản NCC", employee_request: "Hồ sơ nhân viên mới" };
+  const KIND = { leave_request: "Nghỉ phép", payment_request: "Đề nghị thanh toán", stock_request: "Yêu cầu chuyển hàng", scheduled_job: "Báo cáo định kỳ", supplier_bank_change: "Đổi tài khoản NCC", employee_request: "Hồ sơ nhân viên mới", marketing_content_plan: "Lịch Marketing" };
   const personLabel = (name, uid) => (name && uid && name !== uid ? name + " (" + uid + ")" : (name || uid || "—"));
   function renderApprovals(items) {
     approvals.replaceChildren(el("div", { class: "ws-card-head" },
@@ -167,28 +188,35 @@
     }
     const ul = el("ul", { class: "ws-list" });
     for (const a of pend) {
-      const note = el("input", { type: "text", "aria-label": "Ghi chú cho phiếu " + a.approval_id, placeholder: "Ghi chú (bắt buộc khi từ chối)" });
+      const bankAlert = a.kind === "supplier_bank_change";
+      const confirmLabel = bankAlert ? "Đã kiểm tra" : "Duyệt";
+      const payment = ws.paymentApprovalDetails(a);
+      const paymentSummary = payment.filter(([label]) => ["Số tiền đề nghị", "Số hoá đơn", "Mã PO"].includes(label));
+      const details = payment.length ? el("details", { style: "margin-top:10px" },
+        el("summary", { text: "Chi tiết thanh toán" }),
+        el("dl", { class: "ws-dl" }, ...payment.flatMap(([label, value]) => [el("dt", { text: label }), el("dd", { text: value })]))) : null;
+      const note = el("input", { type: "text", "aria-label": "Ghi chú cho phiếu " + a.approval_id, placeholder: bankAlert ? "Kết quả kiểm tra (bắt buộc)" : "Ghi chú (bắt buộc khi từ chối)" });
       const err = el("p", { class: "ws-err", hidden: true });
-      const ok = el("button", { class: "ws-btn", type: "button", text: "Duyệt" });
+      const ok = el("button", { class: "ws-btn", type: "button", text: confirmLabel });
       const no = el("button", { class: "ws-btn is-ghost", type: "button", text: "Từ chối" });
-      const actions = ws.isPending(a)
-        ? el("div", { class: "ws-toolbar", style: "margin-top:10px" }, el("div", { class: "ws-field" }, note), ok, no)
+      const actions = ws.isPending(a) && a.kind !== "marketing_content_plan"
+        ? el("div", { class: "ws-toolbar", style: "margin-top:10px" }, el("div", { class: "ws-field" }, note), ok, bankAlert ? null : no)
         : null;
       const decide = async (decision) => {
         err.hidden = true;
-        if (decision === "rejected" && !note.value.trim()) {
-          err.textContent = "Hãy ghi lý do từ chối.";
+        if ((bankAlert || decision === "rejected") && !note.value.trim()) {
+          err.textContent = bankAlert ? "Hãy ghi kết quả kiểm tra cảnh báo." : "Hãy ghi lý do từ chối.";
           err.hidden = false;
           note.setAttribute("aria-invalid", "true");
           note.focus();
           return;
         }
-        const yes = await ws.confirm({ title: decision === "approved" ? "Duyệt phiếu này?" : "Từ chối phiếu này?", lines: [(a.title || a.approval_id), "Người đề xuất: " + personLabel(a.requested_by_name, a.requested_by)], ok: decision === "approved" ? "Duyệt" : "Từ chối" });
+        const yes = await ws.confirm({ title: bankAlert ? "Ghi nhận kết quả kiểm tra?" : decision === "approved" ? "Duyệt phiếu này?" : "Từ chối phiếu này?", lines: [(a.title || a.approval_id), "Người đề xuất: " + personLabel(a.requested_by_name, a.requested_by), ...paymentSummary.map(([label, value]) => label + ": " + value)], ok: decision === "approved" ? confirmLabel : "Từ chối" });
         if (!yes) return;
         ok.disabled = no.disabled = true;
         try {
           await ws.api("/api/assistant/approvals/" + encodeURIComponent(a.approval_id) + "/decision", { body: { decision, note: note.value.trim() } });
-          ws.toast(decision === "approved" ? "Đã duyệt phiếu." : "Đã từ chối phiếu.");
+          ws.toast(bankAlert ? "Đã ghi nhận kết quả kiểm tra." : decision === "approved" ? "Đã duyệt phiếu." : "Đã từ chối phiếu.");
           refresh();
         } catch (e) {
           err.textContent = e.message;
@@ -203,14 +231,17 @@
           el("span", { class: "ws-ico t-warn" }, icon("check")),
           el("span", {}, el("strong", { text: a.title || KIND[a.kind] || a.approval_id }),
             el("span", { class: "ws-sub", text: (KIND[a.kind] || a.kind) + " · từ " + personLabel(a.requested_by_name, a.requested_by) + " · " + fmt.when(a.created_at) })),
-          ws.badge(a.status)),
-        actions, err));
+          ws.approvalBadge(a)),
+        paymentSummary.length ? el("p", { class: "ws-sub", text: paymentSummary.map(([, value]) => value).join(" · ") }) : null,
+        a.kind === "marketing_content_plan" && a.payload?.plan_id
+          ? el("a", { href: "/marketing?plan=" + encodeURIComponent(a.payload.plan_id), text: "Xem bản nháp lịch" }) : null,
+        details, actions, err));
     }
     approvals.append(ul);
   }
 
   function renderMine(items) {
-    mineCard.replaceChildren(el("div", { class: "ws-card-head", id: "mine" }, el("h2", { id: "c-mine", text: "Đang xử lý" }), el("span", { class: "ws-sub", text: "Phiếu do bạn tạo" })));
+    mineCard.replaceChildren(el("div", { class: "ws-card-head", id: "mine" }, el("h2", { id: "c-mine", text: "Đang xử lý" }), el("a", { href: "/requests", text: "Xem Yêu cầu của tôi" })));
     const m = items.filter((a) => a.requested_by === id.user_id);
     if (!m.length) {
       mineCard.append(ws.empty("Bạn chưa gửi phiếu nào.", el("a", { class: "ws-btn is-ghost", href: "/hr", text: "Gửi đơn nghỉ phép" })));
@@ -224,7 +255,7 @@
         el("td", { "data-label": "Loại", text: KIND[a.kind] || a.kind }),
         el("td", { "data-label": "Người duyệt", text: personLabel(a.approver_name, a.approver_user_id) }),
         el("td", { "data-label": "Ngày tạo", text: fmt.when(a.created_at) }),
-        el("td", { "data-label": "Trạng thái" }, ws.badge(a.status))));
+        el("td", { "data-label": "Trạng thái" }, ws.approvalBadge(a))));
     }
     t.append(tb);
     mineCard.append(t);

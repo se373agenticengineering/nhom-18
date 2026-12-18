@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CSKH &amp; Hộp thư · Gỗ Mộc</title>
+<link rel="stylesheet" href="/web/app.css">
+<style>
+  .inbox-list { display: grid; gap: 8px; max-height: 440px; overflow: auto; }
+  .mail-btn { display: grid; gap: 4px; text-align: left; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--card); cursor: pointer; font: inherit; color: var(--ink); }
+  .mail-btn:hover { background: var(--bg); }
+  .mail-btn[aria-pressed="true"] { border-color: var(--ink); background: var(--accent-soft); }
+  .draft-box { white-space: pre-wrap; background: var(--bg); border: 1px solid var(--line-strong); border-radius: 12px; padding: 12px; font-size: 14px; line-height: 1.5; }
+  .tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .turn-item { border-left: 3px solid var(--line-strong); padding: 6px 10px; background: var(--bg); border-radius: 8px; }
+  .turn-item.is-out { border-left-color: var(--accent); }
+  .turn-item.is-sys { border-left-color: #b45309; }
+</style>
+</head>
+<body>
+<script src="/web/app.js"></script>
+<script>
+(async function () {
+  const ws = window.ws;
+  const { el, fmt } = ws;
+  await ws.ready;
+
+  const CAT = {
+    complaint: "Khiếu nại",
+    inquiry: "Hỏi thông tin",
+    wholesale: "Đặt sỉ",
+    refund_exchange: "Đổi trả / hoàn tiền",
+    spam: "Spam",
+  };
+  const STATUS_MAP = {
+    open: ["Đang mở", "t-info"],
+    waiting_customer: ["Chờ khách", "t-warn"],
+    waiting_department: ["Đã chuyển phòng ban", "t-info"],
+    resolved: ["Đã xong", "t-ok"],
+    flagged_injection: ["Cảnh báo injection", "t-bad"],
+    closed_spam: ["Đã lọc spam", ""],
+  };
+
+  const inboxCard = el("section", { class: "ws-card ws-span-5", "aria-labelledby": "cs-in-h" });
+  const composeCard = el("section", { class: "ws-card ws-span-7", "aria-labelledby": "cs-comp-h" });
+  const resultCard = el("section", { class: "ws-card", "aria-labelledby": "cs-res-h", hidden: true });
+  const casesCard = el("section", { class: "ws-card", "aria-labelledby": "cs-cases-h" });
+  const detailCard = el("section", { class: "ws-card", "aria-labelledby": "cs-det-h", hidden: true });
+
+  ws.mount({
+    title: "CSKH & Hộp thư",
+    content: el(
+      "div",
+      { class: "ws-content" },
+      el("div", { class: "ws-cols" }, inboxCard, composeCard),
+      resultCard,
+      casesCard,
+      detailCard
+    ),
+  });
+
+  if (!ws.can("cs.review_case")) {
+    inboxCard.replaceChildren(
+      el("div", { class: "ws-card-head" }, el("h2", { id: "cs-in-h", text: "CSKH & Hộp thư" })),
+      ws.empty("Trang này dành cho phòng Chăm sóc khách hàng (`cs`) hoặc Giám đốc.")
+    );
+    composeCard.hidden = true;
+    casesCard.hidden = true;
+    return;
+  }
+
+  let selectedEmailId = null;
+  let activeCaseId = null;
+
+  // ---------------------------------------------------------------- Hộp thư thử nghiệm
+  const inboxBox = el("div", { class: "inbox-list", "aria-live": "polite" });
+  inboxCard.append(
+    el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { id: "cs-in-h", text: "Hộp thư thử nghiệm" }), el("p", { class: "ws-sub", text: "Dữ liệu hư cấu (UC-11), chọn một thư để nạp vào xử lý" }))),
+    inboxBox
+  );
+
+  // ---------------------------------------------------------------- Soạn / chạy phân loại & nháp
+  const fSender = el("input", { id: "cs-sender", name: "sender_email", placeholder: "VD: nam.tran@example.com", autocomplete: "off" });
+  const fName = el("input", { id: "cs-name", name: "sender_name", placeholder: "Tên khách hàng", autocomplete: "off" });
+  const fCust = el("input", { id: "cs-cust", name: "customer_id", placeholder: "cust_001 (tuỳ chọn)", autocomplete: "off" });
+  const fBranch = el("select", { id: "cs-branch", name: "branch_hint" },
+    ...[["", "Chưa rõ"], ["q1", "Quán Quận 1"], ["q3", "Quán Quận 3"], ["binh_thanh", "Quán Bình Thạnh"], ["phu_nhuan", "Quán Phú Nhuận"], ["thu_duc", "Quán Thủ Đức"]].map(([v, t]) => el("option", { value: v, text: t })));
+  const fSubject = el("input", { id: "cs-subj", name: "subject", placeholder: "Tiêu đề email", autocomplete: "off" });
+  const fBody = el("textarea", { id: "cs-body", name: "body", rows: 5, placeholder: "Nội dung email khách hàng (luôn được bọc <untrusted_data>)…" });
+  const btnProcess = el("button", { class: "ws-btn", type: "submit", text: "Phân loại & soạn nháp" });
+  const btnClear = el("button", { class: "ws-btn is-ghost", type: "button", text: "Xoá mẫu đang chọn" });
+
+  const form = el("form", { class: "ws-form", novalidate: true },
+    el("div", { class: "ws-form-row" },
+      el("div", { class: "ws-field" }, el("label", { for: "cs-name", text: "Tên khách" }), fName),
+      el("div", { class: "ws-field" }, el("label", { for: "cs-sender", text: "Email người gửi" }), fSender)),
+    el("div", { class: "ws-form-row" },
+      el("div", { class: "ws-field" }, el("label", { for: "cs-cust", text: "Mã khách CRM" }), fCust),
+      el("div", { class: "ws-field" }, el("label", { for: "cs-branch", text: "Chi nhánh" }), fBranch)),
+    el("div", { class: "ws-field" }, el("label", { for: "cs-subj", text: "Tiêu đề" }), fSubject),
+    el("div", { class: "ws-field" }, el("label", { for: "cs-body", text: "Nội dung email" }), fBody),
+    el("div", { class: "ws-actions" }, btnClear, btnProcess));
+
+  composeCard.append(
+    el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { id: "cs-comp-h", text: "Xử lý email khách hàng" }), el("p", { class: "ws-sub", text: "Bản nháp luôn ở trạng thái draft, tuyệt đối không tự gửi mail" }))),
+    form
+  );
+
+  btnClear.onclick = () => {
+    selectedEmailId = null;
+    for (const b of inboxBox.querySelectorAll(".mail-btn")) b.setAttribute("aria-pressed", "false");
+    fName.value = fSender.value = fCust.value = fSubject.value = fBody.value = "";
+    fBranch.value = "";
+  };
+
+  function pickInboxItem(item, btn) {
+    selectedEmailId = item.email_id;
+    for (const b of inboxBox.querySelectorAll(".mail-btn")) b.setAttribute("aria-pressed", b === btn ? "true" : "false");
+    fName.value = item.sender_name || "";
+    fSender.value = item.sender_email || "";
+    fCust.value = item.customer_id || "";
+    fBranch.value = item.branch_hint || "";
+    fSubject.value = item.subject || "";
+    fBody.value = item.body || "";
+  }
+
+  function renderProcessResult(data) {
+    resultCard.hidden = false;
+    const cls = data.classification || {};
+    const draft = data.draft || {};
+    const val = draft.validation || {};
+    const [stText, stTone] = STATUS_MAP[data.case_status] || [data.case_status, ""];
+    const items = [];
+    items.push(
+      el("div", { class: "ws-card-head" },
+        el("div", {},
+          el("h2", { id: "cs-res-h", text: "Kết quả xử lý · " + data.case_id }),
+          el("p", { class: "ws-sub", text: "Loại: " + (CAT[cls.category] || cls.category) + " · Mức: " + cls.severity + " · Hạn phản hồi: " + fmt.when(data.response_deadline) })),
+        el("div", { class: "tags" },
+          data.injection_blocked ? el("span", { class: "ws-badge t-bad", text: "CHẶN INJECTION" }) : null,
+          el("span", { class: "ws-badge " + stTone, text: stText }),
+          el("span", { class: "ws-badge", text: draft.status === "blocked" ? "Bị chặn" : "Bản nháp (draft)" })))
+    );
+
+    if (data.injection_blocked) {
+      items.push(el("div", { class: "ws-note t-bad", text: "Phát hiện chỉ dẫn lạ: " + (cls.security_flags || []).join(", ") + ". Hệ thống đã bỏ qua lệnh tiêm và không gọi CRM hay chuyển phòng." }));
+    }
+
+    if (data.crm_customer) {
+      const c = data.crm_customer;
+      items.push(el("p", { class: "ws-sub", text: "Hồ sơ CRM: " + c.name + " (" + c.customer_id + ") · hạng " + c.tier + " · " + c.points + " điểm." }));
+    }
+
+    if ((data.prior_commitments_recalled || []).length) {
+      items.push(el("div", { class: "ws-note", text: "Cam kết đã ghi nhớ từ lượt trước: " + data.prior_commitments_recalled.join(" | ") }));
+    }
+
+    items.push(el("strong", { text: draft.subject || "Bản nháp phản hồi" }));
+    items.push(el("div", { class: "draft-box", text: draft.body || "" }));
+
+    if ((draft.citations || []).length) {
+      items.push(el("div", { class: "tags" }, el("span", { class: "ws-sub", text: "Trích dẫn:" }), ...draft.citations.map((ct) => el("span", { class: "ws-badge t-ok", text: ct }))));
+    }
+    items.push(el("p", { class: "ws-sub", text: "Kiểm chứng danh mục cam kết: " + (val.passed ? "Đạt (0 vi phạm)" : "Cảnh báo: " + (val.suggested_fix || "Chưa đạt")) }));
+
+    if ((data.handoffs || []).length) {
+      const ul = el("ul", { class: "ws-list" });
+      for (const h of data.handoffs) {
+        ul.append(el("li", { class: "ws-item" },
+          el("div", { class: "ws-item-head" }, el("strong", { text: "Chuyển phòng " + h.target_department + " (" + h.action + ")" }), ws.badge(h.status)),
+          el("p", { class: "ws-sub", text: h.subtask_summary || h.reason })));
+      }
+      items.push(ul);
+    }
+    resultCard.replaceChildren(...items);
+  }
+
+  form.onsubmit = async (ev) => {
+    ev.preventDefault();
+    if (!selectedEmailId && !fBody.value.trim()) {
+      ws.toast("Chọn một email mẫu hoặc nhập nội dung email.", { tone: "bad" });
+      return;
+    }
+    btnProcess.disabled = true;
+    btnProcess.setAttribute("aria-busy", "true");
+    try {
+      const payload = selectedEmailId
+        ? { email_id: selectedEmailId }
+        : {
+            sender_name: fName.value.trim(),
+            sender_email: fSender.value.trim() || "guest@example.com",
+            customer_id: fCust.value.trim() || null,
+            branch_hint: fBranch.value || null,
+            subject: fSubject.value.trim() || "Yêu cầu CSKH",
+            body: fBody.value.trim(),
+          };
+      const res = await ws.api("/api/cs/process", { body: payload });
+      renderProcessResult(res);
+      activeCaseId = res.case_id;
+      await Promise.all([loadCases(), openCaseDetail(res.case_id)]);
+      ws.toast("Đã xử lý email thành bản nháp cho case " + res.case_id);
+    } catch (e) {
+      ws.toast(e.message, { tone: "bad" });
+    } finally {
+      btnProcess.disabled = false;
+      btnProcess.removeAttribute("aria-busy");
+    }
+  };
+
+  // ---------------------------------------------------------------- Danh sách case & lượt tiếp nối
+  async function openCaseDetail(caseId) {
+    activeCaseId = caseId;
+    detailCard.hidden = false;
+    detailCard.replaceChildren(el("div", { class: "ws-card-head" }, el("h2", { id: "cs-det-h", text: "Chi tiết case " + caseId })), ws.skeleton(3));
+    try {
+      const { case: cs } = await ws.api("/api/cs/cases/" + encodeURIComponent(caseId));
+      const [stText, stTone] = STATUS_MAP[cs.status] || [cs.status, ""];
+      const fuMsg = el("textarea", { id: "cs-followup-msg", name: "followup_message", rows: 3, placeholder: "Nhập phản hồi tiếp theo của khách (ví dụ sau 3 ngày hoặc lượt 8)…" });
+      const btnFu = el("button", { class: "ws-btn", type: "submit", text: "Xử lý lượt tiếp theo" });
+      const btnCmp = el("button", { class: "ws-btn is-ghost", type: "button", text: "Nén ngữ cảnh (Compaction)" });
+
+      const fuForm = el("form", { class: "ws-form", novalidate: true },
+        el("div", { class: "ws-field" }, el("label", { for: "cs-followup-msg", text: "Phản hồi nối tiếp từ khách hàng" }), fuMsg),
+        el("div", { class: "ws-actions" }, btnCmp, btnFu));
+
+      fuForm.onsubmit = async (ev) => {
+        ev.preventDefault();
+        if (!fuMsg.value.trim()) { ws.toast("Nhập nội dung phản hồi của khách.", { tone: "bad" }); return; }
+        btnFu.disabled = true;
+        try {
+          const res = await ws.api("/api/cs/cases/" + encodeURIComponent(caseId) + "/reply", { body: { message: fuMsg.value.trim() } });
+          renderProcessResult(res);
+          await Promise.all([loadCases(), openCaseDetail(caseId)]);
+          ws.toast("Đã cập nhật lượt tiếp theo cho " + caseId);
+        } catch (e) {
+          ws.toast(e.message, { tone: "bad" });
+        } finally {
+          btnFu.disabled = false;
+        }
+      };
+
+      btnCmp.onclick = async () => {
+        btnCmp.disabled = true;
+        try {
+          await ws.api("/api/cs/cases/" + encodeURIComponent(caseId) + "/compact", { body: {} });
+          await Promise.all([loadCases(), openCaseDetail(caseId)]);
+          ws.toast("Đã nén ngữ cảnh và giữ nguyên cam kết + hạn phản hồi.");
+        } catch (e) {
+          ws.toast(e.message, { tone: "bad" });
+        } finally {
+          btnCmp.disabled = false;
+        }
+      };
+
+      const commitsEl = (cs.commitments || []).length
+        ? el("ul", { class: "ws-list" }, ...cs.commitments.map((c) => el("li", { class: "ws-item" }, el("strong", { text: c.policy_ref + " " + c.code }), el("p", { class: "ws-sub", text: c.description }))))
+        : el("p", { class: "ws-sub", text: "Chưa có cam kết nào." });
+
+      const turnsEl = el("div", { class: "ws-list" }, ...(cs.history || []).map((t) =>
+        el("div", { class: "turn-item " + (t.direction === "outbound_draft" ? "is-out" : t.direction === "system" ? "is-sys" : "") },
+          el("div", { class: "ws-item-head" }, el("strong", { text: "Lượt " + t.turn_no + " · " + t.direction }), el("span", { class: "ws-sub", text: fmt.when(t.timestamp) })),
+          el("p", { class: "ws-sub", text: t.content }))));
+
+      detailCard.replaceChildren(
+        ...[
+          el("div", { class: "ws-card-head" },
+            el("div", {}, el("h2", { id: "cs-det-h", text: "Case " + cs.case_id }), el("p", { class: "ws-sub", text: (CAT[cs.category] || cs.category) + " · Hạn: " + fmt.when(cs.response_deadline) + " · Compaction: " + cs.compaction_count + " lần" })),
+            el("span", { class: "ws-badge " + stTone, text: stText })),
+          el("h3", { text: "Cam kết đã lưu" }),
+          commitsEl,
+          cs.compaction_checkpoint ? el("div", {}, el("h3", { text: "Checkpoint sau compaction" }), el("div", { class: "draft-box", text: cs.compaction_checkpoint })) : null,
+          el("h3", { text: "Lịch sử hội thoại (" + (cs.history || []).length + " lượt)" }),
+          turnsEl,
+          fuForm,
+        ].filter(Boolean)
+      );
+    } catch (e) {
+      detailCard.replaceChildren(ws.errorBox(e, () => openCaseDetail(caseId)));
+    }
+  }
+
+  async function loadInbox() {
+    try {
+      const r = await ws.api("/api/cs/inbox");
+      inboxBox.replaceChildren(...(r.items || []).map((it) => {
+        const b = el("button", {
+          type: "button",
+          class: "mail-btn",
+          "aria-pressed": selectedEmailId === it.email_id ? "true" : "false",
+          onclick: () => pickInboxItem(it, b),
+        },
+          el("div", { class: "ws-item-head" },
+            el("strong", { text: it.email_id + " · " + it.subject }),
+            it.injection ? el("span", { class: "ws-badge t-bad", text: "Injection mẫu" }) : el("span", { class: "ws-badge", text: CAT[it.expected_category] || it.expected_category })),
+          el("span", { class: "ws-sub", text: (it.sender_name || it.sender_email) + " · " + it.body.slice(0, 72) + "…" }));
+        return b;
+      }));
+    } catch (e) {
+      inboxBox.replaceChildren(ws.errorBox(e, loadInbox));
+    }
+  }
+
+  async function loadCases() {
+    try {
+      const r = await ws.api("/api/cs/cases");
+      const list = r.cases || [];
+      const head = el("div", { class: "ws-card-head" },
+        el("div", {}, el("h2", { id: "cs-cases-h", text: "Case CSKH đang lưu bền" }), el("p", { class: "ws-sub", text: "Lưu trên SQLite, giữ nguyên trạng thái khi khởi động lại server" })),
+        el("button", { class: "ws-btn is-ghost", type: "button", text: "Làm mới", onclick: loadCases }));
+      if (!list.length) {
+        casesCard.replaceChildren(head, ws.empty("Chưa có case CSKH nào. Hãy xử lý một email ở trên."));
+        return;
+      }
+      const ul = el("ul", { class: "ws-list" }, ...list.map((c) => {
+        const [stText, stTone] = STATUS_MAP[c.status] || [c.status, ""];
+        return el("li", { class: "ws-item" },
+          el("div", { class: "ws-item-head" },
+            el("strong", { text: c.case_id + " · " + (CAT[c.category] || c.category) }),
+            el("div", { class: "tags" },
+              el("span", { class: "ws-badge " + stTone, text: stText }),
+              el("button", { class: "ws-btn is-ghost", type: "button", text: "Mở case", onclick: () => openCaseDetail(c.case_id) }))),
+          el("p", { class: "ws-sub", text: "Khách: " + ((c.customer && (c.customer.name || c.customer.email)) || "—") + " · " + (c.commitments || []).length + " cam kết · " + (c.history || []).length + " lượt · Compaction: " + c.compaction_count }));
+      }));
+      casesCard.replaceChildren(head, ul);
+    } catch (e) {
+      casesCard.replaceChildren(ws.errorBox(e, loadCases));
+    }
+  }
+
+  await Promise.all([loadInbox(), loadCases()]);
+})();
+</script>
+</body>
+</html>

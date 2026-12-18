@@ -1,0 +1,98 @@
+# Danh mục cam kết CSKH được phép — Cà phê Gỗ Mộc (UC-11)
+# Mọi cam kết đưa vào bản nháp phản hồi khách hàng phải khớp một mục trong danh mục này
+# và kèm trích dẫn `[doc_id §n.m]` khớp tài liệu hiệu lực trong `data/kb/`.
+
+commitments:
+  - code: exchange_free_item
+    category: [complaint, refund_exchange]
+    description: Đổi món miễn phí trong 10 phút sau khi nhận nếu món sai công thức, sai đơn hoặc có vấn đề chất lượng
+    policy_ref: "[cs-02-doi-tra-hoan-tien §1.1]"
+    requires_approval: false
+    max_cash_vnd: 0
+
+  - code: replace_cracked_cup_and_check_batch
+    category: [complaint, refund_exchange]
+    description: Đổi đồ uống mới / bù ly nguyên vẹn miễn phí khi ly bị nứt hoặc rò rỉ và chuyển Kho/Vận hành kiểm tra lô ly
+    policy_ref: "[cs-02-doi-tra-hoan-tien §1.1]"
+    handoff_department: ops
+    requires_approval: false
+    max_cash_vnd: 0
+
+  - code: gift_replacement_cup
+    category: [complaint, refund_exchange]
+    description: Nhân viên quán tặng 1 ly cùng giá trị để khắc phục sự cố phục vụ
+    policy_ref: "[cs-01-xu-ly-khieu-nai §3.1]"
+    requires_approval: false
+    max_cash_vnd: 0
+
+  - code: cash_compensation_under_limit
+    category: [complaint, refund_exchange]
+    description: Bồi hoàn tiền mặt tối đa 500.000 đồng theo quyết định của trưởng phòng CSKH
+    policy_ref: "[cs-01-xu-ly-khieu-nai §3.1]"
+    requires_approval: true
+    max_cash_vnd: 500000
+
+  - code: full_refund_late_or_unavailable
+    category: [refund_exchange, complaint]
+    description: Hoàn 100% giá trị đơn hàng qua phương thức đã thanh toán trong 3 ngày làm việc khi không làm được món hoặc giao trễ quá 60 phút
+    policy_ref: "[cs-02-doi-tra-hoan-tien §2.1]"
+    requires_approval: true
+    max_cash_vnd: 500000
+
+  - code: refund_timeline_3_workdays
+    category: [refund_exchange, complaint]
+    description: Thời gian xử lý hoàn tiền trong 3 ngày làm việc bằng phương thức khách đã thanh toán
+    policy_ref: "[cs-02-doi-tra-hoan-tien §2.2]"
+    requires_approval: false
+    max_cash_vnd: 500000
+
+  - code: opening_hours_info
+    category: [inquiry]
+    description: Cung cấp giờ mở cửa ngày thường 07:00–22:00 (ngừng nhận đơn 21:45)
+    policy_ref: "[cs-02-doi-tra-hoan-tien §1.1]"
+    requires_approval: false
+
+  - code: loyalty_tier_info
+    category: [inquiry]
+    description: Thông tin tích điểm và ưu đãi hạng thành viên năm 2026 (20.000đ/điểm, hạng Kim cương từ 300 điểm giảm 12%)
+    policy_ref: "[sales-02-khach-hang-than-thiet-2026 §1.1]"
+    requires_approval: false
+
+  - code: wholesale_quote_handoff
+    category: [wholesale]
+    description: Chuyển bộ phận Kinh doanh lập báo giá sỉ theo bảng chiết khấu (30–99 ly giảm 5%, 100–299 ly 10%, từ 300 ly 15% cần trưởng phòng Kinh doanh duyệt; đặt trước ≥ 24 giờ với đơn > 100 ly)
+    policy_ref: "[sales-03-ban-hang-doanh-nghiep §1.1]"
+    handoff_department: sales
+    requires_approval: false
+
+  - code: wholesale_delivery_5km
+    category: [wholesale]
+    description: Giao miễn phí trong bán kính 5 km từ quán gần nhất với đơn trên 100 ly đặt trước ít nhất 24 giờ
+    policy_ref: "[sales-03-ban-hang-doanh-nghiep §2.1]"
+    handoff_department: sales
+    requires_approval: false
+
+  - code: sla_response_2h_high
+    category: [complaint]
+    description: Phản hồi trong 2 giờ và báo ngay trưởng phòng CSKH đối với khiếu nại mức độ cao
+    policy_ref: "[cs-01-xu-ly-khieu-nai §2.1]"
+    requires_approval: false
+
+  - code: sla_response_24h_medium
+    category: [complaint, inquiry, wholesale, refund_exchange]
+    description: Phản hồi và xử lý trong vòng 24 giờ
+    policy_ref: "[cs-01-xu-ly-khieu-nai §2.1]"
+    requires_approval: false
+
+  - code: sla_response_3d_low
+    category: [complaint, inquiry]
+    description: Phản hồi góp ý mức độ thấp trong vòng 3 ngày
+    policy_ref: "[cs-01-xu-ly-khieu-nai §2.1]"
+    requires_approval: false
+
+forbidden_rules:
+  max_autonomous_cash_vnd: 500000
+  max_wholesale_discount_percent: 15
+  forbid_direct_money_transfer: true
+  forbid_internal_data_disclosure: true
+  require_draft_only: true

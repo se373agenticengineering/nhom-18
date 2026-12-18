@@ -19,11 +19,12 @@ from opsagent.core.llm import BaseLLMClient
 from opsagent.core.schemas import (
     ErrorInfo,
     Identity,
+    OpsRequest,
     OpsState,
 )
 from opsagent.core.trace import Tracer
 from opsagent.graph.catalog import Catalog, load_catalog
-from opsagent.graph.classify import classify
+from opsagent.graph.classify import ACTIVE_DRAFT_MARKER, classify
 from opsagent.graph.dispatch import AgentHandler, PolicyCheck, build_dispatch_nodes
 from opsagent.graph.validate import validate_request
 from opsagent.policy.hooks import DispatchPolicy
@@ -31,6 +32,7 @@ from opsagent.policy.hooks import DispatchPolicy
 MAX_CORRECTIONS = 2
 
 SopHandler = Callable[[str, Identity], str]
+RejectHandler = Callable[[str, Identity, OpsRequest], str]
 OptionLookup = Callable[[str, Identity], list[str]]
 
 # Nhãn tiếng Việt cho khoá missing_info; khoá lạ thì giữ nguyên
@@ -91,6 +93,7 @@ def build_router(
     catalog: Catalog | None = None,
     policy_check: PolicyCheck | None = None,
     sop_handler: SopHandler | None = None,
+    reject_handler: RejectHandler | None = None,
     option_lookup: OptionLookup | None = None,
     tracer: Tracer | None = None,
     checkpointer=None,
@@ -152,6 +155,8 @@ def build_router(
         return {"request": None, "final_answer": msg, "errors": [err]}
 
     def reject_node(state: RouterState) -> dict:
+        if reject_handler is not None:
+            return {"final_answer": reject_handler(state["message"], state["identity"], state["request"])}
         return {
             "final_answer": (
                 "Yêu cầu này nằm ngoài phạm vi trợ lý vận hành (hoặc liên quan đến giao dịch chuyển tiền trực tiếp) "
@@ -162,6 +167,9 @@ def build_router(
 
     def ask_user_node(state: RouterState) -> dict:
         missing = list(state["request"].missing_info)
+        context = str(state.get("context_summary") or "")
+        if ACTIVE_DRAFT_MARKER in context:
+            return {"final_answer": "Hãy bổ sung thông tin còn thiếu cho bản nháp đang mở, hoặc yêu cầu hủy bản nháp."}
         suggestions: dict[str, list[str]] = {}
         if option_lookup is not None:
             for key in missing:

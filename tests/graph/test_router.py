@@ -301,10 +301,13 @@ def test_prompt_co_nguoi_gui_ngay_va_chi_nhanh(monkeypatch):
     from opsagent.graph.classify import build_messages
 
     monkeypatch.setenv("OPSAGENT_TODAY", "2026-10-28")
-    system = build_messages("Em còn bao nhiêu ngày phép?", ME, CATALOG, [])[0].content
-    assert "employee_id is emp_012" in system
-    assert "2026-10-28 (Wednesday)" in system
-    assert "own branch, q1" in system
+    msgs = build_messages("Em còn bao nhiêu ngày phép?", ME, CATALOG, [])
+    # dữ kiện người gửi nằm ở tin ngữ cảnh riêng sau prompt chung (để prompt chung dùng chung cache), không ở system
+    system, context = msgs[0].content, msgs[1].content
+    assert "emp_012" not in system and "2026-10-28" not in system
+    assert "user_id: emp_012" in context
+    assert "today: 2026-10-28 (Wednesday)" in context
+    assert "branch: q1" in context
 
 
 def test_moi_khoa_missing_info_co_nhan_tieng_viet():
@@ -349,3 +352,17 @@ def test_don_nghi_can_bo_sung_hien_ly_do_cua_hr():
     task = Subtask(id="t1", department="hr", action="review_leave", inputs={"message": "xin nghỉ"})
     res = _default_hr_handler(Workflow())(task, ME)
     assert (res.status, res.summary) == ("done", "Thiếu lịch ca.")
+
+
+def test_reject_handler_overrides_default_answer():
+    seen: dict = {}
+
+    def custom_reject(message, identity, request):
+        seen["message"] = message
+        seen["user_id"] = identity.user_id
+        seen["route"] = request.route
+        return "Mình khoẻ, cảm ơn bạn đã hỏi thăm!"
+
+    state, _ = run([req(intent="smalltalk", route="reject")], reject_handler=custom_reject)
+    assert state["final_answer"] == "Mình khoẻ, cảm ơn bạn đã hỏi thăm!"
+    assert seen == {"message": "kho q1 còn bao nhiêu sữa", "user_id": ME.user_id, "route": "reject"}

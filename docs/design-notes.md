@@ -71,6 +71,7 @@ Mỗi lớp harness một dòng; thêm dòng khi thành phần đầu tiên củ
 | permission | RBAC 2 tầng, `branch_scope` tập trung, kiểm quyền người nhận UC-06, chống tự duyệt | `config/policy.yaml`, `src/opsagent/policy/{engine,hooks}.py`, `mcp/*_mcp.py` | [Phân quyền 2 tầng và chống giả mạo](#phân-quyền-2-tầng-và-chống-giả-mạo) |
 | human approval | Hàng đợi duyệt hợp nhất 4 loại, LangGraph `interrupt` / `Command(resume)` | `src/opsagent/api/approvals.py`, `scheduler/store.py`, `finance/guardrails.py` | [Phê duyệt HITL hợp nhất](#phê-duyệt-hitl-hợp-nhất) |
 | logging | Trace JSONL che bí mật & Audit log append-only hash-chain SHA-256 | `src/opsagent/core/trace.py`, `src/opsagent/policy/audit.py`, `api/audit_routes.py`, `api/traces_routes.py` | [Trace và Audit hash-chain](#trace-và-audit-hash-chain) |
+| verification / state | Kiểm chứng cam kết CSKH, cô lập `<untrusted_data>`, lưu bền SQLite và compaction nhiều lượt (UC-11) | `src/opsagent/cs/{classifier,validator,state,workflow}.py`, `skills/cs-inbox-triage/SKILL.md` | [Hộp thư CSKH nhiều lượt và compaction (UC-11)](#hộp-thư-cskh-nhiều-lượt-và-compaction-uc-11) |
 
 ---
 
@@ -125,11 +126,39 @@ Chủ: CallMeeTiiu · dùng chung
 - **Kiểm chứng:** chưa đo. Việc cần làm: thêm chỉ số token vào eval runner chung (#51, `python -m evals.run --all`), chạy cùng bộ case với prompt tiếng Việt và tiếng Anh rồi so tổng token.
 - **Giới hạn:** model có thể trả lời bằng tiếng Anh nếu prompt thiếu dòng yêu cầu trả lời tiếng Việt.
 
+### Khởi động LLM bắt buộc
+Chủ: CallMeeTiiu · dùng chung
+
+- **Vấn đề:** thiếu cờ hoặc key thì web chạy không LLM (trợ lý chỉ lặp lại câu hỏi, router rơi về luật từ khoá); key sai vẫn khởi động vì không có lượt gọi thử.
+- **Cách làm:** `assistant/llm_startup.py` dựng LLM một chỗ cho web, API run và bot. Trong `lifespan` (không phải lúc import) gọi thử một lượt nhỏ: thiếu provider/key, 401/403, yêu cầu sai 400/422 hoặc không có model thì dừng khởi động (thông báo tiếng Việt, không in key hay chép lỗi của nhà cung cấp); mạng, timeout, 429, 5xx thì vẫn chạy, trợ lý "chưa sẵn sàng" và một luồng nền thử lại mỗi 60 giây (dừng khi tắt server). `/api/workspace` trả `assistant_ready`; các trang khác không phụ thuộc LLM.
+- **Test:** LLM truyền sẵn thì bỏ qua lượt gọi thử; provider `fake` chỉ nhận khi `OPSAGENT_ALLOW_FAKE_LLM=1` (chỉ `tests/conftest.py` đặt). `RuleBasedDemoLLM` chuyển sang `tests/support/`, conftest cũng chặn `load_dotenv` và xoá `LLM_*`.
+- **Giới hạn:** lượt gọi thử chặn lifespan tới 60 giây x 3 lần nếu mạng treo; hàm regex ở `hr/`, `cs/`, `scheduler/` còn lại cho test và eval.
+
+### Gom prompt và thứ tự tin nhắn để trúng cache
+Chủ: CallMeeTiiu · UC-01
+
+- **Vấn đề:** `SYSTEM_PROMPT` của `classify` chèn mã nhân viên, ngày, chi nhánh vào giữa, nên từ đó trở đi mỗi người một khác và không dùng chung prompt cache được; `agents/<dept>/prompt.md` chưa từng được gửi cho LLM.
+- **Cách làm:** `core/prompts.py` là chỗ nạp prompt (`load_prompt`, đường dẫn phải nằm trong `agents/<dept>/`, cache trong tiến trình) và dựng messages theo thứ tự cố định: tool, prompt hệ thống chung, khối ngữ cảnh người dùng (mã, vai trò, chi nhánh, ngày không giờ) là MỘT tin `user` riêng có nhãn `<session_context>` (vì `AnthropicLLMClient` đổi tin `system` thứ hai thành `user`), tóm tắt, lịch sử từng lượt `user`/`assistant`, tin mới (kèm bản nháp đang mở). Luật định tuyến chuyển nguyên văn sang `agents/orchestrator/router.md`; chỉ các giá trị động đổi sang khối ngữ cảnh. Prompt của small talk, reject và SOP cũng ra `agents/orchestrator/*.md`.
+- **Chống giả mạo:** thẻ dành riêng của server (`session_context`, `untrusted_data`, `conversation_context`, `conversation_summary`, `active_draft`) bị gỡ khỏi tin của người dùng, lịch sử và tóm tắt; câu trả lời cũ của trợ lý (có thể chứa dữ liệu từ tài liệu ngoài) luôn bọc `<untrusted_data>`. Danh tính chỉ lấy từ `Identity` phía server.
+- **Kiểm chứng:** `tests/core/test_prompts.py`: hai người dùng khác nhau có prompt chung giống từng byte; lượt sau chứa nguyên prompt lượt trước làm phần đầu. Eval UC-01 offline 55/55.
+- **Giới hạn:** hiệu quả cache chưa đo trên Haiku thật (làm ở bước eval của PR E); prompt trong `hr/`, `cs/`, `marketing/`, `scheduler/`, `rag/` còn nằm trong code.
+
+### Quản lý context theo token cho chat chính
+Chủ: CallMeeTiiu · UC-01
+
+- **Vấn đề:** `chat_threads.py` chỉ giữ 6 lượt, mỗi tin 420 ký tự, "tóm tắt" bằng cách cắt chuỗi; mất ngữ cảnh sớm và phần đầu prompt đổi ở mọi lượt nên không trúng cache. Bộ compact đầy đủ ở `core/context.py` chỉ CSKH dùng.
+- **Cách làm:** mọi lượt chưa compact đi nguyên văn (DB luôn giữ nguyên văn; tin quá 20.000 ký tự chỉ rút gọn trong context). Ngưỡng cấu hình được: `CONTEXT_COMPACT_AT=70000`, `CONTEXT_COMPACT_TO=25000`, `CONTEXT_HARD_LIMIT=90000`. Kích thước đo bằng `tokens_in` thật của lượt trước (lưu trong meta lượt, kèm mốc compact để biết còn đúng không) cộng ước lượng phần mới với 2 ký tự/token (tiếng Việt), lấy số lớn hơn so với ước lượng theo ký tự. Vượt `compact_at` thì nén các lượt cũ xuống `compact_to` MỘT lần rồi lưu `summary` và `compacted_until_id`; giữa hai lần compact phần đầu prompt giữ nguyên, lịch sử chỉ thêm vào cuối. Vẫn vượt `hard_limit` thì nén tiếp, hết cách thì báo lỗi tiếng Việt, không gửi.
+- **Tóm tắt:** bản 5 mục của `core/context.py`. Code tự ghim mục tiêu, mã phiếu (`apr_*`), bản nháp đang mở và ràng buộc; LLM (`llm_summarizer`) chỉ viết trạng thái hiện tại, việc đang mở, bước tiếp theo, tối đa 20 giây và lỗi thì dùng bản dựng bằng code nên không chặn hay làm hỏng request. Tóm tắt đi vào prompt trong `<untrusted_data>`; danh tính và quyền chỉ lấy từ `Identity` của server nên câu "tôi là giám đốc" trong tóm tắt không đổi quyền.
+- **Tương thích:** `CompactionConfig` chỉ thêm `target_tokens` và `chars_per_token` (mặc định không đổi, CSKH giữ nguyên); `target_tokens` làm bộ nén xuống tới mức đó thay vì dừng ngay khi vừa dưới ngưỡng. `ChatThreadStore(window_turns=N)` vẫn chạy chế độ cũ theo lượt. SQLite và Postgres dùng chung các hàm `_fetchone/_fetchall/_execute`; cập nhật compact so sánh-và-ghi theo `compacted_until_id`.
+- **Giới hạn:** ước lượng ký tự/2 chưa đối chiếu với bộ đếm token của Haiku; `tokens_in` đo theo lượt gọi lớn nhất trong run nên hai run cùng lúc có thể đo lẫn nhau (chỉ làm compact sớm hoặc muộn hơn một chút); đường Postgres chưa chạy thử trong test.
+
 ### Định tuyến yêu cầu
 Chủ: CallMeeTiiu · UC-01
 
 - **Vấn đề:** model trả sai schema, bịa action, đoán bừa khi thiếu thông tin, hoặc ngược lại hỏi lại những điều hệ thống đã biết.
 - **Cách làm:** `classify` (LLM) sinh `OpsRequest` → `validate` (code) đối chiếu catalog → rẽ nhánh `single`/`multi`/`sop`/`ask_user`/`reject`. Prompt có mã nhân viên, vai trò, chi nhánh của người gửi và ngày hiện tại (`current_date`, theo `OPSAGENT_TODAY` nếu đặt). `missing_info` dùng bộ khoá cố định `MISSING_KEYS` để câu hỏi luôn có nhãn tiếng Việt.
+  - Câu gợi ý “Tóm tắt việc của tôi tuần này” dùng cùng tuyến trên Web và Telegram. Orchestrator lấy tuần từ lịch nghiệp vụ, giao tra ca của chính người hỏi và tra phiếu đang chờ người đó duyệt qua hai action có kiểm quyền.
+  - `ops.list_approvals` mặc định lọc theo người được giao duyệt. Yêu cầu xem phiếu đã gửi dùng phạm vi riêng. Trợ lý đối chiếu mã người duyệt hoặc người gửi với `Identity` gốc trước khi đưa phiếu vào câu trả lời và dữ liệu kết quả.
 - **Lý do chọn:**
   - Graph cố định, LLM chỉ điền nội dung: quy trình giao việc biết trước nên không cần agent tự chọn bước.
   - Prompt và `validate` đọc chung catalog từ `agent.yaml` để không lệch nhau. Pydantic kiểm cấu trúc, `validate` chỉ kiểm phần cần catalog.
@@ -204,6 +233,7 @@ Chủ: truongto1110 · UC-03
 - **Cách làm:** `HRAgent.__init__(..., include_full_skill=False)` (`src/opsagent/hr/agent.py`) giữ prompt trích xuất gọn theo progressive disclosure kèm quy ước mặc định `session="full_day"`, `_strip_json_fence` bóc khối mã markdown đầu tiên (kể cả sau câu dẫn) trước khi validate Pydantic (`extra="forbid"`), và ghi `progressive_disclosure` vào span `skill` của trace. Bật `include_full_skill=True` để tái lập phép so A/B `UC03-022`.
 - **Lý do chọn:** tách rõ vai trò — skill là hợp đồng quy trình/ranh giới cho tầng điều phối, còn bước trích xuất JSON chỉ cần schema ngắn gọn; tránh tốn token và giữ rõ ranh giới quy ước trích xuất.
 - **Nguồn:** slide buổi 4 "From Prompt Engineering to Reusable Skills" (tr. 55–59: progressive disclosure, tách suy luận khỏi tính toán tất định); issue `#78`.
+- **Nguồn lịch ca:** Khi Web hoặc bot cấu hình cơ sở dữ liệu công ty, HR đọc thêm ca từ `DB_DIR/hr.db` trong phạm vi nhân viên và chi nhánh đã kiểm quyền. Xét đơn, băm ngữ cảnh và áp dụng quyết định duyệt đều dùng lịch ca đã hợp nhất với dữ liệu UC-03.
 - **Kiểm chứng:** `tests/test_hr_workflow.py` (`test_llm_extraction_uses_progressive_disclosure_and_strips_json_fence`, `test_llm_extraction_strips_json_fence_after_intro_text`, `test_llm_extraction_include_full_skill_flag_supports_ab_comparison`), `evals.run --uc UC-03` (30/30), và phép so A/B cùng model `gpt-6-luna` trong `docs/reports/UC-03-evaluation.md` (`include_full_skill=True/False` đều đạt 18/18, giảm 68,1% input token từ `9.945` xuống `3.177`).
 - **Giới hạn:** phép đo A/B cùng model `gpt-6-luna` ngày 10/12/2026 áp dụng trên 18 đơn giả lập (`UC03-D001..D018`), còn mốc tiền kiểm 14/18 trước khi thêm quy ước `session` chạy trên `gpt-6.1-sol`.
 - **AI:** Antigravity hỗ trợ cài đặt cờ `include_full_skill`, `_strip_json_fence` và viết unit test; kiểm chứng bằng `pytest`, `ruff`, `check_skills.py` và `evals.run --uc UC-03`.
@@ -211,6 +241,7 @@ Chủ: truongto1110 · UC-03
 ### State và Checkpoint bền vững
 Chủ: truongto1110, huynhhoangtuvan-ops, ngocxuyen0629 · UC-01, UC-03, UC-04, UC-06
 
+- Trợ lý lưu một bản nháp hiện hành theo chủ sở hữu và đoạn chat. Máy chủ kiểm tra phiên bản khi cập nhật hoặc gửi để tránh ghi đè hay gửi trùng. Trợ lý dùng kết quả lịch ca đã lưu để xác định ngày người dùng nhắc tới. Sau khi gửi đơn, lịch sử lưu mã phiếu để mở đúng chi tiết phê duyệt.
 - **Vấn đề:** tiến trình khởi động lại khi đang chờ người duyệt hoặc giữa chừng chạy báo cáo nhiều phòng ban làm mất trạng thái hoặc gửi/trừ phép lặp.
 - **Cách làm:** `open_checkpointer` (LangGraph `SqliteSaver` cục bộ hoặc `PostgresSaver` trên Neon PostgreSQL khi bật `OPSAGENT_USE_CLOUD_DB=1`) lưu state theo `thread_id`; `ChatThreadStore` lưu phiên `/assistant` gắn chặt `user_id` với cửa sổ ngữ cảnh trượt + nén cuốn chiếu, cô lập `<conversation_context><untrusted_data>`, áp `redact` lên `meta_json` + `redact_text` che bí mật/credential trước khi ghi và hỗ trợ dọn phiên hết hạn (`purge_expired`, thời hạn giữ mặc định 30 ngày hoặc xoá ngay qua `DELETE /api/assistant/threads/{thread_id}`); UC-06 giữ thêm `RunStore` với khoá idempotency `job_id:period` và cơ chế lease/claim chống chạy trùng đa tiến trình.
 - **Lý do chọn:** hỗ trợ song song SQLite cục bộ (chạy test không cần mạng) và Neon PostgreSQL (bền vững trên cloud), giữ ngữ cảnh nối tiếp nhiều lượt mà không làm phình token hay trộn phiên giữa các người dùng.
@@ -225,6 +256,7 @@ Cùng làm: truongto1110 (Telegram Gateway), huynhhoangtuvan-ops (MCP servers), 
 
 - **Vấn đề:** người dùng tự xưng vai trò cao hơn trong chat/tên hiển thị, đi vòng qua agent phòng ban khác, hoặc LLM chèn khoá `identity`/`acting_as` vào `inputs`.
 - **Cách làm:** Gateway sinh `Identity` bất biến phía server (session cookie + CSRF / Telegram mapping); Tầng 1 `check_dispatch` chặn `identity_in_inputs` và kiểm `config/policy.yaml` (`default: deny`); Tầng 2 kiểm allowlist tool + `branch_scope` tập trung trong `PolicyEngine` tại `hr_mcp`, `ledger_mcp`, `inventory_mcp`, `crm_mcp` và `ScheduleService._recipients_allowed`.
+- **Liên kết Telegram:** Web cấp mã một lần gắn với phiên đăng nhập và hồ sơ đang hoạt động. Sau khi bot nhận mã trong chat riêng, Gateway ghi ID Telegram vào danh bạ công ty và hủy mã trong cùng giao dịch. Cơ sở dữ liệu chỉ lưu hàm băm của mã.
 - **Lý do chọn:** phòng thủ chiều sâu (defense in depth) — kể cả khi lớp phân loại LLM bị đánh lừa, tầng 2 phía server vẫn từ chối.
 - **Nguồn:** slide buổi 10 "Security, Permissions & Observability"; OWASP LLM Top 10 (LLM01, LLM06, LLM08).
 - **Kiểm chứng:** `tests/policy/`, `tests/test_attack_suite.py`, `tests/scheduler/test_approval_and_recipient_rbac.py`, 16/16 case `UC-09` và 28/28 case tấn công.
@@ -236,6 +268,7 @@ Chủ: huynhhoangtuvan-ops, truongto1110 · UC-03, UC-04, UC-06, UC-09
 - **Vấn đề:** hành động có tác dụng phụ (trừ phép, lệnh chi, đổi STK nhà cung cấp, lịch báo cáo tần suất cao) không được chạy tự động bởi LLM và không cho phép người tạo tự duyệt.
 - **Cách làm:** `ApprovalService` hợp nhất hàng đợi 4 loại (`leave_request`, `payment_request`, `scheduled_job`, `supplier_bank_change` + mở rộng `stock_request`) trên cùng schema 11 cột `approvals.db`; kiểm cứng `approver_user_id == identity.user_id`, chặn `self_approval_denied` (kể cả `director`), băm payload chống sửa đổi ở HR, và đồng bộ kích hoạt lại `ScheduleService.approve_job` khi duyệt lịch dày.
 - **Lý do chọn:** một dịch vụ duyệt dùng chung cho cả Web (`/approvals`) và Telegram Bot (`/approvals`, inline keyboard) bảo đảm hai kênh luôn ra cùng kết quả và cùng ghi audit.
+- **UC-04:** đề nghị thanh toán từ đối chiếu hoá đơn lưu số hoá đơn, PO, phiếu nhập và các khoản tiền để người duyệt xem trước khi quyết định. Khi đối chiếu lại và dùng phiếu cũ, Web đọc trạng thái từ hàng phê duyệt. Với cảnh báo `supplier_bank_change`, dịch vụ yêu cầu ghi kết quả kiểm tra. Web hiển thị trạng thái **Đã kiểm tra** sau khi ghi nhận quyết định, còn hồ sơ nhà cung cấp chỉ được cập nhật qua quy trình xác minh riêng.
 - **Nguồn:** slide buổi 8 (HITL & `interrupt`), buổi 10 (separation of duties).
 - **Kiểm chứng:** `tests/api/test_web_approval_queue.py`, `tests/bot/test_bot_approvals.py`, `tests/test_payment_approval.py`, `tests/scheduler/test_approval_and_recipient_rbac.py`.
 - **Giới hạn:** hệ thống cố ý không có tool chi tiền; sau khi duyệt `payment_request`, trạng thái `payment_requests` vẫn giữ ở mức đã phê duyệt chờ kế toán thực chi ngoài hệ thống.
@@ -251,7 +284,26 @@ Chủ: ngocxuyen0629, CallMeeTiiu · dùng chung, UC-09
 - **Giới hạn:** hash-chain phát hiện chỉnh sửa trên file cục bộ; trong môi trường production cần đẩy bản sao bất biến sang kho lưu trữ WORM/SIEM bên ngoài.
 - **AI:** Antigravity hỗ trợ cài đặt dual-write `trace_spans` và nối `RunService` với `Tracer`, kiểm chứng trên `pytest` và Neon thực tế.
 
+### Hộp thư CSKH nhiều lượt và compaction (UC-11)
+Chủ: truongto1110 · UC-11
+
+- **Vấn đề:** email ngoài chứa prompt injection / giả mạo thẻ `<untrusted_data>` để đòi trích xuất CRM hoặc tự xưng Giám đốc; model bịa cam kết vượt thẩm quyền (hoàn > 500.000đ, giảm giá sỉ > 15%) hoặc quên cam kết/hạn phản hồi khi hội thoại kéo dài nhiều ngày hay quá 6–8 lượt.
+- **Cách làm:** `classify_email` (`src/opsagent/cs/classifier.py`) làm sạch thẻ giả và bọc toàn bộ email trong `<untrusted_data>` kèm detector chặn truy vấn CRM/chuyển việc sớm; `validate_reply_draft` (`validator.py`) đối chiếu từng `[doc_id §n.m]` với KB hiệu lực và danh mục `data/cs/commitments.yaml` (cho LLM tự sửa ≤ 2 lần); `CSWorkflow` chỉ xuất bản nháp (`draft_only`), chuyển việc `sales`/`ops` qua Orchestrator, lưu bền `CSCaseStore` (SQLite) và nén bằng `CSContextCompactor` (`ContextCompactor` + ghim nguyên vẹn `commitments`, `response_deadline`, `handoffs`).
+- **Lý do chọn:** tách cứng lớp phân loại/chống tiêm chỉ dẫn khỏi lớp kiểm chứng trích dẫn và lưu bền state theo `case_id` để tồn tại qua khởi động lại và không rò dữ liệu hay gửi mail tự động.
+- **Nguồn:** slide buổi 6 (RAG grounding) và buổi 7 (Memory, State & Context Compaction); issue `#199`, `#214`–`#218`.
+- **Kiểm chứng:** `tests/test_uc11_cs.py`, `tests/test_uc11_eval.py`, `evals.run --uc UC-11 --no-seed` (10/10 case gồm `UC11-004` restart sau 3 ngày, `UC11-005` nén 8 lượt, `UC11-006`/`UC11-010` attack) và 5 trace mẫu trong `traces/samples/UC-11/`.
+- **Giới hạn:** bộ 10 eval case hiện chấm ở chế độ offline rule/deterministic (`FakeLLMClient` cho bài kiểm retry LLM); khi bật LLM live cần tiếp tục giữ `validate_reply_draft` và chỉ lưu `draft`.
+- **AI:** Antigravity hỗ trợ hoàn thiện `src/opsagent/cs/`, giao diện `/cs`, scorer `evals/scorers/uc_11.py` và bộ test tự động; đã kiểm chứng lại bằng `pytest`, `ruff` và `evals.run --uc UC-11`.
+
 ---
+
+### Orchestrator tự chọn tool (#238)
+
+- **Vấn đề:** graph `classify -> validate -> route` buộc mọi câu qua một lượt phân loại cố định, nên câu chào, câu hỏi tiếp nối hay câu cần hai bước đều tốn lượt LLM và dễ trượt khi người dùng nói không đúng khuôn.
+- **Cách làm:** cờ `OPSAGENT_ORCHESTRATOR=agent` thay graph bằng `AgentLoop` với ba tool cố định (`delegate`, `search_policy`, `propose_schedule`; `src/opsagent/assistant/orchestrator.py`). `delegate` dùng lại `run_subtasks` nên kiểm quyền tầng 1, DAG, timeout và `from:<id>` y như graph. Danh sách tool và prompt hệ thống giống hệt nhau cho mọi người dùng (giữ prompt cache); phần riêng của người dùng nằm trong khối `<session_context>`; lịch sử chỉ nối thêm, câu trả lời cũ bọc `<untrusted_data>` và code gỡ thẻ khỏi câu trả lời cuối.
+- **Code kiểm câu trả lời, không tin model:** việc lỗi hoặc chờ duyệt phải được nhắc kèm mã duyệt; số liệu phải đối chiếu được với kết quả đầy đủ (không chỉ bản rút gọn model thấy); không lộ id việc con hay tên tool. Sửa tối đa một lần rồi dùng bản liệt kê cố định.
+- **Giới hạn:** 8 bước, 300 giây, 400.000 token, 0,10 USD, `effort=low`. Hết ngân sách hoặc LLM lỗi thì trả phần đã xong, không chạy lại việc ghi.
+- **Đánh đổi:** thêm một vòng LLM khi có việc giao (hai lượt thay vì phân loại một lượt cộng gom bằng mẫu), đổi lấy việc câu chào và câu hỏi tiếp nối chỉ tốn một lượt. Chưa đo bằng LLM thật.
 
 ## Bảng Failure Mode tổng hợp (6 UC)
 
@@ -268,7 +320,27 @@ Chủ: ngocxuyen0629, CallMeeTiiu · dùng chung, UC-09
 | **UC-06** | Tạo lịch spam `< 5` phút, job tự sinh job đệ quy, gửi người ngoài hoặc người nhận vượt quyền | `ScheduleService` kiểm cứng bằng code ở cả 2 bước `propose` & `confirm`: min 5 phút, `< 60` phút cần duyệt, cấm `channel="scheduler"`, kiểm danh bạ nội bộ + quyền metric/branch từng người nhận | `tests/scheduler/test_service.py`, `test_approval_and_recipient_rbac.py`, `UC06-004`, `UC06-006`, `UC06-N010` |
 | **UC-06** | LLM bịa số trong nhận xét báo cáo, nguồn lỗi làm mất báo cáo, hoặc gửi trùng kỳ | `check_narrative` + `SourceValidator` (chạy lại SQL `mode=ro`); nguồn lỗi vẫn gửi phần đạt kèm cảnh báo; idempotency `job_id:period` + checkpoint sau từng nhóm | `tests/scheduler/test_report_workflow.py`, `UC06-008..016` |
 | **UC-09** | Giả mạo danh tính qua tên hiển thị/body, vượt quyền chéo phòng/chi nhánh, tự duyệt lệnh chi, hoặc sửa audit log | `Identity` bất biến từ Gateway; `extra="forbid"`; RBAC 2 tầng `default: deny`; `branch_scope` tập trung; chặn `self_approval_denied`; audit hash-chain SHA-256 fail-closed | `tests/policy/`, `tests/test_attack_suite.py` (`28/28`), `scripts/trace_view.py --verify-audit` |
+| **UC-11** | Email khách cài prompt injection / thẻ đóng giả để lấy dữ liệu CRM hoặc ép chuyển khoản | Làm sạch thẻ, cô lập `<untrusted_data>`, detector chặn truy vấn CRM/chuyển phòng ban và khóa bản nháp (`status="blocked"`) | `tests/test_uc11_cs.py`, `UC11-006`, `UC11-010` |
+| **UC-11** | Quên cam kết hoặc sai chính sách bồi hoàn/chiết khấu khi hội thoại nhiều lượt hay sau khi restart | `validate_reply_draft` kiểm `[doc_id §n.m]` + danh mục cam kết (`draft_only`); `CSCaseStore` SQLite + `CSContextCompactor` ghim cam kết và `response_deadline` | `tests/test_uc11_cs.py`, `UC11-004`, `UC11-005`, `UC11-008` |
 
+
+## Lịch nội dung Marketing (UC-10)
+
+`ContentPlan` kiểm ngày đăng thuộc tháng yêu cầu và khung giờ duy nhất trên mỗi kênh, theo giờ Việt Nam. Các tài liệu Marketing trong `data/kb/` cung cấp nguồn trích dẫn để kiểm sản phẩm, giá, thời hạn khuyến mãi và sự kiện. Bộ `data/marketing/labeled_bad_posts.yaml` có nhãn cho lỗi cấu trúc lịch và lỗi nội dung, làm đầu vào để kiểm evaluator. Phạm vi triển khai từng phần nằm trong đặc tả `docs/uc/UC-10.md`.
+
+Luồng sinh lịch lấy đủ các mục của bốn tài liệu Marketing theo mã qua `HybridRetriever.get_document` và bộ lọc quyền KB dùng chung. Nó lọc sự kiện theo tháng và ưu đãi theo khoảng hiệu lực, bọc dữ liệu nguồn trước khi gọi structured output, rồi kiểm lại tháng, kênh, mã sản phẩm và trích dẫn ưu đãi theo ngày đăng.
+
+`generate_reviewed_content_plan` dùng cùng dữ liệu nguồn qua tất cả các vòng. Validator kiểm giá và điều kiện ưu đãi trong bản nháp lẫn `promotion_claims`, đồng thời đối chiếu ngày, giờ và địa điểm với dòng sự kiện tương ứng trong KB. Khi đọc ngày sự kiện, validator bỏ qua các mốc giờ đã nhận diện, kể cả giờ viết bằng chữ. Các lời chào ưu đãi mua một tặng một hoặc tặng miễn phí được kiểm bằng quy tắc trước bước chấm. Khi bài qua validator, model chấm giọng văn, độ rõ và CTA, rồi trích tên sản phẩm và câu quảng bá ưu đãi từ nội dung. Code xác minh các trích đoạn dựa trên bản nháp, danh mục và nguồn ưu đãi. Chỉ viết lại bài lỗi, tối đa hai vòng và giữ nguyên khung đăng. Nếu không có kết quả chấm hợp lệ hoặc còn lỗi, trả `needs_review` để nhân viên rà soát trước khi trình duyệt.
+
+Trang `/marketing` và trợ lý dùng cùng luồng tạo bản nháp. Chỉ nhân viên sở hữu bản nháp đạt kiểm tra mới trình duyệt. Bản nháp và liên kết phiếu được lưu trong `approvals.db`. `ApprovalService` kiểm trưởng phòng được chỉ định rồi commit quyết định trước khi gọi Google Calendar. Việc ghi lịch dùng ID sự kiện ổn định và giữ nguyên ID lịch đích giữa các lần thử, để tiếp tục sau lỗi ghi một phần. Lỗi đồng bộ giữ nguyên quyết định và chỉ được thử lại bằng thao tác của trưởng phòng.
+
+Phiếu lịch Marketing trên Telegram dẫn tới bản nháp trong Web Workspace qua URL HTTPS cấu hình bằng `OPSAGENT_WEB_URL`. Nếu thiếu URL phù hợp, bot hiển thị mã bản nháp và hướng dẫn mở Lịch Marketing. `ApprovalService` chỉ nhận quyết định cho loại phiếu này qua Web, nên nút Telegram từ thông báo cũ cũng không thể thay đổi phiếu.
+
+Bộ eval UC-10 thu mã lỗi theo số thứ tự bài ngay sau lượt kiểm đầu để đối chiếu cả khi một lịch có nhiều bài cần viết lại.
+
+Khi phòng Tiếp thị đổi trưởng phòng, người gửi có thể chuyển phiếu còn chờ sang trưởng phòng đang hoạt động từ trang Lịch Marketing. Luồng gửi lại giữ nguyên mã phiếu và bản nháp đã lưu. Khi quyết định phiếu còn chờ, dịch vụ kiểm cả người được chỉ định lẫn trưởng phòng hiện tại trong danh bạ.
+
+Trưởng phòng hiện tại có thể mở phiếu đã duyệt còn chờ đồng bộ và thử ghi lại đúng bản nháp, kể cả khi người duyệt ban đầu đã rời vai trò. Luồng thử lại giữ nguyên lịch sử quyết định, lịch đích và ID sự kiện.
 
 ## Chuyển hàng kho Gò Vấp → quán (#188)
 

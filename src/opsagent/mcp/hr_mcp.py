@@ -148,12 +148,16 @@ class HRMCPClient:
             target = build_hr_server(server_tools)
         elif self.transport == "stdio":
             self.server_tools = None
+            company_args = []
+            if repository is not None and repository.company_db is not None:
+                company_args = ["--company-db", str(repository.company_db.resolve())]
             target = stdio_params(
                 "opsagent.mcp.hr_mcp",
                 "--data-dir",
                 str(Path(data_dir).resolve()),
                 "--fixture-dir",
                 str(Path(fixture_dir).resolve()),
+                *company_args,
                 env={**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[2])},
             )
         else:
@@ -225,9 +229,10 @@ def main(argv=None) -> None:
     parser = argparse.ArgumentParser(description="hr_mcp stdio server (fictional data)")
     parser.add_argument("--data-dir", default="var/uc03")
     parser.add_argument("--fixture-dir", default="data/hr")
+    parser.add_argument("--company-db", type=Path)
     args = parser.parse_args(argv)
     data_dir = Path(args.data_dir)
-    repository = HRRepository(data_dir / "hr.db", args.fixture_dir)
+    repository = HRRepository(data_dir / "hr.db", args.fixture_dir, company_db=args.company_db)
     repository.seed()
     build_hr_server(HRTools(repository, Trace(data_dir / "traces"))).run("stdio")
 

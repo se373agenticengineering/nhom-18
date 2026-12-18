@@ -6,6 +6,7 @@ Thứ tự: tra registry → kiểm tham số bắt buộc → policy tầng 1 (
 
 from __future__ import annotations
 
+from datetime import date
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -23,6 +24,23 @@ DENIED_MESSAGE = "Bạn không có quyền thực hiện việc này."
 _NOT_WRITTEN_CODES = {"policy_denied", "validation_failed", "not_found"}
 
 INVOICE_DIR = Path(__file__).resolve().parents[3] / "data" / "invoices"
+
+
+def _leave_form_error(inputs: dict[str, Any]) -> tuple[str, str] | None:
+    """Ô form sai thì báo đúng ô đó; không được để lớp HR đoán lại từ câu chữ trong lý do."""
+    dates = {}
+    for key, label in (("date_from", "Ngày bắt đầu"), ("date_to", "Ngày kết thúc")):
+        try:
+            dates[key] = date.fromisoformat(str(inputs[key]))
+        except ValueError:
+            return key, f"{label} không hợp lệ (cần dạng YYYY-MM-DD)."
+    if dates["date_from"] > dates["date_to"]:
+        return "date_to", "Ngày kết thúc phải từ ngày bắt đầu trở đi."
+    if inputs["leave_type"] not in ("annual", "unpaid"):
+        return "leave_type", "Loại phép không hợp lệ."
+    if inputs["session"] not in ("full_day", "morning", "afternoon"):
+        return "session", "Buổi nghỉ không hợp lệ."
+    return None
 
 
 def _invoice_path(raw: Any) -> str:
@@ -114,6 +132,10 @@ class ActionExecutor:
                     action, rid, via, "validation_failed", f"Thiếu {key}.", field=key, outcome="not_written"
                 )
 
+        if action == "hr.review_leave" and (problem := _leave_form_error(inputs)):
+            field, message = problem
+            return self._fail(action, rid, via, "validation_failed", message, field=field, outcome="not_written")
+
         subtask = Subtask(id="t1", department=spec.department, action=spec.action, inputs=inputs)
         try:
             decision = check_dispatch(
@@ -155,12 +177,16 @@ class ActionExecutor:
                 )
                 if session:
                     message += f"\nBuổi nghỉ: {session}"
+                # Giá trị người dùng đã chọn trên form đi riêng: lý do có chữ "buổi sáng" không được đổi lựa chọn.
+                fields = ("date_from", "date_to", "leave_type", "session")
+                form = {key: kwargs[key] for key in fields if kwargs.get(key)}
                 return service.review(
                     identity.model_dump(),
                     message,
                     current_time().isoformat(),  # thời điểm nộp do server ghi
                     run_id=rid,
                     request_approval=True,
+                    **({"form": form} if form else {}),
                 )
             if spec.tool == "attendance":
                 return service.attendance(

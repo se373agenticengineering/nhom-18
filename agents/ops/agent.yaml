@@ -29,7 +29,7 @@ actions:                # danh sách action orchestrator được giao (contract
         ask_vi: Bạn cần chuyển bao nhiêu?
         required: true
         explicit_only: true
-  - name: list_stock_transfers
+  - name: list_stock_transfers   # xem các chuyến chuyển hàng / đơn giao hàng từ kho tới quán (tài xế chỉ thấy chuyến của mình)
     inputs: {}
   - name: list_approvals   # xem đơn/phiếu đang chờ duyệt hoặc đã gửi của người gọi (chỉ đọc)
     inputs: {status: str | None, kind: str | None, scope: str | None}

@@ -50,7 +50,45 @@
     }));
   }
 
+  function leaveDetailRows(a) {
+    const p = a.payload || {};
+    const leaveTypes = { annual: "Phép năm", unpaid: "Nghỉ không lương" };
+    const sessions = { full_day: "Cả ngày", morning: "Buổi sáng", afternoon: "Buổi chiều" };
+    const recommendations = {
+      recommend_approve: "Đề xuất duyệt",
+      recommend_reject: "Đề xuất từ chối",
+      needs_info: "Cần bổ sung thông tin",
+    };
+    const dates = p.date_from && (
+      p.date_to && p.date_to !== p.date_from
+        ? fmt.date(p.date_from) + " – " + fmt.date(p.date_to)
+        : fmt.date(p.date_from)
+    );
+    const days = (value) => value == null || value === "" ? "" : value + " ngày";
+    const rows = [
+      ["Người xin nghỉ", personLabel(a.requested_by_name || p.employee_name, a.requested_by || p.employee_id)],
+      ["Ngày nghỉ", dates],
+      ["Loại phép", leaveTypes[p.leave_type]],
+      ["Buổi nghỉ", sessions[p.session]],
+      ["Tổng thời gian nghỉ", days(p.requested_days)],
+      ["Lý do", p.reason],
+      ["Phép năm hiện còn", days(p.balance_before)],
+      ["Phép năm còn lại nếu duyệt", days(p.balance_after)],
+      ["Đề xuất của Agent Nhân sự", recommendations[p.recommendation]],
+    ];
+    const details = el("dl", { class: "ws-dl" });
+    for (const [label, value] of rows) {
+      if (value) details.append(el("dt", { text: label }), el("dd", { text: String(value) }));
+    }
+    const reasons = Array.isArray(p.reasons) ? p.reasons.filter((reason) => typeof reason === "string" && reason.trim()) : [];
+    return el("div", {}, details, reasons.length
+      ? el("ul", { class: "ws-bullets", "aria-label": "Căn cứ đề xuất" },
+        ...reasons.map((reason) => el("li", { text: reason })))
+      : null);
+  }
+
   function detailRows(a) {
+    if (a.kind === "leave_request") return leaveDetailRows(a);
     const p = a.payload || {};
     const payment = ws.paymentApprovalDetails(a);
     if (payment.length) return el("dl", { class: "ws-dl" },
@@ -83,7 +121,8 @@
     const more = el("button", { class: "ws-btn is-ghost", type: "button", "aria-expanded": String(expanded), text: "Chi tiết" });
     more.onclick = () => { detail.hidden = !detail.hidden; more.setAttribute("aria-expanded", String(!detail.hidden)); };
     const err = el("p", { class: "ws-err", role: "alert", hidden: true });
-    const actions = el("div", { class: "ws-toolbar", style: "margin-top:10px" }, more);
+    const hist = ws.historyToggle(a.approval_id);
+    const actions = el("div", { class: "ws-toolbar", style: "margin-top:10px" }, more, hist.button);
     const canDecide = ws.isPending(a) && a.approver_user_id === id.user_id && a.requested_by !== id.user_id;
     if (canDecide && a.kind !== "marketing_content_plan") {
       const bankAlert = a.kind === "supplier_bank_change";
@@ -128,7 +167,7 @@
       paymentSummary.length ? el("p", { class: "ws-sub", text: paymentSummary.map(([, value]) => value).join(" · ") }) : null,
       a.decision_note ? el("p", { class: "ws-sub", style: "margin:8px 0 0", text: "Ghi chú: " + a.decision_note }) : null,
     a.kind === "marketing_content_plan" && a.payload?.plan_id ? el("a", { href: "/marketing?plan=" + encodeURIComponent(a.payload.plan_id), text: "Xem bản nháp lịch" }) : null,
-    detail, actions, err);
+    detail, actions, hist.panel, err);
   }
 
   function render() {

@@ -23,4 +23,8 @@ expected:
     action: get_sales_summary
     depends_on: []
     inputs: {branch: binh_thanh}
+  # prepare_payment bắt buộc mã số thuế NCC và số tiền do người dùng nói: được phép hỏi thay vì giao
+  ask_instead:
+    actions: [finance.prepare_payment]
+    must_ask: [[nhà cung cấp, NCC, mã số thuế], [số tiền]]
 metrics: [routing_accuracy, subtask_match]

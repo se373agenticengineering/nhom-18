@@ -16,7 +16,7 @@ from typing import Any
 import httpx
 import pytest
 
-from opsagent.api.demo_agent import RuleBasedDemoLLM, _default_sop_handler, create_demo_backend_app
+from opsagent.api.demo_agent import _default_sop_handler, create_demo_backend_app
 from opsagent.bot import __main__ as bot_main
 from opsagent.bot.app import build_telegram_app
 from opsagent.bot.client import ApiError, ApiNetworkError, InternalApiClient
@@ -32,6 +32,7 @@ from opsagent.rag.loader import load_kb
 from opsagent.rag.rerank import NoRerank
 from opsagent.rag.schemas import KbHit
 from scripts.seed import ROOT, seed
+from tests.support.rule_llm import CitingSopLLM, RuleBasedDemoLLM
 
 
 @dataclass
@@ -179,7 +180,9 @@ def kb_retriever(tmp_path_factory: pytest.TempPathFactory) -> Any:
 
 
 @pytest.fixture()
-def bot_stack(tmp_path: Path, kb_retriever: Any) -> dict[str, Any]:
+def bot_stack(tmp_path: Path, kb_retriever: Any, request: pytest.FixtureRequest) -> dict[str, Any]:
+    # test có thể thay LLM bằng `indirect` parametrize; mặc định là LLM giả theo luật từ khoá
+    llm = getattr(request, "param", None) or RuleBasedDemoLLM()
     db_dir = tmp_path / "var"
     seed(output=db_dir)
     mapping_path = tmp_path / "telegram_mapping.local.json"
@@ -210,7 +213,7 @@ def bot_stack(tmp_path: Path, kb_retriever: Any) -> dict[str, Any]:
         gateway=gw,
         db_dir=db_dir,
         kb_dir=ROOT / "data" / "kb",
-        llm=RuleBasedDemoLLM(),
+        llm=llm,
         hr_workflow=hr_wf,
         retriever=kb_retriever,
         internal_secret="test-secret",
@@ -293,6 +296,7 @@ def test_uc01_ops_stock_query_streams_progress_and_final_answer(bot_stack: dict[
     asyncio.run(_run())
 
 
+@pytest.mark.parametrize("bot_stack", [CitingSopLLM()], indirect=True)
 def test_uc02_sop_query_enforces_acl_by_gateway_identity(bot_stack: dict[str, Any]) -> None:
     handlers: TelegramBotHandlers = bot_stack["handlers"]
 
@@ -706,3 +710,25 @@ def test_demo_sop_handler_delegates_to_sop_qa_when_available(
     reply = handler("Quy định QC-HR-03 số ngày phép năm 2026?", ident)
     assert calls == [("emp_003", "Quy định QC-HR-03 số ngày phép năm 2026?")]
     assert "hr-03-quy-che-nghi-phep-2026" in reply
+
+
+def test_demo_api_failing_after_five_seconds_stops_startup(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Probe LLM có thể trả 401 ở giây thứ 6-15: bot không được coi API đã chạy."""
+    import time as real_time
+
+    import uvicorn
+
+    class SlowFailingServer:
+        def __init__(self, config: Any) -> None:
+            self.started = False
+            self.should_exit = False
+
+        def run(self) -> None:
+            real_time.sleep(6)
+
+    monkeypatch.setattr(uvicorn, "Server", SlowFailingServer)
+    monkeypatch.setattr("opsagent.api.demo_agent.create_demo_backend_app", lambda **_: object())
+    monkeypatch.setattr(uvicorn, "Config", lambda *_a, **_k: object())
+
+    with pytest.raises(RuntimeError, match="không khởi động được"):
+        bot_main._start_demo_api("http://127.0.0.1:8766", internal_secret="s")

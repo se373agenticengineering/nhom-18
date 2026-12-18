@@ -28,12 +28,14 @@ def test_write_actions_become_drafts_and_reads_pass_through(tmp_path):
     )
     assert draft.status == "needs_confirmation" and calls == []
     d = draft.output["draft"]
-    assert d["action"] == "hr.create_employee" and d["inputs"]["joined_date"] and d["inputs"]["role"] == "staff"
-    assert set(d["missing"]) == {"department", "branch"}
+    assert d["action"] == "hr.create_employee" and d["inputs"]["joined_date"] == "" and d["inputs"]["role"] == ""
+    assert set(d["missing"]) == {"department", "role", "branch", "joined_date"}
     read = agents["hr"](Subtask(id="t2", department="hr", action="get_leave_balance", inputs={}), ME)
     assert read.status == "done" and calls == ["get_leave_balance"]
     leave = agents["hr"](Subtask(id="t3", department="hr", action="review_leave", inputs={"message": "Nghỉ 2/11"}), ME)
-    assert leave.status == "needs_confirmation" and leave.output["draft"]["missing"] == []
+    assert leave.status == "needs_confirmation"
+    assert leave.output["draft"]["inputs"]["reason"] == ""
+    assert set(leave.output["draft"]["missing"]) == {"reason", "date_from", "date_to", "leave_type", "session"}
 
 
 def test_payment_with_invoice_file_keeps_reconcile_flow(tmp_path):

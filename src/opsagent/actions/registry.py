@@ -188,9 +188,16 @@ _SPECS = [
         "hr.review_leave",
         "hr",
         "review",
-        required=("message",),
+        required=("reason", "date_from", "date_to", "leave_type", "session"),
         write=True,
-        map_inputs=lambda d: _pick(d, message="message"),
+        map_inputs=lambda d: _pick(
+            d,
+            reason="message",
+            date_from="date_from",
+            date_to="date_to",
+            leave_type="leave_type",
+            session="session",
+        ),
         summarize=_leave_summary,
     ),
     ActionSpec(

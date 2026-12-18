@@ -59,29 +59,34 @@ python -m opsagent.rag.ingest            # nạp data/kb vào var/chroma; lần 
 
 ## 3. Chạy Web App demo & quản trị
 
-Hệ thống hiện có hai ứng dụng FastAPI phục vụ hai nhóm màn hình:
+Workspace hiện tại dùng một ứng dụng FastAPI chính (`opsagent.api.app:app`); API run độc lập ở cổng 8001 chỉ dành cho phát triển.
 
-### 3.1. Web Demo UC-03, Lịch định kỳ, Sơ đồ Agent & Eval (`opsagent.api.app:app`)
+### 3.1. Workspace hiện tại (`opsagent.api.app:app`)
 ```bash
-python -m uvicorn opsagent.api.app:app --host 127.0.0.1 --port 8000
+python -m uvicorn opsagent.api.app:app --app-dir src --host 127.0.0.1 --port 8000
 ```
-Mở trình duyệt tại `http://127.0.0.1:8000`:
+Windows PowerShell (dùng virtualenv của repo):
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn opsagent.api.app:app --app-dir src --host 127.0.0.1 --port 8000
+```
+Mở `http://127.0.0.1:8000`; `/` chuyển tới `/home`. Đăng nhập bằng mã demo ở mục 5.1. Các trang workspace hiện tại gồm `/transfers` (chuyển kho), `/inventory` (tồn kho), `/approvals` (phê duyệt), `/assistant` (trợ lý), cùng các màn hình `/hr`, `/jobs`, `/agents` và `/evals`. Trang `/agents` và `/evals` yêu cầu mã `giamdoc`.
 - `/hr` (`web/hr.html`): Gửi đơn nghỉ phép, duyệt/từ chối theo quản lý và rà soát bất thường chấm công (xem kịch bản chi tiết trong [docs/uc03-demo.md](docs/uc03-demo.md)).
 - `/jobs` (`web/jobs.html`): Xem danh sách job định kỳ, lịch sử chạy, tạm dừng / bật lại / xoá job (UC-06).
 - `/agents` (`web/agents.html`): Xem sơ đồ đội agent và tool allowlist từ `agents/*/agent.yaml` *(chỉ `director`/`admin` xem được — dùng mã `giamdoc`)*.
 - `/evals` (`web/evals.html`): Dashboard so sánh kết quả `evals/results/` *(chỉ `director`/`admin` xem được — dùng mã `giamdoc`)*.
 
-### 3.2. API Run thời gian thực (SSE) & Hàng đợi phê duyệt hợp nhất (`opsagent.api.runs_app:app`)
+### 3.2. API Run độc lập cho phát triển (`opsagent.api.runs_app:app`)
+Workspace ở mục 3.1 đã mount API trợ lý và phê duyệt theo phiên đăng nhập; không cần chạy cổng `8001` để dùng giao diện mới. Chỉ khởi chạy app dưới đây khi phát triển hoặc kiểm thử trực tiếp API SSE.
 ```bash
 # Linux / macOS
-OPSAGENT_DEV=1 uvicorn opsagent.api.runs_app:app --reload --app-dir src --port 8001
+OPSAGENT_DEV=1 python -m uvicorn opsagent.api.runs_app:app --reload --app-dir src --host 127.0.0.1 --port 8001
 ```
 ```powershell
 # Windows PowerShell
 $env:OPSAGENT_DEV="1"
-python -m uvicorn opsagent.api.runs_app:app --app-dir src --port 8001
+python -m uvicorn opsagent.api.runs_app:app --reload --app-dir src --host 127.0.0.1 --port 8001
 ```
-Lệnh trên dùng echo agent. Để chat với agent thật trên cùng cổng, chạy `python scripts/seed.py` rồi đặt thêm `OPSAGENT_LIVE_LLM=1` trước lệnh uvicorn. Gửi hoá đơn bằng ô chọn tệp (mẫu trong `data/invoices/`).
+API cần LLM để khởi động: đặt `LLM_PROVIDER` và `LLM_API_KEY` trong `.env`. Thiếu cấu hình hoặc key bị từ chối (401/403, 400/422, không có model) thì server không khởi động; lỗi tạm thời (mạng, timeout, 429, 5xx) thì vẫn chạy, trợ lý báo chưa sẵn sàng và tự thử lại mỗi 60 giây. Gửi hoá đơn bằng ô chọn tệp (mẫu trong `data/invoices/`).
 
 Mở `http://127.0.0.1:8001` để gửi run, theo dõi event loop qua SSE và thao tác trên **Hàng đợi phê duyệt hợp nhất** (lọc theo trạng thái và 4 loại: `leave_request`, `payment_request`, `scheduled_job`, `supplier_bank_change`), hoặc mở `http://127.0.0.1:8001/monitor` để theo dõi trực tiếp run.
 
@@ -133,7 +138,7 @@ Thao tác này vô hiệu hóa cả ánh xạ cục bộ của hồ sơ đó, sa
   ```bash
   python -m opsagent.bot --with-demo-api --with-hr
   ```
-  Chế độ này tự bật backend Orchestrator + RAG (`UC-01`, `UC-02`) kèm `HRWorkflow` (`UC-03`). Nếu chưa đặt `LLM_API_KEY` (hoặc đặt `LLM_PROVIDER=fake`), bot tự dùng `RuleBasedDemoLLM` và BM25 để vẫn chạy được luồng thử nghiệm offline.
+  Chế độ này tự bật backend Orchestrator + RAG (`UC-01`, `UC-02`) kèm `HRWorkflow` (`UC-03`). Backend cần LLM thật như web (cùng cấu hình `LLM_PROVIDER`/`LLM_API_KEY`); không còn chế độ offline. Provider `fake` chỉ dùng trong test (cần `OPSAGENT_ALLOW_FAKE_LLM=1`).
 - **Cách 2 — Nối tới backend API chạy riêng bên ngoài:**
   Đặt `OPSAGENT_API_URL` và `OPSAGENT_GATEWAY_SECRET` trùng nhau ở cả backend và `.env`, sau đó chạy:
   ```bash
@@ -146,10 +151,12 @@ Thao tác này vô hiệu hóa cả ánh xạ cục bộ của hồ sơ đó, sa
 
 ## 5. Tài khoản thử nghiệm (dữ liệu hư cấu)
 
-### 5.1. Mã đăng nhập nhanh trên Web Demo (`opsagent.api.app`, cổng `8000`)
+### 5.1. Mã đăng nhập nhanh trên Workspace (`opsagent.api.app`, cổng `8000`)
 
 | Mã đăng nhập | `employee_id` | Phòng ban / Vai trò / Chi nhánh | Mục đích thử nghiệm |
 |---|---|---|---|
+| `taixe` | `emp_driver_001` | `ops` / `driver` / `kho_go_vap` | Tài xế: xem chuyến được giao và cập nhật giao nhận tại `/transfers` |
+| `nhanvien-kho` | `emp_010` | `ops` / `warehouse` / `kho_go_vap` | Nhân viên kho: soạn hàng và bàn giao chuyến tại `/transfers` |
 | `nhanvien-012` | `emp_012` | `ops` / `staff` / `q1` | Nhân viên Quán Q1 gửi đơn nghỉ phép (trong `data/hr/` còn 5 ngày phép) |
 | `nhanvien-014` | `emp_014` | `ops` / `staff` / `q1` | Nhân viên Quán Q1 còn 1 ngày phép (test xin vượt phép) |
 | `nhanvien-015` | `emp_015` | `ops` / `staff` / `q1` | Nhân viên Quán Q1 đã hết phép |

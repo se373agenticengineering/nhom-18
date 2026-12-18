@@ -12,6 +12,7 @@ from opsagent.actions.registry import MISSING
 from opsagent.api.approvals import ApprovalService
 from opsagent.core.schemas import Identity
 from opsagent.graph.catalog import load_catalog
+from opsagent.hr.workflow import HRWorkflow
 from opsagent.mcp.crm_mcp import CrmTools
 from opsagent.mcp.inventory_mcp import InventoryTools
 from opsagent.mcp.ledger_mcp import LedgerTools
@@ -27,6 +28,7 @@ OPS_MANAGER = _ident("emp_011", "ops", "manager", "q1")
 OPS_STAFF = _ident("emp_010", "ops", "staff", "kho_go_vap")
 SALES_STAFF = _ident("emp_008", "sales", "staff", "hq")
 FINANCE_STAFF = _ident("emp_005", "finance", "staff", "hq")
+HR_MANAGER = _ident("emp_002", "hr", "manager", "hq")
 
 
 @pytest.fixture
@@ -111,6 +113,69 @@ def test_unknown_and_missing_tool_actions(env):
     assert ex.run(OPS_MANAGER, "hr.get_payroll", {}).error.code == "validation_failed"
 
 
+def test_leave_action_maps_required_form_reason_to_hr_message():
+    class _HR:
+        received = None
+
+        def review(self, identity, message, submitted_at, *, run_id, request_approval, form):
+            self.received = (identity, message, submitted_at, run_id, request_approval)
+            self.form = form
+            return {"status": "waiting_approval", "approval_id": "APR-LEAVE", "output": {}}
+
+    hr = _HR()
+    ex = ActionExecutor(hr=hr)
+    result = ex.run(
+        HR_MANAGER,
+        "hr.review_leave",
+        {
+            "reason": "Kính đề nghị được nghỉ phép để đi khám bệnh.",
+            "date_from": "2026-12-15",
+            "date_to": "2026-12-15",
+            "leave_type": "annual",
+            "session": "full_day",
+        },
+    )
+
+    assert result.status == "waiting_approval", result.error
+    assert hr.received is not None
+    assert hr.received[1].startswith("Kính đề nghị được nghỉ phép để đi khám bệnh.")
+    assert "Ngày bắt đầu: 2026-12-15" in hr.received[1]
+    assert "Ngày kết thúc: 2026-12-15" in hr.received[1]
+    assert hr.form == {
+        "date_from": "2026-12-15",
+        "date_to": "2026-12-15",
+        "leave_type": "annual",
+        "session": "full_day",
+    }
+
+
+def test_leave_action_without_approval_is_not_reported_as_created():
+    class _HR:
+        def review(self, *_args, **_kwargs):
+            return {
+                "status": "done",
+                "output": {"recommendation": "needs_info", "reasons": ["Chưa có lịch ca."]},
+            }
+
+    ex = ActionExecutor(hr=_HR())
+    result = ex.run(
+        HR_MANAGER,
+        "hr.review_leave",
+        {
+            "reason": "Kính đề nghị được nghỉ phép để đi khám bệnh.",
+            "date_from": "2026-10-29",
+            "date_to": "2026-10-30",
+            "leave_type": "annual",
+            "session": "full_day",
+        },
+    )
+
+    assert result.status == "failed"
+    assert result.error.code == "validation_failed"
+    assert "chưa gửi" in result.summary.casefold()
+    assert result.approval_id is None
+
+
 def test_service_not_configured(env):
     ex, _ = env
     res = ex.run(FINANCE_STAFF, "finance.reconcile_invoice", {"file": "x.pdf"})
@@ -178,3 +243,46 @@ def test_manual_action_audit_rows_carry_via(env):
     rows = _rows(audit_file)
     assert rows and all("via" in r for r in rows)  # cả tầng 1 lẫn tầng 2 (tool chạy ở luồng khác)
     assert {r["via"] for r in rows} == {"manual", "assistant"}
+
+
+@pytest.mark.parametrize(("session", "leave_type"), [("full_day", "annual"), ("afternoon", "unpaid")])
+def test_form_choice_wins_over_keywords_in_leave_reason(tmp_path: Path, session, leave_type):
+    """Lý do có "buổi sáng"/"phép năm" không được đổi buổi và loại phép đã chọn trên form."""
+    workflow = HRWorkflow(tmp_path / "hr", Path(__file__).resolve().parents[2] / "data" / "hr")
+    result = ActionExecutor(hr=workflow).run(
+        _ident("emp_012", "ops", "staff", "q1"),
+        "hr.review_leave",
+        {
+            "reason": "Đưa con đi khám vào buổi sáng, đã hết phép năm của chồng.",
+            "date_from": "2026-12-31",
+            "date_to": "2026-12-31",
+            "leave_type": leave_type,
+            "session": session,
+        },
+    )
+
+    assert result.approval_id, result.summary
+    payload = workflow.repository.get_approval(result.approval_id)["payload"]
+    assert (payload["session"], payload["leave_type"]) == (session, leave_type)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [("session", "invalid"), ("leave_type", "sick"), ("date_from", "31/12/2026"), ("date_to", "2026-12-30")],
+)
+def test_invalid_leave_form_value_creates_no_ticket(tmp_path: Path, field, value):
+    """Ô form sai phải báo đúng ô, không được suy lại từ chữ trong lý do rồi vẫn lập phiếu."""
+    workflow = HRWorkflow(tmp_path / "hr", Path(__file__).resolve().parents[2] / "data" / "hr")
+    form = {
+        "reason": "Đi khám vào buổi sáng, dùng phép năm.",
+        "date_from": "2026-12-31",
+        "date_to": "2026-12-31",
+        "leave_type": "annual",
+        "session": "full_day",
+    }
+    result = ActionExecutor(hr=workflow).run(
+        _ident("emp_012", "ops", "staff", "q1"), "hr.review_leave", {**form, field: value}
+    )
+
+    assert result.status == "failed" and result.error.code == "validation_failed", result.summary
+    assert result.field == field and result.approval_id is None

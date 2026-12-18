@@ -4,6 +4,7 @@ The demo codes are public test identities, not production authentication.
 Business requests cannot supply an Identity; it comes from a server session.
 """
 
+import asyncio
 import json
 import logging
 import os
@@ -32,6 +33,7 @@ from opsagent.api.sop_routes import sop_router
 from opsagent.api.trace_routes import trace_router
 from opsagent.api.usage_routes import usage_router
 from opsagent.api.workspace_routes import build_executor, mount_assistant, workspace_router
+from opsagent.assistant.llm_startup import LLMStartup
 from opsagent.core.schemas import Identity
 from opsagent.gateway.telegram import TelegramGateway
 from opsagent.gateway.telegram_links import LINK_TTL, LinkError, TelegramLinks
@@ -136,29 +138,6 @@ def _default_schedule(data_dir, llm=None):
         return _FallbackSchedule()
 
 
-def _resolve_live_llm():
-    try:
-        from dotenv import load_dotenv
-
-        load_dotenv(ROOT / ".env")
-    except ImportError:
-        pass
-    if os.environ.get("OPSAGENT_LIVE_LLM") != "1":
-        return None
-    from opsagent.core.llm import get_llm
-
-    if os.getenv("LLM_API_KEY") or os.getenv("LLM_PROVIDER") in {"local", "fake"}:
-        return get_llm()
-    if os.getenv("OPENAI_API_KEY"):
-        return get_llm(
-            provider="openai",
-            model=os.getenv("OPENAI_MODEL") or None,
-            api_key=os.getenv("OPENAI_API_KEY"),
-            base_url=os.getenv("OPENAI_BASE_URL") or None,
-        )
-    return None
-
-
 class Payload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -252,13 +231,21 @@ def create_app(
     has_custom_data_dir = data_dir is not None
     fixture_dir = Path(fixture_dir or ROOT / "data/hr")
     data_dir = Path(data_dir or ROOT / "var/uc03")
-    active_llm = llm if llm is not None else (_resolve_live_llm() if workflow_factory is None else None)
+    # LLM bắt buộc: truyền sẵn (test) thì bỏ qua lượt gọi thử; không thì dựng từ môi trường và kiểm tra trong lifespan.
+    llm_startup = LLMStartup.resolve(llm)
+    active_llm = llm_startup.llm
+    # Phần nghiệp vụ chỉ nhận LLM thật: provider fake/demo (chỉ có trong test) giữ đường offline có sẵn.
+    offline_provider = getattr(active_llm, "provider", "") in {"fake", "demo", "mock"}
+    live_llm = None if (llm is None and offline_provider) else active_llm
+
+    def app_mode() -> str:
+        return "live_llm" if llm_startup.ready else "llm_not_ready"
+
     resolved_schedule_dir = Path(schedule_dir or ROOT / "var")
     default_db_dir = data_dir / "_company" if has_custom_data_dir else ROOT / "var"
     resolved_db_dir = Path(db_dir or os.getenv("DB_DIR") or default_db_dir)
     employees = _load_demo_employees(fixture_dir)
     directory = EmployeeDirectory(data_dir / "hr.db", resolved_db_dir / "hr.db", fixture_dir, employees, DEMO_CODES)
-    app_mode = "live_llm" if active_llm is not None else "offline_rule_engine_demo"
     run_scheduler = (
         bool(enable_scheduler) if enable_scheduler is not None else os.getenv("OPSAGENT_ENABLE_SCHEDULER") == "1"
     )
@@ -295,26 +282,36 @@ def create_app(
             application.state.report_wf = ReportWorkflow(
                 data_dir=_schedule_data_dir(),
                 db_dir=resolved_db_dir,
-                narrator=LLMNarrator(active_llm) if active_llm is not None else None,
+                narrator=LLMNarrator(live_llm) if live_llm is not None else None,
                 sender=build_report_sender(get_report_inbox(), _telegram_sender()),
             )
         return application.state.report_wf
 
     @asynccontextmanager
     async def lifespan(application):
+        # Kiểm tra LLM lúc khởi động (không phải lúc import): hard error làm app không khởi động.
+        await asyncio.to_thread(llm_startup.start)  # probe chờ mạng, không chặn event loop
+        try:
+            async with _lifespan_body(application):
+                yield
+        finally:
+            llm_startup.stop()
+
+    @asynccontextmanager
+    async def _lifespan_body(application):
         if workflow_factory is not None:
             application.state.workflow = workflow_factory(data_dir, fixture_dir)
         else:
             from opsagent.hr.workflow import HRWorkflow
 
             application.state.workflow = HRWorkflow(
-                data_dir, fixture_dir, llm=active_llm, company_db=resolved_db_dir / "hr.db"
+                data_dir, fixture_dir, llm=live_llm, company_db=resolved_db_dir / "hr.db"
             )
         directory.seed()
         if schedule_factory is not None:
             application.state.schedule = schedule_factory(resolved_schedule_dir)
         else:
-            application.state.schedule = _default_schedule(resolved_schedule_dir, llm=active_llm)
+            application.state.schedule = _default_schedule(resolved_schedule_dir, llm=live_llm)
 
         application.state.job_scheduler = None
         application.state.report_wf = None
@@ -439,11 +436,35 @@ def create_app(
     from opsagent.api.transfer_routes import transfer_router
 
     application.include_router(transfer_router(session, resolved_db_dir))
+    from opsagent.api.notification_routes import notification_router
+    from opsagent.api.request_routes import request_router
+    from opsagent.api.search_routes import search_router
+
+    application.include_router(
+        request_router(session, resolved_db_dir, hr_workflow=_LazyState(application, "workflow"))
+    )
+    application.include_router(
+        search_router(
+            session,
+            resolved_db_dir,
+            hr_workflow=_LazyState(application, "workflow"),
+            employees=lambda current: directory.list(current),
+        )
+    )
+
+    application.include_router(
+        notification_router(
+            session,
+            resolved_db_dir,
+            hr_workflow=_LazyState(application, "workflow"),
+            reports=lambda user_id: get_report_inbox().list(user_id, limit=50),
+        )
+    )
     application.include_router(
         marketing_router(
             session,
             db_dir=resolved_db_dir,
-            llm=active_llm,
+            llm=live_llm,
             retriever=marketing_retriever,
             calendar=marketing_calendar,
         )
@@ -453,7 +474,7 @@ def create_app(
             session,
             db_dir=resolved_db_dir,
             kb_dir=Path(kb_dir or ROOT / "data" / "kb"),
-            llm=active_llm,
+            llm=live_llm,
             trace_root=trace_dir if trace_dir is not None else trace_root,
         )
     )
@@ -464,7 +485,7 @@ def create_app(
             session,
             db_dir=resolved_db_dir,
             workflow_dir=resolved_db_dir / "uc04",
-            llm=active_llm,
+            llm=live_llm,
         )
     )
     application.include_router(
@@ -472,7 +493,8 @@ def create_app(
             session,
             kb_dir=kb_dir,
             retriever=sop_retriever,
-            llm=sop_llm if sop_llm is not _SOP_UNSET else (active_llm if active_llm is not None else _SOP_UNSET),
+            llm=sop_llm if sop_llm is not _SOP_UNSET else live_llm,
+            llm_ready=lambda: llm_startup.ready,
             trace_root=trace_dir if trace_dir is not None else trace_root,
         )
     )
@@ -490,6 +512,7 @@ def create_app(
                 application.state.workflow,
                 trace_root=trace_dir if trace_dir is not None else trace_root,
             ),
+            draft_store_provider=lambda: getattr(application.state, "chat_threads", None),
         )
     )
     try:
@@ -501,6 +524,7 @@ def create_app(
             kb_dir=Path(kb_dir or ROOT / "data/kb"),
             hr_workflow=_LazyState(application, "workflow"),
             schedule_service=_LazyState(application, "schedule"),
+            llm_ready=lambda: llm_startup.ready,
             trace_dir=trace_dir if trace_dir is not None else trace_root,
             marketing_calendar=marketing_calendar,
         )
@@ -510,7 +534,11 @@ def create_app(
 
     @application.get("/api/workspace")
     def workspace_info():
-        return {"assistant": bool(getattr(application.state, "assistant_enabled", False)), "mode": app_mode}
+        return {
+            "assistant": bool(getattr(application.state, "assistant_enabled", False)),
+            "mode": app_mode(),
+            **{f"assistant_{k}": v for k, v in llm_startup.status().items()},
+        }
 
     def result(value):
         if isinstance(value, dict) and value.get("error"):
@@ -533,6 +561,10 @@ def create_app(
     @application.get("/hr", response_class=HTMLResponse)
     def hr_page():
         return (ROOT / "web/hr.html").read_text(encoding="utf-8")
+
+    @application.get("/requests", response_class=HTMLResponse)
+    def requests_page():
+        return (ROOT / "web/requests.html").read_text(encoding="utf-8")
 
     @application.get("/jobs", response_class=HTMLResponse)
     def jobs_page():
@@ -796,11 +828,11 @@ def create_app(
             path="/",
             secure=os.environ.get("OPSAGENT_COOKIE_SECURE") == "1",
         )
-        return {**current, "mode": app_mode}
+        return {**current, "mode": app_mode()}
 
     @application.get("/api/me")
     def me(current: Annotated[dict, Depends(session)]):
-        return {k: v for k, v in current.items() if k != "credential_revision"} | {"mode": app_mode}
+        return {k: v for k, v in current.items() if k != "credential_revision"} | {"mode": app_mode()}
 
     @application.post("/api/logout")
     def logout(request: Request, response: Response, current: Annotated[dict, Depends(session)]):

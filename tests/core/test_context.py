@@ -532,3 +532,34 @@ def test_huge_result_with_only_recent_turns_still_compacts(tmp_path):
     c = compactor(tmp_path, threshold_tokens=3000, keep=2, prune_recent_chars=9000)
     assert c.maybe_compact(st) is not None
     assert estimate_tokens(st.messages) < 3000
+
+
+def test_target_tokens_compacts_down_to_target_not_just_below_threshold(tmp_path):
+    def build() -> State:
+        msgs = [Message(role="user", content="task")]
+        for i in range(30):
+            cid = f"c{i}"
+            msgs.append(Message(role="assistant", content="", tool_calls=[ToolCall(id=cid, name="t", args={"i": i})]))
+            msgs.append(Message(role="tool", content=result_json("t", data=f"d{i}" * 100), name="t", tool_call_id=cid))
+        return State(messages=msgs)
+
+    base = CompactionConfig(threshold_tokens=1500, keep_recent_groups=8, prune_min_chars=10_000)
+    plain = State(messages=build().messages)
+    ContextCompactor(ToolOutputArchive(tmp_path / "a"), base).compact(plain, "threshold")
+    targeted = State(messages=build().messages)
+    cfg = base.model_copy(update={"target_tokens": 1000})
+    event = ContextCompactor(ToolOutputArchive(tmp_path / "b"), cfg).compact(targeted, "threshold")
+    assert event is not None and event.tokens_after <= 1000 < estimate_tokens(plain.messages)
+    assert check_tool_pairs(targeted.messages) == []  # không tách cặp tool_call / kết quả
+
+
+def test_default_compaction_config_is_unchanged_for_cs():
+    cfg = CompactionConfig()
+    assert (cfg.threshold_tokens, cfg.keep_recent_groups, cfg.target_tokens, cfg.chars_per_token) == (
+        6000,
+        2,
+        None,
+        3.0,
+    )
+    msg = [Message(role="user", content="a" * 300)]
+    assert estimate_tokens(msg) == 4 + 100 and estimate_tokens(msg, chars_per_token=2) == 4 + 150

@@ -99,8 +99,8 @@ def test_audit_page_range_includes_whole_last_day(client):
 
 
 def test_assistant_run_writes_trace_readable_by_trace_api(tmp_path):
-    from opsagent.api.demo_agent import RuleBasedDemoLLM
     from scripts.seed import seed
+    from tests.support.rule_llm import RuleBasedDemoLLM
 
     db_dir = tmp_path / "var"
     seed(output=db_dir)

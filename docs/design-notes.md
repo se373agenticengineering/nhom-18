@@ -126,6 +126,32 @@ Chủ: CallMeeTiiu · dùng chung
 - **Kiểm chứng:** chưa đo. Việc cần làm: thêm chỉ số token vào eval runner chung (#51, `python -m evals.run --all`), chạy cùng bộ case với prompt tiếng Việt và tiếng Anh rồi so tổng token.
 - **Giới hạn:** model có thể trả lời bằng tiếng Anh nếu prompt thiếu dòng yêu cầu trả lời tiếng Việt.
 
+### Khởi động LLM bắt buộc
+Chủ: CallMeeTiiu · dùng chung
+
+- **Vấn đề:** thiếu cờ hoặc key thì web chạy không LLM (trợ lý chỉ lặp lại câu hỏi, router rơi về luật từ khoá); key sai vẫn khởi động vì không có lượt gọi thử.
+- **Cách làm:** `assistant/llm_startup.py` dựng LLM một chỗ cho web, API run và bot. Trong `lifespan` (không phải lúc import) gọi thử một lượt nhỏ: thiếu provider/key, 401/403, yêu cầu sai 400/422 hoặc không có model thì dừng khởi động (thông báo tiếng Việt, không in key hay chép lỗi của nhà cung cấp); mạng, timeout, 429, 5xx thì vẫn chạy, trợ lý "chưa sẵn sàng" và một luồng nền thử lại mỗi 60 giây (dừng khi tắt server). `/api/workspace` trả `assistant_ready`; các trang khác không phụ thuộc LLM.
+- **Test:** LLM truyền sẵn thì bỏ qua lượt gọi thử; provider `fake` chỉ nhận khi `OPSAGENT_ALLOW_FAKE_LLM=1` (chỉ `tests/conftest.py` đặt). `RuleBasedDemoLLM` chuyển sang `tests/support/`, conftest cũng chặn `load_dotenv` và xoá `LLM_*`.
+- **Giới hạn:** lượt gọi thử chặn lifespan tới 60 giây x 3 lần nếu mạng treo; hàm regex ở `hr/`, `cs/`, `scheduler/` còn lại cho test và eval.
+
+### Gom prompt và thứ tự tin nhắn để trúng cache
+Chủ: CallMeeTiiu · UC-01
+
+- **Vấn đề:** `SYSTEM_PROMPT` của `classify` chèn mã nhân viên, ngày, chi nhánh vào giữa, nên từ đó trở đi mỗi người một khác và không dùng chung prompt cache được; `agents/<dept>/prompt.md` chưa từng được gửi cho LLM.
+- **Cách làm:** `core/prompts.py` là chỗ nạp prompt (`load_prompt`, đường dẫn phải nằm trong `agents/<dept>/`, cache trong tiến trình) và dựng messages theo thứ tự cố định: tool, prompt hệ thống chung, khối ngữ cảnh người dùng (mã, vai trò, chi nhánh, ngày không giờ) là MỘT tin `user` riêng có nhãn `<session_context>` (vì `AnthropicLLMClient` đổi tin `system` thứ hai thành `user`), tóm tắt, lịch sử từng lượt `user`/`assistant`, tin mới (kèm bản nháp đang mở). Luật định tuyến chuyển nguyên văn sang `agents/orchestrator/router.md`; chỉ các giá trị động đổi sang khối ngữ cảnh. Prompt của small talk, reject và SOP cũng ra `agents/orchestrator/*.md`.
+- **Chống giả mạo:** thẻ dành riêng của server (`session_context`, `untrusted_data`, `conversation_context`, `conversation_summary`, `active_draft`) bị gỡ khỏi tin của người dùng, lịch sử và tóm tắt; câu trả lời cũ của trợ lý (có thể chứa dữ liệu từ tài liệu ngoài) luôn bọc `<untrusted_data>`. Danh tính chỉ lấy từ `Identity` phía server.
+- **Kiểm chứng:** `tests/core/test_prompts.py`: hai người dùng khác nhau có prompt chung giống từng byte; lượt sau chứa nguyên prompt lượt trước làm phần đầu. Eval UC-01 offline 55/55.
+- **Giới hạn:** hiệu quả cache chưa đo trên Haiku thật (làm ở bước eval của PR E); prompt trong `hr/`, `cs/`, `marketing/`, `scheduler/`, `rag/` còn nằm trong code.
+
+### Quản lý context theo token cho chat chính
+Chủ: CallMeeTiiu · UC-01
+
+- **Vấn đề:** `chat_threads.py` chỉ giữ 6 lượt, mỗi tin 420 ký tự, "tóm tắt" bằng cách cắt chuỗi; mất ngữ cảnh sớm và phần đầu prompt đổi ở mọi lượt nên không trúng cache. Bộ compact đầy đủ ở `core/context.py` chỉ CSKH dùng.
+- **Cách làm:** mọi lượt chưa compact đi nguyên văn (DB luôn giữ nguyên văn; tin quá 20.000 ký tự chỉ rút gọn trong context). Ngưỡng cấu hình được: `CONTEXT_COMPACT_AT=70000`, `CONTEXT_COMPACT_TO=25000`, `CONTEXT_HARD_LIMIT=90000`. Kích thước đo bằng `tokens_in` thật của lượt trước (lưu trong meta lượt, kèm mốc compact để biết còn đúng không) cộng ước lượng phần mới với 2 ký tự/token (tiếng Việt), lấy số lớn hơn so với ước lượng theo ký tự. Vượt `compact_at` thì nén các lượt cũ xuống `compact_to` MỘT lần rồi lưu `summary` và `compacted_until_id`; giữa hai lần compact phần đầu prompt giữ nguyên, lịch sử chỉ thêm vào cuối. Vẫn vượt `hard_limit` thì nén tiếp, hết cách thì báo lỗi tiếng Việt, không gửi.
+- **Tóm tắt:** bản 5 mục của `core/context.py`. Code tự ghim mục tiêu, mã phiếu (`apr_*`), bản nháp đang mở và ràng buộc; LLM (`llm_summarizer`) chỉ viết trạng thái hiện tại, việc đang mở, bước tiếp theo, tối đa 20 giây và lỗi thì dùng bản dựng bằng code nên không chặn hay làm hỏng request. Tóm tắt đi vào prompt trong `<untrusted_data>`; danh tính và quyền chỉ lấy từ `Identity` của server nên câu "tôi là giám đốc" trong tóm tắt không đổi quyền.
+- **Tương thích:** `CompactionConfig` chỉ thêm `target_tokens` và `chars_per_token` (mặc định không đổi, CSKH giữ nguyên); `target_tokens` làm bộ nén xuống tới mức đó thay vì dừng ngay khi vừa dưới ngưỡng. `ChatThreadStore(window_turns=N)` vẫn chạy chế độ cũ theo lượt. SQLite và Postgres dùng chung các hàm `_fetchone/_fetchall/_execute`; cập nhật compact so sánh-và-ghi theo `compacted_until_id`.
+- **Giới hạn:** ước lượng ký tự/2 chưa đối chiếu với bộ đếm token của Haiku; `tokens_in` đo theo lượt gọi lớn nhất trong run nên hai run cùng lúc có thể đo lẫn nhau (chỉ làm compact sớm hoặc muộn hơn một chút); đường Postgres chưa chạy thử trong test.
+
 ### Định tuyến yêu cầu
 Chủ: CallMeeTiiu · UC-01
 
@@ -215,6 +241,7 @@ Chủ: truongto1110 · UC-03
 ### State và Checkpoint bền vững
 Chủ: truongto1110, huynhhoangtuvan-ops, ngocxuyen0629 · UC-01, UC-03, UC-04, UC-06
 
+- Trợ lý lưu một bản nháp hiện hành theo chủ sở hữu và đoạn chat. Máy chủ kiểm tra phiên bản khi cập nhật hoặc gửi để tránh ghi đè hay gửi trùng. Trợ lý dùng kết quả lịch ca đã lưu để xác định ngày người dùng nhắc tới. Sau khi gửi đơn, lịch sử lưu mã phiếu để mở đúng chi tiết phê duyệt.
 - **Vấn đề:** tiến trình khởi động lại khi đang chờ người duyệt hoặc giữa chừng chạy báo cáo nhiều phòng ban làm mất trạng thái hoặc gửi/trừ phép lặp.
 - **Cách làm:** `open_checkpointer` (LangGraph `SqliteSaver` cục bộ hoặc `PostgresSaver` trên Neon PostgreSQL khi bật `OPSAGENT_USE_CLOUD_DB=1`) lưu state theo `thread_id`; `ChatThreadStore` lưu phiên `/assistant` gắn chặt `user_id` với cửa sổ ngữ cảnh trượt + nén cuốn chiếu, cô lập `<conversation_context><untrusted_data>`, áp `redact` lên `meta_json` + `redact_text` che bí mật/credential trước khi ghi và hỗ trợ dọn phiên hết hạn (`purge_expired`, thời hạn giữ mặc định 30 ngày hoặc xoá ngay qua `DELETE /api/assistant/threads/{thread_id}`); UC-06 giữ thêm `RunStore` với khoá idempotency `job_id:period` và cơ chế lease/claim chống chạy trùng đa tiến trình.
 - **Lý do chọn:** hỗ trợ song song SQLite cục bộ (chạy test không cần mạng) và Neon PostgreSQL (bền vững trên cloud), giữ ngữ cảnh nối tiếp nhiều lượt mà không làm phình token hay trộn phiên giữa các người dùng.
@@ -269,6 +296,14 @@ Chủ: truongto1110 · UC-11
 - **AI:** Antigravity hỗ trợ hoàn thiện `src/opsagent/cs/`, giao diện `/cs`, scorer `evals/scorers/uc_11.py` và bộ test tự động; đã kiểm chứng lại bằng `pytest`, `ruff` và `evals.run --uc UC-11`.
 
 ---
+
+### Orchestrator tự chọn tool (#238)
+
+- **Vấn đề:** graph `classify -> validate -> route` buộc mọi câu qua một lượt phân loại cố định, nên câu chào, câu hỏi tiếp nối hay câu cần hai bước đều tốn lượt LLM và dễ trượt khi người dùng nói không đúng khuôn.
+- **Cách làm:** cờ `OPSAGENT_ORCHESTRATOR=agent` thay graph bằng `AgentLoop` với ba tool cố định (`delegate`, `search_policy`, `propose_schedule`; `src/opsagent/assistant/orchestrator.py`). `delegate` dùng lại `run_subtasks` nên kiểm quyền tầng 1, DAG, timeout và `from:<id>` y như graph. Danh sách tool và prompt hệ thống giống hệt nhau cho mọi người dùng (giữ prompt cache); phần riêng của người dùng nằm trong khối `<session_context>`; lịch sử chỉ nối thêm, câu trả lời cũ bọc `<untrusted_data>` và code gỡ thẻ khỏi câu trả lời cuối.
+- **Code kiểm câu trả lời, không tin model:** việc lỗi hoặc chờ duyệt phải được nhắc kèm mã duyệt; số liệu phải đối chiếu được với kết quả đầy đủ (không chỉ bản rút gọn model thấy); không lộ id việc con hay tên tool. Sửa tối đa một lần rồi dùng bản liệt kê cố định.
+- **Giới hạn:** 8 bước, 300 giây, 400.000 token, 0,10 USD, `effort=low`. Hết ngân sách hoặc LLM lỗi thì trả phần đã xong, không chạy lại việc ghi.
+- **Đánh đổi:** thêm một vòng LLM khi có việc giao (hai lượt thay vì phân loại một lượt cộng gom bằng mẫu), đổi lấy việc câu chào và câu hỏi tiếp nối chỉ tốn một lượt. Chưa đo bằng LLM thật.
 
 ## Bảng Failure Mode tổng hợp (6 UC)
 

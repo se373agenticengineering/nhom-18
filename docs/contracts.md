@@ -167,6 +167,8 @@ Mỗi server nằm trong `mcp_servers/<name>/`, dùng FastMCP, chạy stdio, đ�
 | (local) | `ocr_invoice(identity, path)` | đọc file PDF/PNG/JPG ≤ 10 MB | finance | 04 |
 | (local) | `send_chat_message(identity, user_id, text)` | ghi; chỉ người dùng nội bộ, ≤ 20 tin/phút | orchestrator, scheduler | 01, 06 |
 | (local) | `schedule_job(identity, job)` | ghi; ≤ 5 job/người; < 1 giờ cần duyệt | orchestrator | 06 |
+| (local) | `delegate(subtasks)` (chế độ `OPSAGENT_ORCHESTRATOR=agent`) | giao `Subtask` qua `run_subtasks`; nhận `Identity` do harness tiêm, không do model | orchestrator | 01 |
+| (local) | `search_policy(question)`, `propose_schedule(message)` (chế độ agent) | đọc SOP; tạo job `pending_approval` | orchestrator | 01, 02, 06 |
 
 Tool **(local)** chạy trong process, không qua MCP, nhưng vẫn theo quy ước chung ở trên: tham số đầu là `identity`, kiểm policy, timeout 10 giây, trả `ErrorInfo`, ghi trace và audit.
 

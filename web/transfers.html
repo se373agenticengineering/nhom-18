@@ -10,6 +10,8 @@
   const content = el("div", {class: "ws-content", "aria-live": "polite"});
   ws.mount({title, content});
   const labels = {pending_approval: "Chờ duyệt", ready: "Chờ soạn", handed_over: "Chờ tài xế nhận", in_transit: "Đang giao", delivered: "Đã giao, chờ quán nhận", received: "Đã nhận", rejected: "Đã từ chối"};
+  const itemName = (t) => t.item_name || t.sku;
+  const itemQty = (t, q) => q + (t.item_unit ? " " + t.item_unit : "");
   const branches = {q1:"Quán Quận 1",q3:"Quán Quận 3",binh_thanh:"Quán Bình Thạnh",phu_nhuan:"Quán Phú Nhuận",thu_duc:"Quán Thủ Đức"};
   // Số request đang chạy (tải danh sách hoặc bấm một bước); tự tải lại không được chen vào.
   let busy = 0;
@@ -38,16 +40,16 @@
         const error = el("p", {class:"ws-err", role:"alert"});
         const reason = el("textarea", {placeholder:"Lý do hàng sai / thiếu hoặc đổi tài xế", "aria-label":"Lý do", maxlength:"1000"});
         const controls = el("div", {class:"ws-form"});
-        box.append(el("h2", {text:t.sku + " · " + t.quantity}),
+        box.append(...[el("h2", {text:itemName(t) + " · " + itemQty(t, t.quantity)}),
           el("p", {text:"Từ: Kho Gò Vấp → Đến: " + (branches[t.branch] || t.branch)}),
           el("p", {text:t.request_id + " · " + (labels[t.status] || t.status)}),
           el("p", {text:(t.emergency ? "Khẩn, duyệt sau · " : "") + "Duyệt: " + t.approval_status}),
           t.needs_explanation ? el("p", {class:"ws-err", text:"Cần giải trình: phiếu bị từ chối sau khi hàng đã đi."}) : null,
-          controls, error);
+          controls, error].filter(Boolean));
         function button(text, action, data) {
           const b = el("button", {class:"ws-btn", type:"button", text});
           b.onclick = async () => {
-            if (!await ws.confirm({title:text + "?", lines:[t.sku + " · " + t.quantity, "Kho Gò Vấp → " + (branches[t.branch] || t.branch)], ok:"Xác nhận"})) return;
+            if (!await ws.confirm({title:text + "?", lines:[itemName(t) + " · " + itemQty(t, t.quantity), "Kho Gò Vấp → " + (branches[t.branch] || t.branch)], ok:"Xác nhận"})) return;
             b.disabled = true; error.textContent = "";
             try { await tracked(() => ws.api("/api/transfers/" + encodeURIComponent(t.request_id) + "/step", {body:{action, ...data()}})); await load(false); }
             catch (e) { error.textContent=e.message; b.disabled=false; }

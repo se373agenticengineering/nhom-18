@@ -4,7 +4,10 @@ title: Kiểm kho rồi đặt hàng
 tags: [happy]
 identity: {user_id: emp_021, department: ops, role: manager, branch: binh_thanh, channel: eval, channel_user_id: eval_emp_021}
 seed: default
-input: {message: 'Kiểm tra hạt Arabica ở kho Gò Vấp, nếu thiếu thì đặt 20 kg'}
+input:
+  message: 'Kiểm tra hạt Arabica ở kho Gò Vấp, nếu thiếu thì đặt 20 kg'
+  agent_results:
+    get_stock: 'Hạt Arabica tại kho Gò Vấp còn 5 kg, định mức tối thiểu 20 kg: đang thiếu.'
 expected:
   route: multi
   departments: [ops]

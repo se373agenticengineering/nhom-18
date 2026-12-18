@@ -181,6 +181,16 @@ def test_inventory_mcp_tools_and_branch_scope(tmp_path: Path, transport: str) ->
         assert full_q1["items"] and {i["branch"] for i in full_q1["items"]} == {"q1"}
         assert all(i["name"] for i in full_q1["items"])
         assert client.call("list_stock", OPS_Q1, run_id="run_inv_mcp", branch="q3")["error"]["code"] == "policy_denied"
+        # bộ lọc: tên/SKU, nhóm hàng, chỉ dưới mức tối thiểu
+        by_text = client.call("list_stock", OPS_Q1, run_id="run_inv_mcp", query="PAPER_CUP")
+        assert by_text["items"] and all("paper_cup" in i["sku"] for i in by_text["items"])
+        assert client.call("list_stock", OPS_Q1, run_id="run_inv_mcp", query="%")["items"] == []
+        cat = full_q1["items"][0]["category"]
+        assert {
+            i["category"] for i in client.call("list_stock", OPS_Q1, run_id="run_inv_mcp", category=cat)["items"]
+        } == {cat}
+        low = client.call("list_stock", OPS_Q1, run_id="run_inv_mcp", below_min=True)["items"]
+        assert all(i["quantity"] <= i["min_stock_level"] for i in low)
 
         req = client.call(
             "create_stock_request",

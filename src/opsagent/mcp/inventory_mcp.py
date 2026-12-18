@@ -157,16 +157,36 @@ class InventoryTools:
             "total_quantity": sum(int(r["quantity"]) for r in rows),
         }
 
-    def _list_stock(self, ident: Identity, branch: str | None = None) -> dict[str, Any]:
+    def _list_stock(
+        self,
+        ident: Identity,
+        branch: str | None = None,
+        query: str | None = None,
+        category: str | None = None,
+        below_min: bool = False,
+    ) -> dict[str, Any]:
         scoped_branch = self._resolve_branch_scope(ident, branch)
         sql = (
             "SELECT s.sku, i.name, i.unit, i.category, s.branch, s.quantity, i.min_stock_level, s.updated_at "
             "FROM stocks s JOIN items i ON s.sku = i.sku"
         )
+        where: list[str] = []
         params: list[Any] = []
         if scoped_branch:
-            sql += " WHERE s.branch = ?"
+            where.append("s.branch = ?")
             params.append(scoped_branch)
+        text = str(query or "").strip().lower()
+        if text:
+            escaped = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            where.append("(lower(i.name) LIKE ? ESCAPE '\\' OR lower(i.sku) LIKE ? ESCAPE '\\')")
+            params += [f"%{escaped}%", f"%{escaped}%"]
+        if str(category or "").strip():
+            where.append("i.category = ?")
+            params.append(str(category).strip())
+        if below_min in (True, "true", "True", 1):
+            where.append("s.quantity <= i.min_stock_level")
+        if where:
+            sql += " WHERE " + " AND ".join(where)
         sql += " ORDER BY s.branch, i.name"
         with closing(self._connect()) as conn:
             rows = [dict(r) for r in conn.execute(sql, params).fetchall()]
@@ -236,7 +256,9 @@ class InventoryTools:
         if name == "get_stock":
             return self._get_stock(ident, kwargs.get("sku", ""), kwargs.get("branch"))
         if name == "list_stock":
-            return self._list_stock(ident, kwargs.get("branch"))
+            return self._list_stock(
+                ident, kwargs.get("branch"), kwargs.get("query"), kwargs.get("category"), kwargs.get("below_min", False)
+            )
         if name == "list_below_min":
             return self._list_below_min(ident, kwargs.get("branch"))
         if name == "create_stock_request":
@@ -309,9 +331,18 @@ def build_inventory_server(tools: InventoryTools) -> MCPServer:
         """Read current stock quantity of an item SKU at a specific branch or across allowed branches."""
         return tools.call("get_stock", identity, run_id=run_id, sku=sku, branch=branch)
 
-    def list_stock(identity: dict, run_id: str, branch: str | None = None) -> dict[str, Any]:
-        """List every item with its current quantity at a branch (or all allowed branches)."""
-        return tools.call("list_stock", identity, run_id=run_id, branch=branch)
+    def list_stock(
+        identity: dict,
+        run_id: str,
+        branch: str | None = None,
+        query: str | None = None,
+        category: str | None = None,
+        below_min: bool = False,
+    ) -> dict[str, Any]:
+        """List items with current quantity; filter by branch, name/SKU text, category or below-minimum only."""
+        return tools.call(
+            "list_stock", identity, run_id=run_id, branch=branch, query=query, category=category, below_min=below_min
+        )
 
     def list_below_min(identity: dict, run_id: str, branch: str | None = None) -> dict[str, Any]:
         """List items whose stock quantity is at or below min_stock_level."""

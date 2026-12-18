@@ -8,8 +8,8 @@ actions:                # danh sách action orchestrator được giao (contract
     inputs: {sku: str, branch: str}
   - name: list_below_min
     inputs: {branch: str}
-  - name: list_stock   # xem toàn bộ tồn kho của chi nhánh (chỉ đọc)
-    inputs: {branch: str}
+  - name: list_stock   # xem toàn bộ tồn kho, lọc được theo chi nhánh, tên/SKU, nhóm hàng, chỉ dưới mức tối thiểu (chỉ đọc)
+    inputs: {branch: str | None, query: str | None, category: str | None, below_min: bool | None}
   - name: create_stock_request   # bỏ trống: lấy NCC của PO gần nhất cho SKU
     inputs: {sku: str | None, branch: str | None, qty: float | None, supplier_id: str | None, field_evidence: dict | None}
     fields:

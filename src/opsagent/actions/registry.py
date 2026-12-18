@@ -105,7 +105,7 @@ _SPECS = [
         "ops.list_stock",
         "inventory",
         "list_stock",
-        map_inputs=lambda d: _pick(d, branch="branch"),
+        map_inputs=lambda d: _pick(d, branch="branch", query="query", category="category", below_min="below_min"),
         summarize=lambda out: f"Có {len(out.get('items') or [])} mặt hàng trong kho.",
     ),
     ActionSpec(

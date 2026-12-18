@@ -180,6 +180,8 @@ class OpsHandler:
             return self._get_stock(subtask, identity, run_id)
         if subtask.action == "create_stock_request":
             return self._create_stock_request(subtask, identity, run_id)
+        if subtask.action == "list_stock":
+            return self._list_stock(subtask, identity, run_id)
         # `get_stock` không có mã hàng cũng rơi về danh sách dưới mức tối thiểu.
         return self._list_below_min(subtask, identity, run_id)
 
@@ -273,6 +275,24 @@ class OpsHandler:
             ),
             output=res,
             approval_id=approval_id,
+        )
+
+    def _list_stock(self, subtask: Subtask, identity: Identity, run_id: str) -> SubtaskResult:
+        filters = {k: subtask.inputs.get(k) for k in ("branch", "query", "category", "below_min")}
+        filters["branch"] = filters["branch"] or identity.branch
+        res = self.tools.call("list_stock", identity, run_id=run_id, **filters)
+        if res.get("error"):
+            return tool_failure(subtask, self.department, res["error"], "Không thể tra cứu tồn kho.")
+        items = res.get("items") or []
+        label = f"Chi nhánh {res.get('branch') or filters['branch']}"
+        lines = [f"• {r['name']} ({r['sku']}): {r['quantity']}/{r['min_stock_level']} {r['unit']}" for r in items[:15]]
+        summary = f"{label} có {len(items)} mặt hàng" + (":\n" + "\n".join(lines) if lines else ".")
+        return SubtaskResult(
+            subtask_id=subtask.id,
+            department=self.department,
+            status="done",
+            summary=summary,
+            output={"branch": res.get("branch") or filters["branch"], "items": items, "count": len(items)},
         )
 
     def _list_below_min(self, subtask: Subtask, identity: Identity, run_id: str) -> SubtaskResult:

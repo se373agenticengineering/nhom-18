@@ -316,3 +316,67 @@ def test_real_workflow_web_hr_attendance_report(tmp_path):
             "missing_check_out",
             "excess_overtime",
         }
+
+
+def test_leave_forwards_structured_form_fields_and_rejects_invalid_values(client):
+    headers = login(client)
+    ok = client.post(
+        "/api/leave",
+        headers=headers,
+        json={
+            "message": "Em xin nghỉ vì việc gia đình.",
+            "submitted_at": "2026-12-18T09:00:00+07:00",
+            "date_from": "2026-12-31",
+            "date_to": "2026-12-31",
+            "leave_type": "unpaid",
+            "session": "morning",
+        },
+    )
+    assert ok.status_code == 200, ok.text
+    _, message, _, kwargs = client.app.state.workflow.calls[-1]
+    assert message == "Em xin nghỉ vì việc gia đình."
+    assert kwargs["form"] == {
+        "date_from": "2026-12-31",
+        "date_to": "2026-12-31",
+        "leave_type": "unpaid",
+        "session": "morning",
+    }
+
+    bad_date = client.post(
+        "/api/leave",
+        headers=headers,
+        json={"message": "Em xin nghỉ", "date_from": "31/12/2026"},
+    )
+    assert bad_date.status_code == 422
+
+    bad_type = client.post(
+        "/api/leave",
+        headers=headers,
+        json={"message": "Em xin nghỉ", "leave_type": "sick"},
+    )
+    assert bad_type.status_code == 422
+
+
+def test_real_workflow_leave_form_fields_override_conflicting_message(tmp_path):
+    application = create_app(tmp_path, FIXTURES, db_dir=tmp_path / "company")
+    with TestClient(application) as client:
+        headers = login(client, "nhanvien-014")
+        response = client.post(
+            "/api/leave",
+            headers=headers,
+            json={
+                "message": "Em xin nghỉ phép năm cả ngày 25/12/2026 vì việc gia đình.",
+                "submitted_at": "2026-12-18T09:00:00+07:00",
+                "date_from": "2026-12-31",
+                "date_to": "2026-12-31",
+                "leave_type": "annual",
+                "session": "full_day",
+            },
+        )
+        assert response.status_code == 200, response.text
+        out = response.json()["output"]
+        assert out["date_from"] == "2026-12-31"
+        assert out["date_to"] == "2026-12-31"
+        assert out["leave_type"] == "annual"
+        assert out["session"] == "full_day"
+        assert out["recommendation"] == "recommend_approve"

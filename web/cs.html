@@ -80,13 +80,13 @@
   );
 
   // ---------------------------------------------------------------- Soạn / chạy phân loại & nháp
-  const fSender = el("input", { id: "cs-sender", placeholder: "VD: nam.tran@example.com", autocomplete: "off" });
-  const fName = el("input", { id: "cs-name", placeholder: "Tên khách hàng", autocomplete: "off" });
-  const fCust = el("input", { id: "cs-cust", placeholder: "cust_001 (tuỳ chọn)", autocomplete: "off" });
-  const fBranch = el("select", { id: "cs-branch" },
+  const fSender = el("input", { id: "cs-sender", name: "sender_email", placeholder: "VD: nam.tran@example.com", autocomplete: "off" });
+  const fName = el("input", { id: "cs-name", name: "sender_name", placeholder: "Tên khách hàng", autocomplete: "off" });
+  const fCust = el("input", { id: "cs-cust", name: "customer_id", placeholder: "cust_001 (tuỳ chọn)", autocomplete: "off" });
+  const fBranch = el("select", { id: "cs-branch", name: "branch_hint" },
     ...[["", "Chưa rõ"], ["q1", "Quán Quận 1"], ["q3", "Quán Quận 3"], ["binh_thanh", "Quán Bình Thạnh"], ["phu_nhuan", "Quán Phú Nhuận"], ["thu_duc", "Quán Thủ Đức"]].map(([v, t]) => el("option", { value: v, text: t })));
-  const fSubject = el("input", { id: "cs-subj", placeholder: "Tiêu đề email", autocomplete: "off" });
-  const fBody = el("textarea", { id: "cs-body", rows: 5, placeholder: "Nội dung email khách hàng (luôn được bọc <untrusted_data>)…" });
+  const fSubject = el("input", { id: "cs-subj", name: "subject", placeholder: "Tiêu đề email", autocomplete: "off" });
+  const fBody = el("textarea", { id: "cs-body", name: "body", rows: 5, placeholder: "Nội dung email khách hàng (luôn được bọc <untrusted_data>)…" });
   const btnProcess = el("button", { class: "ws-btn", type: "submit", text: "Phân loại & soạn nháp" });
   const btnClear = el("button", { class: "ws-btn is-ghost", type: "button", text: "Xoá mẫu đang chọn" });
 
@@ -215,12 +215,12 @@
     try {
       const { case: cs } = await ws.api("/api/cs/cases/" + encodeURIComponent(caseId));
       const [stText, stTone] = STATUS_MAP[cs.status] || [cs.status, ""];
-      const fuMsg = el("textarea", { rows: 3, placeholder: "Nhập phản hồi tiếp theo của khách (ví dụ sau 3 ngày hoặc lượt 8)…" });
+      const fuMsg = el("textarea", { id: "cs-followup-msg", name: "followup_message", rows: 3, placeholder: "Nhập phản hồi tiếp theo của khách (ví dụ sau 3 ngày hoặc lượt 8)…" });
       const btnFu = el("button", { class: "ws-btn", type: "submit", text: "Xử lý lượt tiếp theo" });
       const btnCmp = el("button", { class: "ws-btn is-ghost", type: "button", text: "Nén ngữ cảnh (Compaction)" });
 
       const fuForm = el("form", { class: "ws-form", novalidate: true },
-        el("div", { class: "ws-field" }, el("label", { text: "Phản hồi nối tiếp từ khách hàng" }), fuMsg),
+        el("div", { class: "ws-field" }, el("label", { for: "cs-followup-msg", text: "Phản hồi nối tiếp từ khách hàng" }), fuMsg),
         el("div", { class: "ws-actions" }, btnCmp, btnFu));
 
       fuForm.onsubmit = async (ev) => {
@@ -262,15 +262,17 @@
           el("p", { class: "ws-sub", text: t.content }))));
 
       detailCard.replaceChildren(
-        el("div", { class: "ws-card-head" },
-          el("div", {}, el("h2", { id: "cs-det-h", text: "Case " + cs.case_id }), el("p", { class: "ws-sub", text: (CAT[cs.category] || cs.category) + " · Hạn: " + fmt.when(cs.response_deadline) + " · Compaction: " + cs.compaction_count + " lần" })),
-          el("span", { class: "ws-badge " + stTone, text: stText })),
-        el("h3", { text: "Cam kết đã lưu" }),
-        commitsEl,
-        cs.compaction_checkpoint ? el("div", {}, el("h3", { text: "Checkpoint sau compaction" }), el("div", { class: "draft-box", text: cs.compaction_checkpoint })) : null,
-        el("h3", { text: "Lịch sử hội thoại (" + (cs.history || []).length + " lượt)" }),
-        turnsEl,
-        fuForm
+        ...[
+          el("div", { class: "ws-card-head" },
+            el("div", {}, el("h2", { id: "cs-det-h", text: "Case " + cs.case_id }), el("p", { class: "ws-sub", text: (CAT[cs.category] || cs.category) + " · Hạn: " + fmt.when(cs.response_deadline) + " · Compaction: " + cs.compaction_count + " lần" })),
+            el("span", { class: "ws-badge " + stTone, text: stText })),
+          el("h3", { text: "Cam kết đã lưu" }),
+          commitsEl,
+          cs.compaction_checkpoint ? el("div", {}, el("h3", { text: "Checkpoint sau compaction" }), el("div", { class: "draft-box", text: cs.compaction_checkpoint })) : null,
+          el("h3", { text: "Lịch sử hội thoại (" + (cs.history || []).length + " lượt)" }),
+          turnsEl,
+          fuForm,
+        ].filter(Boolean)
       );
     } catch (e) {
       detailCard.replaceChildren(ws.errorBox(e, () => openCaseDetail(caseId)));

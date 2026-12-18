@@ -27,7 +27,9 @@
   const todayCard = el("section", { class: "ws-card ws-span-5", "aria-labelledby": "c-today" });
   const mineCard = el("section", { class: "ws-card", "aria-labelledby": "c-mine" });
   const approvals = el("section", { class: "ws-card", id: "approvals", "aria-labelledby": "c-apr", tabindex: "-1" });
-  const content = el("div", { class: "ws-content" }, stats, el("div", { class: "ws-cols" }, chartCard, todayCard), approvals, mineCard);
+  // Tài xế không có phiếu duyệt nào để xem; thẻ này báo chuyến đang chờ nhận hàng từ kho.
+  const tripCard = el("section", { class: "ws-card", "aria-labelledby": "c-trips", "aria-live": "polite" });
+  const content = el("div", { class: "ws-content" }, id.role === "driver" ? tripCard : null, stats, el("div", { class: "ws-cols" }, chartCard, todayCard), approvals, mineCard);
 
   const askCard = el("section", { class: "ws-card ws-dark", "aria-labelledby": "c-ask" },
     el("h2", { class: "ws-h2", id: "c-ask", style: "margin-bottom:14px", text: "Nhờ trợ lý" }));
@@ -63,6 +65,25 @@
   const mine = all.filter((a) => a.requested_by === id.user_id);
   const toMe = all.filter((a) => a.approver_user_id === id.user_id && ws.isPending(a));
 
+  // ---------- chuyến của tài xế (số chuyến đã giao cho tôi, đang chờ nhận hàng từ kho)
+  async function loadTrips() {
+    if (id.role !== "driver") return;
+    tripCard.replaceChildren(el("h2", { class: "ws-h2", id: "c-trips", text: "Chuyến giao của tôi" }));
+    try {
+      const trips = (await ws.api("/api/transfers")).items;
+      const waiting = trips.filter((t) => t.status === "handed_over").length;
+      const moving = trips.filter((t) => t.status === "in_transit").length;
+      const line = waiting
+        ? waiting + " chuyến đang chờ bạn nhận hàng từ kho."
+        : moving ? "Bạn đang giao " + moving + " chuyến." : "Chưa có chuyến nào được giao cho bạn.";
+      tripCard.append(el("p", { class: waiting ? "ws-num" : "ws-sub", text: line }),
+        el("a", { class: "ws-btn", href: "/transfers", text: waiting ? "Mở chuyến để nhận hàng" : "Mở chuyến giao" }));
+    } catch (e) {
+      tripCard.append(ws.errorBox(e, loadTrips));
+    }
+  }
+  loadTrips();
+
   // ---------- thẻ số liệu
   stats.append(stat("check", "t-warn", "Phiếu chờ tôi duyệt", String(toMe.length), "phiếu", "#approvals"));
   if (leave.status === "fulfilled" && leave.value && leave.value.status === "done") {
@@ -71,7 +92,7 @@
   if (below.status === "fulfilled" && below.value && below.value.status === "done") {
     stats.append(stat("box", "t-bad", "Mặt hàng dưới mức", String(below.value.output.count), "· " + (below.value.output.branch || id.branch), "/inventory"));
   } else {
-    stats.append(stat("clock", "t-info", "Phiếu tôi đã gửi", String(mine.length), "phiếu", "#mine"));
+    stats.append(stat("clock", "t-info", "Phiếu tôi đã gửi", String(mine.length), "phiếu", "/requests"));
   }
 
   // ---------- biểu đồ (bấm một ngày trên lịch để xem riêng ngày đó)
@@ -220,7 +241,7 @@
   }
 
   function renderMine(items) {
-    mineCard.replaceChildren(el("div", { class: "ws-card-head", id: "mine" }, el("h2", { id: "c-mine", text: "Đang xử lý" }), el("span", { class: "ws-sub", text: "Phiếu do bạn tạo" })));
+    mineCard.replaceChildren(el("div", { class: "ws-card-head", id: "mine" }, el("h2", { id: "c-mine", text: "Đang xử lý" }), el("a", { href: "/requests", text: "Xem Yêu cầu của tôi" })));
     const m = items.filter((a) => a.requested_by === id.user_id);
     if (!m.length) {
       mineCard.append(ws.empty("Bạn chưa gửi phiếu nào.", el("a", { class: "ws-btn is-ghost", href: "/hr", text: "Gửi đơn nghỉ phép" })));

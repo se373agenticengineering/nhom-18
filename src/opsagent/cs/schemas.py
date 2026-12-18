@@ -109,7 +109,7 @@ class CSTurnRecord(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     turn_no: int = Field(ge=1)
-    direction: Literal["inbound", "outbound_draft", "system"]
+    direction: Literal["inbound", "outbound_draft", "outbound_sent", "system"]
     timestamp: str
     actor: str
     summary: str

@@ -15,7 +15,7 @@ from opsagent.cs.state import CaseVersionConflictError
 from opsagent.cs.workflow import CSWorkflow
 from opsagent.mcp.crm_mcp import CrmTools
 from opsagent.mcp.inventory_mcp import InventoryTools
-from opsagent.policy import hooks
+from opsagent.policy import audit, hooks
 from opsagent.policy.messages import denial_message
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -41,6 +41,13 @@ class FollowupBody(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
     received_at: str | None = Field(default=None, max_length=64)
     force_compact: bool = False
+
+
+class MarkSentBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    content: str = Field(min_length=1, max_length=8000)
+    mark_resolved: bool = False
 
 
 def make_orchestrated_handoff_dispatcher(
@@ -262,5 +269,31 @@ def cs_router(
             raise HTTPException(404, {"code": "not_found", "message": str(exc)}) from exc
         except CaseVersionConflictError as exc:
             raise HTTPException(409, {"code": exc.code, "message": str(exc)}) from exc
+
+    @router.post("/api/cs/cases/{case_id}/mark-sent")
+    def mark_case_sent(case_id: str, body: MarkSentBody, current: Annotated[dict, Depends(session)]) -> dict[str, Any]:
+        ident = _ident(current)
+        rid = f"run_cs_sent_{uuid4().hex[:10]}"
+        with audit.via_context("manual"):
+            _require_cs_access(ident, "cs.case", "write", run_id=rid, audit_path=resolved_audit)
+            try:
+                state = workflow.mark_sent(
+                    ident,
+                    case_id,
+                    body.content,
+                    run_id=rid,
+                    mark_resolved=body.mark_resolved,
+                )
+            except KeyError as exc:
+                raise HTTPException(404, {"code": "not_found", "message": str(exc)}) from exc
+            except ValueError as exc:
+                raise HTTPException(400, {"code": "invalid_state", "message": str(exc)}) from exc
+            except CaseVersionConflictError as exc:
+                raise HTTPException(409, {"code": exc.code, "message": str(exc)}) from exc
+        return {
+            "case": state.model_dump(),
+            "sent_turn": state.history[-1].model_dump(),
+            "via": "manual",
+        }
 
     return router

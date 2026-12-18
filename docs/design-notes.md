@@ -366,3 +366,14 @@ SKU, lượng, nơi xuất/nhận và người thực hiện. Không tự retry 
 
 DB đã seed: sao lưu rồi chạy `python -m scripts.upgrade_stock_transfers --data-dir var`.
 Tài khoản demo: nhanvien-kho (emp_010), taixe (emp_driver_001); dữ liệu hoàn toàn hư cấu.
+
+### CRM, báo giá và email nháp (UC-05)
+
+Chủ: phuocthuan123vt · UC-05
+- **Vấn đề:** nhập trùng khách, model tự điền giá hoặc tạo báo giá vượt hạn mức mà chưa duyệt.
+- **Cách làm:** CRM kiểm trùng trong giao dịch SQLite và đối chiếu lại danh sách khách gần giống đã xác nhận. MCP kiểm quyền tầng 2 theo policy và ghi audit cho DOCX, EML và đổi người duyệt. MCP báo giá tự đọc bảng giá, tính lại tiền và yêu cầu đúng trưởng phòng Sales duyệt. Web xác nhận thao tác ghi; Mail MCP chỉ lưu EML kèm DOCX.
+- **Lý do chọn:** tách những gì model có thể xem trước khỏi thao tác ghi và gửi. Lời gọi ghi không tự retry khi timeout.
+- **Nguồn:** issue #198, `docs/uc/UC-05.md`, hợp đồng MCP trong `docs/contracts.md`.
+- **Kiểm chứng:** `tests/api/test_uc05_sales.py` và bộ eval UC-05 (khách trùng, bảng giá, luồng duyệt, CRM tạm ngừng).
+- **Giới hạn:** Sheets và Mail được mô phỏng cục bộ, một deal hiện tại mỗi khách, cập nhật danh mục do người phụ trách dữ liệu.
+- **AI:** Codex hỗ trợ triển khai, đối chiếu quy ước repo và chạy lint, eval, test tích hợp.

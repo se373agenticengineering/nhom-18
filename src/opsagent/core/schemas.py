@@ -208,6 +208,7 @@ class ApprovalRequest(BaseModel):
         "supplier_bank_change",
         "stock_request",
         "marketing_content_plan",
+        "sales_quote",
     ]
     title: str
     payload: dict[str, Any] = Field(default_factory=dict)

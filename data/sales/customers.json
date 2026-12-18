@@ -1,0 +1,12 @@
+[
+  {
+    "name": "Cửa hàng An Mộc",
+    "phone": "0900000511",
+    "email": "an-moc@example.test"
+  },
+  {
+    "name": "Cửa hàng Ánh Mộc",
+    "phone": "0900000512",
+    "email": "anh-moc@example.test"
+  }
+]

@@ -101,12 +101,34 @@ def _resolve_invoice_file(raw_file: str, invoices_dir: Path | None = None) -> tu
     return candidate, None
 
 
-def _default_sales_handler(db_dir: Path, audit_path: Path | str | None = None) -> AgentHandler:
+def _default_sales_handler(
+    db_dir: Path, audit_path: Path | str | None = None, trace_root: Path | str | None = None
+) -> AgentHandler:
     """Handler phòng kinh doanh gọi qua `crm_mcp` (`CrmTools`) kèm `Identity` gốc."""
     tools = CrmTools(db_dir, audit_path=audit_path)
 
     def handle(subtask: Subtask, identity: Identity) -> SubtaskResult:
         run_id = _handler_run_id("sales", subtask.id)
+        if subtask.action == "preview_quote":
+            from opsagent.sales.service import SalesService
+
+            service = SalesService(db_dir, trace_root, audit_path=audit_path)
+            result = service.preview(identity, run_id, subtask.inputs)
+            if "error" in result:
+                return SubtaskResult(
+                    subtask_id=subtask.id,
+                    department="sales",
+                    status="failed",
+                    summary=result["error"]["message"],
+                    error=ErrorInfo(**result["error"]),
+                )
+            return SubtaskResult(
+                subtask_id=subtask.id,
+                department="sales",
+                status="done",
+                summary=f"Tổng dự kiến {result['total']:,} VND. Mở Bán hàng để kiểm tra và lưu báo giá.",
+                output=result,
+            )
         if subtask.action == "search_customer":
             query = str(subtask.inputs.get("query") or "").strip()
             res = tools.call("search_customer", identity, run_id=run_id, query=query)
@@ -2039,6 +2061,7 @@ class DemoOpsAgent:
         audit_path: Path | str | None = None,
         upload_dir: Path | str | None = None,
         confirm_writes: bool = False,
+        trace_root: Path | str | None = None,
         llm_ready: Callable[[], bool] | None = None,
         orchestrator: str | None = None,
     ) -> None:
@@ -2089,7 +2112,7 @@ class DemoOpsAgent:
                 self.db_dir, audit_path=audit_path, approval_service=self.approval_service
             )
         dept_agents.setdefault("ops", ops_handler)
-        dept_agents.setdefault("sales", _default_sales_handler(self.db_dir, audit_path=audit_path))
+        dept_agents.setdefault("sales", _default_sales_handler(self.db_dir, audit_path, trace_root))
         dept_agents.setdefault(
             "finance",
             _default_finance_handler(

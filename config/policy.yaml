@@ -103,6 +103,24 @@ rules:
     allow:
       - {departments: [sales, marketing, cs], roles: [staff, manager, director]}
       - {roles: [director]}
+  - id: sales-crm-write
+    resource: sales.crm
+    actions: [write]
+    allow:
+      - {departments: [sales], roles: [staff, manager]}
+      - {roles: [director]}
+  - id: sales-quote-access
+    resource: sales.quote
+    actions: [read, write]
+    allow:
+      - {departments: [sales], roles: [staff, manager]}
+      - {roles: [director]}
+  - id: sales-catalog-read
+    resource: sales.catalog
+    actions: [read]
+    allow:
+      - {departments: [sales], roles: [staff, manager]}
+      - {roles: [director]}
   - id: sales-report-read
     resource: sales.report
     actions: [read]
@@ -189,6 +207,7 @@ actions:
   ops.create_stock_request: {resource: ops.inventory, action: request}
   ops.list_approvals: {resource: approval.queue, action: read}
   sales.get_sales_summary: {resource: sales.report, action: read}
+  sales.preview_quote: {resource: sales.quote, action: read}
   sales.search_customer: {resource: sales.crm, action: read}
   marketing.generate_content_plan: {resource: marketing.content_plan, action: create}
   cs.triage_inbox: {resource: cs.inbox, action: read}
@@ -216,6 +235,13 @@ tools:
   inventory_mcp.get_stock: {resource: ops.inventory, action: read, agents: [ops]}
   inventory_mcp.list_below_min: {resource: ops.inventory, action: read, agents: [ops]}
   inventory_mcp.create_stock_request: {resource: ops.inventory, action: request, agents: [ops]}
+  crm_mcp.get_customer: {resource: sales.quote, action: read, agents: [sales]}
+  crm_mcp.create_customer: {resource: sales.crm, action: write, agents: [sales]}
+  crm_mcp.update_deal: {resource: sales.crm, action: write, agents: [sales]}
+  sheets_mcp.get_price: {resource: sales.catalog, action: read, agents: [sales]}
+  sheets_mcp.prepare_quote: {resource: sales.quote, action: write, agents: [sales]}
+  sheets_mcp.save_quote: {resource: sales.quote, action: write, agents: [sales]}
+  mail_mcp.create_draft: {resource: sales.quote, action: write, agents: [sales]}
   crm_mcp.search_customer: {resource: sales.crm, action: read, agents: [sales, cs]}
   crm_mcp.get_sales_summary: {resource: sales.report, action: read, agents: [sales]}
   cs_inbox.read_inbox: {resource: cs.inbox, action: read, agents: [cs]}

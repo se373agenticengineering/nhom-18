@@ -169,6 +169,14 @@ _SPECS = [
         summarize=lambda out: "Đã tổng hợp doanh thu.",
     ),
     ActionSpec(
+        "sales.preview_quote",
+        "sales",
+        "preview",
+        required=("customer_id", "items"),
+        map_inputs=lambda d: _pick(d, customer_id="customer_id", items="items", discount="discount"),
+        summarize=lambda out: f"Tổng dự kiến {out['total']:,} VND.",
+    ),
+    ActionSpec(
         "sales.search_customer",
         "crm",
         "search_customer",

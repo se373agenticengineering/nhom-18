@@ -398,6 +398,11 @@ class ApprovalService:
                 for schema in ("main", "inv_db"):
                     if conn.execute(f"PRAGMA {schema}.journal_mode=DELETE").fetchone()[0] != "delete":
                         raise ApprovalServiceError("tool_error", "Không thể mở giao dịch duyệt nguyên tử.", 503)
+            if preliminary_kind == "sales_quote":
+                hr_db = db_path.parent / "hr.db"
+                if not hr_db.is_file():
+                    raise ApprovalServiceError("policy_denied", "Không tìm thấy danh bạ người duyệt.", 403)
+                conn.execute("ATTACH DATABASE ? AS sales_hr", (str(hr_db),))
             conn.execute("BEGIN IMMEDIATE")
             cols = self._table_columns(conn)
             row = conn.execute("SELECT * FROM approvals WHERE approval_id = ?", (approval_id,)).fetchone()
@@ -411,7 +416,7 @@ class ApprovalService:
             run_id = approval.get("run_id", "")
 
             if (
-                kind in {"payment_request", "scheduled_job", "stock_request", "marketing_content_plan"}
+                kind in {"payment_request", "scheduled_job", "stock_request", "marketing_content_plan", "sales_quote"}
                 and approval.get("requested_by") == identity.user_id
             ):
                 conn.rollback()
@@ -427,6 +432,23 @@ class ApprovalService:
                     "Người tạo yêu cầu không được tự duyệt yêu cầu của chính mình (self_approval_denied).",
                     403,
                 )
+
+            if kind == "sales_quote":
+                active_manager = conn.execute(
+                    "SELECT 1 FROM sales_hr.employees WHERE employee_id=? AND department='sales' "
+                    "AND role='manager' AND status='active'",
+                    (identity.user_id,),
+                ).fetchone()
+                if identity.department != "sales" or identity.role != "manager" or not active_manager:
+                    conn.rollback()
+                    self._audit(
+                        run_id=run_id,
+                        user_id=identity.user_id,
+                        kind=kind,
+                        decision="deny",
+                        reason="sales_manager_required",
+                    )
+                    raise ApprovalServiceError("policy_denied", "Chỉ trưởng phòng Sales được duyệt chiết khấu.", 403)
 
             if approval.get("approver_user_id") != identity.user_id:
                 conn.rollback()

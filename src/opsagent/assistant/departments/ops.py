@@ -16,6 +16,7 @@ from opsagent.mcp.inventory_mcp import InventoryTools
 from opsagent.rag.bm25 import strip_accents
 
 _APPROVAL_KIND_LABELS = {
+    "sales_quote": "Chiết khấu báo giá",
     "leave_request": "Đơn nghỉ phép",
     "payment_request": "Lệnh chi",
     "stock_request": "Yêu cầu chuyển hàng",

@@ -1,0 +1,24 @@
+{
+  "prices": {
+    "CF-01": {
+      "name": "Cà phê Gỗ Mộc 1 kg",
+      "unit_price": 240000
+    },
+    "CF-02": {
+      "name": "Cà phê rang đậm 1 kg",
+      "unit_price": 280000
+    },
+    "TEA-01": {
+      "name": "Trà lài 500 g",
+      "unit_price": 160000
+    }
+  },
+  "discounts": {
+    "standard": 0,
+    "silver": 5,
+    "gold": 8,
+    "platinum": 10
+  },
+  "sales_limit": 10,
+  "maximum_discount": 20
+}

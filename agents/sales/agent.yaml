@@ -1,5 +1,5 @@
 name: sales
-description: Tra cứu khách hàng CRM và tổng hợp số liệu doanh thu, đơn hàng theo chi nhánh và khoảng thời gian (chỉ đọc).
+description: Tra cứu khách hàng CRM và tổng hợp số liệu doanh thu, đơn hàng theo chi nhánh và khoảng thời gian và xem trước báo giá.
 department: sales
 model: ${LLM_MODEL}
 prompt_file: prompt.md
@@ -8,9 +8,11 @@ actions:                # danh sách action orchestrator được giao (contract
     inputs: {date_from: str, date_to: str, branch: str}
   - name: search_customer
     inputs: {query: str}
-tools: [crm_mcp.get_sales_summary, crm_mcp.search_customer, kb_search]
-approval_tools: []
-skills: []
+  - name: preview_quote
+    inputs: {customer_id: str, items: list, discount: int | None}
+tools: [crm_mcp.get_sales_summary, crm_mcp.search_customer, crm_mcp.get_customer, sheets_mcp.get_price, sheets_mcp.prepare_quote, sheets_mcp.save_quote, kb_search]
+approval_tools: [sheets_mcp.prepare_quote, sheets_mcp.save_quote]
+skills: [quote-generation]
 scope:
   read: [sales.crm, sales.report]
-  write: []
+  write: [sales.quote]

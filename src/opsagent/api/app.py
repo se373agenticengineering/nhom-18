@@ -27,6 +27,7 @@ from opsagent.api.audit_routes import audit_router
 from opsagent.api.cs_routes import cs_router
 from opsagent.api.employee_directory import EmployeeDirectory, EmployeeForm, matches_password
 from opsagent.api.invoices_routes import invoices_router
+from opsagent.api.sales_routes import sales_router
 from opsagent.api.sop_routes import _UNSET as _SOP_UNSET
 from opsagent.api.sop_routes import sop_router
 from opsagent.api.trace_routes import trace_router
@@ -78,6 +79,8 @@ DEMO_CODES = {
     "quanly-q1": "emp_011",
     "quanly-kho": "emp_009",
     "nhansu": "emp_002",
+    "banhang": "emp_018",
+    "truongbanhang": "emp_006",
     "ketoan": "emp_005",
     "ketoantruong": "emp_004",
     "marketing": "emp_036",
@@ -169,6 +172,10 @@ class Leave(Payload):
     message: str = Field(min_length=1, max_length=4000)
     submitted_at: datetime | None = None
     request_approval: bool = False
+    date_from: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    date_to: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    leave_type: Literal["annual", "unpaid"] | None = None
+    session: Literal["full_day", "morning", "afternoon"] | None = None
 
 
 class Decision(Payload):
@@ -499,11 +506,16 @@ def create_app(
         trace_router(lambda request: session(request)["identity"], trace_dir if trace_dir is not None else trace_root)
     )
 
+    application.include_router(sales_router(session, resolved_db_dir, trace_dir or trace_root))
     application.include_router(
         workspace_router(
             session,
             root=ROOT,
-            executor_factory=lambda: build_executor(resolved_db_dir, application.state.workflow),
+            executor_factory=lambda: build_executor(
+                resolved_db_dir,
+                application.state.workflow,
+                trace_root=trace_dir if trace_dir is not None else trace_root,
+            ),
             draft_store_provider=lambda: getattr(application.state, "chat_threads", None),
         )
     )
@@ -837,6 +849,16 @@ def create_app(
         submitted = payload.submitted_at or datetime.now(ZoneInfo("Asia/Ho_Chi_Minh"))
         if submitted.tzinfo is None:
             raise HTTPException(422, "submitted_at phải có múi giờ.")
+        form_data = {
+            k: v
+            for k, v in (
+                ("date_from", payload.date_from),
+                ("date_to", payload.date_to),
+                ("leave_type", payload.leave_type),
+                ("session", payload.session),
+            )
+            if v is not None
+        }
         with audit.via_context("manual"):
             return result(
                 application.state.workflow.review(
@@ -844,6 +866,7 @@ def create_app(
                     payload.message,
                     submitted.isoformat(),
                     request_approval=payload.request_approval,
+                    form=form_data or None,
                 )
             )
 

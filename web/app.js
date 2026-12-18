@@ -112,7 +112,7 @@
       { href: "/cs", label: "CSKH & Hộp thư", icon: "mail", action: "cs.review_case", roles: ALL, when: (id) => id.department === "cs" || id.role === "director" },
       { href: "/invoices", label: "Hoá đơn & thanh toán", icon: "receipt", roles: ["store_lead", "store_lead_wh", "finance", "finance_lead", "director"] },
       { href: "/marketing", label: "Lịch Marketing", icon: "clock", roles: ["marketing", "marketing_lead"] },
-      { href: "/approvals", label: "Phê duyệt", icon: "check", count: "approvals", roles: ["store_lead", "store_lead_wh", "hr", "finance", "finance_lead", "marketing_lead", "director"] },
+      { href: "/approvals", label: "Phê duyệt", icon: "check", count: "approvals", roles: ALL, when: (id) => (id.department === "sales" && id.role === "manager") || ["store_lead", "store_lead_wh", "hr", "finance", "finance_lead", "marketing_lead", "director"].includes(roleKey(id)) },
       { href: "/jobs", label: "Báo cáo định kỳ", icon: "clock", roles: ALL.filter((r) => !["staff", "driver", "warehouse", "marketing"].includes(r)) },
     ] },
     { group: "Tra cứu", items: [{ href: "/sop", label: "Quy định nội bộ", icon: "book", roles: ALL }] },
@@ -1387,7 +1387,7 @@
   };
   let draftSeq = 0;
 
-  function draftCard(draft, onCancel, { standalone = false, onCreated } = {}) {
+  function draftCard(draft, onCancel) {
     const fields = DRAFT_FIELDS[draft.action] || [];
     const values = { ...(draft.inputs || {}) };
     const missing = new Set(draft.missing || []);
@@ -1471,20 +1471,18 @@
           const detailLabel = draft.action === "hr.review_leave" ? "Mở chi tiết đơn nghỉ phép" : "Mở chi tiết phiếu duyệt";
           const notice = el("div", { class: "ws-msg bot" }, richText(r.summary));
           notice.append(el("p", { class: "ws-acts" }, el("a", { class: "ws-btn is-ghost", href: approvalHref, text: detailLabel })));
-          if (standalone) status.append(el("a", { href: approvalHref, text: detailLabel }));
-          else if (viewing) {
+          if (viewing) {
             assistant.chat.append(notice);
             assistant.chat.scrollTop = assistant.chat.scrollHeight;
           }
         }
-        onCreated?.();
         loadCounts();
       } catch (e) {
         status.textContent = e.message;
         // Máy chủ đã đổi phiên bản bản nháp (xung đột 409 hoặc gửi lỗi rồi mở lại): tải lại đoạn chat để thẻ
         // dùng phiên bản mới. Lỗi 409 không có lượt chat nào được lưu nên thêm thông báo sau khi tải lại.
         const serverChanged = e.status === 409 || (e.status === 0 && e.code !== "network" && e.outcome !== "unknown");
-        if (!standalone && serverChanged && draft.draft_id && assistant.threadId && stillViewing()) {
+        if (serverChanged && draft.draft_id && assistant.threadId && stillViewing()) {
           assistant.openThread(assistant.threadId).then((applied) => {
             if (!applied || e.status !== 409) return;
             assistant.chat.append(el("div", { class: "ws-msg bot" }, richText(e.message)));
@@ -1503,18 +1501,14 @@
       }
     };
     paintView();
-    const tag = el("span", { class: "ws-badge t-info", text: "Bản nháp", hidden: standalone });
+    const tag = el("span", { class: "ws-badge t-info", text: "Bản nháp" });
     const cancel = onCancel && draft.draft_id
       ? el("button", { class: "ws-btn is-ghost", type: "button", text: "Hủy bản nháp" })
       : null;
     if (cancel) cancel.onclick = () => onCancel(draft);
     box.append(el("div", { class: "ws-item-head" }, el("strong", { text: draft.title }), tag),
       view, form, el("div", { class: "ws-actions" }, create, edit, cancel), status);
-    if (standalone) {
-      form.hidden = false;
-      view.hidden = true;
-      edit.hidden = true;
-    } else if (missing.size) setTimeout(() => setEditing(true), 0);
+    if (missing.size) setTimeout(() => setEditing(true), 0);
     return box;
   }
 

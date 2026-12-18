@@ -33,9 +33,15 @@
   const picked = new Set();
 
   // ---------- bộ lọc
-  const branchSel = el("select", { id: "f-branch", disabled: !isDirector });
-  for (const [v, t] of BRANCHES) branchSel.append(el("option", { value: v, text: t, selected: v === branch }));
-  branchSel.onchange = () => { branch = branchSel.value; picked.clear(); load(); };
+  // Chỉ giám đốc được đổi chi nhánh; quản lý quán chỉ thấy kho của quán mình nên hiện dạng chữ, không giả làm ô chọn.
+  let branchSel;
+  if (isDirector) {
+    branchSel = el("select", { id: "f-branch" });
+    for (const [v, t] of BRANCHES) branchSel.append(el("option", { value: v, text: t, selected: v === branch }));
+    branchSel.onchange = () => { branch = branchSel.value; picked.clear(); load(); };
+  } else {
+    branchSel = el("div", { id: "f-branch", class: "ws-static", text: branchName(branch) });
+  }
   toolbarCard.append(
     el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { id: "t-filter", text: "Tồn kho " + (isDirector ? "theo chi nhánh" : "chi nhánh của tôi") }))),
     el("div", { class: "ws-toolbar" }, el("div", { class: "ws-field" }, el("label", { for: "f-branch", text: "Chi nhánh" }), branchSel),
@@ -89,22 +95,26 @@
   }
 
   // ---------- form yêu cầu chuyển hàng
-  const sku = el("input", { id: "n-sku", list: "skus", required: true, autocomplete: "off", "aria-describedby": "n-sku-err" });
+  const sku = el("select", { id: "n-sku", required: true, "aria-describedby": "n-sku-err" });
   const qty = el("input", { id: "n-qty", type: "number", min: "1", step: "1", required: true, inputmode: "numeric", "aria-describedby": "n-qty-err" });
   const skuErr = el("p", { class: "ws-err", id: "n-sku-err", hidden: true });
   const qtyErr = el("p", { class: "ws-err", id: "n-qty-err", hidden: true });
   const formErr = el("p", { class: "ws-err", role: "alert", hidden: true });
   const submit = el("button", { class: "ws-btn", type: "submit", text: "Tạo yêu cầu chuyển hàng" });
-  const datalist = el("datalist", { id: "skus" });
   const form = el("form", { class: "ws-form", novalidate: true },
-    el("div", { class: "ws-field" }, el("label", { for: "n-sku", text: "Mã mặt hàng (SKU)" }), sku, skuErr),
+    el("div", { class: "ws-field" }, el("label", { for: "n-sku", text: "Mặt hàng" }), sku, skuErr),
     el("div", { class: "ws-field" }, el("label", { for: "n-qty", text: "Số lượng cần nhập" }), qty, qtyErr),
     el("p", { class: "ws-sub", text: "Từ: Kho Gò Vấp → Đến: Quán của bạn. Tồn ≤ 50% mức tối thiểu và lượng xin ≤ mức tối thiểu: khẩn, chuyển trước duyệt sau." }),
-    formErr, el("div", {}, submit), datalist);
+    formErr, el("div", {}, submit));
   formCard.append(el("div", { class: "ws-card-head" }, el("h2", { id: "t-new", text: "Tạo yêu cầu chuyển hàng" })), form);
 
   function fillSkus() {
-    datalist.replaceChildren(...rows.map((r) => el("option", { value: r.sku, text: r.name })));
+    for (const sel of [sku, lq]) {
+      const keep = sel.value;
+      sel.replaceChildren(el("option", { value: "", text: rows.length ? "Chọn mặt hàng…" : "Chưa có mặt hàng dưới mức tồn" }),
+        ...rows.map((r) => el("option", { value: r.sku, text: r.name + " (" + r.sku + ")" })));
+      if (rows.some((r) => r.sku === keep)) sel.value = keep;
+    }
   }
 
   function openForm(it) {
@@ -132,7 +142,7 @@
     formErr.hidden = true;
     const s = sku.value.trim();
     const q = Number(qty.value);
-    setErr(sku, skuErr, s ? "" : "Nhập mã mặt hàng.");
+    setErr(sku, skuErr, s ? "" : "Chọn mặt hàng.");
     setErr(qty, qtyErr, Number.isInteger(q) && q > 0 ? "" : "Số lượng phải là số nguyên dương.");
     if (!s || !(Number.isInteger(q) && q > 0)) return;
     const item = rows.find((r) => r.sku === s);
@@ -182,9 +192,9 @@
   }
 
   // ---------- tra một mặt hàng
-  const lq = el("input", { id: "l-sku", list: "skus", autocomplete: "off" });
+  const lq = el("select", { id: "l-sku" });
   const lout = el("div", { "aria-live": "polite" });
-  const lform = el("form", { class: "ws-form" }, el("div", { class: "ws-field" }, el("label", { for: "l-sku", text: "Mã mặt hàng (SKU)" }), lq),
+  const lform = el("form", { class: "ws-form" }, el("div", { class: "ws-field" }, el("label", { for: "l-sku", text: "Mặt hàng" }), lq),
     el("div", {}, el("button", { class: "ws-btn is-ghost", type: "submit", text: "Tra tồn" })), lout);
   lform.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -208,6 +218,7 @@
   });
   lookupCard.append(el("div", { class: "ws-card-head" }, el("h2", { id: "t-look", text: "Tra một mặt hàng" })), lform);
 
+  const TRIP_STATUS = { pending_approval: "Chờ duyệt", ready: "Chờ soạn", handed_over: "Chờ tài xế nhận", in_transit: "Đang giao", delivered: "Đã giao, chờ nhận" };
   const incoming = el("section", {class:"ws-card"});
   if (canCreate) content.prepend(incoming);
   async function loadIncoming() {
@@ -217,14 +228,14 @@
       const trips = (await ws.api("/api/transfers")).items.filter(t=>!["received","rejected"].includes(t.status));
       if (!trips.length) incoming.append(ws.empty("Chưa có hàng đang về."));
       for (const t of trips) {
-        const row=el("div", {class:"ws-row"},el("p",{text:"Từ: Kho Gò Vấp → Đến: " + branchName(t.branch) + " · " + t.sku + " × " + t.quantity + " · " + t.status}));
+        const row=el("div", {class:"ws-row"},el("p",{text:"Từ: Kho Gò Vấp → Đến: " + branchName(t.branch) + " · " + (t.item_name || t.sku) + " × " + t.quantity + (t.item_unit ? " " + t.item_unit : "") + " · " + (TRIP_STATUS[t.status] || t.status)}));
         if(t.status === "delivered") {
           const actual=el("input",{type:"number",min:"0",max:String(t.quantity),step:"1",value:String(t.quantity),"aria-label":"Số lượng thực nhận"});
           const reason=el("input",{placeholder:"Lý do nhận thiếu",maxlength:"1000","aria-label":"Lý do nhận thiếu"});
           const error=el("p",{class:"ws-err",role:"alert"});
           const receive=el("button",{class:"ws-btn",text:"Đã nhận",type:"button"});
           receive.onclick=async()=>{
-            if (!await ws.confirm({title:"Xác nhận đã nhận?",lines:[t.sku + " × " + actual.value],ok:"Đã nhận"})) return;
+            if (!await ws.confirm({title:"Xác nhận đã nhận?",lines:[(t.item_name || t.sku) + " × " + actual.value + (t.item_unit ? " " + t.item_unit : "")],ok:"Đã nhận"})) return;
             receive.disabled=true;
             try { await ws.api("/api/transfers/"+encodeURIComponent(t.request_id)+"/step",{body:{action:"receive",quantity:Number(actual.value),reason:reason.value}}); await loadIncoming(); await load(); }
             catch(e){error.textContent=e.message;receive.disabled=false;}

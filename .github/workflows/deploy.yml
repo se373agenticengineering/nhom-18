@@ -63,9 +63,9 @@ jobs:
           echo "=== docker compose ps ==="
           docker compose ps
           echo "=== Env keys present in .env.production (values hidden) ==="
-          for k in LLM_PROVIDER LLM_MODEL LLM_BASE_URL LLM_API_KEY DATABASE_URL POSTGRES_DSN OPSAGENT_PG_DSN TELEGRAM_BOT_TOKEN TELEGRAM_BOT_USERNAME OPSAGENT_GATEWAY_SECRET OPSAGENT_DEMO_PASSWORD; do
+          for k in LLM_PROVIDER LLM_MODEL LLM_BASE_URL LLM_API_KEY OPSAGENT_USE_CLOUD_DB NEON_DATABASE_URL TIDB_DATABASE_URL QDRANT_URL TELEGRAM_BOT_TOKEN TELEGRAM_BOT_USERNAME OPSAGENT_TELEGRAM_MAPPING OPSAGENT_GATEWAY_SECRET OPSAGENT_DEMO_PASSWORD; do
             if grep -qE "^${k}=.+" .env.production 2>/dev/null; then
-              if [ "$k" = "LLM_PROVIDER" ] || [ "$k" = "LLM_MODEL" ] || [ "$k" = "TELEGRAM_BOT_USERNAME" ]; then
+              if [ "$k" = "LLM_PROVIDER" ] || [ "$k" = "LLM_MODEL" ] || [ "$k" = "OPSAGENT_USE_CLOUD_DB" ] || [ "$k" = "TELEGRAM_BOT_USERNAME" ] || [ "$k" = "OPSAGENT_TELEGRAM_MAPPING" ]; then
                 echo "  $k=$(grep -E "^${k}=" .env.production | tail -n1 | cut -d= -f2-)"
               else
                 echo "  $k=SET"
@@ -75,11 +75,11 @@ jobs:
             fi
           done
           echo "=== Postgres health ==="
-          docker compose exec -T postgres sh -c 'pg_isready -U "${POSTGRES_USER:-gomoc}" -d "${POSTGRES_DB:-gomoc}"' || true
+          docker compose exec -T postgres sh -c 'pg_isready -U "${POSTGRES_USER:-gomoc}" -d "${POSTGRES_DB:-gomoc}"' < /dev/null || true
           echo "=== SQLite files in ./var ==="
           ls -lh ./var/*.db ./var/*/*.db 2>/dev/null || true
-          echo "=== app logs (last 30 lines) ==="
-          docker compose logs --no-color --tail=30 app || true
-          echo "=== bot logs (last 30 lines) ==="
-          docker compose logs --no-color --tail=30 bot || true
+          echo "=== app logs (last 40 lines) ==="
+          docker compose logs --no-color --tail=40 app < /dev/null || true
+          echo "=== bot logs (last 40 lines) ==="
+          docker compose logs --no-color --tail=40 bot < /dev/null || true
           REMOTE

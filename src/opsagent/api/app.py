@@ -4,6 +4,7 @@ The demo codes are public test identities, not production authentication.
 Business requests cannot supply an Identity; it comes from a server session.
 """
 
+import asyncio
 import json
 import logging
 import os
@@ -286,7 +287,7 @@ def create_app(
     @asynccontextmanager
     async def lifespan(application):
         # Kiểm tra LLM lúc khởi động (không phải lúc import): hard error làm app không khởi động.
-        llm_startup.start()
+        await asyncio.to_thread(llm_startup.start)  # probe chờ mạng, không chặn event loop
         try:
             async with _lifespan_body(application):
                 yield
@@ -432,6 +433,30 @@ def create_app(
     from opsagent.api.transfer_routes import transfer_router
 
     application.include_router(transfer_router(session, resolved_db_dir))
+    from opsagent.api.notification_routes import notification_router
+    from opsagent.api.request_routes import request_router
+    from opsagent.api.search_routes import search_router
+
+    application.include_router(
+        request_router(session, resolved_db_dir, hr_workflow=_LazyState(application, "workflow"))
+    )
+    application.include_router(
+        search_router(
+            session,
+            resolved_db_dir,
+            hr_workflow=_LazyState(application, "workflow"),
+            employees=lambda current: directory.list(current),
+        )
+    )
+
+    application.include_router(
+        notification_router(
+            session,
+            resolved_db_dir,
+            hr_workflow=_LazyState(application, "workflow"),
+            reports=lambda user_id: get_report_inbox().list(user_id, limit=50),
+        )
+    )
     application.include_router(
         marketing_router(
             session,
@@ -529,6 +554,10 @@ def create_app(
     def hr_page():
         return (ROOT / "web/hr.html").read_text(encoding="utf-8")
 
+    @application.get("/requests", response_class=HTMLResponse)
+    def requests_page():
+        return (ROOT / "web/requests.html").read_text(encoding="utf-8")
+
     @application.get("/jobs", response_class=HTMLResponse)
     def jobs_page():
         return (ROOT / "web/jobs.html").read_text(encoding="utf-8")
@@ -543,6 +572,17 @@ def create_app(
             "message": value.message,
             "job": value.job.model_dump(mode="json") if value.job else None,
         }
+
+    @application.get("/favicon.ico", include_in_schema=False)
+    def favicon():
+        svg = (
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">'
+            '<rect width="32" height="32" rx="8" fill="#5c3d2e"/>'
+            '<path d="M9 12h11v7a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5zm11 2h2a2 2 0 0 1 0 4h-2" '
+            'fill="none" stroke="#f6efe7" stroke-width="2" stroke-linecap="round"/>'
+            "</svg>"
+        )
+        return Response(content=svg, media_type="image/svg+xml", headers={"Cache-Control": "public, max-age=86400"})
 
     @application.get("/usage", response_class=HTMLResponse)
     def usage_page():

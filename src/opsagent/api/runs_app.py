@@ -75,7 +75,7 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         if llm_startup is not None:
-            llm_startup.start()
+            await asyncio.to_thread(llm_startup.start)  # probe chờ mạng, không chặn event loop
         try:
             yield
         finally:

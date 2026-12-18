@@ -26,7 +26,13 @@
 
   const q = el("textarea", { id: "sop-q", placeholder: "Ví dụ: Nhân viên chính thức có bao nhiêu ngày phép năm?" });
   const go = el("button", { class: "ws-btn", type: "submit", text: "Tra cứu" });
-  const examples = ["Nhân viên chính thức có bao nhiêu ngày phép năm?", "Quy trình duyệt chi trên 20 triệu thế nào?", "Đổi ca làm việc cần báo trước bao lâu?"];
+  const examples = [
+    "Nhân viên chính thức có bao nhiêu ngày phép năm?",
+    "Quy trình duyệt chi trên 20 triệu thế nào?",
+    "Đổi ca làm việc cần báo trước bao lâu?",
+    "Quy trình nhận hàng tại kho thế nào?",
+    "Chính sách đổi trả hoàn tiền khi ly bị nứt?",
+  ];
   const form = el("form", { class: "ws-form", novalidate: true },
     el("div", { class: "ws-field" }, el("label", { for: "sop-q", text: "Câu hỏi về quy chế, quy trình" }), q),
     el("div", { class: "ws-chips", "aria-label": "Câu hỏi thường gặp" }, ...examples.map((t) => el("button", { class: "ws-chip", type: "button", text: t, onclick: () => { q.value = t; form.requestSubmit(); } }))),

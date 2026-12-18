@@ -139,8 +139,16 @@ def detect_social_intent(message: str) -> str | None:
 def _role_capabilities_vi(identity: Identity) -> str:
     """Liệt kê ngắn gọn nhóm tác vụ trợ lý hỗ trợ tương ứng đúng vai trò của `identity`."""
     if identity.role == "driver":
-        return "xem các chuyến chuyển hàng được giao cho mình; xác nhận giao nhận tại trang Chuyến chuyển hàng"
-    if identity.role in {"director", "admin"}:
+        return (
+            "xem các chuyến chuyển hàng được giao cho mình, tra cứu quy định nội bộ "
+            "và xác nhận giao nhận tại trang Chuyến chuyển hàng"
+        )
+    if identity.role == "admin":
+        return (
+            "tra cứu quy định nội bộ; quản trị hệ thống, xem nhật ký audit, trace, mức sử dụng LLM, "
+            "cấu hình đội agent và đánh giá chất lượng trên các trang quản trị"
+        )
+    if identity.role == "director":
         return (
             "xem lịch ca, tồn kho, doanh thu, công nợ, bảng lương, phê duyệt phiếu, "
             "lập lịch báo cáo định kỳ và tra cứu quy định nội bộ"
@@ -152,6 +160,11 @@ def _role_capabilities_vi(identity: Identity) -> str:
             return "đối chiếu hoá đơn, xem công nợ, phê duyệt đề xuất thanh toán, lập lịch báo cáo và tra cứu quy định"
         if identity.department == "sales":
             return "xem doanh thu bán hàng, tra cứu khách hàng, lập lịch báo cáo định kỳ và tra cứu quy định nội bộ"
+        if identity.department == "marketing":
+            return (
+                "soạn thảo và duyệt lịch nội dung Marketing theo brand guideline, "
+                "lập lịch báo cáo và tra cứu quy định nội bộ"
+            )
         if identity.department == "cs":
             return (
                 "phân loại hộp thư khách hàng, soạn nháp phản hồi có trích dẫn, tra cứu CRM, chuyển việc Sales/Ops "
@@ -163,6 +176,8 @@ def _role_capabilities_vi(identity: Identity) -> str:
         )
     if identity.department == "cs":
         return "xem hộp thư CSKH, phân loại email, soạn nháp phản hồi có trích dẫn và cập nhật case nhiều lượt"
+    if identity.department == "marketing":
+        return "soạn thảo và rà soát lịch nội dung Marketing theo brand guideline và tra cứu quy định nội bộ"
     if identity.department == "finance":
         return "đối chiếu hoá đơn, lập đề xuất thanh toán chờ duyệt, xem công nợ và tra cứu quy định nội bộ"
     return "xem lịch ca làm việc, kiểm tra số ngày phép, gửi đơn nghỉ phép và tra cứu quy định nội bộ"

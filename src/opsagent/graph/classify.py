@@ -146,6 +146,7 @@ def classify(
         OpsRequest,
         max_retries=0,
         channel=identity.channel,
+        raise_unanswered=True,
     )
     if res.is_valid:
         return ClassifyOutcome(request=res.data, error=None, llm_error=None, usage=res.total_usage)

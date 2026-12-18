@@ -13,7 +13,7 @@ from opsagent.api.demo_agent import (
 )
 from opsagent.api.workspace_routes import workspace_router
 from opsagent.core.llm import FakeLLMClient, LLMRefusalError, LLMTruncatedError
-from opsagent.core.schemas import ErrorInfo, Identity, OpsRequest
+from opsagent.core.schemas import ErrorInfo, Identity, OpsRequest, Usage
 from opsagent.core.trace import Tracer
 from opsagent.graph.catalog import load_catalog, render_field_metadata
 from opsagent.graph.classify import ACTIVE_DRAFT_MARKER, build_messages
@@ -520,3 +520,28 @@ def test_refusal_or_truncation_returns_friendly_answer(tmp_path, error):
     assert result["status"] == "failed" and "chưa trả lời được" in result["answer"]
     turns = agent.threads.get_thread(ME.user_id, "refused_thread")["turns"]
     assert len(turns) == 1
+
+
+@pytest.mark.parametrize("error", [LLMRefusalError, LLMTruncatedError])
+def test_provider_refusal_during_routing_keeps_error_type_and_usage(tmp_path, error):
+    """Chạy từ chat tới provider: bước phân loại không được đổi lỗi thành `internal` hay làm mất số token."""
+
+    class Refusing(FakeLLMClient):
+        def generate(self, *_args, **_kwargs):
+            raise error("boom", usage=Usage(tokens_in=123, tokens_out=4, cost_usd=0.001))
+
+    agent = DemoOpsAgent(llm=Refusing(), db_dir=tmp_path / "var")
+    tracer = Tracer("routing_refused", root=tmp_path / "traces")
+    result = agent.run(
+        "Tồn kho quận 1 còn bao nhiêu?",
+        identity=ME,
+        run_id="routing_refused",
+        tracer=tracer,
+        inputs={"thread_id": "routing_thread"},
+    )
+
+    code = "llm_refusal" if error is LLMRefusalError else "llm_truncated"
+    assert [e["message"] for e in result["errors"]] == [code]
+    assert result["errors"][0]["retryable"] is False
+    trace = "".join(p.read_text(encoding="utf-8") for p in (tmp_path / "traces").rglob("*.jsonl"))
+    assert '"tokens_in": 123' in trace or '"tokens_in":123' in trace

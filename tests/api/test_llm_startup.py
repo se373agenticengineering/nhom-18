@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
 from pathlib import Path
 
@@ -12,6 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from opsagent.api.app import create_app
+from opsagent.api.runs_app import create_app as create_runs_app
 from opsagent.assistant import llm_startup
 from opsagent.assistant.llm_startup import LLMConfigError, LLMStartup, classify_probe_error
 from opsagent.core.llm import BaseLLMClient
@@ -85,6 +87,9 @@ def test_fake_provider_needs_explicit_opt_in(real_factory, monkeypatch):
         openai.NotFoundError("no model", response=_resp(404), body=None),
         anthropic.AuthenticationError("secret-key-xyz", response=_resp(401), body=None),
         anthropic.NotFoundError("no model", response=_resp(404), body=None),
+        openai.BadRequestError("bad model", response=_resp(400), body=None),
+        anthropic.BadRequestError("bad param", response=_resp(400), body=None),
+        openai.UnprocessableEntityError("bad value", response=_resp(422), body=None),
     ],
 )
 def test_auth_or_model_error_is_hard_stop_without_leaking_text(exc):
@@ -195,3 +200,32 @@ def test_hanging_probe_does_not_block_startup(monkeypatch):
     finally:
         release.set()
         startup.stop()
+
+
+def test_slow_probe_does_not_block_event_loop():
+    """Provider treo lúc khởi động: các việc khác trên event loop vẫn phải chạy."""
+
+    class SlowStartup:
+        def start(self) -> None:
+            time.sleep(0.5)
+
+        def stop(self) -> None:
+            pass
+
+    async def run() -> int:
+        app = create_runs_app(llm_startup=SlowStartup(), dev=True)
+        ticks = 0
+
+        async def tick() -> None:
+            nonlocal ticks
+            while True:
+                await asyncio.sleep(0.05)
+                ticks += 1
+
+        other = asyncio.create_task(tick())
+        async with app.router.lifespan_context(app):
+            seen = ticks
+        other.cancel()
+        return seen
+
+    assert asyncio.run(run()) >= 3

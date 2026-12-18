@@ -2,7 +2,8 @@
 
 Dùng chung cho web (`api/app.py`), API run (`api/runs_app.py`) và Telegram bot.
 
-- Thiếu provider/key, hoặc lượt gọi thử bị từ chối xác thực (401/403) / không có model (404): dừng khởi động
+- Thiếu provider/key, hoặc lượt gọi thử bị từ chối xác thực (401/403), không có model (404)
+  hay yêu cầu sai (400/422): dừng khởi động
   (`LLMConfigError`, thông báo tiếng Việt, không in key và không chép nguyên văn lỗi của nhà cung cấp).
 - Lỗi tạm thời (mạng, timeout, 429, 5xx): app vẫn chạy, trợ lý ở trạng thái "chưa sẵn sàng" và một luồng nền
   thử lại mỗi 60 giây. Luồng này dừng khi tắt server.
@@ -30,7 +31,7 @@ NOT_READY_MESSAGE = "Trợ lý tạm thời chưa sẵn sàng. Các trang khác 
 
 # Provider không gọi dịch vụ ngoài nên khỏi gọi thử.
 _OFFLINE_PROVIDERS = frozenset({"fake", "demo", "mock"})
-_HARD_STATUS = frozenset({401, 403, 404})
+_HARD_STATUS = frozenset({400, 401, 403, 404, 422})
 _PROBE_PROMPT = "Reply with the single word: ok"
 
 
@@ -95,8 +96,11 @@ def _sdk_error_types(*names: str) -> tuple[type[BaseException], ...]:
 
 
 def classify_probe_error(exc: BaseException) -> str:
-    """`"hard"` (xác thực, quyền, không có model) hoặc `"soft"` (mạng, timeout, 429, 5xx và các lỗi còn lại)."""
-    hard_types = _sdk_error_types("AuthenticationError", "PermissionDeniedError", "NotFoundError")
+    """`"hard"` (xác thực, quyền, không có model, yêu cầu sai cấu hình: 400/422) hoặc `"soft"`
+    (mạng, timeout, 429, 5xx và các lỗi còn lại)."""
+    hard_types = _sdk_error_types(
+        "AuthenticationError", "PermissionDeniedError", "NotFoundError", "BadRequestError", "UnprocessableEntityError"
+    )
     if hard_types and isinstance(exc, hard_types):
         return "hard"
     soft_types = _sdk_error_types("APIConnectionError", "APITimeoutError", "RateLimitError", "InternalServerError")

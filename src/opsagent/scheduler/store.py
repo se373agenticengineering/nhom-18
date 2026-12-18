@@ -247,6 +247,27 @@ class ApprovalStore:
             ).fetchall()
         return [self._row_to_approval(r, cols) for r in rows]
 
+    def reassign_pending(self, approval_id: str, old_approver: str, new_approver: str) -> bool:
+        """Đổi người duyệt nếu phiếu vẫn đang chờ và người duyệt cũ chưa thay đổi."""
+        with self._db() as db, _write_txn(db):
+            db.row_factory = sqlite3.Row
+            cols = self._columns(db)
+            row = db.execute(
+                "SELECT * FROM approvals WHERE approval_id=? AND approver_user_id=? AND status='pending_approval'",
+                (approval_id, old_approver),
+            ).fetchone()
+            if row is None:
+                return False
+            if "body" in cols and "payload_json" not in cols:
+                current = self._row_to_approval(row, cols).model_copy(update={"approver_user_id": new_approver})
+                db.execute(
+                    "UPDATE approvals SET approver_user_id=?, body=? WHERE approval_id=?",
+                    (new_approver, current.model_dump_json(), approval_id),
+                )
+            else:
+                db.execute("UPDATE approvals SET approver_user_id=? WHERE approval_id=?", (new_approver, approval_id))
+            return True
+
     def decide(self, approval_id: str, status: str, decided_at: datetime, note: str | None) -> ApprovalRequest | None:
         """Đổi trạng thái nếu phiếu còn `pending_approval`; đã quyết rồi thì None (không quyết lần hai)."""
         with self._db() as db, _write_txn(db):

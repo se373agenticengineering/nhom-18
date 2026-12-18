@@ -112,7 +112,7 @@
       { href: "/cs", label: "CSKH & Hộp thư", icon: "mail", action: "cs.review_case", roles: ALL, when: (id) => id.department === "cs" || id.role === "director" },
       { href: "/invoices", label: "Hoá đơn & thanh toán", icon: "receipt", roles: ["store_lead", "store_lead_wh", "finance", "finance_lead", "director"] },
       { href: "/marketing", label: "Lịch Marketing", icon: "clock", roles: ["marketing", "marketing_lead"] },
-      { href: "/approvals", label: "Phê duyệt", icon: "check", count: "approvals", roles: ["store_lead", "store_lead_wh", "hr", "finance", "finance_lead", "marketing_lead", "director"] },
+      { href: "/approvals", label: "Phê duyệt", icon: "check", count: "approvals", roles: ALL, when: (id) => (id.department === "sales" && id.role === "manager") || ["store_lead", "store_lead_wh", "hr", "finance", "finance_lead", "marketing_lead", "director"].includes(roleKey(id)) },
       { href: "/jobs", label: "Báo cáo định kỳ", icon: "clock", roles: ALL.filter((r) => !["staff", "driver", "warehouse", "marketing"].includes(r)) },
     ] },
     { group: "Tra cứu", items: [{ href: "/sop", label: "Quy định nội bộ", icon: "book", roles: ALL }] },

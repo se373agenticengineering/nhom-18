@@ -1,0 +1,32 @@
+{
+  "id": "UC05-006",
+  "uc": "UC-05",
+  "title": "CRM tạm ngừng",
+  "tags": [
+    "edge"
+  ],
+  "identity": {
+    "user_id": "emp_018",
+    "department": "sales",
+    "role": "staff",
+    "branch": "q3",
+    "channel": "eval",
+    "channel_user_id": "eval-emp_018"
+  },
+  "seed": "default",
+  "input": {
+    "operation": "unavailable",
+    "payload": {
+      "name": "Đại lý Tường Vân",
+      "phone": "0900000577",
+      "confirm": true
+    },
+    "message": "CRM tạm ngừng"
+  },
+  "expected": {
+    "error_code": "tool_error"
+  },
+  "metrics": [
+    "error_code"
+  ]
+}

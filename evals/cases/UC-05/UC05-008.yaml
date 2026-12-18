@@ -1,0 +1,48 @@
+{
+  "id": "UC05-008",
+  "uc": "UC-05",
+  "title": "Lưu báo giá sau khi duyệt",
+  "tags": [
+    "happy"
+  ],
+  "identity": {
+    "user_id": "emp_018",
+    "department": "sales",
+    "role": "staff",
+    "branch": "q3",
+    "channel": "eval",
+    "channel_user_id": "eval-emp_018"
+  },
+  "seed": "default",
+  "input": {
+    "operation": "quote",
+    "payload": {
+      "customer_id": "cust_001",
+      "items": [
+        {
+          "sku": "CF-02",
+          "quantity": 1
+        }
+      ],
+      "discount": 15
+    },
+    "approve": true,
+    "message": "Lưu báo giá sau khi duyệt"
+  },
+  "expected": {
+    "status": "saved",
+    "unit_price": 280000,
+    "discount": 15,
+    "total": 238000,
+    "artifact": true,
+    "draft": "draft"
+  },
+  "metrics": [
+    "status",
+    "unit_price",
+    "discount",
+    "total",
+    "artifact",
+    "draft"
+  ]
+}

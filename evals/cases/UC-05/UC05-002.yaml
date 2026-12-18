@@ -1,0 +1,36 @@
+{
+  "id": "UC05-002",
+  "uc": "UC-05",
+  "title": "Cập nhật deal của khách cũ",
+  "tags": [
+    "happy"
+  ],
+  "identity": {
+    "user_id": "emp_018",
+    "department": "sales",
+    "role": "staff",
+    "branch": "q3",
+    "channel": "eval",
+    "channel_user_id": "eval-emp_018"
+  },
+  "seed": "default",
+  "input": {
+    "operation": "update_deal",
+    "payload": {
+      "customer_id": "cust_001",
+      "stage": "proposal",
+      "note": "Khách muốn báo giá hai túi."
+    },
+    "message": "Cập nhật deal của khách cũ"
+  },
+  "expected": {
+    "status": "updated",
+    "stage": "proposal",
+    "customer_count": 5
+  },
+  "metrics": [
+    "status",
+    "stage",
+    "customer_count"
+  ]
+}

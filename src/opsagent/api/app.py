@@ -27,6 +27,7 @@ from opsagent.api.audit_routes import audit_router
 from opsagent.api.cs_routes import cs_router
 from opsagent.api.employee_directory import EmployeeDirectory, EmployeeForm, matches_password
 from opsagent.api.invoices_routes import invoices_router
+from opsagent.api.sales_routes import sales_router
 from opsagent.api.sop_routes import _UNSET as _SOP_UNSET
 from opsagent.api.sop_routes import sop_router
 from opsagent.api.trace_routes import trace_router
@@ -78,6 +79,8 @@ DEMO_CODES = {
     "quanly-q1": "emp_011",
     "quanly-kho": "emp_009",
     "nhansu": "emp_002",
+    "banhang": "emp_018",
+    "truongbanhang": "emp_006",
     "ketoan": "emp_005",
     "ketoantruong": "emp_004",
     "marketing": "emp_036",
@@ -499,11 +502,16 @@ def create_app(
         trace_router(lambda request: session(request)["identity"], trace_dir if trace_dir is not None else trace_root)
     )
 
+    application.include_router(sales_router(session, resolved_db_dir, trace_dir or trace_root))
     application.include_router(
         workspace_router(
             session,
             root=ROOT,
-            executor_factory=lambda: build_executor(resolved_db_dir, application.state.workflow),
+            executor_factory=lambda: build_executor(
+                resolved_db_dir,
+                application.state.workflow,
+                trace_root=trace_dir if trace_dir is not None else trace_root,
+            ),
             draft_store_provider=lambda: getattr(application.state, "chat_threads", None),
         )
     )

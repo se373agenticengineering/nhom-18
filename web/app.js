@@ -1014,7 +1014,10 @@
       this.activeDraft = draft && draft.status !== "created" && draft.status !== "cancelled" ? draft : null;
       if (!this.draftSlot) return;
       this.draftSlot.replaceChildren();
-      if (this.activeDraft) this.draftSlot.append(draftCard(this.activeDraft, (d) => this.cancelDraft(d)));
+      if (this.activeDraft) {
+        this.draftSlot.append(draftCard(this.activeDraft, (d) => this.cancelDraft(d)));
+        if (this.chat) this.chat.append(this.draftSlot); // ô nhỏ nằm ngay dưới câu trả lời của agent
+      } else this.draftSlot.remove();
     },
     // Còn đang xem đúng bản nháp (cùng hội thoại, cùng draft, cùng revision) đã chụp lúc bấm nút hay không.
     isViewingDraft(meta) {
@@ -1200,7 +1203,7 @@
       this.chat.append(this.welcomeNode());
       this.draftSlot = el("div", { class: "ws-active-draft-slot", "aria-live": "polite" });
       const wrap = container || el("section", { class: "ws-drawer", hidden: true, role: "dialog", "aria-modal": "false", "aria-labelledby": "ws-asst-t" });
-      wrap.append(head, this.historyBox, this.chat, this.draftSlot, el("div", { class: "ws-compose" }, chips, form));
+      wrap.append(head, this.historyBox, this.chat, el("div", { class: "ws-compose" }, chips, form));
       const params = new URLSearchParams(location.search);
       const requestedThread = params.get("thread");
       let savedThread = requestedThread;
@@ -1245,13 +1248,14 @@
       this.chat.append(el("div", { class: "ws-msg me", text: msg }));
       const bot = el("div", { class: "ws-msg bot" }, el("span", { text: "Đang xử lý…" }));
       const steps = el("ul", { class: "ws-steps" });
-      bot.append(steps);
+      const trace = this.traceBox(steps, true);
+      bot.append(trace);
       this.chat.append(bot);
       this.chat.scrollTop = this.chat.scrollHeight;
       try {
         const payload = { message: msg, inputs: { thread_id: this.threadId } };
         const created = await api("/api/assistant/runs", { body: payload });
-        await this.stream(created.run_id, bot, steps);
+        await this.stream(created.run_id, bot, steps, trace);
       } catch (err) {
         bot.className = "ws-msg bot t-bad";
         bot.replaceChildren(el("span", { text: err.message }));
@@ -1260,13 +1264,27 @@
         loadCounts();
       }
     },
-    stream(runId, bot, steps) {
+    // Khung nhỏ có cuộn riêng cho các bước xử lý; mở sẵn khi đang chạy, thu gọn khi đã xong.
+    traceBox(ul, open) {
+      const sum = el("summary", { text: "Các bước xử lý" });
+      const det = el("details", { class: "ws-trace" }, sum, ul);
+      det.open = Boolean(open);
+      const refresh = () => { sum.textContent = "Các bước xử lý (" + ul.children.length + ")"; };
+      refresh();
+      det.refresh = refresh;
+      return det;
+    },
+    stream(runId, bot, steps, trace) {
       return new Promise((resolve) => {
         const es = new EventSource("/api/assistant/runs/" + encodeURIComponent(runId) + "/events");
         es.addEventListener("step", (m) => {
           const d = (JSON.parse(m.data) || {}).data || {};
           const label = d.department ? agentLabel(d.department) + " · " + (d.summary || d.action || "đang xử lý") : d.summary || d.node || d.tool;
-          if (label) steps.append(el("li", {}, el("span", { text: label }), d.status ? badge(d.status) : null));
+          if (label) {
+            steps.append(el("li", {}, el("span", { text: label }), d.status ? badge(d.status) : null));
+            if (trace) trace.refresh();
+            steps.scrollTop = steps.scrollHeight;
+          }
           this.chat.scrollTop = this.chat.scrollHeight;
         });
         es.addEventListener("run_finished", (m) => {
@@ -1303,7 +1321,7 @@
           const st = s && s.error && s.error.code === "policy_denied" ? "denied" : (s && s.status) || "done";
           ul.append(el("li", {}, el("span", { text: agentLabel(s.department) + (s.summary && !answer.includes(s.summary.slice(0, 40)) ? " · " + s.summary : "") }), badge(st)));
         }
-        bot.append(ul);
+        bot.append(this.traceBox(ul, false));
       }
       const resultDraft = results.find((s) => s && s.status === "needs_confirmation" && s.output && s.output.draft);
       if (!(opts && opts.skipDraftSlot)) {
@@ -1395,6 +1413,15 @@
     if (draft.action === "ops.create_stock_request") box.append(el("p", {text:"Từ: Kho Gò Vấp → Đến: " + ((BRANCH_OPTS.find(x=>x[0]===values.branch)||[])[1]||values.branch||"chưa chọn chi nhánh")}));
     const view = el("dl", { class: "ws-kv" });
     const form = el("form", { class: "ws-form", novalidate: true, hidden: true });
+    const body = el("div", { class: "ws-draft-body", hidden: true }, view, form);
+    let expanded = false;
+    let editing = false;
+    const toggle = el("button", { class: "ws-draft-toggle", type: "button", "aria-expanded": "false" });
+    const syncBody = () => {
+      body.hidden = !(expanded || editing);
+      toggle.setAttribute("aria-expanded", String(!body.hidden));
+    };
+    toggle.onclick = () => { expanded = !expanded; syncBody(); };
     const status = el("p", { class: "ws-sub", "aria-live": "polite" });
     const create = el("button", { class: "ws-btn", type: "button", text: "Tạo" });
     const edit = el("button", { class: "ws-btn is-ghost", type: "button", text: "Chỉnh sửa", "aria-expanded": "false" });
@@ -1418,8 +1445,10 @@
       form.append(el("div", { class: "ws-field" }, el("label", { for: id, text: f[1] + (f[3] ? " (tuỳ chọn)" : "") }), input));
     }
     const setEditing = (on) => {
+      editing = on;
       form.hidden = !on;
       view.hidden = on;
+      syncBody();
       edit.textContent = on ? "Xong" : "Chỉnh sửa";
       edit.setAttribute("aria-expanded", String(on));
       if (on) (form.querySelector('[aria-invalid="true"]') || form.querySelector("input,select,textarea")).focus();
@@ -1506,8 +1535,8 @@
       ? el("button", { class: "ws-btn is-ghost", type: "button", text: "Hủy bản nháp" })
       : null;
     if (cancel) cancel.onclick = () => onCancel(draft);
-    box.append(el("div", { class: "ws-item-head" }, el("strong", { text: draft.title }), tag),
-      view, form, el("div", { class: "ws-actions" }, create, edit, cancel), status);
+    toggle.append(el("strong", { text: draft.title }), tag, el("span", { class: "ws-draft-chev", "aria-hidden": "true", text: "▾" }));
+    box.append(toggle, body, el("div", { class: "ws-actions" }, create, edit, cancel), status);
     if (missing.size) setTimeout(() => setEditing(true), 0);
     return box;
   }

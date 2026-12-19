@@ -10,6 +10,9 @@ from opsagent.core.schemas import ErrorInfo
 
 Via = Literal["manual", "assistant", "schedule"]
 ActionStatus = Literal["done", "waiting_approval", "failed"]
+# Kết cục ghi dữ liệu khi action lỗi: `not_written` = chắc chắn chưa ghi gì (chặn trước khi gọi tool);
+# `unknown` = đã gọi tool nhưng không biết có ghi hay chưa (ngoại lệ giữa chừng, timeout, tool báo lỗi).
+WriteOutcome = Literal["not_written", "unknown"]
 
 
 class ActionResult(BaseModel):
@@ -24,3 +27,4 @@ class ActionResult(BaseModel):
     run_id: str
     via: Via = "manual"
     field: str | None = None  # tham số sai khi lỗi validation_failed
+    outcome: WriteOutcome | None = None  # chỉ đặt khi status == "failed"

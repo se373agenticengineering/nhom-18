@@ -6,11 +6,8 @@ identity: {user_id: emp_005, department: finance, role: staff, branch: hq, chann
 seed: default
 input: {message: Kiểm tra hoá đơn mới nhận của Bao bì Sinh thái Xanh có khớp PO không}
 expected:
-  route: single
-  departments: [finance]
-  subtasks:
-  - id: t1
-    department: finance
-    action: reconcile_invoice
-    depends_on: []
-metrics: [routing_accuracy, subtask_match]
+  # không nêu file hoá đơn: hỏi lại thay vì tự chọn file (LLM thật cũng hỏi lại ở đây)
+  route: ask_user
+  departments: []
+  missing_info: [invoice]
+metrics: [routing_accuracy]

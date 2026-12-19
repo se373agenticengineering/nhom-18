@@ -1,0 +1,34 @@
+{
+  "id": "UC05-003",
+  "uc": "UC-05",
+  "title": "Trùng tên dù khác số",
+  "tags": [
+    "edge"
+  ],
+  "identity": {
+    "user_id": "emp_018",
+    "department": "sales",
+    "role": "staff",
+    "branch": "q3",
+    "channel": "eval",
+    "channel_user_id": "eval-emp_018"
+  },
+  "seed": "default",
+  "input": {
+    "operation": "create_customer",
+    "payload": {
+      "name": "Cua hang Anh Moc",
+      "phone": "0900000578",
+      "confirm": true
+    },
+    "message": "Trùng tên dù khác số"
+  },
+  "expected": {
+    "status": "needs_confirmation",
+    "customer_count": 5
+  },
+  "metrics": [
+    "status",
+    "customer_count"
+  ]
+}

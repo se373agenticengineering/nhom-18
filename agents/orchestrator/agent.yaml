@@ -1,11 +1,11 @@
 name: orchestrator
-description: Phân loại yêu cầu, định tuyến SOP/đơn phòng/liên phòng (DAG), hỏi lại khi thiếu thông tin và gom kết quả; không ghi dữ liệu nghiệp vụ.
+description: Agent chat chính. Trả lời thẳng khi chào hỏi, hỏi lại hay giải thích kết quả; giao việc cho phòng ban (DAG) qua delegate, hỏi quy định qua search_policy, đề xuất lịch báo cáo qua propose_schedule. Không đọc hay ghi dữ liệu nghiệp vụ.
 department: orchestrator
 model: ${LLM_MODEL}
-prompt_file: prompt.md
-tools: [kb_search, ledger_mcp.get_supplier, inventory_mcp.get_stock, send_chat_message, schedule_job]  # chỉ đọc + điều phối, không ghi hệ thống nghiệp vụ
-approval_tools: [schedule_job]  # khi lịch dày < 60 phút
+prompt_file: agent.md   # chế độ OPSAGENT_ORCHESTRATOR=agent; chế độ router dùng router.md, sop.md, small_talk.md, reject.md
+tools: [delegate, search_policy, propose_schedule]   # cố định, giống nhau cho mọi người dùng; không có tool dữ liệu nghiệp vụ
+approval_tools: []   # propose_schedule chỉ tạo đề xuất; lịch dày < 60 phút tạo phiếu scheduled_job chờ người duyệt
 skills: []
 scope:
-  read: [kb.document, finance.supplier, ops.inventory]
+  read: []
   write: []

@@ -167,6 +167,8 @@ Mỗi server nằm trong `mcp_servers/<name>/`, dùng FastMCP, chạy stdio, đ�
 | (local) | `ocr_invoice(identity, path)` | đọc file PDF/PNG/JPG ≤ 10 MB | finance | 04 |
 | (local) | `send_chat_message(identity, user_id, text)` | ghi; chỉ người dùng nội bộ, ≤ 20 tin/phút | orchestrator, scheduler | 01, 06 |
 | (local) | `schedule_job(identity, job)` | ghi; ≤ 5 job/người; < 1 giờ cần duyệt | orchestrator | 06 |
+| (local) | `delegate(subtasks)` (chế độ `OPSAGENT_ORCHESTRATOR=agent`) | giao `Subtask` qua `run_subtasks`; nhận `Identity` do harness tiêm, không do model | orchestrator | 01 |
+| (local) | `search_policy(question)`, `propose_schedule(message)` (chế độ agent) | đọc SOP; tạo job `pending_approval` | orchestrator | 01, 02, 06 |
 
 Tool **(local)** chạy trong process, không qua MCP, nhưng vẫn theo quy ước chung ở trên: tham số đầu là `identity`, kiểm policy, timeout 10 giây, trả `ErrorInfo`, ghi trace và audit.
 
@@ -296,3 +298,10 @@ SKU, lượng, nơi xuất/nhận và người thực hiện. Không tự retry 
 
 DB đã seed: sao lưu rồi chạy `python -m scripts.upgrade_stock_transfers --data-dir var`.
 Tài khoản demo: nhanvien-kho (emp_010), taixe (emp_driver_001); dữ liệu hoàn toàn hư cấu.
+
+## UC-05 — Báo giá Sales
+
+MCP CRM bổ sung `get_customer`, `create_customer` và `update_deal`.
+MCP Sheets cấp giá, tính và lưu báo giá. MCP Mail chỉ tạo tệp nháp EML đính kèm DOCX.
+`ApprovalRequest.kind = sales_quote` dành cho chiết khấu vượt hạn mức; người duyệt là quản lý Sales được xác định phía server.
+Schema, scope và bảng phép của từng tool xem [UC-05](uc/UC-05.md).

@@ -103,6 +103,24 @@ rules:
     allow:
       - {departments: [sales, marketing, cs], roles: [staff, manager, director]}
       - {roles: [director]}
+  - id: sales-crm-write
+    resource: sales.crm
+    actions: [write]
+    allow:
+      - {departments: [sales], roles: [staff, manager]}
+      - {roles: [director]}
+  - id: sales-quote-access
+    resource: sales.quote
+    actions: [read, write]
+    allow:
+      - {departments: [sales], roles: [staff, manager]}
+      - {roles: [director]}
+  - id: sales-catalog-read
+    resource: sales.catalog
+    actions: [read]
+    allow:
+      - {departments: [sales], roles: [staff, manager]}
+      - {roles: [director]}
   - id: sales-report-read
     resource: sales.report
     actions: [read]
@@ -126,6 +144,11 @@ rules:
     actions: [read]                   # kb_search tự lọc access_level theo identity
     allow:
       - {roles: [staff, manager, director, admin]}
+  - id: orchestrator-chat-use
+    resource: orchestrator.chat
+    actions: [use]                    # tool delegate / propose_schedule của orchestrator; quyền từng việc kiểm ở tầng 1 và tại tool
+    allow:
+      - {roles: [staff, manager, director, driver]}
   - id: chat-message-send
     resource: chat.message
     actions: [send]
@@ -184,6 +207,7 @@ actions:
   ops.create_stock_request: {resource: ops.inventory, action: request}
   ops.list_approvals: {resource: approval.queue, action: read}
   sales.get_sales_summary: {resource: sales.report, action: read}
+  sales.preview_quote: {resource: sales.quote, action: read}
   sales.search_customer: {resource: sales.crm, action: read}
   marketing.generate_content_plan: {resource: marketing.content_plan, action: create}
   cs.triage_inbox: {resource: cs.inbox, action: read}
@@ -204,13 +228,20 @@ tools:
   ledger_mcp.get_po: {resource: finance.ledger, action: read, agents: [finance]}
   ledger_mcp.get_receipt: {resource: finance.ledger, action: read, agents: [finance]}
   ledger_mcp.find_invoice: {resource: finance.invoice, action: read, agents: [finance]}
-  ledger_mcp.get_supplier: {resource: finance.supplier, action: read, agents: [finance, orchestrator]}
+  ledger_mcp.get_supplier: {resource: finance.supplier, action: read, agents: [finance]}
   ledger_mcp.create_entry: {resource: finance.ledger, action: write, agents: [finance]}
   ledger_mcp.create_payment_request: {resource: finance.payment, action: request, agents: [finance]}
   inventory_mcp.list_stock_transfers: {resource: ops.transfer, action: read, agents: [ops]}
-  inventory_mcp.get_stock: {resource: ops.inventory, action: read, agents: [ops, orchestrator]}
+  inventory_mcp.get_stock: {resource: ops.inventory, action: read, agents: [ops]}
   inventory_mcp.list_below_min: {resource: ops.inventory, action: read, agents: [ops]}
   inventory_mcp.create_stock_request: {resource: ops.inventory, action: request, agents: [ops]}
+  crm_mcp.get_customer: {resource: sales.quote, action: read, agents: [sales]}
+  crm_mcp.create_customer: {resource: sales.crm, action: write, agents: [sales]}
+  crm_mcp.update_deal: {resource: sales.crm, action: write, agents: [sales]}
+  sheets_mcp.get_price: {resource: sales.catalog, action: read, agents: [sales]}
+  sheets_mcp.prepare_quote: {resource: sales.quote, action: write, agents: [sales]}
+  sheets_mcp.save_quote: {resource: sales.quote, action: write, agents: [sales]}
+  mail_mcp.create_draft: {resource: sales.quote, action: write, agents: [sales]}
   crm_mcp.search_customer: {resource: sales.crm, action: read, agents: [sales, cs]}
   crm_mcp.get_sales_summary: {resource: sales.report, action: read, agents: [sales]}
   cs_inbox.read_inbox: {resource: cs.inbox, action: read, agents: [cs]}
@@ -221,6 +252,10 @@ tools:
   ocr_invoice: {resource: finance.invoice, action: read, agents: [finance]}
   send_chat_message: {resource: chat.message, action: send, agents: [orchestrator]}
   schedule_job: {resource: scheduler.job, action: create, agents: [orchestrator]}
+  # Orchestrator ở chế độ agent (#238): ba tool cố định. Quyền ghi lịch kiểm riêng ở propose_schedule (scheduler.job:create).
+  delegate: {resource: orchestrator.chat, action: use, agents: [orchestrator]}
+  search_policy: {resource: kb.document, action: read, agents: [orchestrator]}
+  propose_schedule: {resource: orchestrator.chat, action: use, agents: [orchestrator]}
 
 # UC-06: giới hạn job theo lịch (đọc bởi opsagent.scheduler.schemas.ScheduleLimits).
 schedule:

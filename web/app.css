@@ -1149,6 +1149,20 @@ button.ws-row {
   border-top: 1px solid var(--line);
 }
 
+.ws-active-draft-slot:not(:empty) {
+  flex: 0 0 auto;
+  max-height: 38vh;
+  overflow: auto;
+  padding: 8px 16px;
+  border-top: 1px solid var(--line);
+  background: var(--surface, var(--bg));
+}
+
+.ws-active-draft-slot .ws-draft {
+  max-width: 900px;
+  margin: 0 auto;
+}
+
 .ws-compose form {
   display: flex;
   gap: 8px;
@@ -3165,4 +3179,98 @@ button.ws-row:hover {
   border-radius: 50%;
   background: var(--lime);
   box-shadow: 0 0 0 1px var(--sidebar);
+}
+
+/* ---------- Chuông thông báo ---------- */
+.ws-iconbtn .ws-dot[hidden] {
+  display: none;
+}
+
+.ws-notif-wrap {
+  position: relative;
+}
+
+.ws-notif {
+  position: absolute;
+  right: 0;
+  top: 52px;
+  z-index: 45;
+  width: min(380px, calc(100vw - 32px));
+  max-height: min(70vh, 520px);
+  overflow-y: auto;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-sm);
+  padding: 12px;
+}
+
+.ws-notif[hidden] {
+  display: none;
+}
+
+.ws-notif-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.ws-notif-title {
+  margin: 0;
+  font-size: 16px;
+}
+
+.ws-notif-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.ws-notif-row {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  min-height: 44px;
+  text-align: left;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  font: inherit;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.ws-notif-row:hover,
+.ws-notif-row:focus-visible {
+  background: var(--surface);
+}
+
+.ws-notif-row.is-unread {
+  border-left: 3px solid var(--pill);
+  background: var(--surface);
+}
+
+.ws-notif-empty {
+  padding: 12px;
+}
+
+@media (max-width: 767px) {
+  /* Điện thoại: bảng neo theo màn hình để không tràn khỏi khung. */
+  .ws-notif-wrap {
+    position: static;
+  }
+
+  .ws-notif {
+    position: fixed;
+    left: 16px;
+    right: 16px;
+    top: 64px;
+    width: auto;
+    max-height: calc(100vh - 140px);
+  }
 }

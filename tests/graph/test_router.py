@@ -301,10 +301,13 @@ def test_prompt_co_nguoi_gui_ngay_va_chi_nhanh(monkeypatch):
     from opsagent.graph.classify import build_messages
 
     monkeypatch.setenv("OPSAGENT_TODAY", "2026-10-28")
-    system = build_messages("Em còn bao nhiêu ngày phép?", ME, CATALOG, [])[0].content
-    assert "employee_id is emp_012" in system
-    assert "2026-10-28 (Wednesday)" in system
-    assert "own branch, q1" in system
+    msgs = build_messages("Em còn bao nhiêu ngày phép?", ME, CATALOG, [])
+    # dữ kiện người gửi nằm ở tin ngữ cảnh riêng sau prompt chung (để prompt chung dùng chung cache), không ở system
+    system, context = msgs[0].content, msgs[1].content
+    assert "emp_012" not in system and "2026-10-28" not in system
+    assert "user_id: emp_012" in context
+    assert "today: 2026-10-28 (Wednesday)" in context
+    assert "branch: q1" in context
 
 
 def test_moi_khoa_missing_info_co_nhan_tieng_viet():
@@ -349,6 +352,205 @@ def test_don_nghi_can_bo_sung_hien_ly_do_cua_hr():
     task = Subtask(id="t1", department="hr", action="review_leave", inputs={"message": "xin nghỉ"})
     res = _default_hr_handler(Workflow())(task, ME)
     assert (res.status, res.summary) == ("done", "Thiếu lịch ca.")
+
+
+def test_don_nghi_thieu_truong_yeu_cau_bo_sung_kem_vi_du():
+    """Input có cấu trúc thiếu bất kỳ trường bắt buộc nào -> hỏi ngay kèm ví dụ, không gọi HRWorkflow.review."""
+    from opsagent.api.demo_agent import _default_hr_handler
+    from opsagent.core.schemas import Subtask
+
+    called = False
+
+    class NeverCalledWorkflow:
+        def review(self, *args, **kwargs):  # pragma: no cover
+            nonlocal called
+            called = True
+            return {}
+
+    handler = _default_hr_handler(NeverCalledWorkflow())
+
+    # 1. Chỉ có date_from, date_to -> thiếu leave_type, session, reason
+    res_dates_only = handler(
+        Subtask(
+            id="t1",
+            department="hr",
+            action="review_leave",
+            inputs={"date_from": "2026-12-19", "date_to": "2026-12-19"},
+        ),
+        ME,
+    )
+    assert not called
+    assert res_dates_only.status == "done"
+    assert res_dates_only.output["recommendation"] == "needs_info"
+    assert set(res_dates_only.output["missing_info"]) == {"leave_type", "session", "reason"}
+    assert "phép năm, nghỉ không lương" in res_dates_only.summary
+    assert "cả ngày, buổi sáng, buổi chiều" in res_dates_only.summary
+    assert "bận việc gia đình" in res_dates_only.summary
+
+    # 2. Có thêm reason, session nhưng thiếu leave_type -> không gọi review để LLM tự đoán phép năm
+    res_no_type = handler(
+        Subtask(
+            id="t2",
+            department="hr",
+            action="review_leave",
+            inputs={
+                "date_from": "2026-12-31",
+                "date_to": "2026-12-31",
+                "reason": "Đi khám bệnh",
+                "session": "full_day",
+            },
+        ),
+        ME,
+    )
+    assert not called
+    assert res_no_type.status == "done"
+    assert res_no_type.output["missing_info"] == ["leave_type"]
+    assert "phép năm, nghỉ không lương" in res_no_type.summary
+
+    # 3. Thiếu session hoặc session không nhận ra ("nửa ngày") -> hỏi lại, không tự mặc định full_day
+    for session_val in (None, "nửa ngày"):
+        inputs = {
+            "date_from": "2026-12-31",
+            "date_to": "2026-12-31",
+            "leave_type": "annual",
+            "reason": "Đi khám bệnh",
+        }
+        if session_val is not None:
+            inputs["session"] = session_val
+        res_bad_session = handler(
+            Subtask(id="t3", department="hr", action="review_leave", inputs=inputs),
+            ME,
+        )
+        assert not called
+        assert res_bad_session.status == "done"
+        assert res_bad_session.output["missing_info"] == ["session"]
+        assert "cả ngày, buổi sáng, buổi chiều" in res_bad_session.summary
+
+    # 4. Đủ ngày, loại phép, buổi nghỉ nhưng thiếu lý do -> hỏi lý do ngay
+    res_no_reason = handler(
+        Subtask(
+            id="t4",
+            department="hr",
+            action="review_leave",
+            inputs={
+                "date_from": "2026-12-19",
+                "date_to": "2026-12-19",
+                "leave_type": "annual",
+                "session": "full_day",
+            },
+        ),
+        ME,
+    )
+    assert not called
+    assert res_no_reason.status == "done"
+    assert res_no_reason.output["missing_info"] == ["reason"]
+    assert "bận việc gia đình" in res_no_reason.summary
+
+
+def test_don_nghi_du_truong_structured_truyen_form_va_khop_skill():
+    """Input structured đủ trường dựng msg khớp HRAgent.matches_skill và truyền form sang HRWorkflow."""
+    from opsagent.api.demo_agent import _default_hr_handler
+    from opsagent.core.schemas import Subtask
+    from opsagent.hr.agent import HRAgent
+
+    seen: dict = {}
+
+    class Workflow:
+        def review(self, identity, message, submitted_at, request_approval, form=None):
+            seen["message"] = message
+            seen["form"] = form
+            return {
+                "approval_id": "apr_leave_1",
+                "output": {"recommendation": "recommend_approve", "requested_days": 1},
+            }
+
+    task = Subtask(
+        id="t1",
+        department="hr",
+        action="review_leave",
+        inputs={
+            "reason": "Bận việc gia đình",
+            "date_from": "2026-12-19",
+            "date_to": "2026-12-19",
+            "leave_type": "annual",
+            "session": "full_day",
+        },
+    )
+    res = _default_hr_handler(Workflow())(task, ME)
+    assert res.status == "waiting_approval"
+    assert res.approval_id == "apr_leave_1"
+    assert HRAgent.matches_skill(seen["message"])
+    assert seen["form"] == {
+        "date_from": "2026-12-19",
+        "date_to": "2026-12-19",
+        "leave_type": "annual",
+        "session": "full_day",
+    }
+
+
+def test_don_nghi_hr_tra_missing_session_hien_vi_du_buoi_nghi():
+    """Khi HRWorkflow trả needs_info kèm missing_info=['session'] (input legacy), hiển thị ví dụ buổi nghỉ."""
+    from opsagent.api.demo_agent import _default_hr_handler
+    from opsagent.core.schemas import Subtask
+
+    class Workflow:
+        def review(self, *args, **kwargs):
+            return {
+                "approval_id": None,
+                "error": None,
+                "output": {
+                    "recommendation": "needs_info",
+                    "missing_info": ["session"],
+                    "reasons": ["Cần làm rõ: session"],
+                },
+            }
+
+    task = Subtask(
+        id="t1",
+        department="hr",
+        action="review_leave",
+        inputs={"message": "Xin nghỉ phép năm nửa ngày 19/12/2026 khám bệnh"},
+    )
+    res = _default_hr_handler(Workflow())(task, ME)
+    assert res.status == "done"
+    assert "cả ngày, buổi sáng, buổi chiều" in res.summary
+
+
+def test_don_nghi_thieu_lich_ca_giu_ly_do_cua_hr():
+    """Khi HR trả missing_info=['shift_schedule'] (nhân viên không tự điền được), giữ nguyên lý do của HR."""
+    from opsagent.api.demo_agent import _default_hr_handler
+    from opsagent.core.schemas import Subtask
+
+    hr_reason = "Thiếu lịch ca cho ngày làm việc; cần HR bổ sung trước khi đề xuất."
+
+    class Workflow:
+        def review(self, *args, **kwargs):
+            return {
+                "approval_id": None,
+                "error": None,
+                "output": {
+                    "recommendation": "needs_info",
+                    "missing_info": ["shift_schedule"],
+                    "reasons": [hr_reason],
+                },
+            }
+
+    task = Subtask(
+        id="t1",
+        department="hr",
+        action="review_leave",
+        inputs={
+            "reason": "Bận việc gia đình",
+            "date_from": "2026-12-31",
+            "date_to": "2026-12-31",
+            "leave_type": "annual",
+            "session": "full_day",
+        },
+    )
+    res = _default_hr_handler(Workflow())(task, ME)
+    assert res.status == "done"
+    assert res.summary == hr_reason
+    assert "shift schedule" not in res.summary
 
 
 def test_reject_handler_overrides_default_answer():

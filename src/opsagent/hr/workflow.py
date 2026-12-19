@@ -26,6 +26,7 @@ class HRState(TypedDict, total=False):
     message: str
     submitted_at: str
     request_approval: bool
+    form: dict
     decision: dict
     approval_id: str
     resume_payload: dict
@@ -92,7 +93,9 @@ class HRWorkflow:
         }
 
     def _review_node(self, state):
-        decision = self.agent.review(state["identity"], state["message"], state["submitted_at"], state["run_id"])
+        decision = self.agent.review(
+            state["identity"], state["message"], state["submitted_at"], state["run_id"], form=state.get("form")
+        )
         result = self._result(
             state["run_id"],
             decision,
@@ -230,7 +233,7 @@ class HRWorkflow:
         )
         return {"result": self._result(state["run_id"], output, "done", state["approval_id"])}
 
-    def review(self, identity, message, submitted_at, run_id=None, request_approval=False):
+    def review(self, identity, message, submitted_at, run_id=None, request_approval=False, form=None):
         run_id = run_id or "run_" + uuid4().hex
         identity = _identity(identity)
         with self._lock:
@@ -243,6 +246,7 @@ class HRWorkflow:
                         or previous.values.get("message") != message
                         or previous.values.get("submitted_at") != submitted_at
                         or previous.values.get("request_approval") != request_approval
+                        or previous.values.get("form", {}) != (form or {})
                     ):
                         raise HRFailure(
                             "validation_failed",
@@ -256,6 +260,7 @@ class HRWorkflow:
                         "message": message,
                         "submitted_at": submitted_at,
                         "request_approval": request_approval,
+                        "form": form or {},
                         "retry_apply": False,
                     },
                     self._config(run_id),

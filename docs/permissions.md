@@ -26,7 +26,7 @@ Interface giữa các agent chỉ là `Subtask` (contracts §2) kèm `Identity` 
 
 | Agent | Nhận action (tầng 1) | Tool được gọi (tầng 2) |
 |---|---|---|
-| `orchestrator` | — (người giao việc) | `kb_search`, `send_chat_message`, `schedule_job`, `ledger_mcp.get_supplier`, `inventory_mcp.get_stock` |
+| `orchestrator` | — (người giao việc) | `kb_search`, `send_chat_message`, `schedule_job`; chế độ agent: `delegate`, `search_policy`, `propose_schedule` (tool cố định cho mọi người dùng, quyền theo `orchestrator.chat` use) |
 | `hr` | `hr.review_leave`, `hr.review_attendance`, `hr.get_leave_balance`, `hr.list_approved_leave`, `hr.get_shift_schedule`, `hr.get_payroll` | `hr_mcp.get_employee`, `get_leave_balance`, `get_shift_schedule`, `get_attendance`, `update_leave`, `get_payroll`, `kb_search` |
 | `finance` | `finance.reconcile_invoice`, `finance.lookup_invoice`, `finance.get_supplier_info`, `finance.list_payables_due`, `finance.prepare_payment` | `ledger_mcp.get_po`, `get_receipt`, `find_invoice`, `get_supplier`, `create_entry`, `create_payment_request`, `ocr_invoice`, `hr_mcp.get_payroll`, `kb_search` |
 | `ops` | `ops.get_stock`, `ops.list_below_min`, `ops.create_stock_request` | `inventory_mcp.get_stock`, `list_below_min`, `create_stock_request`, `kb_search` |
@@ -125,11 +125,11 @@ Checklist an toàn buổi 11 yêu cầu ghi rõ quyền, phạm vi và approval 
 | `hr_mcp.get_payroll` | đọc | `hr.payroll` read | hr, finance | Manager phòng HR, director | Không. Mới khai trong `config/policy.yaml`; `hr_mcp` chưa có tool này |
 | `ledger_mcp.get_po`, `get_receipt` | đọc | `finance.ledger` read | finance | Phòng Finance, director | Không |
 | `ledger_mcp.find_invoice` | đọc | `finance.invoice` read | finance | Phòng Finance, director | Không |
-| `ledger_mcp.get_supplier` | đọc | `finance.supplier` read | finance, orchestrator | `policy.yaml`: phòng Finance, manager Ops, director. `ledger_mcp` hiện chỉ cho Finance và director | Không |
+| `ledger_mcp.get_supplier` | đọc | `finance.supplier` read | finance | `policy.yaml`: phòng Finance, manager Ops, director. `ledger_mcp` hiện chỉ cho Finance và director | Không |
 | `ledger_mcp.create_entry` | ghi | `finance.ledger` write | finance | Bút toán đề xuất | Chỉ tạo `draft`; trạng thái khác bị từ chối |
 | `ledger_mcp.create_payment_request` | ghi (liên quan tiền) | `finance.payment` request | finance | Một lệnh chi | Chỉ tạo `pending_approval`; người duyệt do code chọn theo hạn mức (≤ 20 triệu: kế toán trưởng, > 20 triệu: giám đốc). Lệch với `config/policy.yaml` (`finance.payment approve` chỉ ghi director); `ApprovalService.decide()` kiểm `approver_user_id` và chặn người tạo tự duyệt (`self_approval_denied`), chưa gọi `policy.check_resource` |
 | `ocr_invoice` | đọc | `finance.invoice` read | finance | File hoá đơn được giao | Không |
-| `inventory_mcp.get_stock`, `list_below_min` | đọc | `ops.inventory` read | ops (orchestrator chỉ `get_stock`) | `policy.yaml`: mọi phòng trừ `admin`. `inventory_mcp` hiện chỉ cho Ops, director, admin; ngoài director, admin và chi nhánh `hq`, `kho_go_vap` chỉ xem chi nhánh mình | Không |
+| `inventory_mcp.get_stock`, `list_below_min` | đọc | `ops.inventory` read | ops | `policy.yaml`: mọi phòng trừ `admin`. `inventory_mcp` hiện chỉ cho Ops, director, admin; ngoài director, admin và chi nhánh `hq`, `kho_go_vap` chỉ xem chi nhánh mình | Không |
 | `inventory_mcp.create_stock_request` | ghi | `ops.inventory` request | ops | Một phiếu nhập/xuất | Chỉ tạo `pending_approval` |
 | `crm_mcp.search_customer` | đọc | `sales.crm` read | sales, cs | `policy.yaml`: Sales, Marketing, CS, director. `crm_mcp` cho Sales, Marketing, CS, director | Không |
 | `crm_mcp.get_sales_summary` | đọc | `sales.report` read | sales | `policy.yaml`: phòng Sales (staff, manager, director) và director, khớp với `crm_mcp.call` (phòng Sales với vai trò staff, manager, director, và director; admin không đọc doanh thu, kể cả admin thuộc phòng Sales, dù `search_customer` vẫn cho admin); lọc theo chi nhánh như `inventory_mcp` | Không |

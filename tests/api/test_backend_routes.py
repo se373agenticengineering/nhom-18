@@ -330,11 +330,14 @@ def test_sop_ask_loads_openai_env_and_writes_grounded_trace(tmp_path: Path, monk
         called.update(kwargs)
         return _FakeGroundedLLM()
 
-    monkeypatch.setenv("LLM_API_KEY", "")
-    monkeypatch.setenv("LLM_PROVIDER", "")
+    # LLM của app nay dựng bằng factory dùng chung (`llm_startup`), không còn nhánh nạp riêng của route SOP.
+    from opsagent.assistant import llm_startup
+
+    monkeypatch.setattr(llm_startup, "create_llm", llm_startup.create_llm_from_env)
+    monkeypatch.setenv("LLM_PROVIDER", "openai")
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test-only")
-    monkeypatch.setenv("OPENAI_MODEL", "gpt-test")
-    monkeypatch.setattr("opsagent.core.llm.get_llm", _fake_get_llm)
+    monkeypatch.setenv("LLM_MODEL", "gpt-test")
+    monkeypatch.setattr(llm_startup, "get_llm", _fake_get_llm)
 
     app = create_app(
         tmp_path / "uc03",
@@ -357,7 +360,7 @@ def test_sop_ask_loads_openai_env_and_writes_grounded_trace(tmp_path: Path, monk
         )
         assert res.status_code == 200, res.text
         body = res.json()
-        assert called.get("provider") == "openai" and called.get("model") == "gpt-test"
+        assert called.get("provider") == "openai" and called.get("api_key") == "sk-test-only"
         assert body["mode"] == "grounded_llm"
         assert body["retriever_mode"] == "bm25_fallback"
         tr = client.get(f"/api/traces/{body['run_id']}")

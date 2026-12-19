@@ -10,13 +10,13 @@ import sys
 from contextlib import closing
 from dataclasses import dataclass, field
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import httpx
 import pytest
 
-from opsagent.api.demo_agent import RuleBasedDemoLLM, _default_sop_handler, create_demo_backend_app
+from opsagent.api.demo_agent import _default_sop_handler, create_demo_backend_app
 from opsagent.bot import __main__ as bot_main
 from opsagent.bot.app import build_telegram_app
 from opsagent.bot.client import ApiError, ApiNetworkError, InternalApiClient
@@ -32,6 +32,7 @@ from opsagent.rag.loader import load_kb
 from opsagent.rag.rerank import NoRerank
 from opsagent.rag.schemas import KbHit
 from scripts.seed import ROOT, seed
+from tests.support.rule_llm import CitingSopLLM, RuleBasedDemoLLM
 
 
 @dataclass
@@ -75,6 +76,7 @@ class FakeIncomingMessage:
 class FakeUpdate:
     effective_user: FakeUser | None
     effective_message: FakeIncomingMessage | None = None
+    effective_chat: Any = None
     callback_query: Any = None
 
 
@@ -96,8 +98,9 @@ class MockHRWorkflow:
         submitted_at: str,
         *,
         request_approval: bool = True,
+        form: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        _ = (submitted_at, request_approval)
+        _ = (submitted_at, request_approval, form)
         apr_id = "apr_hr_demo_0001"
         self._items[apr_id] = {
             "approval_id": apr_id,
@@ -179,7 +182,9 @@ def kb_retriever(tmp_path_factory: pytest.TempPathFactory) -> Any:
 
 
 @pytest.fixture()
-def bot_stack(tmp_path: Path, kb_retriever: Any) -> dict[str, Any]:
+def bot_stack(tmp_path: Path, kb_retriever: Any, request: pytest.FixtureRequest) -> dict[str, Any]:
+    # test có thể thay LLM bằng `indirect` parametrize; mặc định là LLM giả theo luật từ khoá
+    llm = getattr(request, "param", None) or RuleBasedDemoLLM()
     db_dir = tmp_path / "var"
     seed(output=db_dir)
     mapping_path = tmp_path / "telegram_mapping.local.json"
@@ -210,7 +215,7 @@ def bot_stack(tmp_path: Path, kb_retriever: Any) -> dict[str, Any]:
         gateway=gw,
         db_dir=db_dir,
         kb_dir=ROOT / "data" / "kb",
-        llm=RuleBasedDemoLLM(),
+        llm=llm,
         hr_workflow=hr_wf,
         retriever=kb_retriever,
         internal_secret="test-secret",
@@ -293,6 +298,7 @@ def test_uc01_ops_stock_query_streams_progress_and_final_answer(bot_stack: dict[
     asyncio.run(_run())
 
 
+@pytest.mark.parametrize("bot_stack", [CitingSopLLM()], indirect=True)
 def test_uc02_sop_query_enforces_acl_by_gateway_identity(bot_stack: dict[str, Any]) -> None:
     handlers: TelegramBotHandlers = bot_stack["handlers"]
 
@@ -477,8 +483,13 @@ def test_network_errors_caught_without_leaving_hourglass(bot_stack: dict[str, An
         assert NETWORK_BUSY_MSG in msg_status.replies[0].text
 
         class RawStreamErrorApi:
-            async def create_run(self, channel_user_id: str, message: str) -> dict[str, Any]:
-                _ = (channel_user_id, message)
+            async def create_run(
+                self,
+                channel_user_id: str,
+                message: str,
+                inputs: dict[str, Any] | None = None,
+            ) -> dict[str, Any]:
+                _ = (channel_user_id, message, inputs)
                 return {"run_id": "run_net_stream"}
 
             async def stream_run_events(self, channel_user_id: str, run_id: str):
@@ -495,8 +506,13 @@ def test_network_errors_caught_without_leaving_hourglass(bot_stack: dict[str, An
         assert NETWORK_BUSY_MSG in msg_stream.replies[0].text
 
         class RawGetRunErrorApi:
-            async def create_run(self, channel_user_id: str, message: str) -> dict[str, Any]:
-                _ = (channel_user_id, message)
+            async def create_run(
+                self,
+                channel_user_id: str,
+                message: str,
+                inputs: dict[str, Any] | None = None,
+            ) -> dict[str, Any]:
+                _ = (channel_user_id, message, inputs)
                 return {"run_id": "run_net_get"}
 
             async def stream_run_events(self, channel_user_id: str, run_id: str):
@@ -524,8 +540,13 @@ def test_progress_edits_are_throttled_and_no_raw_markdown(bot_stack: dict[str, A
     times = iter([10.0, 10.0, 10.2, 11.5, 11.5])
 
     class MultiStepApi:
-        async def create_run(self, channel_user_id: str, message: str) -> dict[str, Any]:
-            _ = (channel_user_id, message)
+        async def create_run(
+            self,
+            channel_user_id: str,
+            message: str,
+            inputs: dict[str, Any] | None = None,
+        ) -> dict[str, Any]:
+            _ = (channel_user_id, message, inputs)
             return {"run_id": "run_throttle_1"}
 
         async def stream_run_events(self, channel_user_id: str, run_id: str):
@@ -706,3 +727,65 @@ def test_demo_sop_handler_delegates_to_sop_qa_when_available(
     reply = handler("Quy định QC-HR-03 số ngày phép năm 2026?", ident)
     assert calls == [("emp_003", "Quy định QC-HR-03 số ngày phép năm 2026?")]
     assert "hr-03-quy-che-nghi-phep-2026" in reply
+
+
+def test_demo_api_failing_after_five_seconds_stops_startup(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Probe LLM có thể trả 401 ở giây thứ 6-15: bot không được coi API đã chạy."""
+    import time as real_time
+
+    import uvicorn
+
+    class SlowFailingServer:
+        def __init__(self, config: Any) -> None:
+            self.started = False
+            self.should_exit = False
+
+        def run(self) -> None:
+            real_time.sleep(6)
+
+    monkeypatch.setattr(uvicorn, "Server", SlowFailingServer)
+    monkeypatch.setattr("opsagent.api.demo_agent.create_demo_backend_app", lambda **_: object())
+    monkeypatch.setattr(uvicorn, "Config", lambda *_a, **_k: object())
+
+    with pytest.raises(RuntimeError, match="không khởi động được"):
+        bot_main._start_demo_api("http://127.0.0.1:8766", internal_secret="s")
+
+
+def test_telegram_handle_message_truyen_thread_id_on_dinh_nhieu_luot(bot_stack: dict[str, Any]) -> None:
+    """Bot truyền cùng `thread_id` theo (user_id, chat_id) để giữ ngữ cảnh nhiều lượt cho ChatThreadStore."""
+    gw: TelegramGateway = bot_stack["gw"]
+    recorded: list[tuple[str, str, dict[str, Any] | None]] = []
+
+    class RecordingApi:
+        async def create_run(
+            self,
+            channel_user_id: str,
+            message: str,
+            inputs: dict[str, Any] | None = None,
+        ) -> dict[str, Any]:
+            recorded.append((channel_user_id, message, inputs))
+            return {"run_id": f"run_turn_{len(recorded)}"}
+
+        async def stream_run_events(self, channel_user_id: str, run_id: str):
+            _ = (channel_user_id, run_id)
+            yield {"event": "run_finished", "data": {"answer": "OK"}}
+
+    handlers = TelegramBotHandlers(gw, RecordingApi())  # type: ignore[arg-type]
+
+    async def _run() -> None:
+        chat = SimpleNamespace(id=99001, type="private")
+        msg1 = FakeIncomingMessage("cho tôi xin nghỉ hôm nay")
+        await handlers.handle_message(
+            FakeUpdate(effective_user=FakeUser(1003), effective_message=msg1, effective_chat=chat),
+            FakeContext(),
+        )
+        msg2 = FakeIncomingMessage("phép năm, bận việc gia đình")
+        await handlers.handle_message(
+            FakeUpdate(effective_user=FakeUser(1003), effective_message=msg2, effective_chat=chat),
+            FakeContext(),
+        )
+
+    asyncio.run(_run())
+    assert len(recorded) == 2
+    assert recorded[0][2] == {"thread_id": "tg_emp_003_99001"}
+    assert recorded[1][2] == {"thread_id": "tg_emp_003_99001"}

@@ -683,3 +683,56 @@ def test_raise_errors_reraises_unexpected_error():
         AgentLoop(
             BrokenLLM(), hr_registry(), LoopConfig(allowed_tools=ALL, approval_tools=APPROVE, raise_errors=True)
         ).run("x")
+
+
+# ---------------------------------------------------------------------------
+# Mở rộng cho orchestrator agent (#238 E1b): effort, tin đầu vào, nguồn đối chiếu bổ sung, câu bị chặn
+# ---------------------------------------------------------------------------
+
+
+class EffortLLM(FakeLLM):
+    def generate(self, messages, tools=None, effort="low"):  # noqa: ANN001
+        self.efforts = [*getattr(self, "efforts", []), effort]
+        return super().generate(messages, tools)
+
+
+class KwargsLLM(FakeLLM):
+    """Giống wrapper đo token: nhận **kwargs nhưng LLM bên trong không có `effort`."""
+
+    def generate(self, *args, **kwargs):  # noqa: ANN002, ANN003
+        if "effort" in kwargs:
+            raise TypeError("generate() got an unexpected keyword argument 'effort'")
+        return super().generate(*args, **kwargs)
+
+
+def effort_loop(llm, **cfg):
+    return AgentLoop(llm, hr_registry(), LoopConfig(agent="hr", allowed_tools=ALL, **cfg))
+
+
+def test_effort_is_passed_only_when_configured_and_accepted():
+    llm = EffortLLM([answer("Xong.")])
+    effort_loop(llm, effort="low").run("hi")
+    assert llm.efforts == ["low"]
+    plain = FakeLLM([answer("Xong.")])
+    assert effort_loop(plain, effort="low").run("hi").stop_reason is StopReason.DONE  # LLM không có tham số: bỏ qua
+    kw = KwargsLLM([answer("Xong."), answer("Xong.")])
+    loop = effort_loop(kw, effort="low")
+    assert loop.run("hi").stop_reason is StopReason.DONE and loop.run("hi").stop_reason is StopReason.DONE
+    assert loop._effort_ok is False  # lần sau không thử lại
+    unset = EffortLLM([answer("Xong.")])
+    effort_loop(unset).run("hi")
+    assert unset.efforts == ["low"]  # mặc định của chữ ký, loop không truyền gì
+
+
+def test_initial_messages_and_extra_grounding_sources_and_rejected_answers():
+    pre = [Message(role="user", content="<session_context>x</session_context>"), Message(role="user", content="3500")]
+    llm = FakeLLM([answer("Có 9999 cái."), answer("Vẫn 9999 cái.")])
+    cfg = LoopConfig(agent="hr", allowed_tools=ALL, system_prompt="SYS", max_answer_fixes=1)
+    loop = AgentLoop(llm, hr_registry(), cfg, grounding_sources=lambda state: ["tổng 3500"])
+    res = loop.run("3500", messages=pre)
+    assert [m.role for m in llm.calls[0]] == ["system", "user", "user"] and llm.calls[0][0].content == "SYS"
+    assert res.stop_reason is StopReason.STALLED and res.answer is None
+    assert [a for a, _ in res.rejected_answers] == ["Có 9999 cái.", "Vẫn 9999 cái."]
+    assert "9999" in res.rejected_answers[-1][1][0]
+    ok = AgentLoop(FakeLLM([answer("Có 3500.")]), hr_registry(), cfg, grounding_sources=lambda s: ["tổng 3500"])
+    assert ok.run("hi", messages=pre).answer == "Có 3500."

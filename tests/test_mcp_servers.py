@@ -220,7 +220,13 @@ def test_crm_mcp_tools_and_rbac(tmp_path: Path, transport: str) -> None:
     trace = Tracer("run_crm_mcp", root=tmp_path / "traces")
     client = CrmMCPClient(db_dir, trace=trace, transport=transport)
     try:
-        assert set(client.client.list_tools()) == {"search_customer", "get_sales_summary"}
+        assert set(client.client.list_tools()) == {
+            "search_customer",
+            "get_sales_summary",
+            "get_customer",
+            "create_customer",
+            "update_deal",
+        }
 
         cust = client.call("search_customer", SALES_HQ, run_id="run_crm_mcp", query="cus_")
         assert cust["count"] >= 1

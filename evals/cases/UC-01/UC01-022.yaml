@@ -4,7 +4,9 @@ title: Đơn nghỉ nhiều ngày
 tags: [happy]
 identity: {user_id: emp_018, department: sales, role: staff, branch: q3, channel: eval, channel_user_id: eval_emp_018}
 seed: default
-input: {message: Cho em đăng ký nghỉ từ 10/11 đến 12/11 về quê}
+input:
+  message: 'Cho em đăng ký nghỉ từ 10/11 đến 12/11 về quê'
+  today: '2026-11-02'
 expected:
   route: single
   departments: [hr]

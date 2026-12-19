@@ -9,7 +9,26 @@ actions:                # danh sách action orchestrator được giao (contract
   - name: list_below_min
     inputs: {branch: str}
   - name: create_stock_request   # bỏ trống: lấy NCC của PO gần nhất cho SKU
-    inputs: {sku: str, branch: str, qty: float, supplier_id: str | None}
+    inputs: {sku: str | None, branch: str | None, qty: float | None, supplier_id: str | None, field_evidence: dict | None}
+    fields:
+      sku:
+        label_vi: Mặt hàng
+        help_vi: Tên hoặc mã mặt hàng cần chuyển.
+        ask_vi: Bạn cần chuyển mặt hàng nào?
+        required: true
+        explicit_only: true
+      branch:
+        label_vi: Chi nhánh nhận hàng
+        help_vi: Quán sẽ nhận mặt hàng.
+        ask_vi: Bạn muốn chuyển đến chi nhánh nào?
+        required: true
+        explicit_only: true
+      qty:
+        label_vi: Số lượng
+        help_vi: Số lượng cần chuyển; phải lớn hơn 0.
+        ask_vi: Bạn cần chuyển bao nhiêu?
+        required: true
+        explicit_only: true
   - name: list_stock_transfers   # xem các chuyến chuyển hàng / đơn giao hàng từ kho tới quán (tài xế chỉ thấy chuyến của mình)
     inputs: {}
   - name: list_approvals   # xem đơn/phiếu đang chờ duyệt hoặc đã gửi của người gọi (chỉ đọc)

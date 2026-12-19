@@ -525,6 +525,14 @@ def read_trace(
     return _sort_and_dedup_spans(records)
 
 
+def local_trace_ids(root: Path | str | None = None) -> set[str] | None:
+    """`run_id` có file trace; `None` khi trace còn nằm ở cloud nên không biết chắc."""
+    if _resolve_cloud_url(root):
+        return None
+    base = Path(root) if root is not None else trace_root()
+    return {path.stem for path in base.glob("*/*.jsonl")}
+
+
 def list_day_traces(
     day: str,
     root: Path | str | None = None,

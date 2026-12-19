@@ -72,7 +72,7 @@
     const t = el("table", { class: "ws-table" }, el("thead", {}, el("tr", {}, ...["Thời điểm", "Người dùng", "Agent · tool", "Tài nguyên · hành động", "Quyết định", "Cách thực hiện", "Lý do", "Run", "Hash"].map((x) => el("th", { scope: "col", text: x })))));
     const tb = el("tbody");
     for (const r of d.records) {
-      const run = r.run_id ? el("button", { class: "ws-link", type: "button", title: r.run_id, "aria-label": "Mở run " + r.run_id, text: r.run_id.length > 18 ? r.run_id.slice(0, 16) + "…" : r.run_id, onclick: () => openRun(r.run_id) }) : el("span", { text: "—" });
+      const run = r.run_id && r.has_trace !== false ? el("button", { class: "ws-link", type: "button", title: r.run_id, "aria-label": "Mở run " + r.run_id, text: r.run_id.length > 18 ? r.run_id.slice(0, 16) + "…" : r.run_id, onclick: () => openRun(r.run_id) }) : el("span", { class: "ws-sub", title: r.run_id || "", text: r.run_id ? "Không có trace" : "—" });
       const hash = r.hash ? el("code", { class: "hash", title: r.hash + " (bấm để sao chép)", text: String(r.hash).slice(0, 12), onclick: () => navigator.clipboard && navigator.clipboard.writeText(r.hash).then(() => ws.toast("Đã sao chép hash.")) }) : el("span", { text: "—" });
       tb.append(el("tr", {},
         el("td", { "data-label": "Thời điểm", text: fmt.when(r.ts) }),

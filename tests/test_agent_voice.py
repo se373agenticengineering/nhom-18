@@ -2,6 +2,7 @@
 
 from opsagent.assistant.orchestrator import OrchestratorAgent
 from opsagent.core.llm import FakeLLMClient
+from opsagent.core.loop import _progress_title
 from opsagent.service import BusTracer, EventBus
 
 FALLBACK = "Việc kho bị lỗi."
@@ -29,3 +30,10 @@ def test_bus_tracer_progress_is_published_as_own_event():
     BusTracer(bus, "run_1").progress(progress="k", title="Đang suy nghĩ", status="running")
     [event] = bus.history("run_1")
     assert event.type == "progress" and event.data["progress"] == "k"
+
+
+def test_progress_title_names_agent_and_task():
+    args = {"subtasks": [{"department": "ops", "action": "get_stock"}]}
+    assert _progress_title("orchestrator", "delegate", args) == "Agent Vận hành - Kiểm tra tồn kho"
+    assert _progress_title("ops", "inventory_mcp.list_stock", {}) == "Agent Vận hành - Xem tồn kho"
+    assert _progress_title("orchestrator", "delegate", {"subtasks": "hỏng"}) == "Giao việc cho phòng ban"

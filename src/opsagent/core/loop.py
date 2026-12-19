@@ -83,10 +83,65 @@ class ContextManager(Protocol):
 
 # Tên bước người dùng đọc; tool không có ở đây hiện chung là "Tra cứu dữ liệu".
 _PROGRESS_TITLES = {
-    "delegate": "Giao việc cho phòng ban",
     "search_policy": "Tra quy định nội bộ",
     "propose_schedule": "Đề xuất lịch báo cáo",
 }
+
+_DEPT_LABELS = {
+    "hr": "Nhân sự",
+    "finance": "Kế toán",
+    "ops": "Vận hành",
+    "sales": "Kinh doanh",
+    "marketing": "Marketing",
+    "cs": "CSKH",
+}
+
+# Việc giao cho phòng ban và tool của agent phòng ban.
+_ACTION_LABELS = {
+    "review_leave": "Xét đơn nghỉ phép",
+    "review_attendance": "Kiểm tra chấm công",
+    "get_leave_balance": "Tra số dư phép",
+    "list_approved_leave": "Xem lịch nghỉ đã duyệt",
+    "get_shift_schedule": "Xem lịch ca",
+    "get_payroll": "Tra bảng lương",
+    "get_employee": "Tra hồ sơ nhân viên",
+    "get_attendance": "Kiểm tra chấm công",
+    "update_leave": "Cập nhật đơn nghỉ",
+    "reconcile_invoice": "Đối chiếu hoá đơn",
+    "lookup_invoice": "Tra hoá đơn",
+    "get_supplier_info": "Tra nhà cung cấp",
+    "list_payables_due": "Xem khoản phải trả đến hạn",
+    "prepare_payment": "Lập đề nghị thanh toán",
+    "get_stock": "Kiểm tra tồn kho",
+    "list_stock": "Xem tồn kho",
+    "list_below_min": "Xem hàng dưới mức tối thiểu",
+    "create_stock_request": "Lập yêu cầu chuyển hàng",
+    "list_stock_transfers": "Xem chuyến chuyển hàng",
+    "get_sales_summary": "Tổng hợp doanh thu",
+    "search_customer": "Tìm khách hàng",
+    "preview_quote": "Xem trước báo giá",
+    "generate_content_plan": "Lập lịch nội dung",
+    "triage_inbox": "Phân loại hộp thư",
+    "handle_email": "Xử lý email khách",
+    "reply_followup": "Trả lời tiếp khách",
+    "review_case": "Xem hồ sơ khiếu nại",
+    "kb_search": "Tra quy định nội bộ",
+}
+
+
+def _progress_title(agent: str, name: str, args: Any) -> str:
+    """Tên bước: giao cho ai, làm gì. `args` do model viết nên có thể sai kiểu."""
+    if name == "delegate":
+        tasks = args.get("subtasks") if isinstance(args, dict) else None
+        parts = [
+            f"Agent {_DEPT_LABELS.get(str(t.get('department')), 'phòng ban')} - "
+            f"{_ACTION_LABELS.get(str(t.get('action')), 'Xử lý yêu cầu')}"
+            for t in (tasks if isinstance(tasks, list) else [])
+            if isinstance(t, dict)
+        ]
+        return "; ".join(parts) or "Giao việc cho phòng ban"
+    label = _PROGRESS_TITLES.get(name) or _ACTION_LABELS.get(name.rsplit(".", 1)[-1], "Tra cứu dữ liệu")
+    return f"Agent {_DEPT_LABELS[agent]} - {label}" if agent in _DEPT_LABELS else label
 
 
 class NullTracer:
@@ -431,7 +486,7 @@ class AgentLoop:
                     new_obs: list[Observation] = []
                     try:
                         for call in turn.tool_calls:
-                            title = _PROGRESS_TITLES.get(call.name, "Tra cứu dữ liệu")
+                            title = _progress_title(self.cfg.agent, call.name, call.args)
                             self._progress(call.id, title, "running")
                             obs = self._execute(call, state, identity)
                             self._progress(call.id, title, obs.result.status)

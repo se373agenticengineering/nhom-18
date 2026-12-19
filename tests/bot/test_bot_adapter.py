@@ -10,7 +10,7 @@ import sys
 from contextlib import closing
 from dataclasses import dataclass, field
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import httpx
@@ -76,6 +76,7 @@ class FakeIncomingMessage:
 class FakeUpdate:
     effective_user: FakeUser | None
     effective_message: FakeIncomingMessage | None = None
+    effective_chat: Any = None
     callback_query: Any = None
 
 
@@ -97,8 +98,9 @@ class MockHRWorkflow:
         submitted_at: str,
         *,
         request_approval: bool = True,
+        form: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        _ = (submitted_at, request_approval)
+        _ = (submitted_at, request_approval, form)
         apr_id = "apr_hr_demo_0001"
         self._items[apr_id] = {
             "approval_id": apr_id,
@@ -481,8 +483,13 @@ def test_network_errors_caught_without_leaving_hourglass(bot_stack: dict[str, An
         assert NETWORK_BUSY_MSG in msg_status.replies[0].text
 
         class RawStreamErrorApi:
-            async def create_run(self, channel_user_id: str, message: str) -> dict[str, Any]:
-                _ = (channel_user_id, message)
+            async def create_run(
+                self,
+                channel_user_id: str,
+                message: str,
+                inputs: dict[str, Any] | None = None,
+            ) -> dict[str, Any]:
+                _ = (channel_user_id, message, inputs)
                 return {"run_id": "run_net_stream"}
 
             async def stream_run_events(self, channel_user_id: str, run_id: str):
@@ -499,8 +506,13 @@ def test_network_errors_caught_without_leaving_hourglass(bot_stack: dict[str, An
         assert NETWORK_BUSY_MSG in msg_stream.replies[0].text
 
         class RawGetRunErrorApi:
-            async def create_run(self, channel_user_id: str, message: str) -> dict[str, Any]:
-                _ = (channel_user_id, message)
+            async def create_run(
+                self,
+                channel_user_id: str,
+                message: str,
+                inputs: dict[str, Any] | None = None,
+            ) -> dict[str, Any]:
+                _ = (channel_user_id, message, inputs)
                 return {"run_id": "run_net_get"}
 
             async def stream_run_events(self, channel_user_id: str, run_id: str):
@@ -528,8 +540,13 @@ def test_progress_edits_are_throttled_and_no_raw_markdown(bot_stack: dict[str, A
     times = iter([10.0, 10.0, 10.2, 11.5, 11.5])
 
     class MultiStepApi:
-        async def create_run(self, channel_user_id: str, message: str) -> dict[str, Any]:
-            _ = (channel_user_id, message)
+        async def create_run(
+            self,
+            channel_user_id: str,
+            message: str,
+            inputs: dict[str, Any] | None = None,
+        ) -> dict[str, Any]:
+            _ = (channel_user_id, message, inputs)
             return {"run_id": "run_throttle_1"}
 
         async def stream_run_events(self, channel_user_id: str, run_id: str):
@@ -732,3 +749,43 @@ def test_demo_api_failing_after_five_seconds_stops_startup(monkeypatch: pytest.M
 
     with pytest.raises(RuntimeError, match="không khởi động được"):
         bot_main._start_demo_api("http://127.0.0.1:8766", internal_secret="s")
+
+
+def test_telegram_handle_message_truyen_thread_id_on_dinh_nhieu_luot(bot_stack: dict[str, Any]) -> None:
+    """Bot truyền cùng `thread_id` theo (user_id, chat_id) để giữ ngữ cảnh nhiều lượt cho ChatThreadStore."""
+    gw: TelegramGateway = bot_stack["gw"]
+    recorded: list[tuple[str, str, dict[str, Any] | None]] = []
+
+    class RecordingApi:
+        async def create_run(
+            self,
+            channel_user_id: str,
+            message: str,
+            inputs: dict[str, Any] | None = None,
+        ) -> dict[str, Any]:
+            recorded.append((channel_user_id, message, inputs))
+            return {"run_id": f"run_turn_{len(recorded)}"}
+
+        async def stream_run_events(self, channel_user_id: str, run_id: str):
+            _ = (channel_user_id, run_id)
+            yield {"event": "run_finished", "data": {"answer": "OK"}}
+
+    handlers = TelegramBotHandlers(gw, RecordingApi())  # type: ignore[arg-type]
+
+    async def _run() -> None:
+        chat = SimpleNamespace(id=99001, type="private")
+        msg1 = FakeIncomingMessage("cho tôi xin nghỉ hôm nay")
+        await handlers.handle_message(
+            FakeUpdate(effective_user=FakeUser(1003), effective_message=msg1, effective_chat=chat),
+            FakeContext(),
+        )
+        msg2 = FakeIncomingMessage("phép năm, bận việc gia đình")
+        await handlers.handle_message(
+            FakeUpdate(effective_user=FakeUser(1003), effective_message=msg2, effective_chat=chat),
+            FakeContext(),
+        )
+
+    asyncio.run(_run())
+    assert len(recorded) == 2
+    assert recorded[0][2] == {"thread_id": "tg_emp_003_99001"}
+    assert recorded[1][2] == {"thread_id": "tg_emp_003_99001"}

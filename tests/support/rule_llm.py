@@ -131,7 +131,22 @@ class RuleBasedDemoLLM(BaseLLMClient):
             return OpsRequest(
                 intent="review_leave",
                 departments=["hr"],
-                subtasks=[Subtask(id="t1", department="hr", action="review_leave", inputs={})],
+                subtasks=[
+                    Subtask(
+                        id="t1",
+                        department="hr",
+                        action="review_leave",
+                        inputs={
+                            "reason": message,
+                            "date_from": today,
+                            "date_to": today,
+                            "leave_type": "unpaid" if "khong luong" in plain else "annual",
+                            "session": "morning"
+                            if "buoi sang" in plain
+                            else ("afternoon" if "buoi chieu" in plain else "full_day"),
+                        },
+                    )
+                ],
                 route="single",
             )
 

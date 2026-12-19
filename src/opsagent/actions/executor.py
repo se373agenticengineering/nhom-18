@@ -15,6 +15,7 @@ from opsagent.actions.registry import REGISTRY, ActionSpec
 from opsagent.actions.schemas import ActionResult, Via, WriteOutcome
 from opsagent.core.schemas import ErrorInfo, Identity, Subtask
 from opsagent.graph.classify import current_time
+from opsagent.hr.leave_inputs import build_leave_review_payload
 from opsagent.policy import audit
 from opsagent.policy.hooks import check_dispatch
 
@@ -166,22 +167,8 @@ class ActionExecutor:
         if spec.service == "hr":
             today = current_time().date().isoformat()
             if spec.tool == "review":
-                message = kwargs["message"]
-                if kwargs.get("date_from"):
-                    message += f"\nNgày bắt đầu: {kwargs['date_from']}"
-                if kwargs.get("date_to"):
-                    message += f"\nNgày kết thúc: {kwargs['date_to']}"
-                leave_type = {"annual": "phép năm", "unpaid": "nghỉ không lương"}.get(kwargs.get("leave_type"))
-                if leave_type:
-                    message += f"\nLoại phép: {leave_type}"
-                session = {"full_day": "cả ngày", "morning": "buổi sáng", "afternoon": "buổi chiều"}.get(
-                    kwargs.get("session")
-                )
-                if session:
-                    message += f"\nBuổi nghỉ: {session}"
                 # Giá trị người dùng đã chọn trên form đi riêng: lý do có chữ "buổi sáng" không được đổi lựa chọn.
-                fields = ("date_from", "date_to", "leave_type", "session")
-                form = {key: kwargs[key] for key in fields if kwargs.get(key)}
+                message, form, _ = build_leave_review_payload(kwargs)
                 return service.review(
                     identity.model_dump(),
                     message,

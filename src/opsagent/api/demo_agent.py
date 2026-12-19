@@ -49,6 +49,12 @@ from opsagent.gateway.telegram import TelegramGateway, gateway_identity_provider
 from opsagent.graph.catalog import Catalog, load_catalog
 from opsagent.graph.classify import ACTIVE_DRAFT_MARKER, current_time, is_personal_week_summary
 from opsagent.graph.router import AgentHandler, build_router
+from opsagent.hr.leave_inputs import (
+    build_leave_review_payload,
+    format_leave_missing_prompt,
+    normalize_leave_session,
+    normalize_leave_type,
+)
 from opsagent.hr.repository import merge_company_shifts, shift_sort_key
 from opsagent.mcp.crm_mcp import CrmTools
 from opsagent.mcp.ledger_mcp import LedgerTools
@@ -1551,32 +1557,63 @@ def _default_hr_handler(
                 summary="Dịch vụ HR chưa khả dụng (chưa kích hoạt HRWorkflow / hr-mcp).",
             )
         if subtask.action == "review_leave":
-            msg = str(subtask.inputs.get("message") or "")
+            raw_inputs = dict(subtask.inputs or {})
+            legacy_message_only = bool(raw_inputs.get("message")) and not any(
+                raw_inputs.get(k) for k in ("reason", "date_from", "date_to", "leave_type", "session")
+            )
+            if legacy_message_only:
+                msg = str(raw_inputs["message"])
+                form: dict[str, str] = {}
+                missing_fields: list[str] = []
+            else:
+                msg, form, missing_fields = build_leave_review_payload(raw_inputs, ensure_skill_context=True)
+            # Khi router đã bóc đủ ngày và loại phép nhưng thiếu lý do (hoặc khoảng ngày ngược),
+            # hỏi bổ sung ngay để không tạo phiếu duyệt thiếu lý do.
+            if not legacy_message_only and (
+                "date_range" in missing_fields or (missing_fields == ["reason"] and bool(form))
+            ):
+                return SubtaskResult(
+                    subtask_id=subtask.id,
+                    department="hr",
+                    status="done",
+                    summary=format_leave_missing_prompt(missing_fields),
+                    output={
+                        "recommendation": "needs_info",
+                        "missing_info": missing_fields,
+                        **form,
+                    },
+                )
             submitted = current_time().isoformat()  # không lấy thời điểm do model điền
             res = hr_workflow.review(
                 identity.model_dump(),
                 msg,
                 submitted,
                 request_approval=True,
+                **({"form": form} if form else {}),
             )
             status = "waiting_approval" if res.get("approval_id") else ("failed" if res.get("error") else "done")
-            rec = (res.get("output") or {}).get("recommendation") or ""
-            days = (res.get("output") or {}).get("requested_days")
-            summary = (
-                f"Đã lập đề xuất nghỉ phép ({days} ngày, {rec}), đang chờ quản lý duyệt ({res['approval_id']})."
-                if res.get("approval_id")
-                else (
-                    (res.get("error") or {}).get("message")
-                    or " ".join((res.get("output") or {}).get("reasons") or [])
-                    or f"Kết quả HR: {rec or status}"
+            out = res.get("output") or {}
+            rec = out.get("recommendation") or ""
+            days = out.get("requested_days")
+            missing_out = list(out.get("missing_info") or [])
+            if res.get("approval_id"):
+                summary = (
+                    f"Đã lập đề xuất nghỉ phép ({days} ngày, {rec}), đang chờ quản lý duyệt ({res['approval_id']})."
                 )
-            )
+            elif res.get("error"):
+                summary = (res.get("error") or {}).get("message") or f"Kết quả HR: {rec or status}"
+            elif rec == "needs_info" and missing_out:
+                if not legacy_message_only and "reason" in missing_fields and "reason" not in missing_out:
+                    missing_out.append("reason")
+                summary = format_leave_missing_prompt(missing_out)
+            else:
+                summary = " ".join(out.get("reasons") or []) or f"Kết quả HR: {rec or status}"
             return SubtaskResult(
                 subtask_id=subtask.id,
                 department="hr",
                 status=status,
                 summary=summary,
-                output=res.get("output") or {},
+                output=out,
                 approval_id=res.get("approval_id"),
             )
         if subtask.action == "review_attendance":
@@ -1681,23 +1718,11 @@ def _draft_inputs(
 
 
 def _normalize_leave_type(value: Any) -> str:
-    clean = strip_accents(str(value or "")).strip().lower()
-    if clean in {"annual", "phep", "phep nam", "nghi phep nam", "phep thuong nien"}:
-        return "annual"
-    if clean in {"unpaid", "khong luong", "nghi khong luong", "phep khong luong"}:
-        return "unpaid"
-    return ""
+    return normalize_leave_type(value)
 
 
 def _normalize_leave_session(value: Any) -> str:
-    clean = strip_accents(str(value or "")).strip().lower()
-    if clean in {"full_day", "ca ngay", "nguyen ngay", "whole day", "all day"}:
-        return "full_day"
-    if clean in {"morning", "buoi sang", "sang"}:
-        return "morning"
-    if clean in {"afternoon", "buoi chieu", "chieu"}:
-        return "afternoon"
-    return ""
+    return normalize_leave_session(value)
 
 
 def _referenced_shift_dates(message: str, turns: list[dict[str, Any]]) -> list[str] | None:

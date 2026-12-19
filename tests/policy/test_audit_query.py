@@ -89,6 +89,8 @@ def test_naive_datetime_is_vietnam_time(log):
 
 def test_limit_and_missing_file(log, tmp_path):
     assert len(audit.query(user_id="emp_017", limit=2, path=log)) == 2
+    everything = audit.query(path=log)
+    assert audit.query(limit=2, newest_first=True, path=log) == everything[::-1][:2]
     assert audit.query(path=tmp_path / "none.jsonl") == []
     with pytest.raises(ValueError):
         audit.query(decision="maybe", path=log)
@@ -120,7 +122,7 @@ def test_api_one_user_one_day(monkeypatch, log):
     res = client.get("/api/audit", params={"user_id": "emp_017", "date": "2026-11-10"})
     assert res.status_code == 200
     body = res.json()
-    assert [r["run_id"] for r in body["records"]] == ["run_b", "run_b", "run_d"]
+    assert [r["run_id"] for r in body["records"]] == ["run_d", "run_b", "run_b"]  # mới nhất trước
     assert body["count"] == 3
     assert body["chain"]["ok"] is True  # bản ghi audit của chính lần tra cứu được nối đúng chuỗi
 

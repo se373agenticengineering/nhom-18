@@ -292,8 +292,11 @@ def query(
     via: str | None = None,
     limit: int | None = None,
     path: Path | str | None = None,
+    newest_first: bool = False,
 ) -> list[dict[str, Any]]:
-    """Đọc audit theo bộ lọc (AND), giữ thứ tự ghi. Chỉ đọc: module không có hàm xoá hay sửa.
+    """Đọc audit theo bộ lọc (AND), giữ thứ tự ghi; `newest_first` thì đảo lại và `limit` giữ dòng mới nhất.
+
+    Chỉ đọc: module không có hàm xoá hay sửa.
 
     `start` tính cả biên, `end` không tính (nửa mở). Dòng không đọc được bị bỏ qua ở đây;
     `verify` mới là nơi báo hỏng.
@@ -328,6 +331,6 @@ def query(
             if (lo is not None and ts < lo) or (hi is not None and ts >= hi):
                 continue
             out.append(record)
-            if limit is not None and len(out) >= limit:
+            if not newest_first and limit is not None and len(out) >= limit:
                 break
-    return out
+    return out[::-1][:limit] if newest_first else out

@@ -54,7 +54,14 @@ def audit_router(identity_provider: Callable[[Request], IdentityLike | dict[str,
         if not verdict.allowed:
             raise HTTPException(403, denial_message(verdict.reason, "audit.log"))
         records = audit.query(
-            user_id=user_id, run_id=run_id, start=start, end=end, decision=decision, via=via, limit=limit + 1
+            user_id=user_id,
+            run_id=run_id,
+            start=start,
+            end=end,
+            decision=decision,
+            via=via,
+            limit=limit + 1,
+            newest_first=True,
         )
         truncated = len(records) > limit
         records = [{**r, "via": audit.record_via(r)} for r in records[:limit]]

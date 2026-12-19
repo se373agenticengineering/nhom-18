@@ -133,7 +133,7 @@
     for (const sp of d.spans) depth[sp.span_id] = sp.parent_span_id ? (depth[sp.parent_span_id] || 0) + 1 : 0;
     const t = el("table", { class: "ws-table" }, el("thead", {}, el("tr", {}, ...["Thời điểm", "Loại", "Bước", "Agent", "Thời gian", "Payload"].map((x) => el("th", { scope: "col", text: x })))));
     const tb = el("tbody");
-    for (const sp of d.spans) tb.append(el("tr", {},
+    for (const sp of [...d.spans].reverse()) tb.append(el("tr", {},
       el("td", { "data-label": "Thời điểm", text: fmt.when(sp.ts) }),
       el("td", { "data-label": "Loại" }, el("span", { class: "ws-badge " + (sp.error ? "t-bad" : "t-info"), text: sp.kind || "—" })),
       el("td", { "data-label": "Bước" }, el("span", { class: "span-name", style: "padding-left:" + (depth[sp.span_id] || 0) * 14 + "px", text: sp.name || "—" })),

@@ -1567,11 +1567,9 @@ def _default_hr_handler(
                 missing_fields: list[str] = []
             else:
                 msg, form, missing_fields = build_leave_review_payload(raw_inputs, ensure_skill_context=True)
-            # Khi router đã bóc đủ ngày và loại phép nhưng thiếu lý do (hoặc khoảng ngày ngược),
-            # hỏi bổ sung ngay để không tạo phiếu duyệt thiếu lý do.
-            if not legacy_message_only and (
-                "date_range" in missing_fields or (missing_fields == ["reason"] and bool(form))
-            ):
+            # Với input có cấu trúc, thiếu bất kỳ trường bắt buộc nào (hoặc khoảng ngày ngược)
+            # thì hỏi bổ sung ngay, không gọi HRWorkflow.review để tránh LLM tự suy diễn và tạo phiếu sai.
+            if not legacy_message_only and missing_fields:
                 return SubtaskResult(
                     subtask_id=subtask.id,
                     department="hr",

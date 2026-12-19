@@ -119,6 +119,8 @@ def build_leave_review_payload(
         missing.append("date_range")
     if not leave_type:
         missing.append("leave_type")
+    if not session:
+        missing.append("session")
     if not reason:
         missing.append("reason")
 

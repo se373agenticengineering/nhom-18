@@ -98,8 +98,9 @@ class MockHRWorkflow:
         submitted_at: str,
         *,
         request_approval: bool = True,
+        form: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        _ = (submitted_at, request_approval)
+        _ = (submitted_at, request_approval, form)
         apr_id = "apr_hr_demo_0001"
         self._items[apr_id] = {
             "approval_id": apr_id,

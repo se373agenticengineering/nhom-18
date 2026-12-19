@@ -25,6 +25,7 @@ services:
     env_file: .env.production
     environment:
       OPSAGENT_DEV: "0"
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-hash}
     volumes:
       - ./var:/app/var
       - ./audit:/app/audit

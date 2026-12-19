@@ -43,7 +43,7 @@ RunOutput = LoopResult | dict[str, Any]
 
 class RunEvent(BaseModel):
     seq: int
-    type: Literal["run_started", "step", "run_finished", "run_failed"]
+    type: Literal["run_started", "step", "progress", "run_finished", "run_failed"]
     ts: str
     data: dict[str, Any] = Field(default_factory=dict)
 
@@ -140,6 +140,10 @@ class BusTracer:
         if self.inner is not None:
             self.inner.span(**record)
         self.bus.publish(self.run_id, "step", record)
+
+    def progress(self, **record: Any) -> None:
+        """Bước đang chạy, chỉ phát lên SSE cho chủ run; không ghi JSONL."""
+        self.bus.publish(self.run_id, "progress", record)
 
 
 class RunService:

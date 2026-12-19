@@ -399,6 +399,10 @@ async function watch(runId) {
       addStep(d);
     }
   });
+  es.addEventListener("progress", (m) => {
+    const d = eventData(m);
+    if (d && d.status === "running") setState(d.title + "…");
+  });
   es.addEventListener("run_finished", (m) => {
     const d = eventData(m);
     if (d) finish("finished", d, null);

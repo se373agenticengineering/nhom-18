@@ -81,6 +81,14 @@ class ContextManager(Protocol):
     def maybe_compact(self, state: LoopState) -> Any: ...
 
 
+# Tên bước người dùng đọc; tool không có ở đây hiện chung là "Tra cứu dữ liệu".
+_PROGRESS_TITLES = {
+    "delegate": "Giao việc cho phòng ban",
+    "search_policy": "Tra quy định nội bộ",
+    "propose_schedule": "Đề xuất lịch báo cáo",
+}
+
+
 class NullTracer:
     def span(self, **record: Any) -> None:
         pass
@@ -269,6 +277,12 @@ class AgentLoop:
 
     # -- 03 parse / validate / gọi tool --------------------------------------
 
+    def _progress(self, key: str, title: str, status: str, detail: str = "") -> None:
+        """Tiến độ cho giao diện khi đang chạy. Chỉ tracer có `progress` nhận; không ghi vào trace."""
+        emit = getattr(self.tracer, "progress", None)
+        if callable(emit):
+            emit(progress=key, title=title, status=status, summary=detail)
+
     def _execute(self, call: ToolCall, state: LoopState, identity: Identity | None) -> Observation:
         def blocked(status: ToolStatus, code: ErrorCode, hint: str) -> Observation:
             result = ToolResult(tool_name=call.name, status=status, hint=hint, error=ErrorInfo(code=code, message=hint))
@@ -385,7 +399,11 @@ class AgentLoop:
             try:
                 # 01 + 02: dựng context, model đề xuất
                 self._compact(state, span)
+                thinking = f"{self.cfg.agent}:{state.step}"
+                self._progress(thinking, "Đang suy nghĩ", "running")
                 turn = self._generate(state)
+                note = turn.content if turn.tool_calls else ""
+                self._progress(thinking, "Suy luận" if note else "Đã nghĩ xong", "done", note or "")
                 state.usage = state.usage.add(turn.usage)
                 span.update(turn.usage.model_dump())
                 span["model"] = getattr(self.llm, "model", None)
@@ -413,7 +431,10 @@ class AgentLoop:
                     new_obs: list[Observation] = []
                     try:
                         for call in turn.tool_calls:
+                            title = _PROGRESS_TITLES.get(call.name, "Tra cứu dữ liệu")
+                            self._progress(call.id, title, "running")
                             obs = self._execute(call, state, identity)
+                            self._progress(call.id, title, obs.result.status)
                             new_obs.append(obs)
                             state.observations.append(obs)
                             state.messages.append(

@@ -297,6 +297,10 @@
       denied: ["Bị chặn quyền", "t-bad"],
       skipped: ["Bỏ qua", ""],
       running: ["Đang xử lý", "t-info"],
+      ok: ["Xong", "t-ok"],
+      no_data: ["Không có dữ liệu", ""],
+      invalid_param: ["Gọi lại", "t-warn"],
+      error: ["Lỗi", "t-bad"],
       needs_confirmation: ["Chờ bạn xác nhận", "t-info"],
     };
     const [label, tone] = map[status] || [status || "—", ""];
@@ -1303,21 +1307,30 @@
     stream(runId, bot, steps, trace) {
       return new Promise((resolve) => {
         const es = new EventSource("/api/assistant/runs/" + encodeURIComponent(runId) + "/events");
-        es.addEventListener("step", (m) => {
+        const onStep = (m) => {
           const d = (JSON.parse(m.data) || {}).data || {};
           const out = d.output && typeof d.output === "object" ? d.output : {};
           const title = d.title || out.title || (d.department ? agentLabel(d.department) + " · " + (d.action || "đang xử lý") : d.node || d.tool || d.name);
           const detail = d.summary || out.summary || "";
-          if (title) {
-            steps.append(stepItem(String(title), d.status || out.status, detail));
+          const internal = !d.progress && !d.department && !d.title && !out.title;
+          if (title && !internal) {
+            const item = stepItem(String(title), d.status || out.status, detail);
+            if (d.progress) item.dataset.key = d.progress;
+            // Cùng một bước (đang chạy rồi xong) thì cập nhật tại chỗ.
+            const old = d.progress && [...steps.children].find((li) => li.dataset.key === d.progress);
+            if (old) old.replaceWith(item);
+            else steps.append(item);
             if (trace) trace.refresh();
             steps.scrollTop = steps.scrollHeight;
           }
           this.chat.scrollTop = this.chat.scrollHeight;
-        });
+        };
+        es.addEventListener("step", onStep);
+        es.addEventListener("progress", onStep);
         es.addEventListener("run_finished", (m) => {
           es.close();
-          this.render(bot, ((JSON.parse(m.data) || {}).data) || {}, runId);
+          const live = [...steps.children].filter((li) => li.dataset.key);
+          this.render(bot, ((JSON.parse(m.data) || {}).data) || {}, runId, { live });
           resolve();
         });
         es.addEventListener("run_failed", (m) => {
@@ -1338,18 +1351,19 @@
     render(bot, r, runId, opts) {
       const answer = r.answer || (r.handoff && r.handoff.question) || "Đã xử lý xong.";
       const results = r.results && typeof r.results === "object" ? Object.values(r.results) : [];
-      const denied = results.some((s) => s && s.error && s.error.code === "policy_denied") || (r.error && r.error.code === "policy_denied");
+      // Câu trả lời là của agent; việc bị từ chối hay lỗi thì mở sẵn khung bước để thấy trạng thái thật.
+      const failed = results.some((s) => s && s.status === "failed");
       bot.replaceChildren();
-      if (denied) bot.append(el("p", { style: "margin:0 0 8px;font-weight:600", text: "Có việc vượt quyền của bạn nên trợ lý không làm." }));
       bot.append(richText(answer));
-      if (results.length) {
-        const ul = el("ul", { class: "ws-steps" });
+      const live = (opts && opts.live) || [];
+      if (results.length || live.length) {
+        const ul = el("ul", { class: "ws-steps" }, ...live);
         const drafts = [];
         for (const s of results) {
           const st = s && s.error && s.error.code === "policy_denied" ? "denied" : (s && s.status) || "done";
           ul.append(stepItem(s.title || agentLabel(s.department), st, s.summary));
         }
-        bot.append(this.traceBox(ul, false));
+        bot.append(this.traceBox(ul, failed));
       }
       const resultDraft = results.find((s) => s && s.status === "needs_confirmation" && s.output && s.output.draft);
       if (!(opts && opts.skipDraftSlot)) {

@@ -516,6 +516,43 @@ def test_don_nghi_hr_tra_missing_session_hien_vi_du_buoi_nghi():
     assert "cả ngày, buổi sáng, buổi chiều" in res.summary
 
 
+def test_don_nghi_thieu_lich_ca_giu_ly_do_cua_hr():
+    """Khi HR trả missing_info=['shift_schedule'] (nhân viên không tự điền được), giữ nguyên lý do của HR."""
+    from opsagent.api.demo_agent import _default_hr_handler
+    from opsagent.core.schemas import Subtask
+
+    hr_reason = "Thiếu lịch ca cho ngày làm việc; cần HR bổ sung trước khi đề xuất."
+
+    class Workflow:
+        def review(self, *args, **kwargs):
+            return {
+                "approval_id": None,
+                "error": None,
+                "output": {
+                    "recommendation": "needs_info",
+                    "missing_info": ["shift_schedule"],
+                    "reasons": [hr_reason],
+                },
+            }
+
+    task = Subtask(
+        id="t1",
+        department="hr",
+        action="review_leave",
+        inputs={
+            "reason": "Bận việc gia đình",
+            "date_from": "2026-12-31",
+            "date_to": "2026-12-31",
+            "leave_type": "annual",
+            "session": "full_day",
+        },
+    )
+    res = _default_hr_handler(Workflow())(task, ME)
+    assert res.status == "done"
+    assert res.summary == hr_reason
+    assert "shift schedule" not in res.summary
+
+
 def test_reject_handler_overrides_default_answer():
     seen: dict = {}
 

@@ -28,6 +28,8 @@ _MISSING_FIELD_PROMPTS_VI = {
     "reason": "Lý do xin nghỉ (ví dụ: bận việc gia đình, đi khám bệnh)",
 }
 
+USER_FILLABLE_LEAVE_FIELDS = frozenset(_MISSING_FIELD_PROMPTS_VI)
+
 
 def _plain(value: Any) -> str:
     text = str(value or "").strip().lower().replace("đ", "d")

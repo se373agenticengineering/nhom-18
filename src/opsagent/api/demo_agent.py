@@ -50,6 +50,7 @@ from opsagent.graph.catalog import Catalog, load_catalog
 from opsagent.graph.classify import ACTIVE_DRAFT_MARKER, current_time, is_personal_week_summary
 from opsagent.graph.router import AgentHandler, build_router
 from opsagent.hr.leave_inputs import (
+    USER_FILLABLE_LEAVE_FIELDS,
     build_leave_review_payload,
     format_leave_missing_prompt,
     normalize_leave_session,
@@ -1600,7 +1601,7 @@ def _default_hr_handler(
                 )
             elif res.get("error"):
                 summary = (res.get("error") or {}).get("message") or f"Kết quả HR: {rec or status}"
-            elif rec == "needs_info" and missing_out:
+            elif rec == "needs_info" and missing_out and all(k in USER_FILLABLE_LEAVE_FIELDS for k in missing_out):
                 if not legacy_message_only and "reason" in missing_fields and "reason" not in missing_out:
                     missing_out.append("reason")
                 summary = format_leave_missing_prompt(missing_out)

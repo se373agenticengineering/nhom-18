@@ -171,6 +171,7 @@ class SubtaskResult(BaseModel):
     department: Department
     status: SubtaskStatus
     summary: str
+    title: str | None = None  # tiêu đề ngắn do agent đặt, hiện ở danh sách "Các bước xử lý"
     output: dict[str, Any] = Field(default_factory=dict)
     approval_id: str | None = None
     error: ErrorInfo | None = None

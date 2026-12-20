@@ -68,7 +68,8 @@ def test_fe_pages_served_without_innerhtml(tmp_path: Path) -> None:
             assert "ws.vnToday()" in html, page
         assert "resetChat" in app_js.text and "/api/assistant/threads" in app_js.text
         login_html = client.get("/login").text
-        for code in DEMO_CODES:
+        # Thẻ chọn nhanh Marketing được ẩn có chủ đích (#250); tài khoản vẫn đăng nhập được bằng cách gõ.
+        for code in set(DEMO_CODES) - {"marketing", "marketingtruong"}:
             assert f'"{code}"' in login_html, f"trang đăng nhập thiếu mã demo {code}"
 
         # Thành phần chính của từng trang

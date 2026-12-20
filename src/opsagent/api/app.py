@@ -482,7 +482,9 @@ def create_app(
             trace_root=trace_dir if trace_dir is not None else trace_root,
         )
     )
-    application.include_router(audit_router(lambda request: session(request)["identity"]))
+    application.include_router(
+        audit_router(lambda request: session(request)["identity"], trace_dir if trace_dir is not None else trace_root)
+    )
     application.include_router(usage_router(lambda request: session(request)["identity"]))
     application.include_router(
         invoices_router(

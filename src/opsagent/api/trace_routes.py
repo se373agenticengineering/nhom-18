@@ -79,6 +79,8 @@ def trace_router(identity_of: Callable[[Request], dict[str, Any]], root: Path | 
         except ValueError:
             raise HTTPException(404, "Không có trace này.") from None
         spans = read_trace(run_id, root)
+        if not spans and viewer.get("role") in TRACE_VIEWER_ROLES:
+            raise HTTPException(404, "Lượt này không có trace: thao tác tay hoặc tra cứu chỉ ghi vào audit log.")
         if not spans or not _can_view(viewer, spans):
             raise HTTPException(404, "Không có trace này hoặc bạn không có quyền xem.")
         safe_spans = []

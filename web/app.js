@@ -1452,7 +1452,10 @@
     const values = { ...(draft.inputs || {}) };
     const missing = new Set(draft.missing || []);
     const box = el("div", { class: "ws-draft", role: "group", "aria-label": draft.title });
-    if (draft.action === "ops.create_stock_request") box.append(el("p", {text:"Từ: Kho Gò Vấp → Đến: " + ((BRANCH_OPTS.find(x=>x[0]===values.branch)||[])[1]||values.branch||"chưa chọn chi nhánh")}));
+    const route = draft.action === "ops.create_stock_request" ? el("p") : null;
+    if (route) box.append(route);
+    // Dòng tóm tắt khi thẻ đang thu gọn: người bấm Tạo phải thấy mình đang gửi gì.
+    const summary = el("p", { class: "ws-draft-summary" });
     const view = el("dl", { class: "ws-kv" });
     const form = el("form", { class: "ws-form", novalidate: true, hidden: true });
     const body = el("div", { class: "ws-draft-body", hidden: true }, view, form);
@@ -1461,6 +1464,7 @@
     const toggle = el("button", { class: "ws-draft-toggle", type: "button", "aria-expanded": "false" });
     const syncBody = () => {
       body.hidden = !(expanded || editing);
+      summary.hidden = !body.hidden;
       toggle.setAttribute("aria-expanded", String(!body.hidden));
     };
     toggle.onclick = () => { expanded = !expanded; syncBody(); };
@@ -1475,7 +1479,13 @@
       if (f[2] === "date" && v) return fmt.date(v);
       return v == null || v === "" ? "—" : String(v);
     };
-    const paintView = () => view.replaceChildren(...fields.map((f) => el("div", {}, el("dt", { text: f[1] }), el("dd", { class: missing.has(f[0]) ? "t-bad" : null, text: missing.has(f[0]) ? "Còn thiếu" : show(f, values[f[0]]) }))));
+    const shown = (f) => (missing.has(f[0]) ? "Còn thiếu" : show(f, values[f[0]]));
+    const paintView = () => {
+      view.replaceChildren(...fields.map((f) => el("div", {}, el("dt", { text: f[1] }), el("dd", { class: missing.has(f[0]) ? "t-bad" : null, text: shown(f) }))));
+      // Nơi nhận đã nằm ở dòng tuyến đường, không lặp lại trong tóm tắt.
+      summary.textContent = fields.filter((f) => !(route && f[0] === "branch") && shown(f) !== "—").map((f) => f[1] + ": " + shown(f)).join(" · ");
+      if (route) route.textContent = "Từ: Kho Gò Vấp → Đến: " + ((BRANCH_OPTS.find((x) => x[0] === values.branch) || [])[1] || values.branch || "chưa chọn chi nhánh");
+    };
     for (const f of fields) {
       const id = "d" + seq + "-" + f[0];
       let input;
@@ -1578,7 +1588,7 @@
       : null;
     if (cancel) cancel.onclick = () => onCancel(draft);
     toggle.append(el("strong", { text: draft.title }), tag, el("span", { class: "ws-draft-chev", "aria-hidden": "true", text: "▾" }));
-    box.append(toggle, body, el("div", { class: "ws-actions" }, create, edit, cancel), status);
+    box.append(toggle, summary, body, el("div", { class: "ws-actions" }, create, edit, cancel), status);
     if (missing.size) setTimeout(() => setEditing(true), 0);
     return box;
   }

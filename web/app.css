@@ -3281,6 +3281,8 @@ button.ws-row:hover {
 .ws-draft-toggle .ws-draft-chev { margin-left: auto; transition: transform 120ms; }
 .ws-draft-toggle[aria-expanded="true"] .ws-draft-chev { transform: rotate(180deg); }
 .ws-draft-body { max-height: 40vh; overflow-y: auto; }
+.ws-draft-summary { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
+.ws-draft-summary:empty { display: none; }
 .ws-draft .ws-sub:empty { display: none; }
 .ws-draft .ws-actions .ws-btn { min-height: 32px; padding: 4px 12px; font-size: 13px; }
 

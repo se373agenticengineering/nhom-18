@@ -10,10 +10,12 @@ from __future__ import annotations
 import uuid
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
+from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
+from opsagent.core.trace import local_trace_ids
 from opsagent.policy import audit, hooks
 from opsagent.policy.engine import IdentityLike
 from opsagent.policy.messages import denial_message
@@ -22,7 +24,9 @@ MAX_LIMIT = 1000
 MAX_RANGE_DAYS = 31
 
 
-def audit_router(identity_provider: Callable[[Request], IdentityLike | dict[str, Any]]) -> APIRouter:
+def audit_router(
+    identity_provider: Callable[[Request], IdentityLike | dict[str, Any]], trace_dir: Path | str | None = None
+) -> APIRouter:
     router = APIRouter()
 
     @router.get("/api/audit")
@@ -54,10 +58,21 @@ def audit_router(identity_provider: Callable[[Request], IdentityLike | dict[str,
         if not verdict.allowed:
             raise HTTPException(403, denial_message(verdict.reason, "audit.log"))
         records = audit.query(
-            user_id=user_id, run_id=run_id, start=start, end=end, decision=decision, via=via, limit=limit + 1
+            user_id=user_id,
+            run_id=run_id,
+            start=start,
+            end=end,
+            decision=decision,
+            via=via,
+            limit=limit + 1,
+            newest_first=True,
         )
         truncated = len(records) > limit
-        records = [{**r, "via": audit.record_via(r)} for r in records[:limit]]
+        traced = local_trace_ids(trace_dir)
+        records = [
+            {**r, "via": audit.record_via(r), "has_trace": None if traced is None else r.get("run_id") in traced}
+            for r in records[:limit]
+        ]
         check = audit.verify()
         return {
             "query_run_id": query_run,

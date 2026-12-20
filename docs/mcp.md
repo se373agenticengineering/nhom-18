@@ -67,6 +67,7 @@ Hệ thống Business Ops Agent (Cà phê Gỗ Mộc) tách biệt dữ liệu t
 | Tool | Loại | Tham số nghiệp vụ | Đầu ra chính |
 |---|---|---|---|
 | `get_stock` | Đọc | `sku: str, branch?: str` | Thông tin mặt hàng, `stocks` theo chi nhánh, `total_quantity` |
+| `list_stock` | Đọc | `branch?: str` | Toàn bộ tồn kho theo chi nhánh (`sku`, `name`, `unit`, `quantity`, `min_stock_level`) |
 | `list_below_min` | Đọc | `branch?: str` | Danh sách mặt hàng `quantity <= min_stock_level` |
 | `create_stock_request` | Ghi (`pending_approval`) | `sku: str, branch: str, quantity: int` | `request_id`, `approval_id`, `status="pending_approval"` |
 

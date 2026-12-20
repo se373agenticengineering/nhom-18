@@ -2480,6 +2480,47 @@ class DemoOpsAgent:
         except (LLMRefusalError, LLMTruncatedError) as exc:
             thread_id = str((inputs or {}).get("thread_id") or run_id)
             return self._unanswered(exc, message, identity, run_id, thread_id, tracer)
+        except Exception as exc:  # noqa: BLE001 - lỗi hệ thống: agent tự báo; không nói được thì để nguyên lỗi
+            answer = self._explain_crash(message, tracer)
+            if not answer:
+                raise
+            tracer.span(kind="error", name="run.error", agent="orchestrator", output={"error": type(exc).__name__})
+            thread_id = str((inputs or {}).get("thread_id") or run_id)
+            try:
+                self.threads.record_turn(
+                    thread_id=thread_id,
+                    user_id=identity.user_id,
+                    run_id=run_id,
+                    user_message=message,
+                    assistant_answer=answer,
+                    route="error",
+                    intent="internal_error",
+                    meta={"status": "failed"},
+                )
+            except Exception:  # noqa: BLE001 - lưu lịch sử hỏng không được che câu trả lời (PermissionError: thread người khác)
+                log.warning("Không lưu được lượt lỗi vào lịch sử", exc_info=True)
+            error = ErrorInfo(code="internal", message=type(exc).__name__, retryable=False)
+            return {
+                "run_id": run_id,
+                "status": "failed",
+                "route": "error",
+                "thread_id": thread_id,
+                "answer": answer,
+                "approval_id": None,
+                "pending_approvals": [],
+                "results": {},
+                "errors": [error.model_dump(mode="json")],
+            }
+
+    def _explain_crash(self, message: str, tracer: Tracer) -> str:
+        """Chuỗi rỗng khi không có agent điều phối hoặc model không diễn đạt được."""
+        if self.orchestrator is None:
+            return ""
+        facts = (
+            "An internal error stopped this request. Nothing is confirmed as done. If the user asked to create or "
+            "change something, they must check the approvals page before sending it again."
+        )
+        return self.orchestrator.explain(message, facts, "", tracer=tracer)
 
     def _unanswered(
         self,
@@ -2496,6 +2537,8 @@ class DemoOpsAgent:
             "Mình chưa trả lời được yêu cầu này. Bạn thử diễn đạt lại, hoặc chia thành câu hỏi nhỏ hơn nhé. "
             "Nếu vừa yêu cầu tạo phiếu, hãy kiểm tra mục Phê duyệt trước khi gửi lại."
         )
+        if self.orchestrator is not None:
+            answer = self.orchestrator.explain(message, answer, answer, tracer=tracer)
         usage = exc.usage
         tracer.span(
             kind="llm",

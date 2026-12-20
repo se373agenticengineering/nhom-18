@@ -305,6 +305,16 @@ Chủ: truongto1110 · UC-11
 - **Giới hạn:** 8 bước, 300 giây, 400.000 token, 0,10 USD, `effort=low`. Hết ngân sách hoặc LLM lỗi thì trả phần đã xong, không chạy lại việc ghi.
 - **Đánh đổi:** thêm một vòng LLM khi có việc giao (hai lượt thay vì phân loại một lượt cộng gom bằng mẫu), đổi lấy việc câu chào và câu hỏi tiếp nối chỉ tốn một lượt. Chưa đo bằng LLM thật.
 
+### Lỗi do agent tự báo và tiến độ trực tiếp
+
+- **Lỗi:** khi lượt chat chưa giao việc nào mà hỏng (câu trả lời không qua kiểm, lỗi LLM, lỗi nội bộ, model từ
+  chối), `OrchestratorAgent.explain` gọi model một lần không tool để viết câu trả lời; có số không có trong dữ liệu
+  vào hoặc gọi hỏng thì dùng câu do code viết. Chặn cứng bảo mật, "LLM chưa sẵn sàng" và lượt đã giao việc mà có
+  việc lỗi/bỏ qua vẫn dùng câu do code dựng, vì code không kiểm được model có báo "đã làm" cho việc thất bại hay không.
+- **Tiến độ:** `AgentLoop` gọi `tracer.progress` (chỉ `BusTracer` có) trước/sau mỗi lượt model và mỗi tool. Sự kiện
+  đi qua SSE đã kiểm chủ run, không ghi vào trace JSONL. Không stream từng token của câu trả lời vì câu trả lời được
+  kiểm trước khi hiển thị.
+
 ## Bảng Failure Mode tổng hợp (6 UC)
 
 | UC | Failure Mode (Rủi ro) | Cơ chế giảm rủi ro trong Harness | Cách kiểm chứng |

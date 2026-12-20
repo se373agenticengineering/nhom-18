@@ -143,9 +143,10 @@ def test_exposed_tools_are_only_the_read_tools(db, tmp_path):
     h, llm = handler(db, [below("q1"), {"content": "Q1 có 2 mặt hàng sắp hết."}], tmp_path)
     h.handle(task("list_below_min", branch="q1"), DIRECTOR)
     names = [t["name"] for t in llm.calls[0]["tools"]]
-    assert len(names) == 3
+    assert len(names) == 4
     assert set(names) == {
         "inventory_mcp.get_stock",
+        "inventory_mcp.list_stock",
         "inventory_mcp.list_below_min",
         "inventory_mcp.list_stock_transfers",
     }

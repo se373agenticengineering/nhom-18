@@ -89,6 +89,8 @@ def test_naive_datetime_is_vietnam_time(log):
 
 def test_limit_and_missing_file(log, tmp_path):
     assert len(audit.query(user_id="emp_017", limit=2, path=log)) == 2
+    everything = audit.query(path=log)
+    assert audit.query(limit=2, newest_first=True, path=log) == everything[::-1][:2]
     assert audit.query(path=tmp_path / "none.jsonl") == []
     with pytest.raises(ValueError):
         audit.query(decision="maybe", path=log)
@@ -120,9 +122,19 @@ def test_api_one_user_one_day(monkeypatch, log):
     res = client.get("/api/audit", params={"user_id": "emp_017", "date": "2026-11-10"})
     assert res.status_code == 200
     body = res.json()
-    assert [r["run_id"] for r in body["records"]] == ["run_b", "run_b", "run_d"]
+    assert [r["run_id"] for r in body["records"]] == ["run_d", "run_b", "run_b"]  # mới nhất trước
     assert body["count"] == 3
     assert body["chain"]["ok"] is True  # bản ghi audit của chính lần tra cứu được nối đúng chuỗi
+
+
+def test_api_marks_runs_without_trace(monkeypatch, log, tmp_path):
+    monkeypatch.setenv("OPSAGENT_TRACE_DIR", str(tmp_path / "tr"))
+    (tmp_path / "tr" / "2026-11-10").mkdir(parents=True)
+    (tmp_path / "tr" / "2026-11-10" / "run_c.jsonl").write_text("", encoding="utf-8")
+    client = _client(monkeypatch, log, DIRECTOR)
+    body = client.get("/api/audit", params={"user_id": "emp_017", "date": "2026-11-10"}).json()
+    assert {r["has_trace"] for r in body["records"]} == {False}
+    assert client.get("/api/audit", params={"run_id": "run_c"}).json()["records"][0]["has_trace"] is True
 
 
 def test_api_by_run_id(monkeypatch, log):

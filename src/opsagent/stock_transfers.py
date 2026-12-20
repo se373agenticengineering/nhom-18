@@ -287,17 +287,19 @@ class StockTransfers:
     def list(self, ident):
         with self.connect() as conn:
             if ident.role == "driver" and ident.department == "ops":
-                clause, params = "driver_user_id=?", (ident.user_id,)
+                clause, params = "r.driver_user_id=?", (ident.user_id,)
             elif self.warehouse(ident) or ident.role == "director":
                 clause, params = "1=1", ()
             elif self.manager(ident, ident.branch):
-                clause, params = "branch=?", (ident.branch,)
+                clause, params = "r.branch=?", (ident.branch,)
             else:
                 raise TransferError("Không có quyền xem chuyến giao.", "policy_denied")
             return [
                 dict(r)
                 for r in conn.execute(
-                    f"SELECT * FROM stock_requests WHERE {clause} ORDER BY emergency DESC, created_at", params
+                    f"SELECT r.*, i.name AS item_name, i.unit AS item_unit FROM stock_requests r "
+                    f"LEFT JOIN items i ON i.sku = r.sku WHERE {clause} ORDER BY r.emergency DESC, r.created_at",
+                    params,
                 )
             ]
 

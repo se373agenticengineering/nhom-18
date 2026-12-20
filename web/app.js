@@ -297,6 +297,10 @@
       denied: ["Bị chặn quyền", "t-bad"],
       skipped: ["Bỏ qua", ""],
       running: ["Đang xử lý", "t-info"],
+      ok: ["Xong", "t-ok"],
+      no_data: ["Không có dữ liệu", ""],
+      invalid_param: ["Gọi lại", "t-warn"],
+      error: ["Lỗi", "t-bad"],
       needs_confirmation: ["Chờ bạn xác nhận", "t-info"],
     };
     const [label, tone] = map[status] || [status || "—", ""];
@@ -942,6 +946,13 @@
   const agentLabel = (department) => department ? "Agent " + (AGENT_DEPT_LABEL[department] || department) : "Việc";
 
   /** Dựng câu trả lời của trợ lý thành tiêu đề, đoạn và danh sách; chỉ dùng textContent. */
+  // Một bước xử lý: mặc định chỉ hiện tiêu đề (do agent đặt) và trạng thái; bấm mới mở phần chi tiết dạng markdown.
+  function stepItem(title, status, detail) {
+    const head = [el("span", { class: "ws-step-title", text: title }), status ? badge(status) : null];
+    if (!detail || !String(detail).trim()) return el("li", { class: "ws-step" }, el("div", { class: "ws-step-head" }, ...head));
+    return el("li", { class: "ws-step" }, el("details", {}, el("summary", { class: "ws-step-head" }, ...head), el("div", { class: "ws-step-detail" }, richText(String(detail)))));
+  }
+
   function richText(text) {
     const box = el("div", { class: "ws-rich" });
     const inline = (line) => line.split(/(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^\s)]+\))/).map((part, i) => {
@@ -953,8 +964,26 @@
       return el("a", { href: link[2], text: link[1], rel: "noopener noreferrer", target: "_blank" });
     });
     let list = null;
+    let table = [];
+    const cells = (row) => row.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
+    const flushTable = () => {
+      if (!table.length) return;
+      const hasSep = table.length > 1 && /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(table[1]);
+      const head = hasSep ? cells(table[0]) : null;
+      const body = table.slice(hasSep ? 2 : 0).map(cells);
+      box.append(el("div", { class: "ws-rich-table" }, el("table", {},
+        head ? el("thead", {}, el("tr", {}, ...head.map((c) => el("th", {}, ...inline(c))))) : null,
+        el("tbody", {}, ...body.map((r) => el("tr", {}, ...r.map((c) => el("td", {}, ...inline(c)))))))));
+      table = [];
+    };
     for (const raw of String(text).split("\n")) {
       const line = raw.trimEnd();
+      if (/^\s*\|.*\|\s*$/.test(line)) {
+        list = null;
+        table.push(line);
+        continue;
+      }
+      flushTable();
       const bullet = /^\s*([•\-*]|\d+[.)])\s+(.*)$/.exec(line);
       if (bullet) {
         const ordered = /^\d/.test(bullet[1]);
@@ -973,6 +1002,7 @@
       else if (line.startsWith("> ")) box.append(el("blockquote", {}, ...inline(line.slice(2))));
       else box.append(el("p", {}, ...inline(line)));
     }
+    flushTable();
     return box;
   }
 
@@ -1014,7 +1044,10 @@
       this.activeDraft = draft && draft.status !== "created" && draft.status !== "cancelled" ? draft : null;
       if (!this.draftSlot) return;
       this.draftSlot.replaceChildren();
-      if (this.activeDraft) this.draftSlot.append(draftCard(this.activeDraft, (d) => this.cancelDraft(d)));
+      if (this.activeDraft) {
+        this.draftSlot.append(draftCard(this.activeDraft, (d) => this.cancelDraft(d)));
+        if (this.chat) this.chat.append(this.draftSlot); // ô nhỏ nằm ngay dưới câu trả lời của agent
+      } else this.draftSlot.remove();
     },
     // Còn đang xem đúng bản nháp (cùng hội thoại, cùng draft, cùng revision) đã chụp lúc bấm nút hay không.
     isViewingDraft(meta) {
@@ -1200,7 +1233,7 @@
       this.chat.append(this.welcomeNode());
       this.draftSlot = el("div", { class: "ws-active-draft-slot", "aria-live": "polite" });
       const wrap = container || el("section", { class: "ws-drawer", hidden: true, role: "dialog", "aria-modal": "false", "aria-labelledby": "ws-asst-t" });
-      wrap.append(head, this.historyBox, this.chat, this.draftSlot, el("div", { class: "ws-compose" }, chips, form));
+      wrap.append(head, this.historyBox, this.chat, el("div", { class: "ws-compose" }, chips, form));
       const params = new URLSearchParams(location.search);
       const requestedThread = params.get("thread");
       let savedThread = requestedThread;
@@ -1245,13 +1278,14 @@
       this.chat.append(el("div", { class: "ws-msg me", text: msg }));
       const bot = el("div", { class: "ws-msg bot" }, el("span", { text: "Đang xử lý…" }));
       const steps = el("ul", { class: "ws-steps" });
-      bot.append(steps);
+      const trace = this.traceBox(steps, true);
+      bot.append(trace);
       this.chat.append(bot);
       this.chat.scrollTop = this.chat.scrollHeight;
       try {
         const payload = { message: msg, inputs: { thread_id: this.threadId } };
         const created = await api("/api/assistant/runs", { body: payload });
-        await this.stream(created.run_id, bot, steps);
+        await this.stream(created.run_id, bot, steps, trace);
       } catch (err) {
         bot.className = "ws-msg bot t-bad";
         bot.replaceChildren(el("span", { text: err.message }));
@@ -1260,18 +1294,43 @@
         loadCounts();
       }
     },
-    stream(runId, bot, steps) {
+    // Khung nhỏ có cuộn riêng cho các bước xử lý; mở sẵn khi đang chạy, thu gọn khi đã xong.
+    traceBox(ul, open) {
+      const sum = el("summary", { text: "Các bước xử lý" });
+      const det = el("details", { class: "ws-trace" }, sum, ul);
+      det.open = Boolean(open);
+      const refresh = () => { sum.textContent = "Các bước xử lý (" + ul.children.length + ")"; };
+      refresh();
+      det.refresh = refresh;
+      return det;
+    },
+    stream(runId, bot, steps, trace) {
       return new Promise((resolve) => {
         const es = new EventSource("/api/assistant/runs/" + encodeURIComponent(runId) + "/events");
-        es.addEventListener("step", (m) => {
+        const onStep = (m) => {
           const d = (JSON.parse(m.data) || {}).data || {};
-          const label = d.department ? agentLabel(d.department) + " · " + (d.summary || d.action || "đang xử lý") : d.summary || d.node || d.tool;
-          if (label) steps.append(el("li", {}, el("span", { text: label }), d.status ? badge(d.status) : null));
+          const out = d.output && typeof d.output === "object" ? d.output : {};
+          const title = d.title || out.title || (d.department ? agentLabel(d.department) + " · " + (d.action || "đang xử lý") : d.node || d.tool || d.name);
+          const detail = d.summary || out.summary || "";
+          const internal = !d.progress && !d.department && !d.title && !out.title;
+          if (title && !internal) {
+            const item = stepItem(String(title), d.status || out.status, detail);
+            if (d.progress) item.dataset.key = d.progress;
+            // Cùng một bước (đang chạy rồi xong) thì cập nhật tại chỗ.
+            const old = d.progress && [...steps.children].find((li) => li.dataset.key === d.progress);
+            if (old) old.replaceWith(item);
+            else steps.append(item);
+            if (trace) trace.refresh();
+            steps.scrollTop = steps.scrollHeight;
+          }
           this.chat.scrollTop = this.chat.scrollHeight;
-        });
+        };
+        es.addEventListener("step", onStep);
+        es.addEventListener("progress", onStep);
         es.addEventListener("run_finished", (m) => {
           es.close();
-          this.render(bot, ((JSON.parse(m.data) || {}).data) || {}, runId);
+          const live = [...steps.children].filter((li) => li.dataset.key);
+          this.render(bot, ((JSON.parse(m.data) || {}).data) || {}, runId, { live });
           resolve();
         });
         es.addEventListener("run_failed", (m) => {
@@ -1292,18 +1351,19 @@
     render(bot, r, runId, opts) {
       const answer = r.answer || (r.handoff && r.handoff.question) || "Đã xử lý xong.";
       const results = r.results && typeof r.results === "object" ? Object.values(r.results) : [];
-      const denied = results.some((s) => s && s.error && s.error.code === "policy_denied") || (r.error && r.error.code === "policy_denied");
+      // Câu trả lời là của agent; việc bị từ chối hay lỗi thì mở sẵn khung bước để thấy trạng thái thật.
+      const failed = results.some((s) => s && s.status === "failed");
       bot.replaceChildren();
-      if (denied) bot.append(el("p", { style: "margin:0 0 8px;font-weight:600", text: "Có việc vượt quyền của bạn nên trợ lý không làm." }));
       bot.append(richText(answer));
-      if (results.length) {
-        const ul = el("ul", { class: "ws-steps" });
+      const live = (opts && opts.live) || [];
+      if (results.length || live.length) {
+        const ul = el("ul", { class: "ws-steps" }, ...live);
         const drafts = [];
         for (const s of results) {
           const st = s && s.error && s.error.code === "policy_denied" ? "denied" : (s && s.status) || "done";
-          ul.append(el("li", {}, el("span", { text: agentLabel(s.department) + (s.summary && !answer.includes(s.summary.slice(0, 40)) ? " · " + s.summary : "") }), badge(st)));
+          ul.append(stepItem(s.title || agentLabel(s.department), st, s.summary));
         }
-        bot.append(ul);
+        bot.append(this.traceBox(ul, failed));
       }
       const resultDraft = results.find((s) => s && s.status === "needs_confirmation" && s.output && s.output.draft);
       if (!(opts && opts.skipDraftSlot)) {
@@ -1392,9 +1452,22 @@
     const values = { ...(draft.inputs || {}) };
     const missing = new Set(draft.missing || []);
     const box = el("div", { class: "ws-draft", role: "group", "aria-label": draft.title });
-    if (draft.action === "ops.create_stock_request") box.append(el("p", {text:"Từ: Kho Gò Vấp → Đến: " + ((BRANCH_OPTS.find(x=>x[0]===values.branch)||[])[1]||values.branch||"chưa chọn chi nhánh")}));
+    const route = draft.action === "ops.create_stock_request" ? el("p") : null;
+    if (route) box.append(route);
+    // Dòng tóm tắt khi thẻ đang thu gọn: người bấm Tạo phải thấy mình đang gửi gì.
+    const summary = el("p", { class: "ws-draft-summary" });
     const view = el("dl", { class: "ws-kv" });
     const form = el("form", { class: "ws-form", novalidate: true, hidden: true });
+    const body = el("div", { class: "ws-draft-body", hidden: true }, view, form);
+    let expanded = false;
+    let editing = false;
+    const toggle = el("button", { class: "ws-draft-toggle", type: "button", "aria-expanded": "false" });
+    const syncBody = () => {
+      body.hidden = !(expanded || editing);
+      summary.hidden = !body.hidden;
+      toggle.setAttribute("aria-expanded", String(!body.hidden));
+    };
+    toggle.onclick = () => { expanded = !expanded; syncBody(); };
     const status = el("p", { class: "ws-sub", "aria-live": "polite" });
     const create = el("button", { class: "ws-btn", type: "button", text: "Tạo" });
     const edit = el("button", { class: "ws-btn is-ghost", type: "button", text: "Chỉnh sửa", "aria-expanded": "false" });
@@ -1406,7 +1479,13 @@
       if (f[2] === "date" && v) return fmt.date(v);
       return v == null || v === "" ? "—" : String(v);
     };
-    const paintView = () => view.replaceChildren(...fields.map((f) => el("div", {}, el("dt", { text: f[1] }), el("dd", { class: missing.has(f[0]) ? "t-bad" : null, text: missing.has(f[0]) ? "Còn thiếu" : show(f, values[f[0]]) }))));
+    const shown = (f) => (missing.has(f[0]) ? "Còn thiếu" : show(f, values[f[0]]));
+    const paintView = () => {
+      view.replaceChildren(...fields.map((f) => el("div", {}, el("dt", { text: f[1] }), el("dd", { class: missing.has(f[0]) ? "t-bad" : null, text: shown(f) }))));
+      // Nơi nhận đã nằm ở dòng tuyến đường, không lặp lại trong tóm tắt.
+      summary.textContent = fields.filter((f) => !(route && f[0] === "branch") && shown(f) !== "—").map((f) => f[1] + ": " + shown(f)).join(" · ");
+      if (route) route.textContent = "Từ: Kho Gò Vấp → Đến: " + ((BRANCH_OPTS.find((x) => x[0] === values.branch) || [])[1] || values.branch || "chưa chọn chi nhánh");
+    };
     for (const f of fields) {
       const id = "d" + seq + "-" + f[0];
       let input;
@@ -1418,8 +1497,10 @@
       form.append(el("div", { class: "ws-field" }, el("label", { for: id, text: f[1] + (f[3] ? " (tuỳ chọn)" : "") }), input));
     }
     const setEditing = (on) => {
+      editing = on;
       form.hidden = !on;
       view.hidden = on;
+      syncBody();
       edit.textContent = on ? "Xong" : "Chỉnh sửa";
       edit.setAttribute("aria-expanded", String(on));
       if (on) (form.querySelector('[aria-invalid="true"]') || form.querySelector("input,select,textarea")).focus();
@@ -1506,8 +1587,8 @@
       ? el("button", { class: "ws-btn is-ghost", type: "button", text: "Hủy bản nháp" })
       : null;
     if (cancel) cancel.onclick = () => onCancel(draft);
-    box.append(el("div", { class: "ws-item-head" }, el("strong", { text: draft.title }), tag),
-      view, form, el("div", { class: "ws-actions" }, create, edit, cancel), status);
+    toggle.append(el("strong", { text: draft.title }), tag, el("span", { class: "ws-draft-chev", "aria-hidden": "true", text: "▾" }));
+    box.append(toggle, summary, body, el("div", { class: "ws-actions" }, create, edit, cancel), status);
     if (missing.size) setTimeout(() => setEditing(true), 0);
     return box;
   }

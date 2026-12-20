@@ -240,9 +240,17 @@ class TelegramBotHandlers:
             await msg.reply_text(exc.message)
             return
 
+        chat = getattr(update, "effective_chat", None)
+        chat_id = getattr(chat, "id", None) if chat is not None else None
+        thread_id = f"tg_{identity.user_id}_{chat_id}" if chat_id is not None else f"tg_{identity.user_id}"
+
         status_msg = await msg.reply_text("⏳ Đang gửi yêu cầu tới hệ thống...")
         try:
-            created = await self.api.create_run(identity.channel_user_id, msg.text)
+            created = await self.api.create_run(
+                identity.channel_user_id,
+                msg.text,
+                inputs={"thread_id": thread_id},
+            )
         except ApiError as exc:
             await _safe_edit(status_msg, f"❌ Không tạo được lượt chạy: {exc.message}")
             return

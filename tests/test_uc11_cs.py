@@ -396,8 +396,36 @@ def test_web_cs_routes_and_rbac(tmp_path: Path, seeded_db: Path, monkeypatch: py
         assert cases_res.status_code == 200
         assert any(c["case_id"] == case_id for c in cases_res.json()["cases"])
 
-        # Nhân viên chỉnh sửa bản nháp và xác nhận đã gửi (thủ công) -> lưu bền + ghi audit via=manual
-        edited_text = "Chào bạn, CSKH đã rà soát và gửi báo giá sỉ kèm lịch giao dự kiến qua email."
+        # Nhân viên sửa nháp nhưng xóa mất trích dẫn quy định -> bị chặn 422
+        missing_cite_res = client.post(
+            f"/api/cs/cases/{case_id}/mark-sent",
+            json={"content": "Chào bạn, CSKH đã nhận yêu cầu đặt sỉ và sẽ báo lại sớm."},
+            headers=csrf,
+        )
+        assert missing_cite_res.status_code == 422, missing_cite_res.text
+        missing_detail = missing_cite_res.json()["detail"]
+        assert missing_detail["code"] == "validation_failed"
+        assert "sales-03-ban-hang-doanh-nghiep" in missing_detail["message"]
+
+        # Nhân viên sửa nháp vượt ngưỡng chiết khấu (> 15%) hoặc hứa chuyển khoản ngay -> bị chặn 422
+        over_policy_res = client.post(
+            f"/api/cs/cases/{case_id}/mark-sent",
+            json={
+                "content": (
+                    "Quán giảm 25% và chuyển khoản ngay tiền hỗ trợ cho bạn "
+                    "[sales-03-ban-hang-doanh-nghiep §1.1] [sales-03-ban-hang-doanh-nghiep §2.1]."
+                )
+            },
+            headers=csrf,
+        )
+        assert over_policy_res.status_code == 422, over_policy_res.text
+        assert over_policy_res.json()["detail"]["code"] == "validation_failed"
+
+        # Nhân viên sửa nháp hợp lệ (giữ đủ trích dẫn) và xác nhận đã gửi (thủ công) -> lưu bền + audit via=manual
+        edited_text = (
+            "Chào bạn, CSKH đã rà soát và chuyển Kinh doanh gửi báo giá sỉ [sales-03-ban-hang-doanh-nghiep §1.1] "
+            "kèm thông tin giao hàng miễn phí bán kính 5 km [sales-03-ban-hang-doanh-nghiep §2.1]."
+        )
         sent_res = client.post(
             f"/api/cs/cases/{case_id}/mark-sent",
             json={"content": edited_text},

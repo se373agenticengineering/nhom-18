@@ -1955,6 +1955,38 @@
     return el("div", { class: "ws-chart" }, svg, table);
   }
 
+  /** Một bộ số xem được nhiều kiểu; kiểu đã chọn nhớ theo `o.key`. Mỗi điểm: {label, value, color}. */
+  function chartViews(points, o) {
+    const show = o.fmt || fmt.num;
+    const total = points.reduce((n, p) => n + p.value, 0);
+    const pct = (p) => (total ? Math.round((p.value / total) * 1000) / 10 : 0);
+    const dot = (p) => el("span", { class: "ws-dot", style: "background:" + p.color, "aria-hidden": "true" });
+    const VIEWS = {
+      number: ["Số liệu", () => el("dl", { class: "ws-tiles" }, ...points.map((p) => el("div", {}, el("dt", {}, dot(p), p.label), el("dd", { text: show(p.value) }))))],
+      bar: ["Cột", () => barChart(points, o)],
+      share: ["Tỉ lệ", () => el("div", {},
+        el("div", { class: "ws-share", "aria-hidden": "true" }, ...points.filter((p) => p.value > 0).map((p) => el("span", { style: "flex-grow:" + p.value + ";background:" + p.color, title: p.label + ": " + show(p.value) + " (" + fmt.num(pct(p)) + "%)" }))),
+        el("ul", { class: "ws-legend" }, ...points.map((p) => el("li", {}, dot(p), el("span", { text: p.label }), el("strong", { text: show(p.value) }), el("span", { class: "ws-sub", text: fmt.num(pct(p)) + "%" })))))],
+    };
+    const store = "gomoc-view-" + o.key;
+    let view = o.view;
+    try { view = localStorage.getItem(store) || view; } catch (_e) { /* trình duyệt chặn lưu: dùng kiểu mặc định */ }
+    if (!VIEWS[view]) view = o.view;
+    const seg = el("div", { class: "ws-seg", role: "group", "aria-label": "Kiểu hiển thị" });
+    const slot = el("div", { style: "margin-top:14px" });
+    const draw = () => {
+      seg.replaceChildren(...Object.entries(VIEWS).map(([k, [label]]) => el("button", { type: "button", "aria-pressed": String(k === view), text: label, onclick: () => {
+        view = k;
+        try { localStorage.setItem(store, k); } catch (_e) { /* như trên */ }
+        draw();
+        seg.querySelector('[aria-pressed="true"]').focus();
+      } })));
+      slot.replaceChildren(VIEWS[view][1]());
+    };
+    draw();
+    return el("div", {}, seg, slot);
+  }
+
   // ---------------------------------------------------------------- khởi động
   async function boot() {
     try {
@@ -1997,6 +2029,6 @@
     el, icon, fmt, api, action, toast, confirm: confirmDialog, empty, errorBox, skeleton, badge, approvalBadge,
     richText, citationKey, citationKeys, policyHref, sectionLabel, plainText,
     historyToggle, mount, ready, state, can, canOpen, approvalHref, roleKey, ROLE_LABEL, DEPT_LABEL, listApprovals, isPending, loadCounts, assistant,
-    suggestionsFor, vnDate, vnToday, vnShift, vnWeekday, miniCalendar, barChart, branchName, APPROVAL_KIND, approvalTitle, approvalFacts, approvalFactList, ApiError, messageFor, paymentApprovalDetails,
+    suggestionsFor, vnDate, vnToday, vnShift, vnWeekday, miniCalendar, barChart, chartViews, branchName, APPROVAL_KIND, approvalTitle, approvalFacts, approvalFactList, ApiError, messageFor, paymentApprovalDetails,
   };
 })();

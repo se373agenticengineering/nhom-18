@@ -24,7 +24,7 @@
   const lookupCard = el("section", { class: "ws-card ws-span-5", "aria-labelledby": "t-look" });
   const formCard = el("section", { class: "ws-card ws-span-7", id: "new", "aria-labelledby": "t-new", tabindex: "-1" });
   const content = el("div", { class: "ws-content" }, toolbarCard, allCard, el("div", { class: "ws-cols" }, formCard, lookupCard));
-  content.prepend(el("a", {href:"/transfers",class:"ws-btn is-ghost",text:"Hàng đang về / Soạn hàng"}));
+  if (ws.canOpen("/transfers")) content.prepend(el("a", {href:"/transfers",class:"ws-btn is-ghost",text:"Hàng đang về / Soạn hàng"}));
   formCard.hidden = !canCreate;
   ws.mount({ title: "Kho", content });
 
@@ -49,11 +49,13 @@
       el("button", { class: "ws-btn", type: "button", hidden: !canCreate, onclick: () => openForm(), text: "Tạo yêu cầu chuyển hàng" }))
   );
 
+  if (id.role === "staff") toolbarCard.append(el("p", { class: "ws-sub", style: "margin:12px 0 0", text: "Bạn chỉ xem được tồn kho. Cần thêm hàng thì báo quản lý để tạo yêu cầu." }));
+
   // ---------- tồn kho của chi nhánh: tải một lần, lọc ngay trên trình duyệt
   const search = el("input", { id: "f-q", type: "search", placeholder: "Tên hoặc mã mặt hàng", autocomplete: "off" });
   const catSel = el("select", { id: "f-cat" });
   const lowOnly = el("input", { id: "f-low", type: "checkbox" });
-  const resultInfo = el("p", { class: "ws-sub", "aria-live": "polite" });
+  const resultInfo = el("p", { class: "ws-sub", style: "margin:10px 0", "aria-live": "polite" });
   const tableBox = el("div");
   const bulk = el("button", { class: "ws-btn", type: "button", disabled: true, hidden: !canCreate, text: "Tạo phiếu cho mục đã chọn" });
   const syncBulk = () => { bulk.disabled = picked.size === 0; bulk.textContent = picked.size ? "Tạo phiếu cho " + picked.size + " mục đã chọn" : "Tạo phiếu cho mục đã chọn"; };
@@ -66,12 +68,20 @@
       el("label", { class: "ws-check", for: "f-low" }, lowOnly, el("span", { text: " Chỉ hàng dưới mức tối thiểu" }))),
     resultInfo, tableBox);
   const belowMin = (it) => it.quantity <= it.min_stock_level;
+  // Ba mức, kèm chữ để không phụ thuộc vào màu. Thanh đầy khi tồn gấp đôi mức tối thiểu, tức nửa thanh là vừa chạm mức.
+  const level = (it) => it.quantity <= 0 ? { tone: "t-bad", label: "Hết hàng" } : belowMin(it) ? { tone: "t-warn", label: "Sắp hết" } : { tone: "t-ok", label: "Đủ hàng" };
+  function stockLevel(it) {
+    const lv = level(it);
+    const pct = it.quantity <= 0 ? 0 : it.min_stock_level > 0 ? Math.min(100, Math.round((it.quantity / (2 * it.min_stock_level)) * 100)) : 100;
+    return el("div", { class: "ws-stock" }, el("span", { class: "ws-badge " + lv.tone, text: lv.label }),
+      el("div", { class: "ws-meter " + lv.tone, "aria-hidden": "true" }, el("span", { style: "width:" + pct + "%" })));
+  }
   const norm = (x) => String(x || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").toLowerCase();
 
   function renderTable() {
     const q = norm(search.value.trim());
     const shown = allItems.filter((it) => (!q || norm(it.name).includes(q) || norm(it.sku).includes(q)) && (!catSel.value || it.category === catSel.value) && (!lowOnly.checked || belowMin(it)));
-    resultInfo.textContent = "Hiển thị " + shown.length + " / " + allItems.length + " mặt hàng.";
+    resultInfo.textContent = "Hiển thị " + shown.length + " / " + allItems.length + " mặt hàng" + (shown.length ? ": " + ["Hết hàng", "Sắp hết", "Đủ hàng"].map((t) => shown.filter((it) => level(it).label === t).length + " " + t.toLowerCase()).join(", ") : "") + ".";
     if (!shown.length) {
       tableBox.replaceChildren(ws.empty(allItems.length ? "Không có mặt hàng khớp bộ lọc." : "Chi nhánh chưa có dữ liệu tồn kho."));
       return;
@@ -83,12 +93,13 @@
       tb.append(el("tr", {},
         canCreate ? el("td", { "data-label": "Chọn" }, cb) : null,
         el("td", { "data-label": "Mặt hàng" }, el("span", {}, el("strong", { text: it.name }), el("span", { class: "ws-sub", style: "display:block", text: it.sku }))),
-        el("td", { "data-label": "Tồn kho", text: fmt.num(it.quantity) + " " + it.unit }),
-        el("td", { "data-label": "Tối thiểu", text: fmt.num(it.min_stock_level) + " " + it.unit }),
+        el("td", { "data-label": "Tồn kho", text: fmt.num(it.quantity) + "\u00a0" + it.unit }),
+        el("td", { "data-label": "Tối thiểu", text: fmt.num(it.min_stock_level) + "\u00a0" + it.unit }),
+        el("td", { "data-label": "Trạng thái" }, stockLevel(it)),
         el("td", { "data-label": "Cập nhật", text: fmt.when(it.updated_at) }),
         canCreate ? el("td", { "data-label": "" }, el("button", { class: "ws-btn is-ghost", type: "button", onclick: () => openForm(it), text: "Yêu cầu chuyển" })) : null));
     }
-    const heads = [canCreate ? "" : null, "Mặt hàng", "Tồn kho", "Tối thiểu", "Cập nhật", canCreate ? "" : null].filter((x) => x !== null);
+    const heads = [canCreate ? "" : null, "Mặt hàng", "Tồn kho", "Tối thiểu", "Trạng thái", "Cập nhật", canCreate ? "" : null].filter((x) => x !== null);
     tableBox.replaceChildren(el("table", { class: "ws-table" }, el("thead", {}, el("tr", {}, ...heads.map((x) => el("th", { scope: "col" }, x ? x : el("span", { class: "ws-sr", text: "Thao tác" }))))), tb));
   }
   search.addEventListener("input", renderTable);

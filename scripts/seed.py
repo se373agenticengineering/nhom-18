@@ -10,21 +10,26 @@ import os
 import sqlite3
 import warnings
 from contextlib import closing
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 try:
     from scripts.company_schema import DATABASES, SCHEMA
+    from scripts.demo_data import build as build_demo
+    from scripts.demo_data import insert_deals
 except ModuleNotFoundError:  # Direct execution from another working directory.
     from company_schema import DATABASES, SCHEMA
+    from demo_data import build as build_demo
+    from demo_data import insert_deals
 
 ROOT = Path(__file__).resolve().parents[1]
+VN_TZ = timezone(timedelta(hours=7))
 TABLES = SCHEMA  # Compatibility for callers enumerating the source tables.
 
 
 def get_anchor_date() -> date:
     try:
-        return date.fromisoformat(os.getenv("OPSAGENT_TODAY", "2026-10-28"))
+        return date.fromisoformat(os.getenv("OPSAGENT_TODAY") or "2026-10-28")
     except ValueError as exc:
         raise ValueError("OPSAGENT_TODAY có định dạng ngày không hợp lệ") from exc
 
@@ -202,7 +207,8 @@ def load_data(source):
     return data
 
 
-def seed(source=None, output=None):
+def seed(source=None, output=None, *, demo=False, today=None):
+    """Nạp fixture gốc; `demo=True` nạp bộ trình diễn sinh theo ngày `today` (mặc định hôm nay, giờ Việt Nam)."""
     anchor = get_anchor_date()
     if source is None:
         source = Path(os.getenv("COMPANY_DATA_DIR", ROOT / "data/company"))
@@ -211,7 +217,11 @@ def seed(source=None, output=None):
     source = Path(source)
     output = Path(output or os.getenv("DB_DIR", ROOT / "var"))
     data = load_data(source)
-    if os.getenv("OPSAGENT_TODAY") and anchor.isoformat() != data["company"][0]["as_of"]:
+    extras = None
+    if demo:
+        fixed = os.getenv("OPSAGENT_TODAY")
+        data, extras = build_demo(data, today or (anchor if fixed else datetime.now(VN_TZ).date()))
+    elif os.getenv("OPSAGENT_TODAY") and anchor.isoformat() != data["company"][0]["as_of"]:
         raise ValueError("OPSAGENT_TODAY must match company.as_of for fixed JSON fixtures")
     output.mkdir(parents=True, exist_ok=True)
     stale = sorted(p.name for p in output.glob("*.db") if p.name not in DATABASES)
@@ -226,6 +236,8 @@ def seed(source=None, output=None):
             temporary.unlink(missing_ok=True)
             with closing(sqlite3.connect(temporary)) as conn:
                 populate(conn, data, tables)
+                if extras is not None and filename == "crm.db":
+                    insert_deals(conn, extras["deals"])
         for temporary, target in staged:
             temporary.replace(target)
     finally:
@@ -259,5 +271,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path)
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--demo", action="store_true", help="Nạp bộ dữ liệu trình diễn tính tới hôm nay")
     args = parser.parse_args()
-    print(json.dumps(seed(args.source, args.output), sort_keys=True))
+    print(json.dumps(seed(args.source, args.output, demo=args.demo), sort_keys=True))

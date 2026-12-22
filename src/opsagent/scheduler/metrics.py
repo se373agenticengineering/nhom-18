@@ -230,7 +230,23 @@ class SqliteSources:
         return {"window": window.as_dict(), "leaves": leaves}, _query(name, sql, params)
 
     def _payables_due(self, branch, unit, scheduled_for):
-        window = forward_window(scheduled_for)
+        return self._payables(forward_window(scheduled_for))
+
+    def payables(self, owner: Identity, now: datetime, *, date_to: date | None = None, supplier: str | None = None):
+        """Công nợ theo câu hỏi: tới `date_to` (mặc định 7 ngày), hoặc mọi khoản của một nhà cung cấp (theo MST)."""
+        as_of = now.astimezone(cronlib.TZ).date()
+        if not self.access.can_read("payables_due", owner):
+            error = ErrorInfo(code="policy_denied", message="không có quyền xem", retryable=False)
+            return MetricSection(metric="payables_due", status="denied", error=error, as_of=as_of.isoformat())
+        window = Window(date.min, date.max) if supplier else forward_window(now)
+        if not supplier and date_to and date_to >= as_of:
+            window = Window(as_of, date_to)
+        data, query = self._payables(window, supplier)
+        if supplier:
+            data["window"] = None  # mọi khoản chưa trả, không giới hạn ngày
+        return MetricSection(metric="payables_due", status="ok", data=data, source_query=query, as_of=as_of.isoformat())
+
+    def _payables(self, window: Window, supplier: str | None = None):
         # Hạn = max(ngày hoá đơn, ngày phiếu nhập) + 15 ngày: seed chưa có "ngày nhận đủ chứng từ" nên là số xấp xỉ.
         # Seed không có lệnh chi hoàn tất (payment_requests chỉ ở pending_approval) nên mọi hoá đơn đều chưa thanh toán.
         sql = (
@@ -238,9 +254,11 @@ class SqliteSources:
             f"date(max(i.invoice_date, COALESCE((SELECT MAX(r.receipt_date) FROM receipts r WHERE r.po_no = i.po_no), "
             f"i.invoice_date)), '+{PAYMENT_TERM_DAYS} days') AS due_date "
             "FROM invoices i JOIN suppliers s ON s.tax_code = i.supplier_tax_code "
-            "WHERE due_date BETWEEN ? AND ? ORDER BY due_date, i.invoice_no"
+            "WHERE due_date BETWEEN ? AND ? "
+            + ("AND i.supplier_tax_code = ? " if supplier else "")
+            + "ORDER BY due_date, i.invoice_no"
         )
-        params = [window.date_from.isoformat(), window.date_to.isoformat()]
+        params = [window.date_from.isoformat(), window.date_to.isoformat(), *([supplier] if supplier else [])]
         db, name = self._db("payables_due")
         invoices = [
             {"invoice_no": no, "supplier": supplier, "amount": int(amount), "due_date": due}

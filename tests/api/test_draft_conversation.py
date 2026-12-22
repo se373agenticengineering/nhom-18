@@ -545,3 +545,19 @@ def test_provider_refusal_during_routing_keeps_error_type_and_usage(tmp_path, er
     assert result["errors"][0]["retryable"] is False
     trace = "".join(p.read_text(encoding="utf-8") for p in (tmp_path / "traces").rglob("*.jsonl"))
     assert '"tokens_in": 123' in trace or '"tokens_in":123' in trace
+
+
+def test_stock_draft_accepts_only_values_verified_against_the_lookup_of_the_same_turn():
+    from opsagent.api.demo_agent import _stock_values_from_results
+
+    row = {"sku": "paper_cup_large", "branch": "thu_duc", "quantity": 150, "min_stock_level": 200, "shortage": 50}
+    results = {"t1": {"status": "done", "output": {"below_min": [row]}}}
+
+    def values(**inputs):
+        return _stock_values_from_results({"sku": "paper_cup_large", "branch": "thu_duc", "qty": 50} | inputs, results)
+
+    assert values() == {"sku": "paper_cup_large", "qty": 50}
+    assert values(qty=500) == {"sku": "paper_cup_large"}  # số lượng model tự nghĩ: để form hỏi
+    assert values(branch="q1") == {} and values(sku="milk_dongxanh_1l") == {}
+    results["t1"]["status"] = "failed"
+    assert values() == {}

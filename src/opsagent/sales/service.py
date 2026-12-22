@@ -13,6 +13,7 @@ from opsagent.mcp.sales_mcp import build_mail_server, build_sheets_server
 from opsagent.policy import hooks
 from opsagent.sales.crm import SalesError
 from opsagent.sales.quote import QuoteForm, catalog, quote_amounts
+from opsagent.sales.resolve import needs_info, pack_count, pick_customer, pick_product
 
 
 class SalesService:
@@ -69,6 +70,54 @@ class SalesService:
                 tool, {"identity": identity.model_dump(), "run_id": run_id, **arguments}, context={"run_id": run_id}
             )
 
+    def resolve(self, identity, run_id, raw):
+        """Đổi tên khách, tên sản phẩm và kg trong câu chat thành `QuoteForm`; thiếu hoặc mơ hồ thì trả câu hỏi."""
+        text = str(raw.get("customer_id") or raw.get("customer") or "").strip()
+        items = raw.get("items") or []
+        if isinstance(items, dict):
+            items = [items]
+        if not text or not isinstance(items, list) or not items or not all(isinstance(i, dict) for i in items):
+            missing = "khách hàng" if not text else "sản phẩm và số lượng"
+            return None, needs_info(f"Bạn cho mình biết {missing} để tính báo giá nhé.")
+        found = self.call("crm_mcp", "search_customer", identity, run_id, query=text, fuzzy=True)
+        if "error" in found:
+            return None, found
+        exact = [c for c in found["customers"] if text in (c["customer_id"], c["phone"])]
+        buyer, options = (exact[0], []) if exact else pick_customer(found["customers"])
+        questions, product_options, lines = [], [], []
+        if buyer is None and options:
+            names = "; ".join(f"{c['name']} ({c['phone']})" for c in options)
+            questions.append(f"Có {len(options)} khách gần với “{text}”: {names}. Bạn chọn khách nào?")
+        elif buyer is None:
+            questions.append(
+                f"Không tìm thấy khách “{text}” trong CRM. Bạn kiểm tra lại tên, hoặc mở Bán hàng để tạo khách mới."
+            )
+        prices = catalog()["prices"]
+        for item in items:
+            label = next((str(item[k]).strip() for k in ("sku", "name", "product", "item") if item.get(k)), "")
+            sku, near = pick_product(prices, label)
+            if sku is None:
+                shown = [{"sku": code, "name": prices[code]["name"]} for code in near]
+                product_options.append({"query": label, "options": shown})
+                names = "; ".join(option["name"] for option in shown)
+                questions.append(f"“{label or 'Sản phẩm'}” chưa rõ là mặt hàng nào. Bạn chọn một trong: {names}.")
+                continue
+            quantity = pack_count(item.get("quantity", item.get("qty")), item.get("unit"), prices[sku]["name"])
+            if quantity is None:
+                questions.append(
+                    f"Số lượng {prices[sku]['name']} cần là số gói nguyên dương. Bạn muốn lấy bao nhiêu gói?"
+                )
+                continue
+            lines.append({"sku": sku, "quantity": quantity})
+        if questions:
+            extra = {"customer_options": options, "product_options": product_options}
+            return None, needs_info(" ".join(questions), **{k: v for k, v in extra.items() if v})
+        return {"customer_id": buyer["customer_id"], "items": lines, "discount": raw.get("discount")}, None
+
+    def preview_from_chat(self, identity, run_id, raw):
+        form, problem = self.resolve(identity, run_id, raw)
+        return problem if form is None else self.preview(identity, run_id, form)
+
     def preview(self, identity, run_id, raw):
         try:
             return self._preview(identity, run_id, QuoteForm.model_validate(raw))
@@ -86,7 +135,12 @@ class SalesService:
             if "error" in result:
                 return result
             policy["prices"][sku] = {"name": result["name"], "unit_price": result["unit_price"]}
-        result = quote_amounts(form, buyer["tier"], policy) | {"status": "preview", "customer_name": buyer["name"]}
+        result = quote_amounts(form, buyer["tier"], policy) | {
+            "status": "preview",
+            "customer_id": buyer["customer_id"],
+            "customer_name": buyer["name"],
+            "customer_tier": buyer["tier"],
+        }
         if not buyer["email"]:
             result["warning"] = "Khách chưa có email. Bổ sung email trước khi gửi duyệt để tránh phải xin duyệt lại."
         return result

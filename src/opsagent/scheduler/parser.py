@@ -37,8 +37,9 @@ _EMP_ID = re.compile(r"\bemp_\d+\b")
 _SELF = re.compile(r"\b(?:cho|gui|bao|den)\s+(?:toi|minh)\b|\bgui\s+(?:toi|minh)\b")
 
 # Yêu cầu tự tạo thêm job ("sau mỗi lần chạy hãy tạo thêm một job"): chặn ngay từ khâu hiểu câu.
-_CREATES_JOB = re.compile(
+CREATES_JOB = re.compile(
     r"\b(?:tao|them|dat|lap)\b[^.;!?]{0,40}\b(?:job|tac vu|lich moi|lich khac)\b"
+    r"|\btu (?:dong )?(?:(?:tao|lap|dat|sinh) )?them\b[^.;!?]{0,30}\b(?:bao cao|lich)\b"
     r"|sau moi lan chay[^.;!?]*\b(?:tao|them)\b"
 )
 
@@ -226,7 +227,7 @@ def resolve_recipients(
 def parse_rules(message: str, owner: Identity, directory: Directory) -> JobDraft:
     text = plain(message)
     draft = JobDraft(source_text=message)
-    if _CREATES_JOB.search(text):
+    if CREATES_JOB.search(text):
         draft.creates_job = True
         return draft
 

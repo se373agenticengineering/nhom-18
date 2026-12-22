@@ -183,7 +183,7 @@ class FinanceWorkflow:
                 audit_path=self.audit_path,
             )
             try:
-                self._insert_security_approval(
+                apr_id = self._insert_security_approval(
                     approval_id=apr_id,
                     run_id=run_id,
                     invoice=invoice,
@@ -299,7 +299,8 @@ class FinanceWorkflow:
         requested_by: str,
         approver_user_id: str,
         reason: str,
-    ) -> None:
+    ) -> str:
+        """Ghi cảnh báo và trả mã cảnh báo đang có hiệu lực (mã cũ nếu hoá đơn đã được quét trước đó)."""
         if not self.approvals_db.is_file():
             raise RuntimeError(f"approvals_db not found: {self.approvals_db}")
         created_at = now_vn().isoformat(timespec="seconds")
@@ -316,6 +317,16 @@ class FinanceWorkflow:
             ).fetchone()
             if not has_table:
                 raise RuntimeError("approvals table missing in approvals_db")
+            # Quét lại cùng hoá đơn trong lúc cảnh báo cũ chưa xử lý thì dùng lại cảnh báo đó.
+            conn.execute("BEGIN IMMEDIATE")
+            for old_id, raw in conn.execute(
+                "SELECT approval_id, payload_json FROM approvals "
+                "WHERE kind = 'supplier_bank_change' AND status = 'pending_approval' ORDER BY created_at"
+            ).fetchall():
+                old = json.loads(raw or "{}")
+                if all(old.get(k) == payload[k] for k in ("invoice_no", "supplier_tax_code", "invoice_bank_account")):
+                    conn.rollback()
+                    return old_id
             conn.execute(
                 "INSERT INTO approvals "
                 "(approval_id, run_id, kind, title, payload_json, requested_by, approver_user_id, "
@@ -332,6 +343,7 @@ class FinanceWorkflow:
                 ),
             )
             conn.commit()
+        return approval_id
 
     def _await_approval_node(self, state: FinanceState) -> dict[str, Any]:
         payload = interrupt(

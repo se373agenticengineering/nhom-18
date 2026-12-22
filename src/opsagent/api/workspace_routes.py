@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from opsagent.actions import ActionExecutor
 from opsagent.core.schemas import Identity
+from opsagent.policy.engine import get_engine
 
 log = logging.getLogger(__name__)
 
@@ -35,6 +36,7 @@ PAGES = {
 }
 ASSETS = {
     "app.css": "text/css",
+    "crm.js": "text/javascript",
     "app.js": "application/javascript",
 }
 
@@ -125,7 +127,17 @@ def workspace_router(
 
     @router.get("/api/actions")
     def list_actions(current: Annotated[dict, Depends(session)]) -> dict[str, list[str]]:
-        return {"actions": executor().allowed_actions(identity(current))}
+        viewer = identity(current)
+        engine = get_engine()
+        # `askable`: việc trợ lý được giao cho vai trò này (tầng 1), gồm cả việc không có nút thao tác tay
+        askable = [n for n, rule in engine.actions.items() if engine.check(viewer, rule.resource, rule.action).allowed]
+        if engine.check(viewer, "scheduler.job", "create").allowed:
+            askable.append("scheduler.job.create")
+        return {
+            "actions": executor().allowed_actions(viewer),
+            "askable": sorted(askable),
+            "pages": engine.allowed_pages(viewer),
+        }
 
     @router.post("/api/actions/{name}")
     def run_action(name: str, body: ActionBody, current: Annotated[dict, Depends(session)]) -> dict[str, Any]:

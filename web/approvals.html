@@ -14,9 +14,9 @@
   const { el, icon, fmt } = ws;
   const me = await ws.ready;
   const id = me.identity;
-  const KIND = { sales_quote: "Chiết khấu báo giá", leave_request: "Nghỉ phép", payment_request: "Đề nghị thanh toán", stock_request: "Yêu cầu chuyển hàng", scheduled_job: "Báo cáo định kỳ", supplier_bank_change: "Đổi tài khoản NCC", employee_request: "Hồ sơ nhân viên mới", marketing_content_plan: "Lịch Marketing" };
+  const KIND = ws.APPROVAL_KIND;
   const FIELD = {source_branch:"Từ: Kho Gò Vấp", emergency:"Khẩn, duyệt sau", approval_status:"Trạng thái duyệt", status:"Trạng thái chuyến", needs_explanation:"Cần giải trình", date_from: "Từ ngày", date_to: "Đến ngày", leave_type: "Loại phép", requested_days: "Số ngày", reason: "Lý do", amount: "Số tiền", supplier_id: "Nhà cung cấp", sku: "Mặt hàng", quantity: "Số lượng", branch: "Chi nhánh", cron: "Lịch chạy", recipient: "Người nhận", invoice_no: "Số hoá đơn", total: "Tổng tiền", note: "Ghi chú" };
-  const personLabel = (name, uid) => (name && uid && name !== uid ? name + " (" + uid + ")" : (name || uid || "—"));
+  const personLabel = (name, uid) => name || uid || "—";
   const MONEY = new Set(["amount", "total"]);
 
   const tabs = el("div", { class: "ws-tabs", role: "tablist", "aria-label": "Nhóm phiếu" });
@@ -30,7 +30,7 @@
   ws.mount({ title: "Phê duyệt", content: el("div", { class: "ws-content" }, card) });
 
   const TAB = { toMe: "Chờ tôi duyệt", mine: "Tôi đã gửi", done: "Đã xử lý" };
-  let current = location.hash === "#mine" || ws.roleKey(id) === "finance" ? "mine" : "toMe";
+  let current = location.hash === "#mine" ? "mine" : "toMe";
   let targetId = null;
   let items = [];
   const counts = {};
@@ -115,7 +115,6 @@
   }
 
   function row(a) {
-    const paymentSummary = ws.paymentApprovalDetails(a).filter(([label]) => ["Số tiền đề nghị", "Số hoá đơn", "Mã PO"].includes(label));
     const expanded = a.approval_id === targetId;
     const detail = el("div", { hidden: !expanded, style: "margin-top:10px" }, detailRows(a));
     const more = el("button", { class: "ws-btn is-ghost", type: "button", "aria-expanded": String(expanded), text: "Chi tiết" });
@@ -140,7 +139,7 @@
           note.focus();
           return;
         }
-        const yes = await ws.confirm({ title: bankAlert ? "Ghi nhận kết quả kiểm tra?" : decision === "approved" ? "Duyệt phiếu này?" : "Từ chối phiếu này?", lines: [a.title || a.approval_id, "Người đề xuất: " + personLabel(a.requested_by_name, a.requested_by), ...paymentSummary.map(([label, value]) => label + ": " + value)], ok: decision === "approved" ? confirmLabel : "Từ chối" });
+        const yes = await ws.confirm({ title: bankAlert ? "Ghi nhận kết quả kiểm tra?" : decision === "approved" ? "Duyệt phiếu này?" : "Từ chối phiếu này?", lines: [ws.approvalTitle(a), "Người đề xuất: " + personLabel(a.requested_by_name, a.requested_by), ...ws.approvalFacts(a).map(([label, value]) => label + ": " + value)], ok: decision === "approved" ? confirmLabel : "Từ chối" });
         if (!yes) return;
         ok.disabled = no.disabled = true;
         try {
@@ -162,9 +161,9 @@
     return el("li", { id: a.approval_id, class: "ws-card", style: "box-shadow:none;border:1px solid var(--line);padding:14px", "data-approval": a.approval_id },
       el("div", { class: "ws-row", style: "padding:0;min-height:0" },
         el("span", { class: "ws-ico " + (ws.isPending(a) ? "t-warn" : a.status === "approved" ? "t-ok" : "t-bad") }, icon("check")),
-        el("span", {}, el("strong", { text: a.title || KIND[a.kind] || a.approval_id }), el("span", { class: "ws-sub", text: (KIND[a.kind] || a.kind) + " · " + who + " · " + fmt.when(a.created_at) })),
+        el("span", {}, el("strong", { text: ws.approvalTitle(a) }), el("span", { class: "ws-sub", text: (KIND[a.kind] || a.kind) + " · " + who + " · " + fmt.when(a.created_at) })),
         ws.approvalBadge(a)),
-      paymentSummary.length ? el("p", { class: "ws-sub", text: paymentSummary.map(([, value]) => value).join(" · ") }) : null,
+      ws.approvalFactList(a),
       a.decision_note ? el("p", { class: "ws-sub", style: "margin:8px 0 0", text: "Ghi chú: " + a.decision_note }) : null,
     a.kind === "marketing_content_plan" && a.payload?.plan_id ? el("a", { href: "/marketing?plan=" + encodeURIComponent(a.payload.plan_id), text: "Xem bản nháp lịch" }) : null,
     detail, actions, hist.panel, err);

@@ -24,6 +24,7 @@ from mcp.server.mcpserver import MCPServer
 
 from opsagent.core.schemas import ErrorInfo, Identity, now_vn
 from opsagent.core.trace import Tracer
+from opsagent.finance.ledger import find_open_payment
 from opsagent.policy import audit
 
 from .client import MCPClient, stdio_params
@@ -190,7 +191,11 @@ class LedgerTools:
                 (tc, inv_no),
             ).fetchone()
         if row is None:
-            return {"found": False, "invoice": None}
+            return {
+                "found": False,
+                "invoice": None,
+                "open_payment": find_open_payment(self.approvals_db, tc, inv_no),
+            }
         return {"found": True, "invoice": dict(row)}
 
     def _get_supplier(self, tax_code: str) -> dict[str, Any]:

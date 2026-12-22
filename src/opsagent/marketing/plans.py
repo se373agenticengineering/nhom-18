@@ -101,6 +101,8 @@ class MarketingPlans:
         access = "p.owner = ? OR a.approver_user_id = ?"
         if is_current_manager:
             access += " OR (a.status = 'approved' AND p.calendar_status != 'synced')"
+        if identity.role == "director":
+            access += " OR a.approval_id IS NOT NULL"  # chỉ xem lịch đã trình; bản nháp riêng của nhân viên thì không
         scope = f" WHERE ({access})"
         params = [identity.user_id, identity.user_id]
         if plan_id:

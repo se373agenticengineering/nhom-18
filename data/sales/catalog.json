@@ -11,6 +11,34 @@
     "TEA-01": {
       "name": "Trà lài 500 g",
       "unit_price": 160000
+    },
+    "CF-03": {
+      "name": "Cà phê rang xay 1 kg",
+      "unit_price": 260000
+    },
+    "CF-04": {
+      "name": "Cà phê hạt Arabica Cầu Đất 1 kg",
+      "unit_price": 390000
+    },
+    "CF-05": {
+      "name": "Cà phê hạt Robusta 1 kg",
+      "unit_price": 220000
+    },
+    "CF-06": {
+      "name": "Cà phê phin giấy hộp 20 gói",
+      "unit_price": 130000
+    },
+    "TEA-02": {
+      "name": "Trà ô long 500 g",
+      "unit_price": 190000
+    },
+    "TEA-03": {
+      "name": "Trà sen 500 g",
+      "unit_price": 210000
+    },
+    "CUP-01": {
+      "name": "Ly giấy size M thùng 1000 cái",
+      "unit_price": 950000
     }
   },
   "discounts": {

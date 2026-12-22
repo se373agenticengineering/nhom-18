@@ -143,7 +143,7 @@ rules:
     resource: kb.document
     actions: [read]                   # kb_search tự lọc access_level theo identity
     allow:
-      - {roles: [staff, manager, director, admin]}
+      - {roles: [staff, manager, director, admin, driver]}
   - id: orchestrator-chat-use
     resource: orchestrator.chat
     actions: [use]                    # tool delegate / propose_schedule của orchestrator; quyền từng việc kiểm ở tầng 1 và tại tool
@@ -164,6 +164,11 @@ rules:
     actions: [read, create]
     allow:
       - {departments: [marketing], roles: [staff, manager]}
+  - id: marketing-content-plan-director-read
+    resource: marketing.content_plan
+    actions: [read]
+    allow:
+      - {roles: [director]}
   - id: marketing-content-plan-request
     resource: marketing.content_plan
     actions: [request]
@@ -184,6 +189,41 @@ rules:
     actions: [read]
     allow:
       - {roles: [admin]}
+
+# Trang web: ai mở được trang nào. Nguồn duy nhất cho menu, link và server: `GET <trang>` ngoài quyền trả 403,
+# `GET /api/actions` trả danh sách `pages` để giao diện ẩn mọi lối vào. Dữ liệu trong trang vẫn kiểm riêng theo `rules`.
+# `branches` chỉ dùng ở mục này. Thêm trang mới phải khai ở đây (tests/policy/test_pages.py kiểm).
+pages:
+  /home: [{roles: [staff, manager, director, admin, driver]}]
+  /assistant: [{roles: [staff, manager, director, admin, driver]}]
+  /sop: [{roles: [staff, manager, director, admin, driver]}]
+  /requests: [{roles: [staff, manager, director, driver]}]
+  /hr: [{roles: [staff, manager, director]}]
+  /approvals: [{roles: [manager, director]}]   # người duyệt; nhân viên theo dõi phiếu đã gửi ở /requests
+  /transfers:
+    - {departments: [ops], roles: [manager, driver]}
+    - {departments: [ops], roles: [staff], branches: [kho_go_vap]}
+    - {roles: [director]}
+  /inventory:   # nhân viên chỉ xem; tạo phiếu theo ops-inventory-request (quản lý)
+    - {departments: [ops], roles: [staff, manager]}
+    - {roles: [director]}
+  /sales:
+    - {departments: [sales], roles: [staff, manager]}
+    - {roles: [director]}
+  /cs:
+    - {departments: [cs], roles: [staff, manager]}
+    - {roles: [director]}
+  /invoices:
+    - {departments: [finance], roles: [staff, manager]}
+    - {roles: [director]}
+  /marketing:
+    - {departments: [marketing], roles: [staff, manager]}
+    - {roles: [director]}
+  /jobs: [{roles: [manager, director, admin]}]
+  /audit: [{roles: [director, admin]}]
+  /agents: [{roles: [director, admin]}]
+  /evals: [{roles: [director, admin]}]
+  /usage: [{roles: [admin]}]
 
 # Tầng 1: action trong Subtask (<department>.<action>) → tài nguyên + hành động.
 # Tên action lấy đúng mục `actions` của agents/<dept>/agent.yaml; tests/policy/test_engine.py kiểm hai bên khớp.
@@ -276,7 +316,7 @@ report_metrics:
     top_items: {roles: [manager, director, admin]}
     stock_below_min: {roles: [staff, manager, director, admin]}
     staff_on_leave: {roles: [manager, director, admin]}
-    payables_due: {roles: [director, admin], dept_roles: {finance: [manager]}}
+    payables_due: {roles: [director, admin], dept_roles: {finance: [staff, manager]}}
 
 # UC-09: nguồn sự thật duy nhất cho phạm vi chi nhánh và quyền đọc tổng quỹ lương (`scope="summary"`).
 # Dùng chung bởi PolicyEngine, hr_mcp, inventory_mcp, crm_mcp và scheduler/metrics.py.

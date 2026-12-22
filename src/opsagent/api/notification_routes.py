@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from opsagent.core.schemas import Identity
 from opsagent.notifications import NotificationFeed
+from opsagent.policy.engine import get_engine
 
 
 class ReadBody(BaseModel):
@@ -40,7 +41,8 @@ def notification_router(
 
     @router.get("")
     def list_notifications(current: Annotated[dict, Depends(session)]):
-        items = service().list(Identity(**current["identity"]))
+        viewer = Identity(**current["identity"])
+        items = [{**i, "href": get_engine().visible_href(viewer, i["href"])} for i in service().list(viewer)]
         return {"items": items, "unread": sum(1 for i in items if not i["read"])}
 
     @router.post("/read")

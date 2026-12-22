@@ -23,6 +23,7 @@ from opsagent.core.loop import AgentLoop
 from opsagent.core.stop import StopReason
 
 from .harness import ExtractionClient, call_tool, config, registry_for
+from .repository import OFFICE_BRANCH
 from .schemas import HRFailure, Identity
 from .validation import validate_leave_decision
 
@@ -350,7 +351,6 @@ class HRAgent:
                 date_to=extracted["date_to"],
             )
             shifts = [s for s in shifts["shifts"] if s["employee_id"] == identity["user_id"]]
-            days = {s["work_date"] for s in shifts}
             start = date.fromisoformat(extracted["date_from"])
             end = date.fromisoformat(extracted["date_to"])
             if (end - start).days > 366:
@@ -361,12 +361,34 @@ class HRAgent:
                         "retryable": False,
                     }
                 )
-            expected_days = {
-                str(start + timedelta(days=offset))
-                for offset in range((end - start).days + 1)
-                if (start + timedelta(days=offset)).weekday() in policy["working_weekdays"]
-                and str(start + timedelta(days=offset)) not in policy.get("holidays", [])
-            }
+            shifts = self.repository.leave_work_days(
+                {"employee_id": identity["user_id"], "branch": employee["branch"]},
+                extracted["date_from"],
+                extracted["date_to"],
+                shifts,
+            )
+            days = {s["work_date"] for s in shifts}
+            conflicts = self.repository.leave_conflicts(
+                identity["user_id"], extracted["date_from"], extracted["date_to"], extracted["session"]
+            )
+            if conflicts:
+                result["missing_info"] = ["leave_overlap"]
+                result["reasons"] = [self.repository.leave_conflict_text(c) for c in conflicts]
+                self._event(
+                    run_id, "node", "leave_overlap", identity, {"approvals": [c["approval_id"] for c in conflicts]}
+                )
+                return validate_leave_decision(result)
+            # Trụ sở nghỉ cố định cuối tuần, không cần HR bổ sung ca thứ Bảy
+            expected_days = (
+                set()
+                if employee["branch"] == OFFICE_BRANCH
+                else {
+                    str(start + timedelta(days=offset))
+                    for offset in range((end - start).days + 1)
+                    if (start + timedelta(days=offset)).weekday() in policy["working_weekdays"]
+                    and str(start + timedelta(days=offset)) not in policy.get("holidays", [])
+                }
+            )
             if expected_days - days:
                 result["missing_info"] = ["shift_schedule"]
                 result["reasons"] = ["Thiếu lịch ca cho ngày làm việc; cần HR bổ sung trước khi đề xuất."]
@@ -502,7 +524,13 @@ class HRAgent:
             anomalies = []
             incomplete = []
             covered_shifts = {record["shift_id"] for record in source["records"]}
-            incomplete.extend("attendance:" + shift_id for shift_id in by_shift if shift_id not in covered_shifts)
+            # Dữ liệu chạy theo ngày thật: ca chưa kết thúc và ngày chưa tới chưa phải là thiếu nguồn
+            live = bool(source.get("live"))
+            incomplete.extend(
+                "attendance:" + shift_id
+                for shift_id, shift in by_shift.items()
+                if shift_id not in covered_shifts and not (live and _parse_vn_dt(shift["ends_at"]) > observed)
+            )
             start_date, end_date = (
                 date.fromisoformat(date_from),
                 date.fromisoformat(date_to),
@@ -522,6 +550,7 @@ class HRAgent:
                     day.weekday() in policy["working_weekdays"]
                     and str(day) not in policy.get("holidays", [])
                     and str(day) not in shift_dates
+                    and not (live and day > observed.date())
                 ):
                     incomplete.append("shift_schedule:" + str(day))
             for record in source["records"]:

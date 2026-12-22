@@ -102,6 +102,7 @@ class ReconciliationResult(BaseModel):
     requires_attention: bool = False
     error_code: str | None = None
     notes: str = ""
+    open_payment: dict[str, Any] | None = None  # đề nghị thanh toán đang mở của chính hoá đơn này
 
 
 def validate_invoice_arithmetic(invoice: Invoice) -> list[str]:

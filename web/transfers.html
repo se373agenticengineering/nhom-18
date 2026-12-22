@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="vi">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Chuyến chuyển hàng · Gỗ Mộc</title><link rel="stylesheet" href="/web/app.css"></head>
+<title>Chuyến hàng · Gỗ Mộc</title><link rel="stylesheet" href="/web/app.css"></head>
 <body><script src="/web/app.js"></script><script>
 (async function () {
   const ws = window.ws, {el} = ws, me = await ws.ready, id = me.identity;
@@ -10,6 +10,17 @@
   const content = el("div", {class: "ws-content", "aria-live": "polite"});
   ws.mount({title, content});
   const labels = {pending_approval: "Chờ duyệt", ready: "Chờ soạn", handed_over: "Chờ tài xế nhận", in_transit: "Đang giao", delivered: "Đã giao, chờ quán nhận", received: "Đã nhận", rejected: "Đã từ chối"};
+  const approvalLabel = {pending_approval: "chờ duyệt", approved: "đã duyệt", rejected: "đã từ chối"};
+  /** Thanh tiến trình 5 chặng; giờ lấy từ mốc server ghi, chưa tới chặng nào thì để trống. */
+  function track(t) {
+    const order = ["pending_approval", "ready", "handed_over", "in_transit", "delivered", "received"];
+    const at = order.indexOf(t.status);
+    const steps = [["Gửi yêu cầu", 0, t.created_at], ["Kho giao tài xế", 2, t.handed_over_at], ["Tài xế nhận", 3, t.picked_up_at], ["Tới quán", 4, t.delivered_at], ["Quán nhận", 5, t.received_at]];
+    const next = steps.findIndex(([, need]) => at < need);
+    return el("ol", {class:"ws-track", "aria-label":"Tiến trình chuyến"}, ...steps.map(([label, need, time], i) =>
+      el("li", {class: at >= need ? "is-done" : i === next ? "is-now" : "", "aria-current": i === next ? "step" : null},
+        label, time && at >= need ? el("span", {class:"ws-sub", text:ws.fmt.when(time)}) : null)));
+  }
   const itemName = (t) => t.item_name || t.sku;
   const itemQty = (t, q) => q + (t.item_unit ? " " + t.item_unit : "");
   const branches = {q1:"Quán Quận 1",q3:"Quán Quận 3",binh_thanh:"Quán Bình Thạnh",phu_nhuan:"Quán Phú Nhuận",thu_duc:"Quán Thủ Đức"};
@@ -36,14 +47,18 @@
       content.replaceChildren(el("button", {class:"ws-btn is-ghost", text:"Làm mới", onclick:reload}));
       if (!trips.length) content.append(ws.empty("Chưa có chuyến chuyển hàng."));
       for (const t of trips) {
-        const box = el("section", {class:"ws-card"});
+        const box = el("section", {class:"ws-card", title:"Mã phiếu " + t.request_id});
         const error = el("p", {class:"ws-err", role:"alert"});
         const reason = el("textarea", {placeholder:"Lý do hàng sai / thiếu hoặc đổi tài xế", "aria-label":"Lý do", maxlength:"1000"});
         const controls = el("div", {class:"ws-form"});
-        box.append(...[el("h2", {text:itemName(t) + " · " + itemQty(t, t.quantity)}),
-          el("p", {text:"Từ: Kho Gò Vấp → Đến: " + (branches[t.branch] || t.branch)}),
-          el("p", {text:t.request_id + " · " + (labels[t.status] || t.status)}),
-          el("p", {text:(t.emergency ? "Khẩn, duyệt sau · " : "") + "Duyệt: " + t.approval_status}),
+        const short = t.status === "received" && t.received_quantity != null && t.received_quantity < t.quantity;
+        box.append(...[el("div", {class:"ws-card-head"},
+            el("div", {}, el("h2", {text:itemName(t) + " · " + itemQty(t, t.quantity)}),
+              el("p", {class:"ws-sub", text:"Kho Gò Vấp → " + (branches[t.branch] || t.branch) + " · " + ws.fmt.when(t.created_at)})),
+            el("span", {class:"ws-badge " + (t.status === "received" ? "t-ok" : t.status === "rejected" ? "t-bad" : "t-warn"), text:labels[t.status] || t.status})),
+          t.status === "rejected" ? null : track(t),
+          el("p", {class:"ws-sub", text:(t.emergency ? "Khẩn, duyệt sau · " : "") + "Phiếu: " + (approvalLabel[t.approval_status] || t.approval_status)}),
+          t.status === "received" ? el("p", {class: short ? "ws-note t-warn" : "", text:"Thực nhận " + itemQty(t, t.received_quantity ?? t.quantity) + (short ? ", thiếu " + itemQty(t, t.quantity - t.received_quantity) : ", đủ số lượng") + (t.discrepancy_reason ? ". Lý do: " + t.discrepancy_reason : "")}) : null,
           t.needs_explanation ? el("p", {class:"ws-err", text:"Cần giải trình: phiếu bị từ chối sau khi hàng đã đi."}) : null,
           controls, error].filter(Boolean));
         function button(text, action, data) {

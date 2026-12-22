@@ -71,7 +71,7 @@ def test_real_kb_chunks():
     chunks = [c for d in docs for c in chunk_document(d)]
     ids = [c.chunk_id for c in chunks]
     assert len(docs) == 30
-    assert len(ids) == len(set(ids)) == 139
+    assert len(ids) == len(set(ids)) == 140  # thêm mkt-04 §2.1 (sự kiện 20/11)
     per_doc = {
         d: sum(c.doc_id == d for c in chunks) for d in ("hr-03-quy-che-nghi-phep-2026", "hr-05-khung-luong-2026")
     }

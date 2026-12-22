@@ -4,15 +4,17 @@ import re
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from opsagent.core.schemas import Identity
 from opsagent.mcp.sales_mcp import verify_sales
-from opsagent.policy import audit
+from opsagent.policy import audit, hooks
+from opsagent.policy.engine import get_engine
+from opsagent.sales import board
 from opsagent.sales.crm import CustomerForm, SalesError
-from opsagent.sales.quote import QuoteForm
+from opsagent.sales.quote import QuoteForm, catalog
 from opsagent.sales.service import SalesService, sales_run_id
 
 
@@ -20,6 +22,7 @@ class DealForm(BaseModel):
     customer_id: str = Field(min_length=1, max_length=80)
     stage: str
     note: str = Field(min_length=1, max_length=2000)
+    value: int | None = Field(default=None, ge=0, le=10_000_000_000)
 
 
 def sales_router(session, db_dir, trace_root=None):
@@ -71,6 +74,57 @@ def sales_router(session, db_dir, trace_root=None):
     def quote(payload: QuoteForm, identity: Annotated[Identity, Depends(caller)]):
         run = sales_run_id()
         return respond(run, lambda: service.issue(identity, run, payload))
+
+    def view(identity, resource, run_id, call):
+        """Đọc dữ liệu trang CRM: kiểm policy trước, rồi trả lỗi theo cùng quy ước với các route ghi."""
+        verdict = hooks.check_resource(identity, resource, "read", run_id=run_id, tool="api:sales_board")
+        if not verdict.allowed:
+            raise HTTPException(403, "Bạn không có quyền xem dữ liệu này.")
+        try:
+            return call()
+        except SalesError as exc:
+            status = {"not_found": 404, "tool_error": 503}.get(exc.code, 422)
+            raise HTTPException(status, str(exc)) from exc
+
+    @router.get("/board/customers")
+    def customer_list(
+        identity: Annotated[Identity, Depends(caller)],
+        query: Annotated[str, Query(max_length=120)] = "",
+        tier: str = "",
+        stage: str = "",
+        page: Annotated[int, Query(ge=1)] = 1,
+    ):
+        return view(
+            identity,
+            "sales.crm",
+            sales_run_id(),
+            lambda: board.list_customers(db_dir, query=query, tier=tier, stage=stage, page=page),
+        )
+
+    @router.get("/board/customers/{customer_id}")
+    def customer_profile(customer_id: str, identity: Annotated[Identity, Depends(caller)]):
+        inbox = get_engine().check(identity, "cs.inbox", "read").allowed
+        return view(
+            identity,
+            "sales.crm",
+            sales_run_id(),
+            lambda: board.profile(db_dir, identity, customer_id, can_read_inbox=inbox),
+        )
+
+    @router.get("/board/deals")
+    def deals(identity: Annotated[Identity, Depends(caller)]):
+        return view(identity, "sales.crm", sales_run_id(), lambda: board.deal_board(db_dir))
+
+    @router.get("/board/quotes")
+    def quote_list(identity: Annotated[Identity, Depends(caller)]):
+        return view(identity, "sales.quote", sales_run_id(), lambda: board.list_quotes(db_dir, identity))
+
+    @router.get("/catalog")
+    def price_list(identity: Annotated[Identity, Depends(caller)]):
+        policy = catalog()
+        keep = {k: policy[k] for k in ("discounts", "sales_limit", "maximum_discount")}
+        items = [{"sku": sku} | item for sku, item in policy["prices"].items()]
+        return view(identity, "sales.quote", sales_run_id(), lambda: keep | {"items": items})
 
     @router.get("/quotes/{quote_id}")
     def download(quote_id: str, identity: Annotated[Identity, Depends(caller)], draft: bool = False):

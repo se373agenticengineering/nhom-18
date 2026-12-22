@@ -27,13 +27,15 @@
     matched: ["Khớp PO và phiếu nhập", "t-ok"],
     mismatch: ["Có sai lệch", "t-warn"],
     missing_po: ["Thiếu PO", "t-warn"],
+    duplicate: ["Hoá đơn trùng", "t-warn"],
+    error: ["Chưa đối chiếu được", "t-bad"],
     failed: ["Không xử lý được", "t-bad"],
   };
   const ISSUE = { quantity_mismatch: "Lệch số lượng", price_mismatch: "Lệch đơn giá", missing_receipt: "Chưa có phiếu nhập", bank_account_mismatch: "STK khác hồ sơ", item_not_in_po: "Hàng không có trong PO" };
 
   const formCard = el("section", { class: "ws-card", "aria-labelledby": "t-form" });
   const out = el("div", { class: "ws-content", "aria-live": "polite" });
-  ws.mount({ title: "Hoá đơn & thanh toán", content: el("div", { class: "ws-content" }, formCard, out) });
+  ws.mount({ title: "Hoá đơn", content: el("div", { class: "ws-content" }, formCard, out) });
 
   // ---------------------------------------------------------------- form đối chiếu
   const file = el("input", { type: "file", id: "inv-file", accept: EXT.join(",") });
@@ -69,7 +71,7 @@
     for (const s of r.samples || []) sample.append(el("option", { value: s.name, text: s.name }));
   } catch (e) {
     if (e.status === 403) {
-      formCard.replaceChildren(el("div", { class: "ws-card-head" }, el("h2", { id: "t-form", text: "Hoá đơn & thanh toán" })),
+      formCard.replaceChildren(el("div", { class: "ws-card-head" }, el("h2", { id: "t-form", text: "Hoá đơn" })),
         ws.empty("Trang này dành cho phòng Kế toán và người có quyền xem hoá đơn. " + e.message));
       return;
     }
@@ -175,7 +177,7 @@
             el("span", { text: message + (pending ? " Người duyệt: " + approver + ". " : " ") }),
             apr.status ? ws.badge(apr.status) : null,
             el("span", { text: " " }),
-            el("a", { href: "/approvals#mine", text: "Xem đề nghị đã gửi" })));
+            el("a", { href: "/requests", text: "Xem đề nghị đã gửi" })));
         }
       }
       cards.push(c);

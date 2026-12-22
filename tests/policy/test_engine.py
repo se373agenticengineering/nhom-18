@@ -59,6 +59,13 @@ RULES = [
         Ident("marketing", "admin"),
     ),
     (
+        "marketing-content-plan-director-read",
+        "marketing.content_plan",
+        "read",
+        Ident("ops", "director"),
+        Ident("ops", "manager"),
+    ),
+    (
         "marketing-content-plan-request",
         "marketing.content_plan",
         "request",

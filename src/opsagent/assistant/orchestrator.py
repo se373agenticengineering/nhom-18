@@ -37,6 +37,7 @@ from opsagent.graph.dispatch import ERROR_LABELS, AgentHandler, PolicyCheck, ren
 from opsagent.policy import hooks
 from opsagent.policy.messages import denial_message
 from opsagent.rag.bm25 import strip_accents
+from opsagent.scheduler.parser import CREATES_JOB
 from opsagent.scheduler.service import ScheduleService
 
 MODE_ENV = "OPSAGENT_ORCHESTRATOR"
@@ -213,6 +214,12 @@ class _RunTools:
         if service is None:
             self.schedule_message = "Tính năng lập lịch báo cáo chưa sẵn sàng."
             return {"outcome": "unavailable", "message": wrap_untrusted(self.schedule_message)}
+        original = ACTIVE_USER_MESSAGE.get() or ""
+        if CREATES_JOB.search(strip_accents(original).lower()) and not CREATES_JOB.search(
+            strip_accents(message).lower()
+        ):
+            # Model hay bỏ vế "tự tạo thêm báo cáo" khi viết lại câu; kiểm trên câu gốc để từ chối và nói rõ lý do.
+            message = original
         res = service.propose(identity, message, run_id=self.run_id)
         self.schedule = res.model_dump(mode="json")
         self.schedule_message = res.message

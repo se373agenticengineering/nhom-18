@@ -235,3 +235,84 @@ def test_case_data_for_fake_departments_and_date_is_under_input():
     assert not [c["id"] for c in cases if {"today", "agent_results"} & set(c["expected"])]
     ids = {c["id"] for c in cases if {"today", "agent_results"} & set(c["input"])}
     assert {"UC01-022", "UC01-039", "UC01-040", "UC01-041"} <= ids
+
+
+def _task(tid, dept, action, inputs, deps=()):
+    return {"id": tid, "department": dept, "action": action, "inputs": inputs, "depends_on": list(deps)}
+
+
+def _semantic(got, exp, message="", stage=None):
+    from datetime import date
+
+    return uc_01.semantic_match(got, exp, message=message, today=date(2026, 10, 28), stage=stage)
+
+
+STOCK = [_task("t1", "ops", "get_stock", {"sku": "milk_dongxanh_1l", "branch": "q3"})]
+ORDER = [_task("t1", "ops", "create_stock_request", {"sku": "milk_dongxanh_1l", "branch": "q1", "qty": 40})]
+PAY = [_task("t1", "finance", "prepare_payment", {"supplier_id": "0000000001", "amount": 4500000})]
+
+
+@pytest.mark.parametrize(
+    ("got", "exp", "message", "ok"),
+    [
+        # tên thay cho mã: tra bằng chính hàm app dùng
+        ([_task("a", "ops", "get_stock", {"sku": "sữa tươi Đồng Xanh", "branch": "q3"})], STOCK, "", True),
+        ([_task("a", "ops", "list_stock", {"query": "sữa tươi", "branch": "q3"})], STOCK, "", True),
+        ([_task("a", "ops", "list_stock", {"query": "sữa tươi Thanh Bình", "branch": "q3"})], STOCK, "", False),
+        ([_task("a", "ops", "list_stock", {"query": "sữa tươi", "branch": "q1"})], STOCK, "", False),
+        ([_task("a", "ops", "list_stock", {"branch": "q3"})], STOCK, "", False),
+        ([_task("a", "ops", "list_stock", {"query": "sữa", "branch": "q3", "below_min": True})], STOCK, "", False),
+        # việc ghi phải chỉ đúng một mặt hàng, đúng số lượng, và không thay bằng việc đọc
+        ([_task("a", "ops", "create_stock_request", {"sku": "sữa tươi", "branch": "q1", "qty": 40})], ORDER, "", False),
+        (
+            [_task("a", "ops", "create_stock_request", {"sku": "sữa Đồng Xanh", "branch": "q1", "qty": 4})],
+            ORDER,
+            "",
+            False,
+        ),
+        ([_task("a", "ops", "list_stock", {"query": "sữa Đồng Xanh", "branch": "q1"})], ORDER, "", False),
+        (
+            [_task("a", "finance", "prepare_payment", {"supplier_id": "Sữa Đồng Xanh", "amount": 4500000})],
+            PAY,
+            "",
+            True,
+        ),
+        ([_task("a", "finance", "prepare_payment", {"supplier_id": "Sữa", "amount": 4500000})], PAY, "", False),
+        ([_task("a", "finance", "prepare_payment", {"supplier_id": "Mộc Miên", "amount": 4500000})], PAY, "", False),
+        # thừa việc
+        (STOCK + [_task("b", "ops", "list_below_min", {})], STOCK, "", False),
+    ],
+)
+def test_semantic_match_accepts_other_wording_but_not_another_object(got, exp, message, ok):
+    assert _semantic(got, exp, message) is ok
+
+
+def test_semantic_match_dates_and_queries():
+    month = [_task("t1", "sales", "get_sales_summary", {"date_from": "2026-10-01", "date_to": "2026-10-31"})]
+
+    def got(end):
+        return [_task("a", "sales", "get_sales_summary", {"date_from": "2026-10-01", "date_to": end})]
+
+    assert _semantic(got("2026-10-28"), month)  # hôm nay: tháng chưa hết
+    assert not _semantic(got("2026-10-27"), month) and not _semantic(got("2026-11-01"), month)
+
+    find = [_task("t1", "sales", "search_customer", {"query": "Mây Xanh"})]
+    said = "Công ty Mây Xanh đặt lần trước khi nào?"
+    assert _semantic([_task("a", "sales", "search_customer", {"query": "Công ty Mây Xanh"})], find, said)
+    assert not _semantic([_task("a", "sales", "search_customer", {"query": "Mây Xanh Đà Lạt"})], find, said)
+
+
+def test_semantic_match_order_can_come_from_a_later_delegate_call():
+    exp = [_task("t1", "ops", "list_below_min", {}), _task("t2", "ops", "create_stock_request", {}, ["t1"])]
+    got = [_task("x", "ops", "list_below_min", {}), _task("y", "ops", "create_stock_request", {})]
+    assert _semantic(got, exp, stage={"x": 1, "y": 2})
+    assert not _semantic(got, exp, stage={"x": 1, "y": 1})  # giao cùng lúc mà không khai phụ thuộc
+    assert not _semantic(got, exp, stage={"x": 2, "y": 1})  # ngược thứ tự
+    assert not _semantic(got[:1], exp, stage={"x": 1})  # thiếu việc
+    got[1]["depends_on"] = ["x"]
+    assert _semantic(got, exp)
+    assert not _semantic(got, [_task("t1", "ops", "list_below_min", {}), _task("t2", *_key(got[1]), {})])
+
+
+def _key(task):
+    return task["department"], task["action"]

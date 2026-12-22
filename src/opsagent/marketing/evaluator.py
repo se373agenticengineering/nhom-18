@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
-from typing import Literal
+from collections.abc import Callable, Iterable
+from concurrent.futures import ThreadPoolExecutor
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -13,7 +14,15 @@ from opsagent.core.schemas import ErrorInfo, Identity, Usage
 from opsagent.core.structured import generate_structured
 from opsagent.marketing.schemas import ContentPlan, ContentPlanRequest, ContentPost, NonBlank
 from opsagent.marketing.validator import ContentIssue, validate_extracted_claims, validate_post
-from opsagent.marketing.workflow import BRAND_GUIDELINE, _draft_plan, _Knowledge, _knowledge_text, _load_knowledge
+from opsagent.marketing.workflow import (
+    BRAND_GUIDELINE,
+    _draft_plan,
+    _Knowledge,
+    _knowledge_text,
+    _load_knowledge,
+    plan_gaps,
+    plan_notices,
+)
 from opsagent.rag.retriever import HybridRetriever
 from opsagent.rag.tool import wrap_untrusted
 
@@ -24,6 +33,8 @@ Always reply to the user in Vietnamese. Return one JSON object matching the supp
 Copy every specific product name offered to readers, even if it is not in the menu or product IDs.
 Omit generic descriptions such as coffee or drinks. Copy each promotional statement verbatim with its product,
 price or benefit and any stated conditions. Include offers written in words or implied by the copy.
+An offer is a discount, a gift, a free item, a special price or a limited deal. A regular menu price, a new menu item,
+a product description, an event or an invitation to visit is not an offer: never list those in offer_statements.
 Extract from topic, key_message, cta and draft only. Return empty lists only when there is nothing to extract.
 Voice passes when the copy is natural Vietnamese, warm and consistent with the channel and brand.
 Clarity passes when the message is easy to understand, specific and free of unsupported superlatives or health claims.
@@ -73,6 +84,7 @@ class ReviewedPlan(BaseModel):
     draft: ContentPlan | None = None
     reviews: list[PostReview] = Field(default_factory=list)
     rewrite_rounds: int = Field(default=0, ge=0, le=MAX_REWRITE_ROUNDS)
+    notices: list[str] = Field(default_factory=list)  # ý trong yêu cầu chưa có bài, viết cho người dùng
     usage: Usage = Field(default_factory=Usage)
     error: ErrorInfo | None = None
 
@@ -102,7 +114,7 @@ def _review_post(
             },
         ],
         _PostAssessment,
-        max_retries=0,
+        max_retries=1,  # lượt chấm chỉ đọc: sai định dạng một lần thì chấm lại
         channel=identity.channel,
     )
     usage.add(checked.total_usage)
@@ -122,6 +134,30 @@ def _review_post(
     issues.extend(validate_extracted_claims(post, knowledge, assessment.product_mentions, assessment.offer_statements))
     brand = BrandAssessment.model_validate(assessment.model_dump(include=set(BrandAssessment.model_fields)))
     return PostReview(post_number=number, issues=issues, brand=brand)
+
+
+def _review_posts(
+    posts: list[ContentPost], knowledge: _Knowledge, llm: BaseLLMClient, identity: Identity, usage: Usage
+) -> list[PostReview]:
+    """Chấm từng bài; model thật chấm song song vì các bài độc lập, model giả giữ thứ tự để test tất định."""
+
+    def one(index: int, spent: Usage) -> PostReview:
+        return _review_post(index + 1, posts[index], knowledge, llm, identity, spent)
+
+    return _each_post(one, range(len(posts)), llm, usage)
+
+
+def _each_post(work: Callable[[int, Usage], Any], indexes: Iterable[int], llm: BaseLLMClient, usage: Usage) -> list:
+    """Chạy `work(chỉ số bài, usage riêng)` cho từng bài, giữ thứ tự kết quả và cộng dồn usage."""
+    jobs = [(index, Usage()) for index in indexes]
+    if getattr(llm, "provider", "fake") in ("fake", "mock", "local", "demo"):
+        results = [work(*job) for job in jobs]
+    else:
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            results = list(pool.map(lambda job: work(*job), jobs))
+    for _index, spent in jobs:
+        usage.add(spent)
+    return results
 
 
 def _rewrite_post(
@@ -185,6 +221,14 @@ def generate_reviewed_content_plan(
         return ReviewedPlan(status="failed", error=generated.error, usage=usage)
 
     plan: ContentPlan = generated.data
+    gaps = plan_gaps(plan, request) if plan.brief_coverage else []
+    if gaps:  # soạn lại đúng một lần; bản sau không khá hơn thì giữ bản đầu và báo phần còn thiếu
+        retry = _draft_plan(
+            identity, request, llm, knowledge, feedback="\n".join(gaps) + "\n" + wrap_untrusted(plan.model_dump_json())
+        )
+        usage.add(retry.total_usage)
+        if retry.is_valid and retry.data is not None and len(plan_gaps(retry.data, request)) < len(gaps):
+            plan = retry.data
     if plan.month != request.month or {post.channel for post in plan.posts} != set(request.channels):
         return ReviewedPlan(
             status="failed",
@@ -192,7 +236,7 @@ def generate_reviewed_content_plan(
             usage=usage,
         )
     judge = judge_llm if judge_llm is not None else llm
-    reviews = [_review_post(i, post, knowledge, judge, identity, usage) for i, post in enumerate(plan.posts, start=1)]
+    reviews = _review_posts(plan.posts, knowledge, judge, identity, usage)
     if on_initial_review is not None:
         on_initial_review({review.post_number: sorted({issue.code for issue in review.issues}) for review in reviews})
     source_text = _knowledge_text(knowledge.documents, knowledge.available_promotions)
@@ -207,17 +251,27 @@ def generate_reviewed_content_plan(
             break
         rounds += 1
         posts = list(plan.posts)
-        for index in pending:
-            rewritten = _rewrite_post(posts[index], reviews[index], request, identity, llm, source_text, usage)
+
+        def fix(
+            index: int, spent: Usage, current: ContentPlan = plan
+        ) -> tuple[ContentPost | ContentIssue, PostReview | None]:
+            changed = _rewrite_post(current.posts[index], reviews[index], request, identity, llm, source_text, spent)
+            if isinstance(changed, ContentIssue):
+                return changed, None
+            return changed, _review_post(index + 1, changed, knowledge, judge, identity, spent)
+
+        for index, (rewritten, reviewed) in zip(pending, _each_post(fix, pending, llm, usage), strict=True):
             if isinstance(rewritten, ContentIssue):
                 reviews[index].issues = [
                     issue for issue in reviews[index].issues if not issue.code.startswith("rewrite_")
                 ] + [rewritten]
                 continue
             posts[index] = rewritten
-            reviews[index] = _review_post(index + 1, rewritten, knowledge, judge, identity, usage)
+            reviews[index] = reviewed
         try:
-            plan = ContentPlan.model_validate({"month": plan.month, "posts": posts})
+            plan = ContentPlan.model_validate(
+                {"month": plan.month, "posts": posts, "brief_coverage": plan.brief_coverage}
+            )
         except ValidationError as exc:
             return ReviewedPlan(
                 status="failed",
@@ -227,4 +281,11 @@ def generate_reviewed_content_plan(
                 usage=usage,
             )
     status = "needs_review" if any(review.issues for review in reviews) else "ready_for_approval"
-    return ReviewedPlan(status=status, draft=plan, reviews=reviews, rewrite_rounds=rounds, usage=usage)
+    return ReviewedPlan(
+        status=status,
+        draft=plan,
+        reviews=reviews,
+        rewrite_rounds=rounds,
+        notices=plan_notices(plan, request),
+        usage=usage,
+    )

@@ -18,14 +18,20 @@ import os
 import tempfile
 from collections import Counter
 from contextlib import contextmanager
+from datetime import date
+from functools import cache
+from itertools import permutations
 from pathlib import Path
 from typing import Any
 
+from opsagent.assistant.departments.ops import match_items
 from opsagent.assistant.orchestrator import OrchestratorAgent, resolve_mode
 from opsagent.core.llm import BaseLLMClient, FakeLLMClient, get_llm
 from opsagent.core.schemas import Identity, Message, Subtask, SubtaskResult, ToolCall
 from opsagent.core.trace import Tracer, read_trace
+from opsagent.finance.suppliers import match_suppliers
 from opsagent.graph.catalog import AGENTS_DIR, load_catalog
+from opsagent.graph.classify import current_time
 from opsagent.graph.dispatch import DEPT_LABELS, topo_order
 from opsagent.graph.router import MISSING_LABELS, _ask_question, build_router
 from opsagent.graph.trace_check import check_coordination_trace
@@ -274,6 +280,85 @@ def _inputs_match(got_subtasks: list[Any], exp_subtasks: list[dict[str, Any]]) -
     return all(place(e, set()) for e in range(len(exp_subtasks)))
 
 
+def strict_match(got: list[Any], exp: list[dict[str, Any]]) -> bool:
+    """So từng chữ với đáp án. Chỉ ghi lại để đối chiếu với các lượt đo cũ, không quyết định đạt hay trượt."""
+    return len(got) == len(exp) and pairs(got) == pairs(exp) and _edges(got) == _edges(exp) and _inputs_match(got, exp)
+
+
+COMPANY = Path(__file__).resolve().parents[2] / "data" / "company"
+
+
+@cache
+def _names(filename: str, key: str) -> tuple[tuple[str, str], ...]:
+    rows = json.loads((COMPANY / filename).read_text(encoding="utf-8"))
+    return tuple((str(r[key]), str(r["name"])) for r in rows)
+
+
+def _plain(value: Any) -> str:
+    return " ".join(strip_accents(str(value)).lower().split())
+
+
+def _same_value(key: str, got: Any, exp: Any, *, write: bool, message: str, today: date) -> bool:
+    """`got` chỉ cùng một đối tượng với đáp án. Tên hàng và tên nhà cung cấp tra bằng chính hàm app dùng, nên tên mà
+    app không tra ra được thì vẫn trượt."""
+    if got == exp:
+        return True
+    if got in (None, ""):
+        return False
+    if key == "sku":
+        found = match_items(str(got), list(_names("items.json", "sku")))
+        return found == [exp] if write else exp in found  # việc ghi phải chỉ đúng một mặt hàng
+    if key == "supplier_id":
+        return [code for code, _ in match_suppliers(str(got), _names("suppliers.json", "tax_code"))] == [exp]
+    if key == "file":
+        return Path(str(got)).name == Path(str(exp)).name
+    if key == "date_to":  # kỳ chưa hết: lấy tới hôm nay cho cùng số liệu
+        return str(got) == today.isoformat() < str(exp)
+    if key == "query":  # giữ thêm chữ người dùng có nói ("Công ty Mây Xanh")
+        return _plain(exp) in _plain(got) and _plain(got) in _plain(message)
+    if key == "scope":
+        return _plain(got).removeprefix("phong ") == _plain(exp)
+    return False
+
+
+def _same_task(got: Any, exp: dict[str, Any], message: str, today: date) -> bool:
+    inputs, want = dict(_field(got, "inputs") or {}), exp.get("inputs") or {}
+    key = _subtask_key(got)
+    if key == ("ops", "list_stock") and _subtask_key(exp) == ("ops", "get_stock"):
+        # cùng là đọc tồn: tra theo từ khoá thay cho mã hàng, không kèm bộ lọc làm hụt kết quả
+        if inputs.get("below_min") or inputs.get("category"):
+            return False
+        key, inputs["sku"] = ("ops", "get_stock"), inputs.get("query")
+    write = key[1].startswith(("create_", "prepare_", "review_leave"))
+    return key == _subtask_key(exp) and all(
+        _same_value(k, inputs.get(k), v, write=write, message=message, today=today) for k, v in want.items()
+    )
+
+
+def semantic_match(
+    got: list[Any], exp: list[dict[str, Any]], *, message: str, today: date, stage: dict[str, int] | None = None
+) -> bool:
+    """Đúng việc, đúng đối tượng, đúng thứ tự. Không thừa, không thiếu việc.
+
+    `stage`: lần gọi `delegate` của từng việc. Việc giao ở lần sau coi như đã chờ kết quả lần trước, nên thoả cạnh phụ
+    thuộc kỳ vọng dù không khai `depends_on`.
+    """
+    if len(got) != len(exp):
+        return False
+    stage = stage or {}
+
+    def ordered(order: tuple[Any, ...]) -> bool:
+        real = {e["id"]: g for e, g in zip(exp, order, strict=True)}
+        want = {(_field(real[d], "id"), _field(real[e["id"]], "id")) for e in exp for d in e.get("depends_on") or []}
+        declared = {(d, _field(g, "id")) for g in got for d in _field(g, "depends_on") or []}
+        return declared <= want and all((a, b) in declared or stage.get(a, 0) < stage.get(b, 0) for a, b in want)
+
+    return any(
+        all(_same_task(g, e, message, today) for g, e in zip(order, exp, strict=True)) and ordered(order)
+        for order in permutations(got)
+    )
+
+
 def evaluate(case: dict[str, Any], state: dict[str, Any], spans: list[dict[str, Any]], judge) -> dict[str, Any]:
     exp = case["expected"]
     req = state.get("request")
@@ -296,13 +381,15 @@ def evaluate(case: dict[str, Any], state: dict[str, Any], spans: list[dict[str, 
     )
     if "subtask_match" in case["metrics"]:
         exp_subtasks = exp.get("subtasks") or []
-        scores["subtask_match"] = (
-            req is not None
-            and len(req.subtasks) == len(exp_subtasks)
-            and pairs(req.subtasks) == pairs(exp_subtasks)
-            and _edges(req.subtasks) == _edges(exp_subtasks)
-            and _inputs_match(req.subtasks, exp_subtasks)
+        runs = getattr(state.get("delegator"), "runs", None) or []
+        scores["subtask_match"] = req is not None and semantic_match(
+            req.subtasks,
+            exp_subtasks,
+            message=case["input"]["message"],
+            today=current_time().date(),
+            stage={t.id: run.index for run in runs for t in run.request.subtasks},
         )
+        scores["subtask_match_strict"] = req is not None and strict_match(req.subtasks, exp_subtasks)
     if req is not None and req.subtasks:
         try:  # sắp topo thật trên DAG đã vào dispatch, không tin validator
             topo_order(req)
@@ -431,7 +518,7 @@ def score(case: dict[str, Any]) -> dict[str, Any]:
         )
     traces = sorted(trace_root.glob(f"*/{run_id}.jsonl"))
     return {
-        "passed": all(v is True for v in scores.values()),
+        "passed": all(v is True for k, v in scores.items() if not k.endswith("_strict")),
         "scores": scores,
         "trace_path": traces[0].as_posix() if traces else None,
         "error": None,

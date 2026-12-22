@@ -20,6 +20,8 @@ class KbDocument(BaseModel):
     version: str
     status: DocStatus
     code: str | None = None
+    supersedes: str | None = None
+    superseded_by: str | None = None
     body: str
 
 

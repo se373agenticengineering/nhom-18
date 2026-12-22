@@ -50,7 +50,10 @@ METRIC_VN: dict[str, str] = {
 }
 
 REJECT_TEXT = {
-    "job_creates_job": "Job theo lịch không được tự tạo thêm job, nên mình không lưu yêu cầu này.",
+    "job_creates_job": (
+        "Báo cáo định kỳ không được tự tạo thêm báo cáo khác nên mình chưa lưu yêu cầu này. "
+        "Bạn bỏ phần đó rồi gửi lại nhé."
+    ),
     "interval_below_minimum": "Lịch này dày quá mức cho phép. Hai lần gửi phải cách nhau ít nhất {minimum} phút.",
     "max_jobs_per_user": "Bạn đã có đủ {maximum} job theo lịch. Hãy xoá hoặc tạm dừng bớt một job rồi tạo lại.",
     "recipient_not_internal": "Chỉ gửi được báo cáo cho nhân viên đang làm việc trong công ty.",

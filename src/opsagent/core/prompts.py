@@ -55,6 +55,24 @@ def load_prompt(dept: str, name: str = "prompt.md", *, agents_dir: Path | None =
     return path.read_text(encoding="utf-8-sig").strip()
 
 
+def _not_permitted(identity: Identity) -> str:
+    """Việc vai trò này không được làm, để model không tự chọn. Người dùng hỏi thẳng thì vẫn giao để ghi audit."""
+    from opsagent.policy.engine import get_engine
+
+    engine = get_engine()
+    denied = [
+        name
+        for name, rule in sorted(engine.actions.items())
+        if not engine.check(identity, rule.resource, rule.action).allowed
+    ]
+    if not denied:
+        return ""
+    return (
+        "not_permitted_actions (never pick these on your own, for example in a summary; only delegate one when the "
+        f"user explicitly asks for exactly that): {', '.join(denied)}\n"
+    )
+
+
 def context_block(identity: Identity, today: date) -> str:
     """Khối ngữ cảnh của người dùng: tin riêng, không chứa giờ. Chỉ lấy từ `Identity` phía server."""
     return (
@@ -66,6 +84,7 @@ def context_block(identity: Identity, today: date) -> str:
         f"department: {identity.department}\n"
         f"branch: {identity.branch}\n"
         f"today: {today.isoformat()} ({today:%A})\n"
+        f"{_not_permitted(identity)}"
         "</session_context>"
     )
 

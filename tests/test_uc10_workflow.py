@@ -76,7 +76,7 @@ def test_generates_event_and_overlapping_promotions_from_authorized_kb(retriever
     assert "EVENT-DEC-TASTING" in prompt
 
 
-def test_november_with_promotion_and_no_events_allows_generation(retriever):
+def test_november_prompt_has_only_november_promotion_and_event(retriever):
     claim = _claim("PROMO-NOV-BLACK", "1.3", "Cà phê đen giá 25.000 đồng/ly khi mua trực tiếp tại quán Q1.")
     post = {
         **_post(day="2026-11-15", product="drink_black", claims=[claim]),
@@ -89,7 +89,7 @@ def test_november_with_promotion_and_no_events_allows_generation(retriever):
     assert len(llm.calls) == 1
     prompt = llm.calls[0]["messages"][1].content
     assert "PROMO-NOV-BLACK" in prompt
-    assert EVENT_CALENDAR not in prompt
+    assert "EVENT-NOV-TEACHER" in prompt and "2026-11-20" in prompt
     assert "EVENT-DEC-TASTING" not in prompt
 
 
@@ -99,7 +99,7 @@ def test_month_without_promotions_or_events_still_allows_regular_posts(retriever
     assert result.is_valid, result.error
     prompt = llm.calls[0]["messages"][1].content
     assert "No promotions are available for this month." in prompt
-    assert "EVENT-DEC-TASTING" not in prompt
+    assert EVENT_CALENDAR not in prompt
 
 
 @pytest.mark.parametrize(

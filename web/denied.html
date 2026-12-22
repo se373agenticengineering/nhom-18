@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Không có quyền · Gỗ Mộc</title>
+<link rel="stylesheet" href="/web/app.css">
+</head>
+<body>
+<script src="/web/app.js"></script>
+<script>
+(async function () {
+  const ws = window.ws;
+  await ws.ready;
+  ws.mount({ title: "Không có quyền", content: ws.el("div", { class: "ws-content" }, ws.el("section", { class: "ws-card" },
+    ws.empty("Tài khoản của bạn không được mở trang này.", ws.el("a", { class: "ws-btn", href: "/home", text: "Về Tổng quan" })))) });
+})();
+</script>
+</body>
+</html>

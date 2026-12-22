@@ -746,3 +746,12 @@ def test_peak_season_allows_only_one_approved_leave_per_branch_per_day(workflow)
     assert workflow.repository.get_approval(second["approval_id"])["status"] == "pending_approval"
     # quản lý vẫn từ chối được đơn thứ hai
     assert workflow.resume(MANAGER, second["approval_id"], "rejected", "Đã có người nghỉ")["status"] != "failed"
+
+
+def test_short_notice_leave_is_still_sent_with_warning(workflow):
+    """T2: báo trước dưới 5 ngày làm việc vẫn gửi được nhưng kèm cảnh báo cho quản lý."""
+    late = workflow.review(STAFF, "Em xin nghỉ phép năm ngày 02/11/2026.", SUBMITTED, request_approval=True)
+    assert late["status"] == "waiting_approval"
+    assert "báo trễ" in late["output"]["reasons"][0]
+    early = workflow.review(STAFF, "Em xin nghỉ phép năm ngày 02/11/2026.", "2026-10-20T09:00:00+07:00")
+    assert "báo trễ" not in early["output"]["reasons"][0]

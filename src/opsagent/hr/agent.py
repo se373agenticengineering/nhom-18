@@ -47,6 +47,7 @@ def _identity(value):
 
 
 VN_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
+MIN_NOTICE_WORKING_DAYS = 5  # QC-HR-03 §2.1
 
 
 def _parse_vn_dt(value: str | None) -> datetime | None:
@@ -449,6 +450,11 @@ class HRAgent:
                 if unpaid_over
                 else "Đủ điều kiện theo quy chế giả lập; cần quản lý quyết định."
             )
+            if recommendation == "recommend_approve":
+                short = self._short_notice(policy, submitted_day, start)
+                if short is not None:
+                    # QC-HR-03 §2.1: vẫn cho gửi, quản lý tự cân nhắc vì có ngoại lệ nghỉ ốm đột xuất
+                    reason += f" Lưu ý: báo trễ, chỉ còn {short} ngày làm việc (quy định tối thiểu 5 ngày)."
             result.update(
                 requested_days=str(requested),
                 recommendation=recommendation,
@@ -513,6 +519,17 @@ class HRAgent:
             }
             self._event(run_id, "error", "review_failed", identity, error)
             return {"error": error, "mode": self.mode}
+
+    @staticmethod
+    def _short_notice(policy, submitted_day, start):
+        """Số ngày làm việc từ lúc gửi tới ngày nghỉ nếu ít hơn 5; đủ thì None."""
+        holidays = set(policy.get("holidays", []))
+        count, day = 0, submitted_day
+        while day < start:
+            if day.weekday() in policy["working_weekdays"] and day.isoformat() not in holidays:
+                count += 1
+            day += timedelta(days=1)
+        return count if count < MIN_NOTICE_WORKING_DAYS else None
 
     def attendance(self, identity, branch, date_from, date_to, run_id):
         identity = _identity(identity)

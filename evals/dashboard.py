@@ -61,7 +61,14 @@ def load_run(run_id: str, results_dir: Path | str = RESULTS_DIR) -> dict[str, An
     if data is None:
         return None
     cases = [
-        {**c, "failed_metrics": sorted(m for m, ok in (c.get("scores") or {}).items() if not ok)} for c in data["cases"]
+        # `*_strict` chỉ ghi để đối chiếu, không quyết định đạt hay trượt
+        {
+            **c,
+            "failed_metrics": sorted(
+                m for m, ok in (c.get("scores") or {}).items() if not ok and not m.endswith("_strict")
+            ),
+        }
+        for c in data["cases"]
     ]
     return {**data, "cases": cases}
 

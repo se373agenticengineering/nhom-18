@@ -45,6 +45,7 @@ from opsagent.core.llm import BaseLLMClient, LLMRefusalError, LLMTruncatedError
 from opsagent.core.schemas import ErrorInfo, Identity, Message, OpsRequest, Subtask, SubtaskResult
 from opsagent.core.structured import generate_structured
 from opsagent.core.trace import Tracer
+from opsagent.finance.suppliers import find_suppliers, resolve_supplier_id
 from opsagent.finance.workflow import FinanceWorkflow
 from opsagent.gateway.telegram import TelegramGateway, gateway_identity_provider
 from opsagent.graph.catalog import Catalog, load_catalog
@@ -427,6 +428,7 @@ def _default_cs_handler(
     return handle
 
 
+_INVOICE_STATUS = {"received": "đã ghi nhận, chưa thanh toán", "paid": "đã thanh toán"}
 _RECONCILE_LABELS = {
     "matched": "khớp đơn đặt hàng và phiếu nhập",
     "mismatch": "có sai lệch",
@@ -519,14 +521,30 @@ def _default_finance_handler(
             approval_id=apr_id,
         )
 
+    def _unknown_supplier(subtask: Subtask, raw: str) -> SubtaskResult:
+        """Tên không khớp đúng một nhà cung cấp: hỏi lại, không kết luận là không có dữ liệu."""
+        near = [name for _, name in find_suppliers(db_dir, raw)]
+        return SubtaskResult(
+            subtask_id=subtask.id,
+            department="finance",
+            status="failed",
+            summary=(
+                f"“{raw}” khớp nhiều nhà cung cấp: {'; '.join(near)}. Bạn chọn giúp một nhà cung cấp."
+                if near
+                else f"Không tìm thấy nhà cung cấp “{raw}”. Bạn kiểm tra lại tên hoặc mã số thuế."
+            ),
+            error=ErrorInfo(code="not_found", message="supplier not resolved", retryable=False),
+        )
+
     def handle(subtask: Subtask, identity: Identity) -> SubtaskResult:
         run_id = _handler_run_id("fin", subtask.id)
         wf_run_id = _handler_run_id("fin", subtask.id, unique_per_subtask=True)
 
         if subtask.action == "lookup_invoice":
-            supplier_tc = str(
+            raw_supplier = str(
                 subtask.inputs.get("supplier_id") or subtask.inputs.get("supplier_tax_code") or ""
             ).strip()
+            supplier_tc = resolve_supplier_id(db_dir, raw_supplier)
             inv_no = str(subtask.inputs.get("invoice_no") or "").strip()
             res = tools.call("find_invoice", identity, run_id=run_id, supplier_tax_code=supplier_tc, invoice_no=inv_no)
             if res.get("error"):
@@ -538,6 +556,8 @@ def _default_finance_handler(
                     summary=err.get("message", "Không thể tra cứu hoá đơn."),
                     error=ErrorInfo(**err),
                 )
+            if not res.get("found") and len(find_suppliers(db_dir, raw_supplier)) != 1:
+                return _unknown_supplier(subtask, raw_supplier)
             if not res.get("found"):
                 return SubtaskResult(
                     subtask_id=subtask.id,
@@ -553,17 +573,20 @@ def _default_finance_handler(
                 department="finance",
                 status="done",
                 summary=(
-                    f"Hoá đơn {inv['invoice_no']} (PO {inv.get('po_no') or '-'}): "
-                    f"tổng {amt}, trạng thái {inv['status']}."
+                    f"Hoá đơn {inv['invoice_no']} (PO {inv.get('po_no') or '-'}) đã có trong sổ, tổng {amt}, "
+                    f"trạng thái: {_INVOICE_STATUS.get(inv['status'], inv['status'])}."
                 ),
                 output=res,
             )
 
         if subtask.action == "get_supplier_info":
-            tc = str(subtask.inputs.get("supplier_id") or subtask.inputs.get("tax_code") or "").strip()
+            raw_supplier = str(subtask.inputs.get("supplier_id") or subtask.inputs.get("tax_code") or "").strip()
+            tc = resolve_supplier_id(db_dir, raw_supplier)
             res = tools.call("get_supplier", identity, run_id=run_id, tax_code=tc)
             if res.get("error"):
                 err = res["error"]
+                if err.get("code") == "not_found":
+                    return _unknown_supplier(subtask, raw_supplier)
                 return SubtaskResult(
                     subtask_id=subtask.id,
                     department="finance",
@@ -581,7 +604,14 @@ def _default_finance_handler(
 
         if subtask.action == "list_payables_due":
             sources = SqliteSources(db_dir)
-            section = sources.collect("payables_due", identity, current_time(), "week")
+            raw_supplier = str(subtask.inputs.get("supplier_id") or "").strip()
+            found = find_suppliers(db_dir, raw_supplier) if raw_supplier else []
+            try:
+                date_to = date.fromisoformat(str(subtask.inputs.get("date_to") or ""))
+            except ValueError:
+                date_to = None
+            supplier_tc = found[0][0] if len(found) == 1 else None
+            section = sources.payables(identity, current_time(), date_to=date_to, supplier=supplier_tc)
             if section.status == "denied":
                 return SubtaskResult(
                     subtask_id=subtask.id,
@@ -590,16 +620,35 @@ def _default_finance_handler(
                     summary="Bạn không có quyền xem danh sách công nợ đến hạn.",
                     error=section.error,
                 )
+            if raw_supplier and supplier_tc is None:
+                return _unknown_supplier(subtask, raw_supplier)
             invoices = section.data.get("invoices") or []
             total = int(section.data.get("total_amount", 0))
+            if supplier_tc:
+                lines = "; ".join(
+                    f"{i['invoice_no']} {i['amount']:,}đ (đến hạn {i['due_date']})".replace(",", ".") for i in invoices
+                )
+                return SubtaskResult(
+                    subtask_id=subtask.id,
+                    department="finance",
+                    status="done",
+                    summary=(
+                        f"Còn phải trả {found[0][1]} {total:,}đ, {len(invoices)} hoá đơn: ".replace(",", ".") + lines
+                        if invoices
+                        else f"Không có hoá đơn nào còn phải trả {found[0][1]}."
+                    ),
+                    output=section.data,
+                )
+            until = date.fromisoformat(section.data["window"]["to"]).strftime("%d/%m/%Y")
             return SubtaskResult(
                 subtask_id=subtask.id,
                 department="finance",
                 status="done",
                 summary=(
-                    f"Có {len(invoices)} khoản công nợ sắp đến hạn, tổng cộng {total:,}đ.".replace(",", ".")
+                    f"Có {len(invoices)} khoản công nợ đến hạn từ nay tới {until}, "
+                    + f"tổng cộng {total:,}đ.".replace(",", ".")
                     if invoices
-                    else "Không có khoản công nợ nào đến hạn trong 7 ngày tới."
+                    else f"Không có khoản công nợ nào đến hạn từ nay tới {until}."
                 ),
                 output=section.data,
             )
@@ -1770,7 +1819,7 @@ def _draft_inputs(
             "manager_id": raw.get("manager_id") or "",
         }
     return {
-        "supplier_id": raw.get("supplier_id") or raw.get("supplier_tax_code") or "",
+        "supplier_id": resolve_supplier_id(db_dir, raw.get("supplier_id") or raw.get("supplier_tax_code") or ""),
         "amount": raw.get("amount"),
         "ref": raw.get("po_no") or raw.get("ref") or "",
         "reason": raw.get("reason") or "",
@@ -1955,6 +2004,24 @@ def _leave_choice_evidence_is_explicit(field: str, value: Any, evidence: Any) ->
             )
         return False
     return True
+
+
+def _stock_values_from_results(inputs: dict[str, Any], results: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    """Mặt hàng và số lượng lấy từ kết quả tra kho của CHÍNH lượt này ("xem thiếu gì rồi lập phiếu").
+
+    Người dùng không gõ tên hàng nên không có trích dẫn; thay vào đó code đối chiếu với danh sách hàng dưới mức: đúng
+    mặt hàng, đúng chi nhánh, và số lượng đúng bằng phần còn thiếu. Lệch thì bỏ để form hỏi lại.
+    """
+    for result in results.values():
+        rows = (result.get("output") or {}).get("below_min") if result.get("status") == "done" else None
+        for row in rows if isinstance(rows, list) else []:
+            if row.get("sku") == inputs.get("sku") and row.get("branch") == inputs.get("branch"):
+                exact = not _is_not_positive(row.get("shortage")) and str(inputs.get("qty")) in (
+                    str(row["shortage"]),
+                    f"{row['shortage']}.0",
+                )
+                return {"sku": row["sku"]} | ({"qty": row["shortage"]} if exact else {})
+    return {}
 
 
 def _filter_evidenced_updates(
@@ -3073,6 +3140,9 @@ class DemoOpsAgent:
                     message,
                     field_metadata,
                 )
+                if incoming["action"] == "ops.create_stock_request":
+                    looked_up = _stock_values_from_results(dict(incoming.get("inputs") or {}), results)
+                    supported_updates = looked_up | supported_updates
                 if incoming["action"] == "hr.review_leave" and not current_draft and shift_dates is not None:
                     if len(shift_dates) == 1:
                         supported_updates.update(date_from=shift_dates[0], date_to=shift_dates[0])
@@ -3146,6 +3216,11 @@ class DemoOpsAgent:
                     )
                 if saved_revision is not None and active_draft and active_draft.get("missing"):
                     answer = self._ask_for_draft_fields(active_draft, message, identity)
+                if len(candidates) > 1:
+                    answer += (
+                        "\n\nMỗi lần chỉ mở được một bản nháp. Bạn hoàn tất bản nháp đang mở rồi nhắn mình làm tiếp "
+                        f"{len(candidates) - 1} phiếu còn lại nhé."
+                    )
                 for _sid, result, _draft in candidates[1:]:
                     result["status"] = "skipped"
                     result["summary"] = "Hoàn tất bản nháp đang mở trước khi tạo yêu cầu ghi khác."

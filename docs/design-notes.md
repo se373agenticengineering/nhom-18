@@ -203,6 +203,7 @@ Chủ: CallMeeTiiu · UC-01
 - **Lý do chọn:** `oracle` ổn định, không tốn token nên chạy được trong CI. Chỉ `live` mới cho `routing_accuracy` và `subtask_match` có ý nghĩa. Nhãn đúng chỉ nằm trong scorer; ở chế độ `live`, graph chỉ thấy tin nhắn và danh tính.
 - **Nguồn:** Rubric HR-06; slide buổi 9.
 - **Kiểm chứng:** `tests/test_uc01_eval.py`; 55/55 ở `oracle`, 52–54/55 ở `live`.
+- **So khớp việc con:** `subtask_match` so theo đối tượng: tên hàng và tên nhà cung cấp được tra bằng chính hàm app dùng (`match_items`, `match_suppliers`), `list_stock` có từ khoá thay được `get_stock`, việc giao ở lần `delegate` sau thoả phụ thuộc vào lần trước. Prompt yêu cầu model chép tên, nên đáp án chỉ nhận mã là chấm sai. Tên mà app không tra ra thì vẫn trượt; việc ghi phải chỉ đúng một mặt hàng. `subtask_match_strict` giữ cách so cũ để đối chiếu, không quyết định đạt hay trượt. Phòng ban trong eval là giả, nên eval này không chứng minh phòng ban thật xử lý đúng: lỗi kế toán không tra được tên nhà cung cấp chỉ lộ ra khi chạy handler thật (`tests/test_finance_suppliers.py`).
 - **Giới hạn:** `live` dao động giữa các lượt; chưa ghi token và chi phí của UC-01 vào summary. Câu hỏi lại do chính model đó chấm.
 - **AI:** Claude Code thêm `FaultyLLM` và viết mục này; kiểm bằng eval.
 

@@ -85,6 +85,25 @@ def _format_approval_line(item: dict[str, Any], *, is_approver: bool) -> str:
     return f"• [{kind}] {title} (mã: {aid} · {st} · {who})"
 
 
+def match_items(raw: str, rows: list[tuple[str, str]]) -> list[str]:
+    """Các SKU khớp tên hoặc mã người dùng gõ: khớp nguyên văn trước, rồi mọi từ đều có trong tên."""
+    text = raw.strip()
+
+    def _tokens(value: str) -> list[str]:
+        return re.findall(r"[a-z0-9]+", strip_accents(value))
+
+    raw_norm = " ".join(_tokens(text))
+    if not raw_norm:
+        return []
+    for sku, name in rows:
+        if text.lower() == str(sku).lower() or raw_norm == " ".join(_tokens(str(name))):
+            return [str(sku)]
+    if len(raw_norm) < 2:
+        return []
+    wanted = set(raw_norm.split())
+    return [str(sku) for sku, name in rows if wanted <= set(_tokens(f"{sku} {name}"))]
+
+
 def resolve_inventory_sku(db_dir: Path, raw_sku: str) -> str:
     """Ánh xạ tên mặt hàng tiếng Việt sang mã SKU chuẩn trong `inventory.db` khi khớp duy nhất."""
     text = raw_sku.strip()
@@ -92,27 +111,13 @@ def resolve_inventory_sku(db_dir: Path, raw_sku: str) -> str:
     if not text or not inv_db.is_file():
         return text
 
-    def _tokens(value: str) -> list[str]:
-        return re.findall(r"[a-z0-9]+", strip_accents(value))
-
-    raw_tokens = set(_tokens(text))
-    if not raw_tokens:
-        return text
-    raw_norm = " ".join(_tokens(text))
-
     try:
         with closing(sqlite3.connect(f"{inv_db.resolve().as_uri()}?mode=ro", uri=True, timeout=5)) as conn:
             rows = conn.execute("SELECT sku, name FROM items ORDER BY sku").fetchall()
     except sqlite3.Error:
         return text
 
-    for sku, name in rows:
-        if text.lower() == str(sku).lower() or raw_norm == " ".join(_tokens(str(name))):
-            return str(sku)
-
-    if len(raw_norm) < 2:
-        return text
-    matches = [str(sku) for sku, name in rows if raw_tokens <= set(_tokens(f"{sku} {name}"))]
+    matches = match_items(text, rows)
     return matches[0] if len(matches) == 1 else text
 
 

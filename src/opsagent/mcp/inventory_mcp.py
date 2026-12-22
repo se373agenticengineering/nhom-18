@@ -197,7 +197,8 @@ class InventoryTools:
     def _list_below_min(self, ident: Identity, branch: str | None = None) -> dict[str, Any]:
         scoped_branch = self._resolve_branch_scope(ident, branch)
         sql = (
-            "SELECT s.sku, i.name, i.unit, s.branch, s.quantity, i.min_stock_level, s.updated_at "
+            "SELECT s.sku, i.name, i.unit, s.branch, s.quantity, i.min_stock_level, "
+            "max(i.min_stock_level - s.quantity, 0) AS shortage, s.updated_at "
             "FROM stocks s JOIN items i ON s.sku = i.sku "
             "WHERE s.quantity <= i.min_stock_level"
         )

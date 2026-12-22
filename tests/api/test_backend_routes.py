@@ -401,3 +401,31 @@ def test_audit_page_and_traces_endpoint(env) -> None:
     # Chống path traversal & ký tự lạ trong run_id (trả 404 như không tồn tại)
     assert client.get("/api/traces/bad$id").status_code == 404
     assert client.get("/api/traces/nonexistent_run").status_code == 404
+
+
+def test_sop_library_lists_and_opens_only_readable_documents(env) -> None:
+    from opsagent.rag.chunker import chunk_document
+    from opsagent.rag.loader import load_kb
+
+    client: TestClient = env["client"]
+    assert client.get("/api/sop/documents").status_code == 401
+    kb = {d.doc_id: d for d in load_kb(ROOT / "data" / "kb")}
+    secret = {k for k, d in kb.items() if d.access_level == "confidential"}
+    assert secret
+
+    _login(client, "nhanvien-012")
+    ids = {d["doc_id"] for d in client.get("/api/sop/documents").json()["items"]}
+    assert ids == set(kb) - secret
+    hidden, missing = (client.get(f"/api/sop/documents/{x}") for x in (sorted(secret)[0], "khong-co"))
+    assert hidden.status_code == missing.status_code == 404 and hidden.json() == missing.json()
+
+    # Mọi mã mục mà trích dẫn có thể trỏ tới đều có trong trang đọc.
+    for doc_id in ids:
+        doc = client.get(f"/api/sop/documents/{doc_id}").json()
+        shown = {s["number"] for a in doc["articles"] for s in a["sections"]} | {a["number"] for a in doc["articles"]}
+        assert {c.section for c in chunk_document(kb[doc_id])} <= shown, doc_id
+    old = client.get("/api/sop/documents/hr-02-quy-che-nghi-phep-2025").json()
+    assert old["superseded_by"]["doc_id"] == "hr-03-quy-che-nghi-phep-2026"
+
+    _login(client, "giamdoc")
+    assert {d["doc_id"] for d in client.get("/api/sop/documents").json()["items"]} == set(kb)

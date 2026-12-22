@@ -26,9 +26,9 @@
   const auditPanel = el("section", { class: "ws-card", role: "tabpanel", id: "p-audit", "aria-labelledby": "tab-audit" });
   const tracePanel = el("section", { class: "ws-card", role: "tabpanel", id: "p-trace", "aria-labelledby": "tab-trace", hidden: true });
   const detail = el("section", { class: "ws-card", id: "detail", hidden: true, "aria-labelledby": "t-detail", tabindex: "-1" });
-  ws.mount({ title: "Nhật ký & trace", content: el("div", { class: "ws-content" }, tabs, auditPanel, tracePanel, detail) });
+  ws.mount({ title: "Nhật ký", content: el("div", { class: "ws-content" }, tabs, auditPanel, tracePanel, detail) });
 
-  for (const [key, label, panel] of [["audit", "Audit log (quyết định quyền)", auditPanel], ["trace", "Trace theo run", tracePanel]]) {
+  for (const [key, label, panel] of [["audit", "Quyết định quyền", auditPanel], ["trace", "Các bước xử lý", tracePanel]]) {
     const b = el("button", { type: "button", role: "tab", id: "tab-" + key, "aria-controls": "p-" + key, "aria-selected": String(key === "audit"), text: label });
     b.onclick = () => {
       for (const t of tabs.children) t.setAttribute("aria-selected", String(t === b));
@@ -43,15 +43,18 @@
   const aRun = el("input", { id: "a-run", placeholder: "run_…", autocomplete: "off" });
   const aFrom = el("input", { id: "a-from", type: "date", value: today() });
   const aTo = el("input", { id: "a-to", type: "date", value: today() });
-  const aDec = el("select", { id: "a-dec" }, el("option", { value: "", text: "Tất cả" }), el("option", { value: "allow", text: "allow" }), el("option", { value: "deny", text: "deny" }));
+  const aDec = el("select", { id: "a-dec" }, el("option", { value: "", text: "Tất cả" }), el("option", { value: "allow", text: "Cho phép" }), el("option", { value: "deny", text: "Từ chối" }));
+  const RES = { "hr.read": "dữ liệu nhân sự", "crm.create_customer": "khách hàng mới", "crm.update_deal": "cơ hội bán hàng", "approval.sales_quote": "chiết khấu báo giá", "hr.employee": "hồ sơ nhân viên", "hr.leave": "nghỉ phép", "hr.schedule": "ca làm và chấm công", "hr.payroll": "bảng lương", "finance.invoice": "hoá đơn", "finance.supplier": "nhà cung cấp", "finance.ledger": "sổ kế toán", "finance.payment": "đề nghị thanh toán", "ops.inventory": "tồn kho", "ops.transfer": "chuyến chuyển hàng", "approval.queue": "phiếu duyệt", "sales.crm": "khách hàng", "sales.quote": "báo giá", "sales.catalog": "bảng giá", "sales.report": "doanh thu", "cs.inbox": "hộp thư CSKH", "cs.case": "ca CSKH", "kb.document": "quy định nội bộ", "orchestrator.chat": "trợ lý", "chat.message": "tin nhắn", "scheduler.job": "báo cáo định kỳ", "marketing.content_plan": "lịch Marketing", "audit.log": "nhật ký", "llm.usage": "sử dụng LLM" };
+  const ACT = { read: "Xem", write: "Ghi", create: "Tạo", request: "Đề nghị", approve: "Duyệt", decide: "Duyệt", send: "Gửi", use: "Dùng", update: "Sửa", delete: "Xoá", export: "Xuất" };
+  const taskName = (r) => (RES[r.resource] ? (ACT[r.action] || r.action || "") + " " + RES[r.resource] : [r.resource, r.action].filter(Boolean).join(" · ") || "—");
   const VIA = { manual: "Thủ công", assistant: "Trợ lý", schedule: "Lịch chạy", unknown: "Không rõ" };
   const aVia = el("select", { id: "a-via" }, el("option", { value: "", text: "Tất cả" }), ...Object.entries(VIA).map(([k, v]) => el("option", { value: k, text: v })));
   const aOut = el("div", { "aria-live": "polite" });
   const aForm = el("form", { class: "ws-form", novalidate: true },
-    el("div", { class: "ws-form-row" }, field("a-user", "user_id", aUser), field("a-run", "run_id", aRun), field("a-from", "Từ ngày", aFrom), field("a-to", "Đến ngày", aTo), field("a-dec", "Quyết định", aDec), field("a-via", "Cách thực hiện", aVia)),
+    el("div", { class: "ws-form-row" }, field("a-user", "Mã nhân viên", aUser), field("a-run", "Mã lượt chạy", aRun), field("a-from", "Từ ngày", aFrom), field("a-to", "Đến ngày", aTo), field("a-dec", "Quyết định", aDec), field("a-via", "Cách thực hiện", aVia)),
     el("div", { class: "ws-actions" }, el("button", { class: "ws-btn", type: "submit", text: "Tra cứu" }),
       el("button", { class: "ws-btn is-ghost", type: "button", text: "Chỉ xem bị chặn", onclick: () => { aDec.value = "deny"; searchAudit(); } })));
-  auditPanel.append(el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { text: "Audit log" }))), aForm, aOut);
+  auditPanel.append(el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { text: "Quyết định quyền" }))), aForm, aOut);
   aForm.onsubmit = (e) => { e.preventDefault(); searchAudit(); };
 
   async function searchAudit() {
@@ -69,21 +72,21 @@
     const chain = d.chain || {};
     const parts = [el("div", { class: "ws-note " + (chain.ok ? "t-ok" : "t-bad"), text: (chain.ok ? "Chuỗi hash nguyên vẹn" : "Chuỗi hash bị sửa ở dòng " + chain.bad_line) + " · " + (chain.lines ?? "?") + " dòng audit" })];
     if (!d.records.length) { aOut.replaceChildren(...parts, ws.empty("Không có bản ghi khớp bộ lọc.")); return; }
-    const t = el("table", { class: "ws-table" }, el("thead", {}, el("tr", {}, ...["Thời điểm", "Người dùng", "Agent · tool", "Tài nguyên · hành động", "Quyết định", "Cách thực hiện", "Lý do", "Run", "Hash"].map((x) => el("th", { scope: "col", text: x })))));
+    const t = el("table", { class: "ws-table" }, el("thead", {}, el("tr", {}, ...["Thời điểm", "Người dùng", "Việc", "Quyết định", "Cách thực hiện", "Chi tiết"].map((x) => el("th", { scope: "col", text: x })))));
     const tb = el("tbody");
     for (const r of d.records) {
-      const run = r.run_id && r.has_trace !== false ? el("button", { class: "ws-link", type: "button", title: r.run_id, "aria-label": "Mở run " + r.run_id, text: r.run_id.length > 18 ? r.run_id.slice(0, 16) + "…" : r.run_id, onclick: () => openRun(r.run_id) }) : el("span", { class: "ws-sub", title: r.run_id || "", text: r.run_id ? "Không có trace" : "—" });
-      const hash = r.hash ? el("code", { class: "hash", title: r.hash + " (bấm để sao chép)", text: String(r.hash).slice(0, 12), onclick: () => navigator.clipboard && navigator.clipboard.writeText(r.hash).then(() => ws.toast("Đã sao chép hash.")) }) : el("span", { text: "—" });
+      const run = r.run_id && r.has_trace !== false ? el("button", { class: "ws-link", type: "button", title: r.run_id, "aria-label": "Mở run " + r.run_id, text: r.run_id, onclick: () => openRun(r.run_id) }) : el("span", { text: r.run_id ? r.run_id + " (không có trace)" : "—" });
+      const hash = r.hash ? el("code", { class: "hash", title: "Bấm để sao chép", text: r.hash, onclick: () => navigator.clipboard && navigator.clipboard.writeText(r.hash).then(() => ws.toast("Đã sao chép hash.")) }) : el("span", { text: "—" });
+      const more = el("details", { class: "audit-more" }, el("summary", { text: "Xem" }), el("dl", { class: "ws-dl" },
+        ...[["Agent", r.agent], ["Tool", r.tool], ["Tài nguyên", r.resource], ["Hành động", r.action], ["Lý do", r.reason]].flatMap(([k, v]) => [el("dt", { text: k }), el("dd", {}, el("code", { text: v || "—" }))]),
+        el("dt", { text: "Run" }), el("dd", {}, run), el("dt", { text: "Hash" }), el("dd", {}, hash)));
       tb.append(el("tr", {},
         el("td", { "data-label": "Thời điểm", text: fmt.when(r.ts) }),
         el("td", { "data-label": "Người dùng", text: r.user_id || "—" }),
-        el("td", { "data-label": "Agent · tool", text: (r.agent || "—") + " · " + (r.tool || "—") }),
-        el("td", { "data-label": "Tài nguyên · hành động", text: (r.resource || "—") + " · " + (r.action || "—") }),
-        el("td", { "data-label": "Quyết định" }, el("span", { class: "ws-badge " + (r.decision === "deny" ? "t-bad" : "t-ok"), text: r.decision })),
+        el("td", { "data-label": "Việc", text: taskName(r) }),
+        el("td", { "data-label": "Quyết định" }, el("span", { class: "ws-badge " + (r.decision === "deny" ? "t-bad" : "t-ok"), text: r.decision === "deny" ? "Từ chối" : "Cho phép" })),
         el("td", { "data-label": "Cách thực hiện" }, el("span", { class: "ws-badge " + (r.via === "manual" ? "t-info" : r.via === "schedule" ? "t-warn" : ""), text: VIA[r.via] || r.via || "—" })),
-        el("td", { "data-label": "Lý do", text: r.reason || "—" }),
-        el("td", { "data-label": "Run" }, run),
-        el("td", { "data-label": "Hash" }, hash)));
+        el("td", { "data-label": "Chi tiết" }, more)));
     }
     t.append(tb);
     parts.push(el("p", { class: "ws-sub", text: d.count + " bản ghi" + (d.truncated ? " (đã cắt bớt, hãy thu hẹp bộ lọc)" : "") }), t);
@@ -94,9 +97,9 @@
   const tDate = el("input", { id: "t-date", type: "date", value: today() });
   const tUser = el("input", { id: "t-user", placeholder: "emp_011", autocomplete: "off" });
   const tOut = el("div", { "aria-live": "polite" });
-  const tForm = el("form", { class: "ws-form-row", novalidate: true }, field("t-date", "Ngày", tDate), field("t-user", "user_id (tuỳ chọn)", tUser),
+  const tForm = el("form", { class: "ws-form-row", novalidate: true }, field("t-date", "Ngày", tDate), field("t-user", "Mã nhân viên (tuỳ chọn)", tUser),
     el("div", {}, el("button", { class: "ws-btn", type: "submit", text: "Liệt kê run" })));
-  tracePanel.append(el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { text: "Trace theo run" }))), tForm, tOut);
+  tracePanel.append(el("div", { class: "ws-card-head" }, el("div", {}, el("h2", { text: "Các bước xử lý theo lượt chạy" }))), tForm, tOut);
   tForm.onsubmit = (e) => { e.preventDefault(); listRuns(); };
 
   async function listRuns() {

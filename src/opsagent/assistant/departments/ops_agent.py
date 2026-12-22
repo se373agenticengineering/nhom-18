@@ -63,7 +63,7 @@ def build_tools(
 
     def list_stock(
         identity: Identity,
-        branch: Annotated[str | None, Field(description="Branch code such as q1 or hq; omit for all visible")] = None,
+        branch: Annotated[str | None, Field(description="Branch code such as q1; omit for the whole chain")] = None,
         query: Annotated[str | None, Field(max_length=80, description="Text in item name or SKU")] = None,
         category: Annotated[str | None, Field(max_length=40, description="Item category")] = None,
         below_min: Annotated[bool, Field(description="True to list only items at or below minimum")] = False,
@@ -73,7 +73,7 @@ def build_tools(
 
     def list_below_min(
         identity: Identity,
-        branch: Annotated[str | None, Field(description="Branch code such as q1 or hq; omit for all visible")] = None,
+        branch: Annotated[str | None, Field(description="Branch code such as q1; omit for the whole chain")] = None,
     ) -> dict:
         args = {"branch": branch}
         return rec.run(
@@ -110,6 +110,8 @@ def _task(subtask: Subtask) -> str:
         f"Assigned action: {subtask.action}",
         "Inputs: " + json.dumps(subtask.inputs, ensure_ascii=False, default=str),
     ]
+    if not subtask.inputs.get("branch"):
+        lines.append("Scope: every branch the requester may see.")
     message = common.ACTIVE_USER_MESSAGE.get()
     if message:
         lines.append("User request (Vietnamese): " + message)
@@ -128,7 +130,7 @@ def shape_output(subtask: Subtask, identity: Identity, records: list[common.Tool
     primary = next((r for r in records if r.tool == wanted.get(subtask.action)), None) or records[0]
     if primary.tool == "list_below_min":
         data = primary.data or {}
-        branch = primary.args.get("branch") or data.get("branch") or identity.branch
+        branch = data.get("branch") or "all"
         items = data.get("items") or []
         out: dict[str, Any] = {"branch": branch, "below_min": items, "count": len(items)}
     else:
@@ -163,6 +165,10 @@ class OpsAgentHandler:
         self.fallback = OpsHandler(self.db_dir, audit_path=audit_path, approval_service=approval_service)
 
     def handle(self, subtask: Subtask, identity: Identity) -> SubtaskResult:
+        if str((subtask.inputs or {}).get("branch") or "").lower() == "hq":
+            # `hq` nghĩa là toàn chuỗi; bỏ khỏi input để model không đi tìm một kho tên hq. Quyền vẫn do server lọc.
+            inputs = {k: v for k, v in subtask.inputs.items() if k != "branch"}
+            subtask = subtask.model_copy(update={"inputs": inputs})
         if subtask.action not in LOOP_ACTIONS:
             return self.fallback.handle(subtask, identity)
         run_id = common.handler_run_id(DEPARTMENT, subtask.id)

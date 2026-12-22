@@ -1,6 +1,7 @@
 """Khởi tạo và đồng bộ dữ liệu runtime khi container Docker khởi động.
 
-- Nếu chưa có DB cơ bản (`hr.db`, `ledger.db`), tự chạy `scripts.seed.seed`.
+- Nếu chưa có DB cơ bản (`hr.db`, `ledger.db`), tự chạy `scripts.seed.seed`; `OPSAGENT_DEMO_DATA=1` thì nạp bộ
+  trình diễn tính tới hôm nay (đi kèm `OPSAGENT_TODAY` để trống).
 - Nếu `ledger.db` đang dùng dữ liệu cũ (STK nhà cung cấp dạng `FICTIONAL-...`), chỉ nạp lại `ledger.db`
   theo `data/company` mới nhất mà không ghi đè `hr.db` hay `approvals.db`.
 - Nạp lại kho tri thức KB vào `<db_dir>/chroma` theo `EMBEDDING_MODEL` hiện hành (mặc định `hash` trong Docker).
@@ -63,7 +64,7 @@ def ensure_runtime_data(
 
     db_action = "noop"
     if not (resolved_db / "hr.db").is_file():
-        seed(source=resolved_company, output=resolved_db)
+        seed(source=resolved_company, output=resolved_db, demo=os.getenv("OPSAGENT_DEMO_DATA") == "1")
         db_action = "full_seed"
         log.info("Đã seed toàn bộ DB vào %s", resolved_db)
     elif _ledger_has_legacy_bank_accounts(resolved_db / "ledger.db"):

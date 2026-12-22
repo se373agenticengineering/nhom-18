@@ -51,7 +51,7 @@
   send.onchange = () => { submit.textContent = send.checked ? "Gửi quản lý duyệt" : "Kiểm tra đơn"; };
   const result = el("div", { "aria-live": "polite" });
   const examples = [
-    ["Phép năm 1 ngày (nhanvien-014)", "Em xin nghỉ phép năm cả ngày 31/12/2026 để giải quyết việc gia đình."],
+    ["Phép năm 1 ngày", "Em xin nghỉ phép năm cả ngày 31/12/2026 để giải quyết việc gia đình."],
     ["Nghỉ không lương buổi sáng", "Cho em xin nghỉ không lương buổi sáng ngày 31/12/2026 vì đi khám bệnh."],
     ["Thiếu loại phép & buổi", "Em xin nghỉ ngày 31/12/2026 vì có việc riêng."],
     ["Thiếu thông tin (mở form bổ sung)", "Em xin nghỉ vì có việc gia đình."],
@@ -137,9 +137,7 @@
       ["Buổi", SESSION[out.session] || "—"],
       ["Số ngày", out.requested_days != null ? out.requested_days + " ngày" : "—"],
       ["Phép còn lại", formatBalance(out)],
-      ["Mã đơn", out.request_id || "—"],
     ];
-    if (data.approval_id) rows.push(["Mã phiếu duyệt", data.approval_id]);
     box.append(el("dl", { class: "ws-kv" },
       ...rows.map(([k, v]) => el("div", {}, el("dt", { text: k }), el("dd", { text: v })))));
     if (Array.isArray(out.reasons) && out.reasons.length) box.append(el("ul", { class: "ws-bullets" }, ...out.reasons.map((r) => el("li", { text: r }))));
@@ -185,6 +183,9 @@
       fields.push(el("div", { class: "ws-field" }, el("label", { for: "c-sess", text: "Buổi nghỉ" }), sess));
     }
     if (!fields.length) {
+      if (missSet.has("leave_overlap")) {
+        return el("div", { class: "ws-note t-warn" }, el("span", { text: "Chọn ngày khác, hoặc " }), el("a", { href: "/requests", text: "xem đơn đã gửi" }), el("span", { text: "." }));
+      }
       if (missSet.has("shift_schedule")) {
         return el("div", { class: "ws-note t-warn", text: "Chưa có lịch ca cho ngày đã chọn. Vui lòng liên hệ HR để bổ sung lịch ca hoặc chọn ngày khác." });
       }
@@ -240,7 +241,7 @@
     queueCard.replaceChildren(head, list);
   }
 
-  const personLabel = (name, uid) => (name && uid && name !== uid ? name + " (" + uid + ")" : (name || uid || "—"));
+  const personLabel = (name, uid) => name || uid || "—";
 
   function queueItem(a) {
     const p = a.payload || {};
@@ -259,15 +260,13 @@
     const idParts = [
       balInfo,
       a.approver_user_id ? "Người duyệt: " + personLabel(a.approver_name, a.approver_user_id) : "",
-      a.approval_id ? "Mã phiếu: " + a.approval_id : "",
-      p.request_id ? "Mã đơn: " + p.request_id : "",
     ].filter(Boolean);
     const timeParts = [
       a.created_at ? "Tạo: " + fmt.when(a.created_at) : "",
       ws.isPending(a) && a.expires_at ? "Hạn duyệt: " + fmt.when(a.expires_at) : "",
       !ws.isPending(a) && a.decided_at ? "Quyết định: " + fmt.when(a.decided_at) : "",
     ].filter(Boolean);
-    const item = el("div", { class: "ws-item" },
+    const item = el("div", { class: "ws-item", title: p.request_id ? "Mã đơn: " + p.request_id : null },
       el("div", { class: "ws-item-head" }, el("strong", { text: a.title || "Đơn nghỉ phép" }), ws.badge(a.status)),
       el("div", { class: "ws-sub", text: metaParts.join(" · ") }),
       idParts.length ? el("div", { class: "ws-sub", text: idParts.join(" · ") }) : null,
@@ -304,11 +303,10 @@
 
   // ---------------------------------------------------------------- rà soát chấm công (HR, giám đốc)
   if (canAttendance) {
-    const today = new Date();
-    const iso = (d) => d.toISOString().slice(0, 10);
+    const today = ws.vnToday();
     const branch = el("select", { id: "a-branch" }, ...BRANCHES.map(([v, t]) => el("option", { value: v, text: t, selected: v === (BRANCHES.some((b) => b[0] === id.branch) ? id.branch : "q1") })));
-    const from = el("input", { type: "date", id: "a-from", value: "2026-11-02", max: iso(today) });
-    const to = el("input", { type: "date", id: "a-to", value: "2026-11-09" });
+    const from = el("input", { type: "date", id: "a-from", value: ws.vnShift(today, -7), max: today });
+    const to = el("input", { type: "date", id: "a-to", value: today, max: today });
     const go = el("button", { class: "ws-btn", type: "submit", text: "Rà soát" });
     const out = el("div", { "aria-live": "polite" });
     const f = el("form", { class: "ws-form-row", novalidate: true },

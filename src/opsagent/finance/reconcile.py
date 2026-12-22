@@ -131,6 +131,20 @@ def reconcile_invoice(
             ),
         )
 
+    if opened := dup_res.get("open_payment"):
+        state = "đã được duyệt" if opened["status"] == "approved" else "đang chờ duyệt"
+        return ReconciliationResult(
+            status="duplicate",
+            invoice_no=invoice.invoice_no,
+            po_no=po_no or invoice.po_no,
+            requires_attention=True,
+            notes=(
+                f"Hoá đơn {invoice.invoice_no} đã có đề nghị thanh toán {opened['approval_id']} ({state}). "
+                "Không tạo thêm đề nghị."
+            ),
+            open_payment=opened,
+        )
+
     # 2. Kiểm tra sự tồn tại của PO
     target_po = (po_no or invoice.po_no or "").strip()
     if not target_po:

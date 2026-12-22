@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +15,7 @@ from opsagent.cs.schemas import EmailCategory, EmailMessage
 ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_COMMITMENTS_PATH = ROOT / "data" / "cs" / "commitments.yaml"
 DEFAULT_INBOX_PATH = ROOT / "data" / "cs" / "inbox.json"
+INBOX_DATE = date(2026, 10, 28)  # ngày của thư mẫu trong fixture
 
 
 class AllowedCommitment(BaseModel):
@@ -60,7 +62,14 @@ def load_commitment_catalog(path: Path | str = DEFAULT_COMMITMENTS_PATH) -> Allo
 def load_inbox_items(path: Path | str = DEFAULT_INBOX_PATH) -> list[dict[str, Any]]:
     """Đọc toàn bộ bản ghi hộp thư thử nghiệm kèm nhãn kỳ vọng (dùng cho UI, eval và test)."""
     raw = json.loads(Path(path).read_text(encoding="utf-8-sig"))
-    return [dict(item) for item in raw]
+    from opsagent.graph.classify import current_date
+
+    shift = current_date() - INBOX_DATE
+    items = [dict(item) for item in raw]
+    if Path(path) == DEFAULT_INBOX_PATH and shift.days > 0:
+        for item in items:  # thư mẫu luôn là thư mới nhận, để hạn phản hồi không bị quá hạn sẵn
+            item["received_at"] = (datetime.fromisoformat(item["received_at"]) + shift).isoformat()
+    return items
 
 
 def to_email_message(item: dict[str, Any]) -> EmailMessage:

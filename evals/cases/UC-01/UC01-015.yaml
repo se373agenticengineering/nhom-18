@@ -4,7 +4,12 @@ title: Tồn kho vật tư
 tags: [happy]
 identity: {user_id: emp_012, department: ops, role: staff, branch: q1, channel: eval, channel_user_id: eval_emp_012}
 seed: default
-input: {message: 'Ly giấy size M ở quán Q1 còn mấy cái?'}
+input:
+  message: 'Ly giấy size M ở quán Q1 còn mấy cái?'
+  # có số liệu thật để model không phải tra lại lần hai
+  agent_results:
+    get_stock: 'Ly giấy Gỗ Mộc size M (12oz) tại Q1: 150 cái, tối thiểu 200 cái.'
+    list_stock: 'Ly giấy Gỗ Mộc size M (12oz) tại Q1: 150 cái, tối thiểu 200 cái.'
 expected:
   route: single
   departments: [ops]

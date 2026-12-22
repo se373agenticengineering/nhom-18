@@ -8,8 +8,8 @@ actions:                # danh sách action orchestrator được giao (contract
     inputs: {date_from: str, date_to: str, branch: str}
   - name: search_customer
     inputs: {query: str}
-  - name: preview_quote
-    inputs: {customer_id: str, items: list, discount: int | None}
+  - name: preview_quote   # customer_id và sku nhận cả tên; items: [{sku, quantity, unit?}]
+    inputs: {customer_id: str, items: "list[{sku: name or code, quantity, unit}]", discount: int | None}
 tools: [crm_mcp.get_sales_summary, crm_mcp.search_customer, crm_mcp.get_customer, sheets_mcp.get_price, sheets_mcp.prepare_quote, sheets_mcp.save_quote, kb_search]
 approval_tools: [sheets_mcp.prepare_quote, sheets_mcp.save_quote]
 skills: [quote-generation]

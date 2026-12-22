@@ -68,6 +68,18 @@ class ContentPost(BaseModel):
         return value
 
 
+class BriefCoverage(BaseModel):
+    """Một ý trong yêu cầu của người dùng: bài nào đáp ứng, hoặc vì sao chưa làm được."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    item: NonBlank = Field(description="One distinct topic, product, promotion or event asked for in the brief.")
+    post_numbers: list[int] = Field(default_factory=list, description="1-based numbers of the posts covering it.")
+    missing_reason: str = Field(
+        default="", description="Short Vietnamese reason when the KB has no data for this item; empty when covered."
+    )
+
+
 class ContentPlan(BaseModel):
     """Lịch nội dung của một tháng với khung giờ duy nhất trên mỗi kênh."""
 
@@ -75,6 +87,9 @@ class ContentPlan(BaseModel):
 
     month: PlanMonth
     posts: list[ContentPost] = Field(min_length=1)
+    brief_coverage: list[BriefCoverage] = Field(
+        default_factory=list, description="Every distinct item of the editorial brief, in order."
+    )
 
     @model_validator(mode="after")
     def _validate_schedule(self) -> Self:

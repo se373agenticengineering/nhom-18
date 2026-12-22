@@ -20,9 +20,9 @@ from opsagent.policy.messages import denial_message
 from opsagent.rag.access import can_read
 from opsagent.rag.answer import DEPARTMENT_NAMES, answer_question, suggest_department
 from opsagent.rag.bm25 import Bm25
-from opsagent.rag.chunker import chunk_document
+from opsagent.rag.chunker import chunk_document, document_sections
 from opsagent.rag.loader import load_kb
-from opsagent.rag.schemas import KbHit
+from opsagent.rag.schemas import KbDocument, KbHit
 from opsagent.rag.tool import hit_to_dict
 
 log = logging.getLogger(__name__)
@@ -51,7 +51,29 @@ def _hit_view(h: KbHit) -> dict[str, Any]:
         "access_level": h.chunk.access_level,
         "department": h.chunk.department,
         "title": h.chunk.heading_path[0] if h.chunk.heading_path else "",
+        "section_title": h.chunk.heading_path[-1] if len(h.chunk.heading_path) > 1 else "",
     }
+
+
+def _doc_meta(d: KbDocument) -> dict[str, Any]:
+    return d.model_dump(
+        mode="json",
+        include={"doc_id", "title", "code", "department", "access_level", "effective_date", "version", "status"},
+    )
+
+
+def _doc_articles(d: KbDocument) -> list[dict[str, Any]]:
+    """Điều và mục của tài liệu, cắt bằng chính hàm của chunker nên mã mục luôn khớp mã trong trích dẫn."""
+    articles: dict[str, dict[str, Any]] = {}
+    for key, path, text in document_sections(d):
+        article = articles.setdefault(
+            path[1], {"number": key.split(".")[0], "title": path[1], "text": "", "sections": []}
+        )
+        if len(path) > 2:
+            article["sections"].append({"number": key, "title": path[2], "text": text})
+        else:
+            article["text"] = text
+    return list(articles.values())
 
 
 def _enrich_citations(
@@ -65,14 +87,22 @@ def _enrich_citations(
     for c in citations:
         doc_id = c.get("doc_id", "")
         section = c.get("section", "")
-        chunk = by_exact.get((doc_id, section)) or by_doc.get(doc_id)
-        quote = c.get("quote") or c.get("excerpt") or (chunk.text[:220] if chunk else "")
+        # Trích cả Điều n thì lấy mục đầu tiên của Điều đó, không mượn đoạn của mục khác.
+        exact = by_exact.get((doc_id, section))
+        cited = exact or next(
+            (v for (d, s), v in by_exact.items() if d == doc_id and s.startswith(f"{section}.")), None
+        )
+        chunk = cited or by_doc.get(doc_id)
+        quote = c.get("quote") or c.get("excerpt") or (cited.text[:220] if cited else "")
+        path = cited.heading_path if cited else []
+        section_title = path[-1] if exact and len(path) > 1 else path[1] if len(path) > 1 else ""
         title = (doc_titles or {}).get(doc_id) or (chunk.heading_path[0] if chunk and chunk.heading_path else "")
         enriched.append(
             {
                 "doc_id": doc_id,
                 "section": section,
                 "title": title,
+                "section_title": section_title,
                 "version": chunk.version if chunk else "",
                 "status": chunk.status if chunk else "active",
                 "access_level": chunk.access_level if chunk else "internal",
@@ -202,18 +232,55 @@ def sop_router(
             return None
         return state["llm"]
 
-    def _doc_titles() -> dict[str, str]:
-        if "doc_titles" not in state:
+    def _documents() -> dict[str, KbDocument]:
+        if "documents" not in state:
             try:
-                state["doc_titles"] = {d.doc_id: d.title for d in load_kb(resolved_kb)} if resolved_kb.is_dir() else {}
-            except Exception:  # noqa: BLE001
-                state["doc_titles"] = {}
-        return state["doc_titles"]
+                state["documents"] = {d.doc_id: d for d in load_kb(resolved_kb)} if resolved_kb.is_dir() else {}
+            except Exception as exc:  # noqa: BLE001
+                log.warning("Không đọc được kho quy định %s: %s", resolved_kb, exc)
+                state["documents"] = {}
+        return state["documents"]
+
+    def _doc_titles() -> dict[str, str]:
+        return {doc_id: d.title for doc_id, d in _documents().items()}
+
+    def _readable_documents(request: Request, tool: str) -> dict[str, KbDocument]:
+        ident = Identity(**session_dep(request)["identity"])
+        run_id = f"run_sop_{uuid.uuid4().hex[:10]}"
+        verdict = hooks.check_resource(ident, "kb.document", "read", run_id=run_id, tool=tool)
+        if not verdict.allowed:
+            raise HTTPException(403, denial_message(verdict.reason, "kb.document"))
+        return {k: d for k, d in _documents().items() if can_read(ident, d.access_level, d.department)}
 
     @router.get("/sop", response_class=HTMLResponse)
     def sop_page() -> str:
         page = resolved_web / "sop.html"
         return page.read_text(encoding="utf-8") if page.is_file() else _FALLBACK_HTML
+
+    @router.get("/api/sop/documents")
+    def sop_documents(request: Request) -> dict[str, Any]:
+        """Danh mục quy định người đang đăng nhập được đọc; bản hết hiệu lực xếp cuối mỗi phòng."""
+        docs = _readable_documents(request, "api:sop_documents").values()
+        ordered = sorted(docs, key=lambda d: (d.department, d.status == "superseded", d.doc_id))
+        return {"items": [_doc_meta(d) for d in ordered]}
+
+    @router.get("/api/sop/documents/{doc_id}")
+    def sop_document(doc_id: str, request: Request) -> dict[str, Any]:
+        """Toàn văn một quy định. Không được đọc và không tồn tại cùng trả 404 để không lộ tài liệu bảo mật."""
+        docs = _readable_documents(request, "api:sop_document")
+        doc = docs.get(doc_id.lower())
+        if doc is None:
+            raise HTTPException(404, "Không tìm thấy quy định này trong tài liệu bạn được phép xem.")
+
+        def linked(other: str | None) -> dict[str, str] | None:
+            return {"doc_id": other, "title": docs[other].title} if other in docs else None
+
+        return {
+            **_doc_meta(doc),
+            "supersedes": linked(doc.supersedes),
+            "superseded_by": linked(doc.superseded_by),
+            "articles": _doc_articles(doc),
+        }
 
     @router.post("/api/sop/ask")
     def sop_ask(

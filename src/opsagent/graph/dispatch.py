@@ -39,6 +39,8 @@ def current_run_id() -> str | None:
 
 SUBTASK_TIMEOUT_S = 60.0
 RUN_TIMEOUT_S = 180.0
+# Việc soạn dài: lịch Marketing gồm nhiều lời gọi LLM (soạn, chấm từng bài, viết lại) và chỉ ghi bản nháp.
+SLOW_ACTION_TIMEOUT_S = {("marketing", "generate_content_plan"): 170.0}
 TERMINAL = ("done", "failed", "skipped", "waiting_approval", "needs_confirmation")
 
 # Lý do lỗi cho người dùng đọc, theo ErrorInfo.code
@@ -436,7 +438,10 @@ def build_dispatch_nodes(
         ts = _now()
         t0 = time.perf_counter()
         delivered.add(task.id)
-        res = call_agent(agents, task, payload["identity"], subtask_timeout_s, run_id=payload.get("handler_run_id"))
+        limit = subtask_timeout_s
+        if subtask_timeout_s == SUBTASK_TIMEOUT_S:
+            limit = SLOW_ACTION_TIMEOUT_S.get((task.department, task.action), subtask_timeout_s)
+        res = call_agent(agents, task, payload["identity"], limit, run_id=payload.get("handler_run_id"))
         trace(
             ts=ts,
             run_id=payload["run_id"],

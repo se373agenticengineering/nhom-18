@@ -153,7 +153,7 @@ def test_real_hr_leave_request_flows_into_requests_and_notifications(web):
     [req] = staff.get("/api/requests").json()["items"]
     assert req["kind"] == "leave_request" and req["status_label"] == "Chờ duyệt"
     assert req["holder"]["label"] == "Nhân vật Phúc Mộc"  # tên người, không phải mã
-    assert req["steps"][0]["label"] == "Đã gửi yêu cầu" and req["href"] == "/approvals"
+    assert req["steps"][0]["label"] == "Đã gửi yêu cầu" and req["href"] is None  # nhân viên không mở được Phê duyệt
     assert other.get("/api/requests").json()["items"] == []
     [waiting] = approver.get("/api/requests").json()["items"]
     assert waiting["waiting_on_me"] and waiting["id"] == req["id"]

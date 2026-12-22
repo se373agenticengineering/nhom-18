@@ -83,7 +83,7 @@ def test_fe_pages_served_without_innerhtml(tmp_path: Path) -> None:
         approvals_html = client.get("/approvals").text
         assert "/api/assistant/approvals/" in approvals_html and "Chờ tôi duyệt" in approvals_html
         sop_html = client.get("/sop").text
-        assert "cite-ref" in sop_html and "superseded" in sop_html
+        assert "/api/sop/documents" in sop_html and "superseded" in sop_html and "cite-ref" in app_js.text
         hr_html = client.get("/hr").text
         assert "/api/attendance" in hr_html
         assert "/api/leave" in hr_html and "leave-msg" in hr_html and "ws-chips" in hr_html and "clarifyForm" in hr_html
@@ -133,6 +133,10 @@ def test_sop_citations_include_full_metadata(tmp_path: Path) -> None:
         assert first["doc_id"] and first["version"] and first["status"] in {"active", "superseded"}
         assert first["access_level"] in {"public", "internal", "confidential"}
         assert first["title"] and first["excerpt"]
+        assert first["section_title"] == "1.1 Nhân viên chính thức"
+        doc = client.get(f"/api/sop/documents/{first['doc_id']}").json()
+        [section] = [s for a in doc["articles"] for s in a["sections"] if s["number"] == first["section"]]
+        assert section["text"].startswith(first["excerpt"][:60])  # bấm trích dẫn phải tới đúng đoạn đã trích
 
 
 def test_demo_codes_and_invoice_rbac(tmp_path: Path, monkeypatch) -> None:

@@ -27,6 +27,7 @@ from opsagent.core.trace import Tracer
 from opsagent.policy import audit, hooks
 from opsagent.policy.engine import resolve_branch_scope
 from opsagent.sales.crm import CustomerForm, SalesError, create_customer, customer, phone_key, update_deal
+from opsagent.sales.resolve import rank_customers
 
 from .client import MCPClient, stdio_params
 from .server import build_server
@@ -121,7 +122,7 @@ class CrmTools:
         except (audit.AuditCorrupt, OSError):
             pass
 
-    def _search_customer(self, query: str) -> dict[str, Any]:
+    def _search_customer(self, query: str, fuzzy: bool = False) -> dict[str, Any]:
         q = str(query or "").strip()
         if not q:
             raise CrmFailure("validation_failed", "query is required")
@@ -144,6 +145,13 @@ class CrmTools:
                 ):
                     if row["customer_id"] not in seen and phone_key(row["phone"]) == number:
                         rows.append(dict(row))
+            if fuzzy and not rows:
+                everyone = conn.execute(
+                    "SELECT customer_id, name, phone, email, tier, points, created_at FROM customers"
+                )
+                rows = rank_customers([dict(r) for r in everyone], q)
+            elif fuzzy:
+                rows = [r | {"match": 1.0} for r in rows]
         return {"customers": rows, "count": len(rows)}
 
     def _get_sales_summary(
@@ -186,13 +194,16 @@ class CrmTools:
 
     def _dispatch(self, name: str, ident: Identity, kwargs: dict[str, Any]) -> dict[str, Any]:
         if name == "search_customer":
-            return self._search_customer(kwargs.get("query", ""))
+            return self._search_customer(kwargs.get("query", ""), bool(kwargs.get("fuzzy", False)))
         if name == "get_customer":
             return customer(self._connect, kwargs["customer_id"])
         if name == "create_customer":
             return create_customer(self._connect, CustomerForm.model_validate(kwargs["form"]))
         if name == "update_deal":
-            return update_deal(self._connect, kwargs["customer_id"], kwargs["stage"], kwargs["note"])
+            value = kwargs.get("value")
+            return update_deal(
+                self._connect, kwargs["customer_id"], kwargs["stage"], kwargs["note"], value=value, owner=ident.user_id
+            )
         if name == "get_sales_summary":
             return self._get_sales_summary(
                 ident, kwargs.get("date_from", ""), kwargs.get("date_to", ""), kwargs.get("branch")
@@ -267,9 +278,9 @@ class CrmTools:
 def build_crm_server(tools: CrmTools) -> MCPServer:
     """Bọc `CrmTools` thành MCP server; `identity` và `run_id` do harness gắn."""
 
-    def search_customer(identity: dict, run_id: str, query: str) -> dict[str, Any]:
-        """Search fictional customers by ID, name, phone, or email."""
-        return tools.call("search_customer", identity, run_id=run_id, query=query)
+    def search_customer(identity: dict, run_id: str, query: str, fuzzy: bool = False) -> dict[str, Any]:
+        """Search fictional customers by ID, name, phone, or email. fuzzy ranks near names when nothing matches."""
+        return tools.call("search_customer", identity, run_id=run_id, query=query, fuzzy=fuzzy)
 
     def get_sales_summary(
         identity: dict, run_id: str, date_from: str, date_to: str, branch: str | None = None
@@ -287,9 +298,13 @@ def build_crm_server(tools: CrmTools) -> MCPServer:
         """Propose or create a fictional customer after duplicate checks."""
         return tools.call("create_customer", identity, run_id=run_id, form=form)
 
-    def update_deal(identity: dict, run_id: str, customer_id: str, stage: str, note: str) -> dict:
-        """Update the stage and note for the selected customer."""
-        return tools.call("update_deal", identity, run_id=run_id, customer_id=customer_id, stage=stage, note=note)
+    def update_deal(
+        identity: dict, run_id: str, customer_id: str, stage: str, note: str, value: int | None = None
+    ) -> dict:
+        """Update the stage, note and expected monthly value (VND) for the selected customer."""
+        return tools.call(
+            "update_deal", identity, run_id=run_id, customer_id=customer_id, stage=stage, note=note, value=value
+        )
 
     return build_server(
         SERVER,

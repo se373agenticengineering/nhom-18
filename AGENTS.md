@@ -43,7 +43,7 @@ Agent phòng ban không gọi trực tiếp agent khác. Việc cần đầu ra 
 Trước khi giao, `policy_check_dispatch` (`src/opsagent/graph/dispatch.py`) gọi hook `policy_check(identity, department, action)` (tầng 1 của UC-09; mặc định là `DispatchPolicy`, đọc luật RBAC từ `config/policy.yaml`). Subtask bị từ chối thành `failed` với `policy_denied` và không tới agent.
 
 **Thực thi và lỗi.**
-- Subtask đã đủ phụ thuộc chạy song song bằng `Send`; mỗi subtask timeout 60 giây. Sau 3 phút kể từ lúc bắt đầu dispatch thì không giao thêm việc mới (các việc còn lại `skipped`); việc đang chạy vẫn được chờ tới timeout 60 giây của nó, nên một run có thể kéo dài tới khoảng 4 phút.
+- Subtask đã đủ phụ thuộc chạy song song bằng `Send`; mỗi subtask timeout 60 giây (riêng `marketing.generate_content_plan` là 170 giây vì gồm nhiều lời gọi LLM và chỉ ghi bản nháp, `SLOW_ACTION_TIMEOUT_S`). Sau 3 phút kể từ lúc bắt đầu dispatch thì không giao thêm việc mới (các việc còn lại `skipped`); việc đang chạy vẫn được chờ tới timeout 60 giây của nó, nên một run có thể kéo dài tới khoảng 4 phút.
 - Agent ném lỗi, treo hay trả sai kiểu thì chỉ subtask đó `failed`; subtask phụ thuộc vào nó (trực tiếp hay gián tiếp) chuyển `skipped` kèm lý do. Subtask phụ thuộc một việc đang `waiting_approval` cũng `skipped` cho tới khi có cơ chế resume.
 - **Giới hạn timeout:** Python không dừng được luồng đang chạy. Agent quá 60 giây bị báo `failed` (`tool_timeout`, `retryable=False`) nhưng lời gọi của nó vẫn có thể chạy tiếp ngầm và hoàn tất một thao tác ghi. Vì vậy không tự retry subtask timeout; tool ghi phải idempotent hoặc đi qua phiếu `pending_approval`.
 - Lỗi khi gọi `policy.check` (exception) được coi là từ chối (fail closed): subtask `failed` với `policy_denied`, lý do `policy check error`.

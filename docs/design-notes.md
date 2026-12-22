@@ -203,6 +203,7 @@ Chủ: CallMeeTiiu · UC-01
 - **Lý do chọn:** `oracle` ổn định, không tốn token nên chạy được trong CI. Chỉ `live` mới cho `routing_accuracy` và `subtask_match` có ý nghĩa. Nhãn đúng chỉ nằm trong scorer; ở chế độ `live`, graph chỉ thấy tin nhắn và danh tính.
 - **Nguồn:** Rubric HR-06; slide buổi 9.
 - **Kiểm chứng:** `tests/test_uc01_eval.py`; 55/55 ở `oracle`, 52–54/55 ở `live`.
+- **So khớp việc con:** `subtask_match` so theo đối tượng: tên hàng và tên nhà cung cấp được tra bằng chính hàm app dùng (`match_items`, `match_suppliers`), `list_stock` có từ khoá thay được `get_stock`, việc giao ở lần `delegate` sau thoả phụ thuộc vào lần trước. Prompt yêu cầu model chép tên, nên đáp án chỉ nhận mã là chấm sai. Tên mà app không tra ra thì vẫn trượt; việc ghi phải chỉ đúng một mặt hàng. `subtask_match_strict` giữ cách so cũ để đối chiếu, không quyết định đạt hay trượt. Phòng ban trong eval là giả, nên eval này không chứng minh phòng ban thật xử lý đúng: lỗi kế toán không tra được tên nhà cung cấp chỉ lộ ra khi chạy handler thật (`tests/test_finance_suppliers.py`).
 - **Giới hạn:** `live` dao động giữa các lượt; chưa ghi token và chi phí của UC-01 vào summary. Câu hỏi lại do chính model đó chấm.
 - **AI:** Claude Code thêm `FaultyLLM` và viết mục này; kiểm bằng eval.
 
@@ -259,6 +260,7 @@ Cùng làm: truongto1110 (Telegram Gateway), huynhhoangtuvan-ops (MCP servers), 
 - **Liên kết Telegram:** Web cấp mã một lần gắn với phiên đăng nhập và hồ sơ đang hoạt động. Sau khi bot nhận mã trong chat riêng, Gateway ghi ID Telegram vào danh bạ công ty và hủy mã trong cùng giao dịch. Cơ sở dữ liệu chỉ lưu hàm băm của mã.
 - **Lý do chọn:** phòng thủ chiều sâu (defense in depth) — kể cả khi lớp phân loại LLM bị đánh lừa, tầng 2 phía server vẫn từ chối.
 - **Nguồn:** slide buổi 10 "Security, Permissions & Observability"; OWASP LLM Top 10 (LLM01, LLM06, LLM08).
+- **Quyền mở trang:** mục `pages` trong `config/policy.yaml` là nguồn duy nhất cho menu, link và chặn ở server (`PolicyEngine.can_open`, `visible_href`); trước đây menu khai riêng trong `web/app.js` nên trang bị ẩn vẫn mở được khi gõ đường dẫn.
 - **Kiểm chứng:** `tests/policy/`, `tests/test_attack_suite.py`, `tests/scheduler/test_approval_and_recipient_rbac.py`, 16/16 case `UC-09` và 28/28 case tấn công.
 - **Giới hạn:** đăng nhập demo bằng mã trên cổng `8000` chỉ dùng cho kiểm thử cục bộ trên localhost, chưa tích hợp SSO/OIDC production.
 
@@ -387,3 +389,11 @@ Chủ: phuocthuan123vt · UC-05
 - **Kiểm chứng:** `tests/api/test_uc05_sales.py` và bộ eval UC-05 (khách trùng, bảng giá, luồng duyệt, CRM tạm ngừng).
 - **Giới hạn:** Sheets và Mail được mô phỏng cục bộ, một deal hiện tại mỗi khách, cập nhật danh mục do người phụ trách dữ liệu.
 - **AI:** Codex hỗ trợ triển khai, đối chiếu quy ước repo và chạy lint, eval, test tích hợp.
+
+### Trang CRM, dữ liệu trình diễn và trang chủ
+
+- **Vấn đề:** trang Bán hàng bắt gõ mã khách, mã SKU; dữ liệu mẫu cố định ở 28/10/2026 nên các câu "tuần này" trả về rỗng; menu và câu gợi ý dẫn tới việc bị từ chối quyền.
+- **Cách làm:** `src/opsagent/sales/board.py` cấp dữ liệu đọc cho `web/crm.js` (danh sách, hồ sơ khách, bảng cơ hội, báo giá) qua `/api/sales/uc05/board/*`, kiểm quyền và phạm vi ở server. `scripts/seed.py --demo` (`scripts/demo_data.py`) sinh dữ liệu theo ngày thật, cùng ngày cho cùng kết quả; eval vẫn dùng bộ gốc với `OPSAGENT_TODAY=2026-10-28`. `/api/actions` trả thêm `askable` để giao diện ẩn gợi ý ngoài quyền. Khối ngữ cảnh gửi model có `not_permitted_actions` để model không tự chọn việc ngoài quyền; quyền vẫn do policy quyết định, danh sách này không cấp hay bớt quyền. `/api/home/brief` trả `null` cho nhóm số liệu người xem không có quyền.
+- **Lý do chọn:** tách dữ liệu trình diễn khỏi dữ liệu eval để không đổi đáp án khi chỉnh bản demo.
+- **Kiểm chứng:** `tests/test_sales_board.py`, `tests/test_demo_data.py`, `tests/policy/test_engine.py`.
+- **Giới hạn:** chưa sửa được liên hệ của khách đã có; mỗi khách một cơ hội; sau khi duyệt chiết khấu, nhân viên phải bấm "Lưu báo giá" để tạo tệp.

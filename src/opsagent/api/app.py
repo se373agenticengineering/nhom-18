@@ -37,6 +37,7 @@ from opsagent.assistant.llm_startup import LLMStartup
 from opsagent.core.schemas import Identity
 from opsagent.gateway.telegram import TelegramGateway
 from opsagent.gateway.telegram_links import LINK_TTL, LinkError, TelegramLinks
+from opsagent.graph.classify import current_date
 from opsagent.hr.schemas import HRFailure
 from opsagent.policy import audit, hooks
 from opsagent.policy.messages import denial_message
@@ -77,6 +78,14 @@ DEMO_CODES = {
     "nhanvien-014": "emp_014",
     "nhanvien-015": "emp_015",
     "quanly-q1": "emp_011",
+    "quanly-q3": "emp_016",
+    "nhanvien-q3": "emp_017",
+    "quanly-binhthanh": "emp_021",
+    "nhanvien-binhthanh": "emp_022",
+    "quanly-phunhuan": "emp_026",
+    "nhanvien-phunhuan": "emp_027",
+    "quanly-thuduc": "emp_031",
+    "nhanvien-thuduc": "emp_032",
     "quanly-kho": "emp_009",
     "nhansu": "emp_002",
     "banhang": "emp_018",
@@ -382,7 +391,30 @@ def create_app(
                 return Response("Origin không hợp lệ.", status_code=403)
             if parsed.scheme != request.url.scheme or parsed.netloc != request.url.netloc:
                 return Response("Origin không hợp lệ.", status_code=403)
+        if page_denied(request):
+            page = (ROOT / "web/denied.html").read_text(encoding="utf-8")
+            return HTMLResponse(page, status_code=403, headers={"Cache-Control": "no-store"})
         return await call_next(request)
+
+    def page_denied(request: Request) -> bool:
+        """Đã đăng nhập nhưng vai trò không được mở trang này (`pages` trong policy.yaml).
+
+        Chưa đăng nhập thì trả khung trang như cũ: khung không có dữ liệu và tự chuyển tới /login.
+        """
+        from opsagent.policy.engine import get_engine
+
+        engine = get_engine()
+        path = request.url.path.rstrip("/")
+        if request.method not in {"GET", "HEAD"} or path not in engine.pages:
+            return False
+        current = application.state.sessions.get(request.cookies.get(COOKIE, ""))
+        if current is None:
+            return False
+        try:
+            directory.validate_session(current)
+        except HTTPException:
+            return False
+        return not engine.can_open(Identity(**current["identity"]), path)
 
     def session(request: Request):
         current = application.state.sessions.get(request.cookies.get(COOKIE, ""))
@@ -437,9 +469,11 @@ def create_app(
             raise HTTPException(exc.status, {"code": "validation_failed", "message": str(exc)}) from exc
         return {"linked": False}
 
+    from opsagent.api.home_routes import home_router
     from opsagent.api.transfer_routes import transfer_router
 
     application.include_router(transfer_router(session, resolved_db_dir))
+    application.include_router(home_router(session, resolved_db_dir))
     from opsagent.api.notification_routes import notification_router
     from opsagent.api.request_routes import request_router
     from opsagent.api.search_routes import search_router
@@ -838,7 +872,9 @@ def create_app(
 
     @application.get("/api/me")
     def me(current: Annotated[dict, Depends(session)]):
-        return {k: v for k, v in current.items() if k != "credential_revision"} | {"mode": app_mode()}
+        shown = {k: v for k, v in current.items() if k != "credential_revision"}
+        # `today` là ngày nghiệp vụ mà trợ lý đang dùng; giao diện lấy theo để hai bên không lệch ngày
+        return shown | {"mode": app_mode(), "today": current_date().isoformat()}
 
     @application.post("/api/logout")
     def logout(request: Request, response: Response, current: Annotated[dict, Depends(session)]):

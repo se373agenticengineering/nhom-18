@@ -15,7 +15,6 @@ from opsagent.finance.schemas import (
     ReconciliationResult,
 )
 
-
 PRICE_TOLERANCE = Decimal("0.02")  # HD-FIN-03 §2.1
 
 

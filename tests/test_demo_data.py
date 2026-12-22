@@ -69,7 +69,9 @@ def test_attendance_review_finds_planted_anomalies(demo, monkeypatch):
         result = flow.attendance(HR, shop, start.isoformat(), end.isoformat())
         assert result["status"] == "done", result
         found |= {(a["employee_id"], a["work_date"], a["type"]) for a in result["output"]["anomalies"]}
-    week = flow.attendance(HR, "q1", TODAY.isoformat(), (TODAY + timedelta(days=5)).isoformat())["output"]
+    # Bắt đầu từ ngày mai: ca hôm nay có thể đã kết thúc tuỳ giờ chạy test
+    tomorrow, last = TODAY + timedelta(days=1), TODAY + timedelta(days=5)
+    week = flow.attendance(HR, "q1", tomorrow.isoformat(), last.isoformat())["output"]
     assert week["incomplete_sources"] == []  # ca chưa tới giờ kết thúc không bị coi là thiếu dữ liệu
     hits = found & expected
     assert len(expected) >= 20

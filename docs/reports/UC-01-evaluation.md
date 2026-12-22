@@ -81,3 +81,17 @@ Lần chạy cuối không còn case nào sai. Các lỗi tìm thấy trong quá
 - Subtask phụ thuộc một việc đang `waiting_approval` hiện chuyển `skipped`; resume sau khi duyệt (contracts §5) chưa làm.
 
 Trace mẫu: [traces/samples/UC-01/](../../traces/samples/UC-01/README.md).
+
+## Đo lại ngày 22/12/2026 với Claude Haiku 5.5 (bản agent)
+
+Bộ chấm đổi `subtask_match` từ so từng chữ sang so theo đối tượng (xem `docs/design-notes.md`, "Eval định tuyến"). Bản gốc được chấm lại từ trace cũ bằng cùng thước đo, không chạy lại model.
+
+| Bản | So từng chữ (thước cũ) | So theo đối tượng (thước mới) |
+|---|---|---|
+| `main` trước khi sửa (1 lượt) | 34 / 55 | 51 / 55 |
+| Sau khi sửa (3 lượt) | 33, 35, 33 / 55 | **53, 52, 53 / 55** |
+
+- Phần lớn mức tăng từ 34 lên 53 là do đổi thước đo; phần do app tốt lên là 51 lên 52–53 (`UC01-041`, `UC01-042`).
+- Còn trượt cả ba lượt: `UC01-030` (không có tệp hoá đơn mà vẫn giao đối chiếu), `UC01-043` ("sữa tươi" khớp hai mặt hàng, model không dùng nhà cung cấp trong câu để chọn). `UC01-016` trượt một lượt.
+- Prompt được chỉnh trên chính các case này nên điểm có thể cao hơn thực tế.
+- Phòng ban trong eval là giả. Chạy handler thật mới lộ lỗi kế toán không tra được nhà cung cấp theo tên; đã sửa và có test riêng.

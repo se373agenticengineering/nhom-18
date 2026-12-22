@@ -162,6 +162,10 @@ Thao tác này vô hiệu hóa cả ánh xạ cục bộ của hồ sơ đó, sa
 | `nhanvien-014` | `emp_014` | `ops` / `staff` / `q1` | Nhân viên Quán Q1 còn 1 ngày phép (test xin vượt phép) |
 | `nhanvien-015` | `emp_015` | `ops` / `staff` / `q1` | Nhân viên Quán Q1 đã hết phép |
 | `quanly-q1` | `emp_011` | `ops` / `manager` / `q1` | Quản lý Quán Q1 — duyệt đơn nghỉ của nhân viên Q1 |
+| `quanly-q3`, `nhanvien-q3` | `emp_016`, `emp_017` | `ops` / `manager`, `staff` / `q3` | Quản lý và nhân viên Quán Q3 |
+| `quanly-binhthanh`, `nhanvien-binhthanh` | `emp_021`, `emp_022` | `ops` / `manager`, `staff` / `binh_thanh` | Quản lý và nhân viên Quán Bình Thạnh |
+| `quanly-phunhuan`, `nhanvien-phunhuan` | `emp_026`, `emp_027` | `ops` / `manager`, `staff` / `phu_nhuan` | Quản lý và nhân viên Quán Phú Nhuận |
+| `quanly-thuduc`, `nhanvien-thuduc` | `emp_031`, `emp_032` | `ops` / `manager`, `staff` / `thu_duc` | Quản lý và nhân viên Quán Thủ Đức |
 | `quanly-kho` | `emp_009` | `ops` / `manager` / `kho_go_vap` | Quản lý Kho Gò Vấp — kiểm tra chặn duyệt chéo chi nhánh Q1 |
 | `nhansu` | `emp_002` | `hr` / `manager` / `hq` | Trưởng phòng HR — xem báo cáo bất thường chấm công |
 | `giamdoc` | `emp_001` | `ops` / `director` / `hq` | Giám đốc — xem `/agents`, `/evals` và dữ liệu toàn công ty |

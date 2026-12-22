@@ -83,3 +83,18 @@ def test_blank_today_means_real_date(tmp_path, monkeypatch):
     monkeypatch.setenv("OPSAGENT_TODAY", "")  # cách viết trong .env khi chạy demo
     seed(output=tmp_path, demo=True, today=TODAY)
     assert _rows(tmp_path / "crm.db", "SELECT MAX(order_date) FROM orders") == [(TODAY.isoformat(),)]
+
+
+def test_every_shop_has_its_own_stock_transfer_and_demo_accounts(demo):
+    from opsagent.api.app import DEMO_CODES
+
+    levels = {
+        shop: tuple(_rows(demo / "inventory.db", "SELECT sku, quantity FROM stocks WHERE branch=? ORDER BY sku", shop))
+        for shop in SHOPS
+    }
+    assert all(len(rows) == 8 for rows in levels.values()) and len(set(levels.values())) == len(SHOPS)
+    assert any(quantity == 0 for rows in levels.values() for _, quantity in rows)
+    assert {r[0] for r in _rows(demo / "inventory.db", "SELECT DISTINCT branch FROM stock_requests")} == set(SHOPS)
+    people = {r[0]: r[1:] for r in _rows(demo / "hr.db", "SELECT employee_id, branch, role FROM employees")}
+    accounts = {people[e] for e in DEMO_CODES.values() if e in people}
+    assert {(shop, role) for shop in SHOPS for role in ("manager", "staff")} <= accounts

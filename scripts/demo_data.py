@@ -15,6 +15,49 @@ DEALS_SCHEMA = """CREATE TABLE IF NOT EXISTS sales_deals (
     customer_id TEXT PRIMARY KEY, stage TEXT NOT NULL, note TEXT NOT NULL,
     value INTEGER NOT NULL DEFAULT 0, owner TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT '')"""
 SHOPS = ("q1", "q3", "binh_thanh", "phu_nhuan", "thu_duc")
+# Tồn kho riêng từng quán để số liệu không giống hệt nhau; Q1 và kho giữ theo fixture.
+SHOP_STOCK = {
+    "q3": {
+        "coffee_beans_arabica": 2,
+        "coffee_beans_robusta": 19,
+        "milk_dongxanh_1l": 34,
+        "milk_thanhbinh_1l": 28,
+        "paper_cup_large": 240,
+        "paper_cup_medium": 60,
+        "syrup_caramel": 12,
+        "syrup_vanilla": 7,
+    },
+    "binh_thanh": {
+        "coffee_beans_arabica": 18,
+        "coffee_beans_robusta": 22,
+        "milk_dongxanh_1l": 4,
+        "milk_thanhbinh_1l": 0,
+        "paper_cup_large": 320,
+        "paper_cup_medium": 260,
+        "syrup_caramel": 9,
+        "syrup_vanilla": 4,
+    },
+    "phu_nhuan": {
+        "coffee_beans_arabica": 16,
+        "coffee_beans_robusta": 12,
+        "milk_dongxanh_1l": 26,
+        "milk_thanhbinh_1l": 41,
+        "paper_cup_large": 90,
+        "paper_cup_medium": 310,
+        "syrup_caramel": 6,
+        "syrup_vanilla": 14,
+    },
+    "thu_duc": {
+        "coffee_beans_arabica": 31,
+        "coffee_beans_robusta": 40,
+        "milk_dongxanh_1l": 18,
+        "milk_thanhbinh_1l": 22,
+        "paper_cup_large": 150,
+        "paper_cup_medium": 280,
+        "syrup_caramel": 0,
+        "syrup_vanilla": 8,
+    },
+}
 ORDER_DAYS = 56
 SHIFT_PAST_DAYS = 28
 SHIFT_FUTURE_DAYS = 28
@@ -250,7 +293,7 @@ def _leave(data: dict, today: date) -> None:
 
 
 def _transfers(data: dict, today: date) -> None:
-    """Ba chuyến chuyển hàng ở ba chặng (đang giao, chờ quán nhận, nhận thiếu) kèm phiếu duyệt đã duyệt."""
+    """Mỗi quán có chuyến chuyển hàng, đủ các chặng từ chờ duyệt tới đã nhận, kèm phiếu duyệt."""
 
     def at(back: int, clock: str) -> str:
         return f"{(today - timedelta(days=back)).isoformat()}T{clock}:00+07:00"
@@ -259,10 +302,14 @@ def _transfers(data: dict, today: date) -> None:
         ("demo_1", "milk_dongxanh_1l", "q1", 40, "emp_011", 4, "received", 36, "Bốn hộp bị móp khi vận chuyển."),
         ("demo_2", "coffee_beans_robusta", "q1", 10, "emp_011", 1, "delivered", None, None),
         ("demo_3", "paper_cup_medium", "q3", 200, "emp_016", 1, "in_transit", None, None),
+        ("demo_4", "coffee_beans_arabica", "binh_thanh", 15, "emp_021", 3, "received", 15, None),
+        ("demo_5", "coffee_beans_robusta", "phu_nhuan", 10, "emp_026", 1, "ready", None, None),
+        ("demo_6", "paper_cup_large", "thu_duc", 100, "emp_031", 1, "pending_approval", None, None),
     ]
     names = {row["sku"]: row for row in data["items"]}
     for key, sku, branch, quantity, owner, back, status, received, reason in trips:
-        done = status == "received"
+        done, waiting = status == "received", status == "pending_approval"
+        moved = status in {"in_transit", "delivered", "received"}
         row = {
             "request_id": f"stk_{key}",
             "sku": sku,
@@ -272,13 +319,13 @@ def _transfers(data: dict, today: date) -> None:
             "approval_id": f"apr_stk_{key}",
             "created_by": owner,
             "created_at": at(back, "08:30"),
-            "approval_status": "approved",
-            "warehouse_user_id": "emp_010",
-            "driver_user_id": "emp_driver_001",
-            "assignment_id": f"asg_{key}",
-            "handed_over_at": at(back, "09:40"),
-            "picked_up_at": at(back, "10:05"),
-            "delivered_at": at(back, "11:20") if status != "in_transit" else None,
+            "approval_status": "pending_approval" if waiting else "approved",
+            "warehouse_user_id": "emp_010" if moved else None,
+            "driver_user_id": "emp_driver_001" if moved else None,
+            "assignment_id": f"asg_{key}" if moved else None,
+            "handed_over_at": at(back, "09:40") if moved else None,
+            "picked_up_at": at(back, "10:05") if moved else None,
+            "delivered_at": at(back, "11:20") if status in {"delivered", "received"} else None,
             "received_at": at(back, "11:45") if done else None,
             "received_by": owner if done else None,
             "received_quantity": received,
@@ -296,9 +343,9 @@ def _transfers(data: dict, today: date) -> None:
                 "payload_json": json.dumps(payload, ensure_ascii=False),
                 "requested_by": owner,
                 "approver_user_id": "emp_009",
-                "status": "approved",
+                "status": "pending_approval" if waiting else "approved",
                 "created_at": at(back, "08:30"),
-                "decided_at": at(back, "09:10"),
+                "decided_at": None if waiting else at(back, "09:10"),
                 "decision_note": None,
             }
         )
@@ -327,6 +374,7 @@ def build(source: dict, today: date) -> tuple[dict, dict]:
         row["payload_json"] = json.dumps(payload, ensure_ascii=False)
     for row in data["stocks"]:
         row["updated_at"] = _shift_day(row["updated_at"], delta)
+        row["quantity"] = SHOP_STOCK.get(row["branch"], {}).get(row["sku"], row["quantity"])
     for row in data["leave_balance"]:
         row["year"] = today.year
 

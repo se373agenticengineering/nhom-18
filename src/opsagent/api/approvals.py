@@ -442,7 +442,14 @@ class ApprovalService:
                     "AND role='manager' AND status='active'",
                     (identity.user_id,),
                 ).fetchone()
-                if identity.department != "sales" or identity.role != "manager" or not active_manager:
+                # Giám đốc duyệt thay khi người lập là trưởng phòng Sales duy nhất (T10).
+                active_director = conn.execute(
+                    "SELECT 1 FROM sales_hr.employees WHERE employee_id=? AND role='director' AND status='active'",
+                    (identity.user_id,),
+                ).fetchone()
+                is_sales_manager = identity.department == "sales" and identity.role == "manager" and active_manager
+                is_director = identity.role == "director" and active_director
+                if not (is_sales_manager or is_director):
                     conn.rollback()
                     self._audit(
                         run_id=run_id,
@@ -451,7 +458,9 @@ class ApprovalService:
                         decision="deny",
                         reason="sales_manager_required",
                     )
-                    raise ApprovalServiceError("policy_denied", "Chỉ trưởng phòng Sales được duyệt chiết khấu.", 403)
+                    raise ApprovalServiceError(
+                        "policy_denied", "Chỉ trưởng phòng Sales hoặc giám đốc được duyệt chiết khấu.", 403
+                    )
 
             if approval.get("approver_user_id") != identity.user_id:
                 conn.rollback()

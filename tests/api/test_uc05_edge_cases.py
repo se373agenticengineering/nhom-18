@@ -263,11 +263,17 @@ def test_mail_does_not_request_approval_when_contact_changes_after_docx(workspac
     assert not list((db / "quotes").glob("*.eml"))
 
 
-def test_manager_cannot_approve_own_discount_without_another_manager(workspace):
-    db, service, _ = workspace
+def test_sole_sales_manager_discount_goes_to_director(workspace):
+    """T10: trưởng phòng Sales duy nhất lập báo giá giảm trên 10% thì giám đốc duyệt, không tự duyệt."""
+    _, service, approvals = workspace
+    director = MANAGER.model_copy(update={"user_id": "emp_001", "department": "ops", "role": "director"})
     result = service.issue(MANAGER, sales_run_id(), QuoteForm.model_validate(RAW))
-    assert result["error"]["code"] == "not_found"
-    assert not (db / "quotes").exists()
+    assert result["status"] == "waiting_approval", result
+    assert approvals.get_approval(director, result["approval_id"])["approver_user_id"] == "emp_001"
+    with pytest.raises(ApprovalServiceError):
+        approvals.decide(MANAGER, result["approval_id"], "approved")
+    approvals.decide(director, result["approval_id"], "approved")
+    assert service.issue(MANAGER, sales_run_id(), QuoteForm.model_validate(RAW))["status"] == "saved"
 
 
 def test_confirm_distinct_customer_after_reviewing_all_name_matches(workspace):

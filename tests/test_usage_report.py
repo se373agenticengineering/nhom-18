@@ -103,3 +103,43 @@ def test_api_denies_non_admin(monkeypatch, traces, who):
 def test_api_bad_range_is_422(monkeypatch, traces):
     c = _client(monkeypatch, traces, ADMIN)
     assert c.get("/api/usage", params={"from": "2026-12-10", "to": "2026-12-01"}).status_code == 422
+
+
+def test_every_llm_call_is_logged_and_counted(monkeypatch, tmp_path):
+    """T8: gọi model không qua AgentLoop (chế độ router) vẫn được đếm; client bọc client khác không đếm đôi."""
+    from opsagent.core.llm import BaseLLMClient
+    from opsagent.core.schemas import LLMResponse, Usage
+
+    monkeypatch.setenv("OPSAGENT_USAGE_LOG", "1")
+    monkeypatch.setenv("OPSAGENT_TRACE_DIR", str(tmp_path))
+
+    class Inner(BaseLLMClient):
+        provider, model = "openai", "m-inner"
+
+        def generate(self, messages, tools=None, temperature=0.0, response_format=None, channel=None):
+            return LLMResponse(content="ok", usage=Usage(tokens_in=10, tokens_out=2, cost_usd=0.01), model=self.model)
+
+    class Outer(BaseLLMClient):
+        provider, model = "openai", "m-outer"
+
+        def __init__(self):
+            self.inner = Inner()
+
+        def generate(self, messages, tools=None, temperature=0.0, response_format=None, channel=None):
+            return self.inner.generate(messages)
+
+    Inner().generate([])
+    Outer().generate([])
+    token = usage.CURRENT_AGENT.set("hr")
+    try:
+        Inner().generate([])
+    finally:
+        usage.CURRENT_AGENT.reset(token)
+
+    today = usage.now_vn().date()
+    report = usage.aggregate(today, today, root=tmp_path)
+    assert report["totals"]["calls"] == 3
+    assert report["totals"]["tokens_in"] == 30
+    assert {(i["agent"], i["calls"]) for i in report["items"]} == {("assistant", 2), ("hr", 1)}
+    # file nhật ký không bị nhận là một run trong trace
+    assert not list(tmp_path.glob("*/*.jsonl"))

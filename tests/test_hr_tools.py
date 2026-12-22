@@ -128,7 +128,7 @@ def test_approval_required_designated_manager_and_write_once(repo):
 def test_rejected_and_stale_approvals_never_update(repo):
     identity = who(repo)
     rejected = repo.create_approval("run_rejected", identity, proposal(repo, "request-rejected"))
-    repo.decide_approval(rejected["approval_id"], who(repo, "emp_011"), "rejected")
+    repo.decide_approval(rejected["approval_id"], who(repo, "emp_011"), "rejected", "Không phù hợp lịch")
     with pytest.raises(HRFailure):
         repo.apply_leave(rejected["approval_id"], identity)
     approved = repo.create_approval("run_stale", identity, proposal(repo, "request-stale"))

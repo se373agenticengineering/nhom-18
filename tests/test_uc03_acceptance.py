@@ -77,7 +77,7 @@ def test_approved_request_cannot_be_changed_to_rejected(workflow):
     approval_id = pending["approval_id"]
     approved = workflow.resume(MANAGER, approval_id, "approved")
     assert approved["error"] is None
-    rejected = workflow.resume(MANAGER, approval_id, "rejected")
+    rejected = workflow.resume(MANAGER, approval_id, "rejected", "Không phù hợp lịch")
     assert rejected["error"]["code"] == "validation_failed"
     assert workflow.repository.get_approval(approval_id)["status"] == "approved"
     assert workflow.repository.balances("emp_012", 2026)["annual_days"] == "4"

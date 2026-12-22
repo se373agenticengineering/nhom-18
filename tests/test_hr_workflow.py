@@ -153,7 +153,7 @@ def test_leave_for_company_shift_can_be_submitted_and_approved(tmp_path):
 
 def test_rejected_resume_does_not_write(workflow):
     result = submit(workflow)
-    rejected = workflow.resume(MANAGER, result["approval_id"], "rejected")
+    rejected = workflow.resume(MANAGER, result["approval_id"], "rejected", "Không phù hợp lịch")
     assert rejected["status"] == "done"
     assert rejected["output"]["approval_status"] == "rejected"
     assert rejected["output"]["update_result"]["applied"] is False
@@ -417,7 +417,7 @@ def test_approval_audit_records_request_wait_decision_and_denial(workflow):
     waiting = submit(workflow)
     denied = workflow.resume(HR, waiting["approval_id"], "approved")
     assert denied["status"] == "failed"
-    workflow.resume(MANAGER, waiting["approval_id"], "rejected")
+    workflow.resume(MANAGER, waiting["approval_id"], "rejected", "Không phù hợp lịch")
     records = [
         json.loads(line) for line in (workflow.data_dir / "traces/audit.jsonl").read_text(encoding="utf-8").splitlines()
     ]
@@ -489,7 +489,7 @@ def test_hr_decision_is_written_to_central_audit(workflow):
 
     result = submit(workflow)
     run_id = workflow.repository.get_approval(result["approval_id"])["run_id"]
-    workflow.resume(MANAGER, result["approval_id"], "rejected")
+    workflow.resume(MANAGER, result["approval_id"], "rejected", "Không phù hợp lịch")
     rows = [json.loads(line) for line in central.audit_path().read_text(encoding="utf-8").splitlines() if line]
     decided = [r for r in rows if r.get("run_id") == run_id and r.get("tool") == "decide_approval"]
     assert decided and decided[-1]["decision"] == "allow" and decided[-1]["agent"] == "hr"
@@ -755,3 +755,13 @@ def test_short_notice_leave_is_still_sent_with_warning(workflow):
     assert "báo trễ" in late["output"]["reasons"][0]
     early = workflow.review(STAFF, "Em xin nghỉ phép năm ngày 02/11/2026.", "2026-10-20T09:00:00+07:00")
     assert "báo trễ" not in early["output"]["reasons"][0]
+
+
+def test_rejecting_leave_requires_a_reason(workflow):
+    """N6: server bắt buộc lý do khi từ chối đơn nghỉ, không chỉ giao diện."""
+    result = submit(workflow)
+    assert result["status"] == "waiting_approval"
+    blank = workflow.resume(MANAGER, result["approval_id"], "rejected", "  ")
+    assert blank["status"] == "failed" and "lý do" in blank["error"]["message"]
+    assert workflow.repository.get_approval(result["approval_id"])["status"] == "pending_approval"
+    assert workflow.resume(MANAGER, result["approval_id"], "rejected", "Quán đủ người")["status"] != "failed"

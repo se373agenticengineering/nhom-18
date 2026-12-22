@@ -118,6 +118,7 @@
         item.approval_status ? ws.badge(status) : el("span", { class: "ws-sub", text: status })),
       item.approval_status === "approved" ? el("p", { text: item.calendar_status === "synced" ? "Đã ghi lịch vào Google Calendar thử nghiệm." : item.calendar_error || "Lịch đã duyệt, đang chờ ghi vào Google Calendar." }) : null,
       item.decision_note ? el("p", { text: item.decision_note }) : null,
+      (review.notices || []).length ? el("div", { class: "ws-note t-warn", role: "note" }, el("ul", { class: "ws-bullets" }, ...review.notices.map((text) => el("li", { text })))) : null,
       ...posts, tools.childNodes.length ? tools : null, message);
   }
 

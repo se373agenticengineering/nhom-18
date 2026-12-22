@@ -185,6 +185,9 @@
       fields.push(el("div", { class: "ws-field" }, el("label", { for: "c-sess", text: "Buổi nghỉ" }), sess));
     }
     if (!fields.length) {
+      if (missSet.has("leave_overlap")) {
+        return el("div", { class: "ws-note t-warn" }, el("span", { text: "Chọn ngày khác, hoặc " }), el("a", { href: "/approvals#mine", text: "xem đơn đã gửi" }), el("span", { text: "." }));
+      }
       if (missSet.has("shift_schedule")) {
         return el("div", { class: "ws-note t-warn", text: "Chưa có lịch ca cho ngày đã chọn. Vui lòng liên hệ HR để bổ sung lịch ca hoặc chọn ngày khác." });
       }

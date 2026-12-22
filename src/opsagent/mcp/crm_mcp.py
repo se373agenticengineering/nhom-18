@@ -27,6 +27,7 @@ from opsagent.core.trace import Tracer
 from opsagent.policy import audit, hooks
 from opsagent.policy.engine import resolve_branch_scope
 from opsagent.sales.crm import CustomerForm, SalesError, create_customer, customer, phone_key, update_deal
+from opsagent.sales.resolve import rank_customers
 
 from .client import MCPClient, stdio_params
 from .server import build_server
@@ -121,7 +122,7 @@ class CrmTools:
         except (audit.AuditCorrupt, OSError):
             pass
 
-    def _search_customer(self, query: str) -> dict[str, Any]:
+    def _search_customer(self, query: str, fuzzy: bool = False) -> dict[str, Any]:
         q = str(query or "").strip()
         if not q:
             raise CrmFailure("validation_failed", "query is required")
@@ -144,6 +145,13 @@ class CrmTools:
                 ):
                     if row["customer_id"] not in seen and phone_key(row["phone"]) == number:
                         rows.append(dict(row))
+            if fuzzy and not rows:
+                everyone = conn.execute(
+                    "SELECT customer_id, name, phone, email, tier, points, created_at FROM customers"
+                )
+                rows = rank_customers([dict(r) for r in everyone], q)
+            elif fuzzy:
+                rows = [r | {"match": 1.0} for r in rows]
         return {"customers": rows, "count": len(rows)}
 
     def _get_sales_summary(
@@ -186,7 +194,7 @@ class CrmTools:
 
     def _dispatch(self, name: str, ident: Identity, kwargs: dict[str, Any]) -> dict[str, Any]:
         if name == "search_customer":
-            return self._search_customer(kwargs.get("query", ""))
+            return self._search_customer(kwargs.get("query", ""), bool(kwargs.get("fuzzy", False)))
         if name == "get_customer":
             return customer(self._connect, kwargs["customer_id"])
         if name == "create_customer":
@@ -267,9 +275,9 @@ class CrmTools:
 def build_crm_server(tools: CrmTools) -> MCPServer:
     """Bọc `CrmTools` thành MCP server; `identity` và `run_id` do harness gắn."""
 
-    def search_customer(identity: dict, run_id: str, query: str) -> dict[str, Any]:
-        """Search fictional customers by ID, name, phone, or email."""
-        return tools.call("search_customer", identity, run_id=run_id, query=query)
+    def search_customer(identity: dict, run_id: str, query: str, fuzzy: bool = False) -> dict[str, Any]:
+        """Search fictional customers by ID, name, phone, or email. fuzzy ranks near names when nothing matches."""
+        return tools.call("search_customer", identity, run_id=run_id, query=query, fuzzy=fuzzy)
 
     def get_sales_summary(
         identity: dict, run_id: str, date_from: str, date_to: str, branch: str | None = None

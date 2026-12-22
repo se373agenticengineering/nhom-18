@@ -90,6 +90,14 @@ def merge_company_shifts(shifts, company_db, date_from, date_to, branch=None, em
     return merged
 
 
+OFFICE_BRANCH = "hq"
+OFFICE_WEEKDAYS = (0, 1, 2, 3, 4)  # hr-01-noi-quy-lao-dong §2.1: trụ sở làm việc thứ Hai đến thứ Sáu
+
+
+def _vn_date(iso: str) -> str:
+    return date.fromisoformat(iso).strftime("%d/%m/%Y")
+
+
 def _sql_balance_num(value: Decimal) -> int | float:
     return int(value) if value == value.to_integral_value() else float(value)
 
@@ -684,6 +692,57 @@ class HRRepository:
         shifts = [json.loads(r[0]) for r in rows]
         return merge_company_shifts(shifts, self.company_db, date_from, date_to, branch, employee_id)
 
+    def leave_work_days(self, employee, date_from, date_to, shifts=None):
+        """Ca phải nghỉ để tính ngày phép. Trụ sở không xếp ca nên tính theo ngày làm việc cố định."""
+        if shifts is None:
+            shifts = self.shifts(employee["branch"], date_from, date_to, employee["employee_id"])
+        if employee["branch"] != OFFICE_BRANCH:
+            return shifts
+        known = {s["work_date"] for s in shifts}
+        holidays = set(self.policy.get("holidays", []))
+        start, end = date.fromisoformat(date_from), date.fromisoformat(date_to)
+        days = [start + timedelta(days=i) for i in range((end - start).days + 1)]
+        return shifts + [
+            {"shift_id": f"office:{employee['employee_id']}:{day}", "work_date": str(day)}
+            for day in days
+            if day.weekday() in OFFICE_WEEKDAYS and str(day) not in holidays and str(day) not in known
+        ]
+
+    def leave_conflicts(
+        self, employee_id, date_from, date_to, session, *, statuses=("pending_approval", "approved"), db=None, skip=None
+    ):
+        """Đơn đã gửi hoặc đã duyệt trùng ngày; sáng và chiều cùng ngày không tính là trùng."""
+        if db is None:
+            with self.connect() as conn:
+                return self.leave_conflicts(
+                    employee_id, date_from, date_to, session, statuses=statuses, db=conn, skip=skip
+                )
+        now = datetime.now(UTC)
+        found = []
+        for row in db.execute(
+            "SELECT approval_id, status, payload, expires_at FROM approvals WHERE requested_by=? ORDER BY created_at",
+            (employee_id,),
+        ):
+            if row["approval_id"] == skip or row["status"] not in statuses:
+                continue
+            if row["status"] == "pending_approval" and datetime.fromisoformat(row["expires_at"]) < now:
+                continue
+            old = json.loads(row["payload"])
+            first, last = max(date_from, old["date_from"]), min(date_to, old["date_to"])
+            if first > last or {session, old.get("session") or "full_day"} == {"morning", "afternoon"}:
+                continue
+            found.append(
+                {"approval_id": row["approval_id"], "status": row["status"], "date_from": first, "date_to": last}
+            )
+        return found
+
+    @staticmethod
+    def leave_conflict_text(conflict):
+        first, last = _vn_date(conflict["date_from"]), _vn_date(conflict["date_to"])
+        days = f"ngày {first}" if first == last else f"từ {first} đến {last}"
+        state = "đã được duyệt" if conflict["status"] == "approved" else "đang chờ duyệt"
+        return f"Bạn đã có đơn nghỉ {days} {state} ({conflict['approval_id']}), nên không gửi thêm đơn trùng ngày."
+
     def attendance(self, branch, date_from, date_to, employee_id=None):
         self.validate_dates(date_from, date_to)
         query = "SELECT payload FROM attendance WHERE branch=? AND work_date BETWEEN ? AND ?"
@@ -762,6 +821,7 @@ class HRRepository:
         if isinstance(ttl_hours, bool) or not isinstance(ttl_hours, int) or ttl_hours <= 0:
             raise HRFailure("validation_failed", "Approval lifetime is not configured")
         with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
             existing = db.execute("SELECT * FROM approvals WHERE run_id=?", (run_id,)).fetchone()
             if existing:
                 if existing["payload_hash"] != digest(payload) or existing["requested_by"] != who["user_id"]:
@@ -770,6 +830,11 @@ class HRRepository:
                         "Run already has a different approval payload",
                     )
                 return self.approval_row(existing)
+            conflicts = self.leave_conflicts(
+                who["user_id"], payload["date_from"], payload["date_to"], payload.get("session") or "full_day", db=db
+            )
+            if conflicts:
+                raise HRFailure("validation_failed", self.leave_conflict_text(conflicts[0]))
             approval_id = "apr_" + uuid4().hex
             db.execute(
                 """INSERT INTO approvals (
@@ -830,11 +895,31 @@ class HRRepository:
                 # rollback on the error must not turn expired back into pending.
                 db.commit()
                 raise HRFailure("validation_failed", "Approval expired")
+            if decision == "approved":
+                self._reject_overlap(db, approval_id, approval)
             db.execute(
                 "UPDATE approvals SET status=?,decided_at=?,decision_note=? WHERE approval_id=?",
                 (decision, datetime.now(UTC).isoformat(), note[:1000], approval_id),
             )
         return self.get_approval(approval_id)
+
+    def _reject_overlap(self, db, approval_id, approval):
+        """Chặn duyệt hoặc trừ phép lần hai cho ngày đã có đơn khác được duyệt."""
+        payload = approval["payload"]
+        conflicts = self.leave_conflicts(
+            approval["requested_by"],
+            payload["date_from"],
+            payload["date_to"],
+            payload.get("session") or "full_day",
+            statuses=("approved",),
+            db=db,
+            skip=approval_id,
+        )
+        if conflicts:
+            raise HRFailure(
+                "validation_failed",
+                f"Ngày nghỉ này đã có trong đơn được duyệt {conflicts[0]['approval_id']}. Hãy từ chối đơn trùng.",
+            )
 
     def apply_leave(self, approval_id, identity):
         who = self.verify_identity(identity)
@@ -865,6 +950,7 @@ class HRRepository:
                     "already_applied": True,
                     "record_id": existing["record_id"],
                 }
+            self._reject_overlap(db, approval_id, approval)
             approver_emp = self.employee(approval["approver_user_id"])
             if (
                 approver_emp.get("status") != "active"
@@ -907,12 +993,7 @@ class HRRepository:
                 )
             # Recalculate from trusted shifts rather than trusting LLM quantities.
             policy = self.policy
-            days = self.shifts(
-                self.employee(payload["employee_id"])["branch"],
-                payload["date_from"],
-                payload["date_to"],
-                payload["employee_id"],
-            )
+            days = self.leave_work_days(self.employee(payload["employee_id"]), payload["date_from"], payload["date_to"])
             fraction = Decimal(policy["sessions"][payload.get("session", "full_day")])
             yearly = {}
             for day in {s["work_date"] for s in days}:

@@ -101,7 +101,9 @@ class InventoryTools:
 
     @staticmethod
     def _resolve_branch_scope(ident: Identity, requested_branch: str | None) -> str | None:
-        allowed, scoped, _reason = resolve_branch_scope(ident, requested_branch)
+        allowed, scoped, reason = resolve_branch_scope(ident, requested_branch)
+        if allowed and reason == "central_scope" and scoped == "hq":
+            scoped = None  # trụ sở không giữ hàng: người xem toàn chuỗi hỏi `hq` nghĩa là mọi chi nhánh
         if not allowed:
             branch = str(requested_branch or "").strip()
             raise InventoryFailure(

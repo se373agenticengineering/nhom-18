@@ -116,6 +116,30 @@ def resolve_inventory_sku(db_dir: Path, raw_sku: str) -> str:
     return matches[0] if len(matches) == 1 else text
 
 
+def inventory_options(db_dir: Path, raw: str = "") -> list[dict[str, Any]]:
+    """Toàn bộ mặt hàng để người dùng chọn; hàng có tên gần với `raw` đứng trước và có `suggested`."""
+    inv_db = db_dir / "inventory.db"
+    if not inv_db.is_file():
+        return []
+    try:
+        with closing(sqlite3.connect(f"{inv_db.resolve().as_uri()}?mode=ro", uri=True, timeout=5)) as conn:
+            rows = conn.execute("SELECT sku, name FROM items ORDER BY name").fetchall()
+    except sqlite3.Error:
+        return []
+    wanted = set(re.findall(r"[a-z0-9]+", strip_accents(raw).lower()))
+    scored = []
+    for sku, name in rows:
+        hits = len(wanted & set(re.findall(r"[a-z0-9]+", strip_accents(f"{sku} {name}").lower())))
+        scored.append((hits, str(sku), str(name)))
+    best = max((s[0] for s in scored), default=0)
+    ranked = sorted(scored, key=lambda s: -s[0])
+    return [{"value": sku, "label": name, "suggested": bool(best) and hits == best} for hits, sku, name in ranked]
+
+
+def branch_label(branch: str | None) -> str:
+    return f"Chi nhánh {branch}" if branch and branch not in ("hq", "all") else "Toàn chuỗi"
+
+
 def _approvals_summary(
     items: list[dict[str, Any]],
     to_approve: list[dict[str, Any]],
@@ -242,6 +266,17 @@ class OpsHandler:
         branch = self._branch(subtask, identity)
         sku = resolve_inventory_sku(self.db_dir, str(subtask.inputs["sku"]))
         res = self.tools.call("get_stock", identity, run_id=run_id, sku=sku, branch=branch)
+        if (res.get("error") or {}).get("code") == "not_found":
+            near = [o for o in inventory_options(self.db_dir, sku) if o["suggested"]][:5]
+            if near:
+                names = "; ".join(o["label"] for o in near)
+                return SubtaskResult(
+                    subtask_id=subtask.id,
+                    department=self.department,
+                    status="done",
+                    summary=f"“{sku}” chưa rõ là mặt hàng nào. Bạn muốn xem tồn của: {names}?",
+                    output={"status": "needs_info", "options": near},
+                )
         if res.get("error"):
             return tool_failure(subtask, self.department, res["error"], "Không thể đọc tồn kho.")
         stocks = res.get("stocks") or []
@@ -251,7 +286,8 @@ class OpsHandler:
             department=self.department,
             status="done",
             summary=(
-                f"Tồn kho {res['name']} ({res['sku']}) tại chi nhánh {branch}: "
+                f"Tồn kho {res['name']} ({res['sku']}) "
+                f"{'tại chi nhánh ' + branch if branch not in (None, 'hq') else 'toàn chuỗi'}: "
                 f"{qty} {res['unit']} (mức tối thiểu {res['min_stock_level']})."
             ),
             output=res,
@@ -279,20 +315,19 @@ class OpsHandler:
 
     def _list_stock(self, subtask: Subtask, identity: Identity, run_id: str) -> SubtaskResult:
         filters = {k: subtask.inputs.get(k) for k in ("branch", "query", "category", "below_min")}
-        filters["branch"] = filters["branch"] or identity.branch
         res = self.tools.call("list_stock", identity, run_id=run_id, **filters)
         if res.get("error"):
             return tool_failure(subtask, self.department, res["error"], "Không thể tra cứu tồn kho.")
         items = res.get("items") or []
-        label = f"Chi nhánh {res.get('branch') or filters['branch']}"
-        lines = [f"• {r['name']} ({r['sku']}): {r['quantity']}/{r['min_stock_level']} {r['unit']}" for r in items[:15]]
+        label = branch_label(res.get("branch"))
+        lines = [_stock_line(r, res.get("branch")) for r in items[:15]]
         summary = f"{label} có {len(items)} mặt hàng" + (":\n" + "\n".join(lines) if lines else ".")
         return SubtaskResult(
             subtask_id=subtask.id,
             department=self.department,
             status="done",
             summary=summary,
-            output={"branch": res.get("branch") or filters["branch"], "items": items, "count": len(items)},
+            output={"branch": res.get("branch") or "all", "items": items, "count": len(items)},
         )
 
     def _list_below_min(self, subtask: Subtask, identity: Identity, run_id: str) -> SubtaskResult:
@@ -301,11 +336,12 @@ class OpsHandler:
         if res.get("error"):
             return tool_failure(subtask, self.department, res["error"], "Không thể tra cứu tồn kho dưới mức.")
         below = res.get("items") or []
-        scope_label = f"Chi nhánh {res.get('branch') or branch}"
+        scope_label = branch_label(res.get("branch"))
         if below:
-            lines = [
-                f"• {r['name']} ({r['sku']}): {r['quantity']}/{r['min_stock_level']} {r['unit']}" for r in below[:5]
-            ]
+            shown = below[: 5 if res.get("branch") else 15]
+            lines = [_stock_line(r, res.get("branch")) for r in shown]
+            if len(below) > len(shown):
+                lines.append(f"… và {len(below) - len(shown)} mặt hàng nữa, xem đủ ở trang Kho.")
             summary = f"{scope_label} có {len(below)} mặt hàng ở hoặc dưới mức tối thiểu:\n" + "\n".join(lines)
         else:
             summary = f"{scope_label}: không có mặt hàng nào dưới mức tối thiểu."
@@ -314,12 +350,17 @@ class OpsHandler:
             department=self.department,
             status="done",
             summary=summary,
-            output={"branch": res.get("branch") or branch, "below_min": below, "count": len(below)},
+            output={"branch": res.get("branch") or "all", "below_min": below, "count": len(below)},
         )
 
     @staticmethod
     def _branch(subtask: Subtask, identity: Identity) -> str:
         return str(subtask.inputs.get("branch") or identity.branch)
+
+
+def _stock_line(row: dict[str, Any], branch: str | None) -> str:
+    where = "" if branch else f" tại {row['branch']}"
+    return f"• {row['name']} ({row['sku']}){where}: {row['quantity']}/{row['min_stock_level']} {row['unit']}"
 
 
 def make_ops_handler(

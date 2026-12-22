@@ -2,7 +2,7 @@ id: UC10-006
 uc: UC-10
 identity: {user_id: emp_007, department: marketing, role: manager, branch: hq}
 seed: default
-title: Lịch tháng 11 có ưu đãi và không có sự kiện
+title: Lịch tháng 11 có ưu đãi, không lẫn sự kiện tháng 12
 tags: [regression]
 input:
   trigger:
@@ -27,6 +27,6 @@ expected:
   status: ready_for_approval
   rewrite_rounds: 0
   promotions: [PROMO-NOV-BLACK]
-  prompt_includes: [PROMO-NOV-BLACK]
-  prompt_excludes: [EVENT-DEC-TASTING, mkt-04-lich-su-kien]
+  prompt_includes: [PROMO-NOV-BLACK, EVENT-NOV-TEACHER]
+  prompt_excludes: [EVENT-DEC-TASTING]
 metrics: [initial_labels_match, status_match, rewrites_match, posts_match, evidence_match]

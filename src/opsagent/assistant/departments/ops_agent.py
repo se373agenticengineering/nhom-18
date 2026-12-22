@@ -128,7 +128,7 @@ def shape_output(subtask: Subtask, identity: Identity, records: list[common.Tool
     primary = next((r for r in records if r.tool == wanted.get(subtask.action)), None) or records[0]
     if primary.tool == "list_below_min":
         data = primary.data or {}
-        branch = primary.args.get("branch") or data.get("branch") or identity.branch
+        branch = data.get("branch") or "all"
         items = data.get("items") or []
         out: dict[str, Any] = {"branch": branch, "below_min": items, "count": len(items)}
     else:

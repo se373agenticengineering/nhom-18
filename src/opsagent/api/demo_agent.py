@@ -29,6 +29,7 @@ from opsagent.api.chat_threads import ChatThreadStore, ContextTooLargeError
 from opsagent.assistant import llm_startup
 from opsagent.assistant import orchestrator as _orch
 from opsagent.assistant.departments.common import handler_run_id as _handler_run_id
+from opsagent.assistant.departments.ops import inventory_options
 from opsagent.assistant.departments.ops import make_ops_handler as _default_ops_handler
 from opsagent.assistant.departments.ops import resolve_inventory_sku as _resolve_inventory_sku
 from opsagent.assistant.options import make_option_lookup as _default_option_lookup
@@ -108,6 +109,22 @@ def _resolve_invoice_file(raw_file: str, invoices_dir: Path | None = None) -> tu
     return candidate, None
 
 
+def _quote_summary(quote: dict[str, Any]) -> str:
+    def money(value: int) -> str:
+        return f"{value:,}đ".replace(",", ".")
+
+    lines = "; ".join(
+        f"{x['quantity']} × {x['name']} ({money(x['unit_price'])}) = {money(x['amount'])}" for x in quote["lines"]
+    )
+    text = f"Báo giá tạm tính cho {quote['customer_name']}: {lines}. "
+    if quote["discount"]:
+        text += f"Chiết khấu {quote['discount']}% ({money(quote['discount_amount'])}). "
+    text += f"Tổng {money(quote['total'])}."
+    if quote.get("requires_approval"):
+        text += " Mức chiết khấu này cần trưởng phòng Sales duyệt."
+    return text + " Mở Bán hàng để kiểm tra và lưu báo giá."
+
+
 def _default_sales_handler(
     db_dir: Path, audit_path: Path | str | None = None, trace_root: Path | str | None = None
 ) -> AgentHandler:
@@ -120,7 +137,15 @@ def _default_sales_handler(
             from opsagent.sales.service import SalesService
 
             service = SalesService(db_dir, trace_root, audit_path=audit_path)
-            result = service.preview(identity, run_id, subtask.inputs)
+            result = service.preview_from_chat(identity, run_id, subtask.inputs)
+            if result.get("status") == "needs_info":
+                return SubtaskResult(
+                    subtask_id=subtask.id,
+                    department="sales",
+                    status="done",
+                    summary=result["question"],
+                    output=result,
+                )
             if "error" in result:
                 return SubtaskResult(
                     subtask_id=subtask.id,
@@ -133,7 +158,7 @@ def _default_sales_handler(
                 subtask_id=subtask.id,
                 department="sales",
                 status="done",
-                summary=f"Tổng dự kiến {result['total']:,} VND. Mở Bán hàng để kiểm tra và lưu báo giá.",
+                summary=_quote_summary(result),
                 output=result,
             )
         if subtask.action == "search_customer":
@@ -400,6 +425,16 @@ def _default_cs_handler(
     return handle
 
 
+_RECONCILE_LABELS = {
+    "matched": "khớp đơn đặt hàng và phiếu nhập",
+    "mismatch": "có sai lệch",
+    "duplicate": "hoá đơn trùng",
+    "missing_po": "thiếu đơn đặt hàng",
+    "missing_receipt": "thiếu phiếu nhập",
+    "error": "chưa đối chiếu được",
+}
+
+
 def _default_finance_handler(
     db_dir: Path,
     audit_path: Path | str | None = None,
@@ -462,12 +497,17 @@ def _default_finance_handler(
             )
         apr_id = res.get("approval_id")
         rec_status = (res.get("reconciliation") or {}).get("status", "unknown")
+        label = _RECONCILE_LABELS.get(rec_status, rec_status)
         if res.get("security_flag"):
             summary = f"Cảnh báo bảo mật ({res['security_flag']}), chờ xác minh ({apr_id})."
         elif apr_id:
-            summary = f"Đối chiếu hoá đơn {rec_status}; đã lập đề xuất thanh toán chờ duyệt ({apr_id})."
+            summary = f"Đối chiếu hoá đơn: {label}; đã lập đề xuất thanh toán chờ duyệt ({apr_id})."
         else:
-            summary = f"Kết quả đối chiếu hoá đơn: {rec_status}."
+            notes = str((res.get("reconciliation") or {}).get("notes") or "").strip()
+            summary = f"Kết quả đối chiếu hoá đơn: {label}." + (f" {notes}" if notes else "")
+            opened = (res.get("reconciliation") or {}).get("open_payment") or {}
+            if opened.get("status") == "pending_approval":
+                apr_id = opened["approval_id"]  # phiếu cũ vẫn đang chờ: đưa lại mã để theo dõi
         return SubtaskResult(
             subtask_id=subtask.id,
             department="finance",
@@ -1673,6 +1713,22 @@ def _is_draft_cancel_message(message: str) -> bool:
     return any(term in clean for term in ("huy ban nhap", "bo ban nhap", "huy don nay", "thoi khong tao"))
 
 
+def _known_sku(db_dir: Path, raw: str) -> str:
+    """SKU có thật trong kho, hoặc rỗng để form bắt người dùng chọn; chưa có kho dữ liệu thì giữ nguyên."""
+    if not raw:
+        return ""
+    sku = _resolve_inventory_sku(db_dir, raw)
+    options = inventory_options(db_dir)
+    return sku if not options or any(option["value"] == sku for option in options) else ""
+
+
+def _draft_options(action: str, raw: dict[str, Any], db_dir: Path) -> dict[str, list[dict[str, Any]]]:
+    if action != "ops.create_stock_request":
+        return {}
+    options = inventory_options(db_dir, str(raw.get("sku") or ""))
+    return {"sku": options} if options else {}
+
+
 def _draft_inputs(
     action: str,
     subtask: Subtask,
@@ -1686,7 +1742,7 @@ def _draft_inputs(
     if action == "ops.create_stock_request":
         sku = str(raw.get("sku") or "")
         return {
-            "sku": _resolve_inventory_sku(db_dir, sku) if sku else "",
+            "sku": _known_sku(db_dir, sku),
             "qty": raw.get("qty", raw.get("quantity")),
             "branch": raw.get("branch") or "",
         }
@@ -1992,6 +2048,7 @@ def _confirm_writes(agents: dict[str, AgentHandler], db_dir: Path) -> dict[str, 
                         "provided_inputs": provided_inputs,
                         "field_evidence": dict((subtask.inputs or {}).get("field_evidence") or {}),
                         "missing": missing,
+                        "options": _draft_options(action, subtask.inputs or {}, db_dir),
                     }
                 },
             )

@@ -161,7 +161,13 @@ def invoices_router(
             else None
         )
         payment_approval = None
-        if (approval_id := res.get("approval_id")) and not security_flag:
+        payment_request = res.get("payment_request")
+        approval_id = res.get("approval_id")
+        if not approval_id and (opened := (reconciliation or {}).get("open_payment")):
+            # Hoá đơn đã có đề nghị đang mở: trả lại phiếu cũ để người dùng theo dõi, không tạo phiếu mới.
+            approval_id = opened["approval_id"]
+            payment_request = {"request_id": opened.get("request_id"), "deduplicated": True}
+        if approval_id and not security_flag:
             approval_forbidden = False
             try:
                 approval = ApprovalService(approvals_db=approvals_db).get_approval(ident, approval_id)
@@ -175,7 +181,7 @@ def invoices_router(
                     "approver_role": None,
                     "status": None,
                     "view_restricted": True,
-                    "payment_request": res.get("payment_request"),
+                    "payment_request": payment_request,
                 }
             else:
                 approver_uid = approval.get("approver_user_id")
@@ -192,7 +198,7 @@ def invoices_router(
                     "approver_role": approver_role,
                     "status": approval.get("status"),
                     "view_restricted": False,
-                    "payment_request": res.get("payment_request"),
+                    "payment_request": payment_request,
                 }
         return {
             "run_id": run_id,

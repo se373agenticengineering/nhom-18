@@ -45,9 +45,11 @@ How to fill inputs:
   supplied in the latest user message; omit every unchanged field. For hr.review_leave,
   update the formal `reason` only when the user supplies or corrects the reason; keep it
   unchanged for follow-ups that only add dates, leave type, or session.
-- sales.preview_quote: use when the message gives a confirmed customer_id, SKU(s) and quantities.
-  items is a list of objects with sku and quantity, and optional discount is a whole percent.
-  Never infer missing prices, IDs, quantities, or discounts. Actual saves and email drafts are Workspace actions.
+- sales.preview_quote: use when the message asks for a quotation. Put the customer name or ID as written in
+  customer_id. items is a list of objects {sku, quantity, unit}: sku is the product name or code as written, unit is
+  "kg" or "g" when the message states a weight, otherwise omit it. Optional discount is a whole percent. The
+  department looks names up and asks back when unsure, so do not ask for IDs or SKUs.
+  Never infer missing prices, quantities, or discounts. Actual saves and email drafts are Workspace actions.
 - marketing.generate_content_plan: use for monthly social content calendars. Set month to YYYY-MM,
   channels to a comma-separated list of facebook and/or instagram (use both if unspecified), and brief to the request.
   Use the current month if no month is implied. This action creates a draft for review.

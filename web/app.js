@@ -1427,7 +1427,7 @@
   // ---------------------------------------------------------------- ô xác nhận Tạo / Chỉnh sửa cho việc ghi của trợ lý
   const BRANCH_OPTS = [["q1", "Quán Quận 1"], ["q3", "Quán Quận 3"], ["binh_thanh", "Quán Bình Thạnh"], ["phu_nhuan", "Quán Phú Nhuận"], ["thu_duc", "Quán Thủ Đức"], ["kho_go_vap", "Kho Gò Vấp"], ["hq", "Văn phòng"]];
   const DRAFT_FIELDS = {
-    "ops.create_stock_request": [["sku", "Mã mặt hàng", "text"], ["qty", "Số lượng", "number"], ["branch", "Chi nhánh nhận hàng", BRANCH_OPTS]],
+    "ops.create_stock_request": [["sku", "Mặt hàng", "text"], ["qty", "Số lượng", "number"], ["branch", "Chi nhánh nhận hàng", BRANCH_OPTS]],
     "hr.review_leave": [
       ["reason", "Lý do", "textarea"],
       ["date_from", "Ngày bắt đầu", "date"],
@@ -1448,7 +1448,10 @@
   let draftSeq = 0;
 
   function draftCard(draft, onCancel) {
-    const fields = DRAFT_FIELDS[draft.action] || [];
+    // Ô có danh sách từ server (ví dụ mặt hàng) luôn là ô chọn, để không gửi được mã không có thật.
+    const serverOptions = draft.options || {};
+    const fields = (DRAFT_FIELDS[draft.action] || []).map((f) => (Array.isArray(serverOptions[f[0]])
+      ? [f[0], f[1], serverOptions[f[0]].map((o) => [o.value, o.label]), f[3]] : f));
     const values = { ...(draft.inputs || {}) };
     const missing = new Set(draft.missing || []);
     const box = el("div", { class: "ws-draft", role: "group", "aria-label": draft.title });
@@ -1495,6 +1498,12 @@
       if (missing.has(f[0])) input.setAttribute("aria-invalid", "true");
       inputs[f[0]] = input;
       form.append(el("div", { class: "ws-field" }, el("label", { for: id, text: f[1] + (f[3] ? " (tuỳ chọn)" : "") }), input));
+      const near = (serverOptions[f[0]] || []).filter((o) => o.suggested).slice(0, 4);
+      if (missing.has(f[0]) && near.length) {
+        form.append(el("div", { class: "ws-actions", role: "group", "aria-label": "Gợi ý " + f[1].toLowerCase() },
+          ...near.map((o) => el("button", { class: "ws-btn is-ghost", type: "button", text: o.label,
+            onclick: () => { input.value = o.value; input.removeAttribute("aria-invalid"); } }))));
+      }
     }
     const setEditing = (on) => {
       editing = on;

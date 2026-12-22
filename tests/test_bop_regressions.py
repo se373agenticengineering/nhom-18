@@ -103,9 +103,10 @@ def test_two_old_duplicate_requests_approved_together_deduct_once(hr):
     """Hai phiếu trùng đã nằm sẵn trong hàng đợi từ bản cũ: duyệt cùng lúc cũng chỉ trừ một lần."""
     first = leave(hr, "Cho em nghỉ phép năm ngày 02/11/2026.")
     with hr.repository.connect() as conn:
-        row = dict(
-            conn.execute("SELECT * FROM approvals WHERE approval_id=?", (first["approval_id"],)).fetchone()
-        ) | {"approval_id": "apr_old_copy", "run_id": "run_old_copy"}
+        row = dict(conn.execute("SELECT * FROM approvals WHERE approval_id=?", (first["approval_id"],)).fetchone()) | {
+            "approval_id": "apr_old_copy",
+            "run_id": "run_old_copy",
+        }
         conn.execute(
             f"INSERT INTO approvals ({','.join(row)}) VALUES ({','.join('?' * len(row))})",  # noqa: S608
             tuple(row.values()),
@@ -139,7 +140,9 @@ def test_every_office_employee_can_submit_leave(db):
         assert len(rows) >= 5
         blocked = {}
         for user_id, department, role, branch in rows:
-            res = leave(flow, "Cho em nghỉ phép năm ngày 09/11/2026.", who(user_id, department, role, branch).model_dump())
+            res = leave(
+                flow, "Cho em nghỉ phép năm ngày 09/11/2026.", who(user_id, department, role, branch).model_dump()
+            )
             if not res.get("approval_id"):
                 blocked[user_id] = res.get("error") or res["output"]["reasons"]
             else:
@@ -263,9 +266,7 @@ def test_quote_accepts_customer_and_product_names(db, tmp_path):
 
 def test_quote_converts_weight_to_packs(db, tmp_path):
     add_customer(db, "cust_may_71", "Quán Mây Chiều")
-    res = quote(
-        db, tmp_path, customer_id="Mây Chiều", items=[{"sku": "trà lài", "quantity": 5, "unit": "kg"}]
-    )
+    res = quote(db, tmp_path, customer_id="Mây Chiều", items=[{"sku": "trà lài", "quantity": 5, "unit": "kg"}])
     assert res.output["lines"][0]["quantity"] == 10
     assert res.output["total"] == 1_600_000
 

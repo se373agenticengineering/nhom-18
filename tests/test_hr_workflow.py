@@ -514,18 +514,18 @@ def test_company_employees_and_leave_balances_work_end_to_end(tmp_path):
             request_approval=True,
         )
         assert req["status"] == "waiting_approval", req
-        assert req["output"]["balance_before"] == "10"
-        assert req["output"]["balance_after"] == "9"
+        assert req["output"]["balance_before"] == "12"
+        assert req["output"]["balance_after"] == "11"
 
         approved = wf.resume(mgr_wh, req["approval_id"], "approved")
         assert approved["output"]["update_result"]["applied"] is True
-        assert wf.repository.balances("emp_011", 2026)["annual_days"] == "9"
+        assert wf.repository.balances("emp_011", 2026)["annual_days"] == "11"
         with sqlite3.connect(company_db) as cdb:
             used, rem = cdb.execute(
                 "SELECT annual_leave_used, annual_leave_remaining "
                 "FROM leave_balance WHERE employee_id='emp_011' AND year=2026"
             ).fetchone()
-        assert (used, rem) == (3, 9)
+        assert (used, rem) == (3, 11)
 
         # 2. emp_017 (chỉ tồn tại ở company_db, chưa có trong uc03/hr.db) vẫn gửi và duyệt được
         staff_q3 = identity("emp_017", "staff", "ops", "q3")
@@ -534,11 +534,11 @@ def test_company_employees_and_leave_balances_work_end_to_end(tmp_path):
             staff_q3, "Em xin nghỉ phép năm buổi sáng ngày 26/10/2026.", SUBMITTED, request_approval=True
         )
         assert req_q3["status"] == "waiting_approval", req_q3
-        assert req_q3["output"]["balance_before"] == "10"
-        assert req_q3["output"]["balance_after"] == "9.5"
+        assert req_q3["output"]["balance_before"] == "12"
+        assert req_q3["output"]["balance_after"] == "11.5"
         done_q3 = wf.resume(mgr_q3, req_q3["approval_id"], "approved")
         assert done_q3["output"]["update_result"]["applied"] is True
-        assert wf.repository.balances("emp_017", 2026)["annual_days"] == "9.5"
+        assert wf.repository.balances("emp_017", 2026)["annual_days"] == "11.5"
 
         # 3. Số dư bên company_db thay đổi sau khi tạo đơn -> duyệt bị chặn do context_version lệch
         stale = wf.review(mgr_q1, "Em xin nghỉ phép năm ngày 28/10/2026.", SUBMITTED, request_approval=True)

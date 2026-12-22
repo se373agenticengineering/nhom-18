@@ -28,6 +28,50 @@ PAYMENT_APPROVAL_THRESHOLD_VND = 20_000_000
 READ_TOOLS = frozenset({"get_po", "get_receipt", "find_invoice", "get_supplier"})
 WRITE_TOOLS = frozenset({"create_entry", "create_payment_request"})
 ALL_LEDGER_TOOLS = READ_TOOLS | WRITE_TOOLS
+# Đề nghị ở các trạng thái này không còn hiệu lực: hoá đơn được gửi lại.
+CLOSED_PAYMENT_STATUSES = ("rejected", "expired", "cancelled")
+
+
+def _approval_status(conn: sqlite3.Connection, approval_id: str, schema: str = "main") -> str | None:
+    row = conn.execute(f"SELECT status FROM {schema}.approvals WHERE approval_id = ?", (approval_id,)).fetchone()
+    return row[0] if row else None
+
+
+def find_open_payment(
+    approvals_db: Path | str | None, supplier_tax_code: str, invoice_no: str, *, conn: sqlite3.Connection | None = None
+) -> dict[str, Any] | None:
+    """Đề nghị thanh toán còn hiệu lực của cùng (MST, số hoá đơn); None nếu chưa có hoặc đã bị từ chối."""
+    schema = "main" if conn is None else "apr_db"
+    if conn is None:
+        if approvals_db is None or not Path(approvals_db).is_file():
+            return None
+        with closing(sqlite3.connect(approvals_db, timeout=10)) as own:
+            return _open_payment_in(own, schema, supplier_tax_code, invoice_no)
+    return _open_payment_in(conn, schema, supplier_tax_code, invoice_no)
+
+
+def _open_payment_in(conn: sqlite3.Connection, schema: str, tax_code: str, invoice_no: str) -> dict[str, Any] | None:
+    if not conn.execute(f"SELECT 1 FROM {schema}.sqlite_master WHERE type='table' AND name='approvals'").fetchone():
+        return None
+    columns = {row[1] for row in conn.execute(f"PRAGMA {schema}.table_info(approvals)")}
+    if not {"kind", "payload_json", "status"} <= columns:
+        return None
+    marks = ",".join("?" * len(CLOSED_PAYMENT_STATUSES))
+    for approval_id, status, raw in conn.execute(
+        f"SELECT approval_id, status, payload_json FROM {schema}.approvals "
+        f"WHERE kind = 'payment_request' AND status NOT IN ({marks}) ORDER BY created_at DESC",
+        CLOSED_PAYMENT_STATUSES,
+    ):
+        try:
+            payload = json.loads(raw or "{}")
+        except ValueError:
+            continue
+        if (
+            str(payload.get("supplier_tax_code") or "") == tax_code
+            and str(payload.get("invoice_no") or "").casefold() == invoice_no.casefold()
+        ):
+            return {"approval_id": approval_id, "status": status, "request_id": payload.get("request_id")}
+    return None
 
 
 class LedgerFailure(Exception):
@@ -224,7 +268,11 @@ class LedgerRepository:
                 (tc, inv_no),
             ).fetchone()
         if row is None:
-            return {"found": False, "invoice": None}
+            return {
+                "found": False,
+                "invoice": None,
+                "open_payment": find_open_payment(self.approvals_db, tc, inv_no),
+            }
         return {"found": True, "invoice": dict(row)}
 
     def get_supplier(self, tax_code: str) -> dict[str, Any]:
@@ -364,10 +412,21 @@ class LedgerRepository:
 
             # Idempotency: tránh tạo trùng lệnh chi cho cùng PO + NCC + số tiền
             if clean_po is not None:
-                existing = conn.execute(
-                    "SELECT * FROM payment_requests WHERE po_no = ? AND supplier_tax_code = ? AND amount = ?",
+                rows = conn.execute(
+                    "SELECT * FROM payment_requests WHERE po_no = ? AND supplier_tax_code = ? AND amount = ? "
+                    "ORDER BY created_at DESC",
                     (clean_po, tc, clean_amount),
-                ).fetchone()
+                ).fetchall()
+                with closing(sqlite3.connect(self.approvals_db, timeout=10)) as aconn:
+                    has_approvals = aconn.execute(
+                        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='approvals'"
+                    ).fetchone()
+                    closed = {
+                        r["request_id"]
+                        for r in rows
+                        if has_approvals and _approval_status(aconn, r["approval_id"]) in CLOSED_PAYMENT_STATUSES
+                    }
+                existing = next((r for r in rows if r["request_id"] not in closed), None)
                 if existing is not None:
                     return {
                         "request_id": existing["request_id"],
@@ -414,6 +473,11 @@ class LedgerRepository:
                         reconciliation_status="matched",
                     )
                 conn.execute("BEGIN IMMEDIATE")
+                if invoice is not None and (opened := find_open_payment(None, tc, invoice.invoice_no, conn=conn)):
+                    raise LedgerFailure(
+                        "validation_failed",
+                        f"Hoá đơn {invoice.invoice_no} đã có đề nghị thanh toán {opened['approval_id']}.",
+                    )
                 conn.execute(
                     "INSERT INTO payment_requests "
                     "(request_id, approval_id, po_no, supplier_tax_code, "

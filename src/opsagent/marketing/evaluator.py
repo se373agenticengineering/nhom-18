@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -13,7 +14,15 @@ from opsagent.core.schemas import ErrorInfo, Identity, Usage
 from opsagent.core.structured import generate_structured
 from opsagent.marketing.schemas import ContentPlan, ContentPlanRequest, ContentPost, NonBlank
 from opsagent.marketing.validator import ContentIssue, validate_extracted_claims, validate_post
-from opsagent.marketing.workflow import BRAND_GUIDELINE, _draft_plan, _Knowledge, _knowledge_text, _load_knowledge
+from opsagent.marketing.workflow import (
+    BRAND_GUIDELINE,
+    _draft_plan,
+    _Knowledge,
+    _knowledge_text,
+    _load_knowledge,
+    plan_gaps,
+    plan_notices,
+)
 from opsagent.rag.retriever import HybridRetriever
 from opsagent.rag.tool import wrap_untrusted
 
@@ -73,6 +82,7 @@ class ReviewedPlan(BaseModel):
     draft: ContentPlan | None = None
     reviews: list[PostReview] = Field(default_factory=list)
     rewrite_rounds: int = Field(default=0, ge=0, le=MAX_REWRITE_ROUNDS)
+    notices: list[str] = Field(default_factory=list)  # ý trong yêu cầu chưa có bài, viết cho người dùng
     usage: Usage = Field(default_factory=Usage)
     error: ErrorInfo | None = None
 
@@ -122,6 +132,25 @@ def _review_post(
     issues.extend(validate_extracted_claims(post, knowledge, assessment.product_mentions, assessment.offer_statements))
     brand = BrandAssessment.model_validate(assessment.model_dump(include=set(BrandAssessment.model_fields)))
     return PostReview(post_number=number, issues=issues, brand=brand)
+
+
+def _review_posts(
+    posts: list[ContentPost], knowledge: _Knowledge, llm: BaseLLMClient, identity: Identity, usage: Usage
+) -> list[PostReview]:
+    """Chấm từng bài; model thật chấm song song vì các bài độc lập, model giả giữ thứ tự để test tất định."""
+    spent = [Usage() for _ in posts]
+
+    def one(index: int) -> PostReview:
+        return _review_post(index + 1, posts[index], knowledge, llm, identity, spent[index])
+
+    if getattr(llm, "provider", "fake") in ("fake", "mock", "local", "demo"):
+        reviews = [one(i) for i in range(len(posts))]
+    else:
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            reviews = list(pool.map(one, range(len(posts))))
+    for part in spent:
+        usage.add(part)
+    return reviews
 
 
 def _rewrite_post(
@@ -185,6 +214,14 @@ def generate_reviewed_content_plan(
         return ReviewedPlan(status="failed", error=generated.error, usage=usage)
 
     plan: ContentPlan = generated.data
+    gaps = plan_gaps(plan, request) if plan.brief_coverage else []
+    if gaps:  # soạn lại đúng một lần; bản sau không khá hơn thì giữ bản đầu và báo phần còn thiếu
+        retry = _draft_plan(
+            identity, request, llm, knowledge, feedback="\n".join(gaps) + "\n" + wrap_untrusted(plan.model_dump_json())
+        )
+        usage.add(retry.total_usage)
+        if retry.is_valid and retry.data is not None and len(plan_gaps(retry.data, request)) < len(gaps):
+            plan = retry.data
     if plan.month != request.month or {post.channel for post in plan.posts} != set(request.channels):
         return ReviewedPlan(
             status="failed",
@@ -192,7 +229,7 @@ def generate_reviewed_content_plan(
             usage=usage,
         )
     judge = judge_llm if judge_llm is not None else llm
-    reviews = [_review_post(i, post, knowledge, judge, identity, usage) for i, post in enumerate(plan.posts, start=1)]
+    reviews = _review_posts(plan.posts, knowledge, judge, identity, usage)
     if on_initial_review is not None:
         on_initial_review({review.post_number: sorted({issue.code for issue in review.issues}) for review in reviews})
     source_text = _knowledge_text(knowledge.documents, knowledge.available_promotions)
@@ -217,7 +254,9 @@ def generate_reviewed_content_plan(
             posts[index] = rewritten
             reviews[index] = _review_post(index + 1, rewritten, knowledge, judge, identity, usage)
         try:
-            plan = ContentPlan.model_validate({"month": plan.month, "posts": posts})
+            plan = ContentPlan.model_validate(
+                {"month": plan.month, "posts": posts, "brief_coverage": plan.brief_coverage}
+            )
         except ValidationError as exc:
             return ReviewedPlan(
                 status="failed",
@@ -227,4 +266,11 @@ def generate_reviewed_content_plan(
                 usage=usage,
             )
     status = "needs_review" if any(review.issues for review in reviews) else "ready_for_approval"
-    return ReviewedPlan(status=status, draft=plan, reviews=reviews, rewrite_rounds=rounds, usage=usage)
+    return ReviewedPlan(
+        status=status,
+        draft=plan,
+        reviews=reviews,
+        rewrite_rounds=rounds,
+        notices=plan_notices(plan, request),
+        usage=usage,
+    )

@@ -84,6 +84,8 @@ def marketing_handler(db_dir: Path, llm, retriever=None):
             if ready
             else "Bản nháp Marketing còn lỗi cần rà soát."
         )
+        summary += f" Lịch có {len(result['review']['draft']['posts'])} bài."
+        summary += "".join(f" {notice}" for notice in result["review"]["notices"])
         return SubtaskResult(
             subtask_id=subtask.id,
             department="marketing",
@@ -93,6 +95,7 @@ def marketing_handler(db_dir: Path, llm, retriever=None):
                 "plan_id": plan_id,
                 "url": f"/marketing?plan={plan_id}",
                 "review_status": result["review"]["status"],
+                "notices": result["review"]["notices"],
             },
         )
 

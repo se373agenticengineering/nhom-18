@@ -62,9 +62,13 @@ def resolve_payment_approver(
     *,
     roster_db: Path | str | None = None,
     requested_by: str | None = None,
+    force_director: bool = False,
 ) -> ApproverAssignment:
-    """Xác định người duyệt lệnh chi theo hạn mức cứng; leo thang lên giám đốc nếu trùng người lập."""
-    if total_amount <= PAYMENT_APPROVAL_THRESHOLD_VND:
+    """Xác định người duyệt lệnh chi theo hạn mức cứng; leo thang lên giám đốc nếu trùng người lập.
+
+    `force_director=True` cho phiếu đổi tài khoản nhà cung cấp: luôn do giám đốc duyệt (QT-FIN-02 §4.1).
+    """
+    if total_amount <= PAYMENT_APPROVAL_THRESHOLD_VND and not force_director:
         dept, role, fallback_id = "finance", "manager", "emp_004"
     else:
         dept, role, fallback_id = None, "director", "emp_001"

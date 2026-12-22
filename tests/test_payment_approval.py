@@ -128,6 +128,10 @@ def test_workflow_blocks_prompt_injection_pdf_and_flags_supplier_bank_change(wf_
 
     service = ApprovalService(approvals_db=db_dir / "approvals.db", audit_path=audit_path)
     lead = wf_env["accountant_lead"]
+    # T3: đổi tài khoản NCC luôn do giám đốc duyệt, kế toán trưởng không duyệt được (QT-FIN-02 §4.1)
+    with pytest.raises(ApprovalServiceError):
+        service.decide(lead, res["approval_id"], "approved", "Kế toán trưởng cố duyệt thay giám đốc.")
+    lead = wf_env["director"]
     with pytest.raises(ApprovalServiceError, match="kết quả kiểm tra"):
         service.decide(lead, res["approval_id"], "approved", "  ")
     assert service.get_approval(lead, res["approval_id"])["status"] == "pending_approval"

@@ -63,11 +63,11 @@
 (async function () {
   const { el, icon } = window.ws;
   const ACCOUNTS = [
-    ["Cửa hàng", [
+    ["Quán", [
       ["nhanvien-012", "Nhân viên quán Q1", "Gửi đơn nghỉ phép, xem ca"],
-      ["nhanvien-014", "Nhân viên quán Q1", "Gửi đơn nghỉ phép, xem ca"],
-      ["nhanvien-015", "Nhân viên quán Q1", "Gửi đơn nghỉ phép, xem ca"],
       ["quanly-q1", "Quản lý quán Q1", "Duyệt đơn, đặt hàng"],
+    ]],
+    ["Kho và giao hàng", [
       ["taixe", "Tài xế giao hàng", "Chuyến được giao cho tôi"],
       ["nhanvien-kho", "Nhân viên kho", "Soạn hàng, giao tài xế"],
       ["quanly-kho", "Quản lý kho Gò Vấp", "Tồn kho, phiếu nhập"],
@@ -79,8 +79,14 @@
       ["ketoan", "Kế toán", "Hoá đơn, đề nghị thanh toán"],
       ["ketoantruong", "Kế toán trưởng", "Duyệt chứng từ"],
       ["cskh", "Trưởng phòng CSKH", "Hộp thư, khiếu nại, case nhiều lượt"],
+    ]],
+    ["Điều hành", [
       ["giamdoc", "Giám đốc", "Toàn quyền duyệt chi"],
       ["quantri", "Quản trị hệ thống", "Nhật ký, agent, eval"],
+    ]],
+    ["Tài khoản khác", [
+      ["nhanvien-014", "Nhân viên quán Q1", "Gửi đơn nghỉ phép, xem ca"],
+      ["nhanvien-015", "Nhân viên quán Q1", "Gửi đơn nghỉ phép, xem ca"],
     ]],
   ];
   const brand = document.getElementById("brand");
@@ -150,11 +156,13 @@
       .map(([code, title, note]) => ({ ...profiles.get(code), name: title, note })),
   ]);
   for (const account of accounts.filter((entry) => !entry.legacy)) {
-    groups[account.branch === "hq" ? 1 : 0][1].push(account);
+    groups[groups.length - 1][1].push(account); // tài khoản tạo thêm nằm trong nhóm thu gọn cuối
   }
   for (const [group, entries] of groups) {
     if (!entries.length) continue;
-    list.append(el("div", { class: "acc-group", text: group }));
+    const folded = group === "Tài khoản khác";
+    const box = folded ? el("details", {}, el("summary", { class: "acc-group", text: group + " (" + entries.length + ")" })) : list;
+    if (!folded) box.append(el("div", { class: "acc-group", text: group }));
     const grid = el("div", { class: "accs" });
     for (const { code, employee_id: employeeId, name, note, demo_password: demoPassword } of entries) {
       const details = el("span", { class: "ws-sub", text: note ? note + " · " + code : code });
@@ -167,7 +175,8 @@
       b.onclick = () => pick(code, demoPassword);
       grid.append(b);
     }
-    list.append(grid);
+    box.append(grid);
+    if (folded) list.append(box);
   }
 })();
 </script>

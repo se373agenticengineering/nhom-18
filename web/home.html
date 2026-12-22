@@ -17,7 +17,6 @@
   const rk = ws.roleKey(id);
   const isLead = ws.can("ops.list_below_min");
   const canSales = ws.can("sales.get_sales_summary");
-  void rk;
 
   // ---------- khung
   const h = new Date().getHours();
@@ -53,11 +52,33 @@
 
   // ---------- dữ liệu
   const today = ws.vnToday(); // ngày theo giờ Việt Nam
+  const iso = (d) => ws.vnDate(d.toISOString());
+  const utc = (y, m, d) => new Date(Date.UTC(y, m, d));
+  const PERIOD = { week: ["Tuần này", "tuần trước"], month: ["Tháng này", "tháng trước"], year: ["Năm nay", null] };
+  /** Kỳ đang chạy tới hôm nay và đúng từng ấy ngày của kỳ liền trước, để so sánh công bằng. */
+  function periodRange(kind) {
+    const [y, m, d] = today.split("-").map(Number);
+    const now = utc(y, m - 1, d);
+    if (kind === "year") return { now: [y + "-01-01", today], prev: null };
+    if (kind === "week") {
+      const back = (now.getUTCDay() + 6) % 7;
+      return { now: [iso(utc(y, m - 1, d - back)), today], prev: [iso(utc(y, m - 1, d - back - 7)), iso(utc(y, m - 1, d - 7))] };
+    }
+    const lastDay = utc(y, m - 1, 0).getUTCDate();
+    return { now: [iso(utc(y, m - 1, 1)), today], prev: [iso(utc(y, m - 2, 1)), iso(utc(y, m - 2, Math.min(d, lastDay)))] };
+  }
+  async function periodSales(kind) {
+    const range = periodRange(kind);
+    const ask = ([from, to]) => ws.action("sales.get_sales_summary", { date_from: from, date_to: to });
+    const [now, prev] = await Promise.all([ask(range.now), range.prev ? ask(range.prev) : null]);
+    return { ...now, range, previous: prev && prev.status === "done" ? prev.output : null };
+  }
+  let period = "month";
   const [apr, leave, below, sales] = await Promise.allSettled([
     ws.listApprovals(),
     ws.action("hr.get_leave_balance", {}),
     isLead ? ws.action("ops.list_below_min", {}) : Promise.resolve(null),
-    canSales ? ws.action("sales.get_sales_summary", { date_from: today.slice(0, 4) + "-01-01", date_to: today }) : Promise.resolve(null),
+    canSales ? periodSales("month") : Promise.resolve(null),
   ]);
   const all = apr.status === "fulfilled" ? apr.value : [];
   const mine = all.filter((a) => a.requested_by === id.user_id);
@@ -88,7 +109,7 @@
     stats.append(stat("users", "t-ok", "Ngày phép còn lại", String(leave.value.output.annual_days ?? "—"), "ngày · " + leave.value.output.year, "/hr"));
   }
   if (below.status === "fulfilled" && below.value && below.value.status === "done") {
-    stats.append(stat("box", "t-bad", "Mặt hàng dưới mức", String(below.value.output.count), "· " + (below.value.output.branch || id.branch), "/inventory"));
+    stats.append(stat("box", "t-bad", "Mặt hàng dưới mức", String(below.value.output.count), "· " + (id.branch === "hq" ? "toàn chuỗi" : ws.branchName(below.value.output.branch || id.branch)), "/inventory"));
   } else {
     stats.append(stat("clock", "t-info", "Phiếu tôi đã gửi", String(mine.length), "phiếu", "/requests"));
   }
@@ -118,12 +139,20 @@
       : ws.empty(day ? "Không có phiếu nào trong ngày " + dayLabel(day) + "." : "Chưa có phiếu nào liên quan tới bạn.");
   }
 
-  function salesChart(s, day) {
-    if (!s.order_count) return ws.empty(day ? "Không có đơn hàng trong ngày " + dayLabel(day) + "." : "Chưa có đơn hàng nào từ đầu năm tới hôm nay.");
+  function salesChart(s, day, prev) {
+    if (!s.order_count) return ws.empty(day ? "Không có đơn hàng trong ngày " + dayLabel(day) + "." : "Chưa có đơn hàng nào trong kỳ này.");
+    let delta = null;
+    if (!day && prev && prev.total_revenue) {
+      const pct = Math.round(((s.total_revenue - prev.total_revenue) / prev.total_revenue) * 1000) / 10;
+      delta = el("p", { class: "ws-sub", style: "margin:0 0 8px" },
+        el("span", { class: "ws-delta " + (pct < 0 ? "is-down" : pct > 0 ? "is-up" : ""), text: pct === 0 ? "Ngang bằng" : (pct < 0 ? "▼ −" : "▲ +") + fmt.num(Math.abs(pct)) + "%" }),
+        " so với cùng số ngày " + PERIOD[period][1] + " (" + fmt.money(prev.total_revenue) + ")");
+    }
     return el("div", {},
       el("p", { style: "margin:0 0 8px" }, el("strong", { class: "ws-num", style: "font-size:22px", text: fmt.money(s.total_revenue) }), el("span", { class: "ws-sub", text: " · " + fmt.num(s.order_count) + " đơn" })),
+      delta,
       ws.barChart((s.by_branch || []).map((b) => ({ label: BR[b.branch] || b.branch, value: b.revenue })), {
-        title: "Doanh thu theo quán", fmt: fmt.money, axis: (v) => (v / 1e6).toFixed(day ? 1 : 0) + "tr",
+        title: "Doanh thu theo quán", fmt: fmt.money, axis: (v) => fmt.num(Math.round(v / 1e5) / 10) + "tr",
       }));
   }
 
@@ -131,14 +160,25 @@
     const seq = ++chartSeq;
     const day = pickedDay;
     const title = salesOk ? "Doanh thu theo quán" : "Phiếu theo trạng thái";
-    const sub = day ? "Ngày " + dayLabel(day) : "";
+    const sub = day ? "Ngày " + dayLabel(day) : salesOk ? periodRange(period).now.map(dayLabel).join(" – ") : "";
     chartCard.replaceChildren(chartHead(title, sub));
     if (!salesOk) {
       chartCard.append(statusChart(day));
       return;
     }
     if (!day) {
-      chartCard.append(salesChart(sales.value.output, null));
+      const seg = el("div", { class: "ws-seg", role: "group", "aria-label": "Chọn kỳ doanh thu" }, ...Object.entries(PERIOD).map(([k, [label]]) => el("button", {
+        type: "button", text: label, "aria-pressed": String(k === period), onclick: () => { period = k; drawChart(); },
+      })));
+      const slot = el("div", { style: "margin-top:12px" }, ws.skeleton(4));
+      chartCard.append(seg, slot);
+      try {
+        const got = period === "month" ? sales.value : await periodSales(period);
+        if (seq !== chartSeq) return;
+        slot.replaceChildren(got.status === "done" ? salesChart(got.output, null, got.previous) : ws.errorBox({ message: got.message || got.summary }, drawChart));
+      } catch (e) {
+        if (seq === chartSeq) slot.replaceChildren(ws.errorBox(e, drawChart));
+      }
       return;
     }
     chartCard.append(ws.skeleton(4));
@@ -174,8 +214,8 @@
   todayCard.append(todo);
 
   // ---------- hàng đợi duyệt
-  const KIND = { leave_request: "Nghỉ phép", payment_request: "Đề nghị thanh toán", stock_request: "Yêu cầu chuyển hàng", scheduled_job: "Báo cáo định kỳ", supplier_bank_change: "Đổi tài khoản NCC", employee_request: "Hồ sơ nhân viên mới", marketing_content_plan: "Lịch Marketing" };
-  const personLabel = (name, uid) => (name && uid && name !== uid ? name + " (" + uid + ")" : (name || uid || "—"));
+  const KIND = ws.APPROVAL_KIND;
+  const personLabel = (name, uid) => name || uid || "—";
   function renderApprovals(items) {
     approvals.replaceChildren(el("div", { class: "ws-card-head" },
       el("div", {}, el("h2", { id: "c-apr", text: "Phê duyệt" }))));
@@ -189,7 +229,6 @@
       const bankAlert = a.kind === "supplier_bank_change";
       const confirmLabel = bankAlert ? "Đã kiểm tra" : "Duyệt";
       const payment = ws.paymentApprovalDetails(a);
-      const paymentSummary = payment.filter(([label]) => ["Số tiền đề nghị", "Số hoá đơn", "Mã PO"].includes(label));
       const details = payment.length ? el("details", { style: "margin-top:10px" },
         el("summary", { text: "Chi tiết thanh toán" }),
         el("dl", { class: "ws-dl" }, ...payment.flatMap(([label, value]) => [el("dt", { text: label }), el("dd", { text: value })]))) : null;
@@ -209,7 +248,7 @@
           note.focus();
           return;
         }
-        const yes = await ws.confirm({ title: bankAlert ? "Ghi nhận kết quả kiểm tra?" : decision === "approved" ? "Duyệt phiếu này?" : "Từ chối phiếu này?", lines: [(a.title || a.approval_id), "Người đề xuất: " + personLabel(a.requested_by_name, a.requested_by), ...paymentSummary.map(([label, value]) => label + ": " + value)], ok: decision === "approved" ? confirmLabel : "Từ chối" });
+        const yes = await ws.confirm({ title: bankAlert ? "Ghi nhận kết quả kiểm tra?" : decision === "approved" ? "Duyệt phiếu này?" : "Từ chối phiếu này?", lines: [ws.approvalTitle(a), "Người đề xuất: " + personLabel(a.requested_by_name, a.requested_by), ...ws.approvalFacts(a).map(([label, value]) => label + ": " + value)], ok: decision === "approved" ? confirmLabel : "Từ chối" });
         if (!yes) return;
         ok.disabled = no.disabled = true;
         try {
@@ -227,10 +266,10 @@
       ul.append(el("li", { class: "ws-card", style: "box-shadow:none;border:1px solid var(--line);padding:14px", "data-approval": a.approval_id },
         el("div", { class: "ws-row", style: "padding:0;min-height:0" },
           el("span", { class: "ws-ico t-warn" }, icon("check")),
-          el("span", {}, el("strong", { text: a.title || KIND[a.kind] || a.approval_id }),
+          el("span", {}, el("strong", { text: ws.approvalTitle(a) }),
             el("span", { class: "ws-sub", text: (KIND[a.kind] || a.kind) + " · từ " + personLabel(a.requested_by_name, a.requested_by) + " · " + fmt.when(a.created_at) })),
           ws.approvalBadge(a)),
-        paymentSummary.length ? el("p", { class: "ws-sub", text: paymentSummary.map(([, value]) => value).join(" · ") }) : null,
+        ws.approvalFactList(a),
         a.kind === "marketing_content_plan" && a.payload?.plan_id
           ? el("a", { href: "/marketing?plan=" + encodeURIComponent(a.payload.plan_id), text: "Xem bản nháp lịch" }) : null,
         details, actions, err));
@@ -249,7 +288,7 @@
     const tb = el("tbody");
     for (const a of m) {
       tb.append(el("tr", {},
-        el("td", { "data-label": "Phiếu", text: a.title || a.approval_id }),
+        el("td", { "data-label": "Phiếu", text: ws.approvalTitle(a) }),
         el("td", { "data-label": "Loại", text: KIND[a.kind] || a.kind }),
         el("td", { "data-label": "Người duyệt", text: personLabel(a.approver_name, a.approver_user_id) }),
         el("td", { "data-label": "Ngày tạo", text: fmt.when(a.created_at) }),
@@ -268,7 +307,7 @@
     }
     waitCard.append(el("ul", { class: "ws-list" }, ...pend.map((a) => el("li", {}, el("a", { class: "ws-row", href: "#approvals" },
       el("span", { class: "ws-ico t-warn" }, icon("check")),
-      el("span", {}, el("strong", { text: KIND[a.kind] || a.kind }), el("span", { class: "ws-sub", text: a.title || a.approval_id })),
+      el("span", {}, el("strong", { text: KIND[a.kind] || a.kind }), el("span", { class: "ws-sub", text: ws.approvalTitle(a) })),
       ws.badge(a.status))))));
   }
 
@@ -284,7 +323,26 @@
     }
   }
 
-  calCard.append(cal);
+  async function drawAlerts() {
+    calCard.setAttribute("aria-label", "Cần chú ý");
+    calCard.replaceChildren(el("div", { class: "ws-card-head" }, el("h2", { text: "Cần chú ý" })), ws.skeleton(3));
+    let r;
+    try { r = await ws.api("/api/home/brief"); } catch (e) { calCard.replaceChildren(ws.errorBox(e, drawAlerts)); return; }
+    const list = el("ul", { class: "ws-list" });
+    const pay = r.payables;
+    if (pay) list.append(row("receipt", fmt.money(pay.total) + " công nợ", pay.count ? pay.count + " hoá đơn đến hạn trong 7 ngày" + (pay.next ? ", gần nhất " + fmt.date(pay.next) : "") : "Không có hoá đơn đến hạn trong 7 ngày", "/invoices"));
+    const low = below.status === "fulfilled" && below.value && below.value.status === "done" ? below.value.output.count : 0;
+    if (low) list.append(row("box", low + " mặt hàng dưới mức", "Cần bổ sung cho các quán", "/inventory"));
+    if (r.transfers) {
+      if (r.transfers.explain) list.append(row("box", r.transfers.explain + " chuyến cần giải trình", "Bị từ chối sau khi hàng đã đi", "/transfers"));
+      if (r.transfers.short) list.append(row("box", r.transfers.short + " chuyến nhận thiếu", "Trong 30 ngày qua", "/transfers"));
+      if (r.transfers.open) list.append(row("box", r.transfers.open + " chuyến đang chạy", "Từ kho Gò Vấp tới quán", "/transfers"));
+    }
+    if (toMe.length) list.append(row("check", toMe.length + " phiếu chờ duyệt", "Đang chờ bạn quyết định", "#approvals"));
+    calCard.replaceChildren(el("div", { class: "ws-card-head" }, el("h2", { text: "Cần chú ý" })), list.children.length ? list : ws.empty("Không có gì cần chú ý."));
+  }
+  if (rk === "director") drawAlerts();
+  else calCard.append(cal);
   if (apr.status === "fulfilled") {
     renderApprovals(all);
     renderMine(all);

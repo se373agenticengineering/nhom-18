@@ -119,3 +119,13 @@ def test_support_mail_only_for_people_who_may_read_the_inbox(web):
     assert login("banhang").get(API + "/board/customers/cust_001").json()["emails"] is None
     assert login("giamdoc").get(API + "/board/customers/cust_001").json()["emails"]
     assert login("banhang").get(API + "/board/customers/khong-co").status_code == 404
+
+
+def test_home_brief_shows_only_what_the_viewer_may_see(web):
+    login, _ = web
+    director = login("giamdoc").get("/api/home/brief").json()
+    assert director["payables"]["count"] == 4 and director["payables"]["total"] == 17_430_000
+    assert director["transfers"] == {"open": 2, "explain": 0, "short": 1}
+    assert login("nhanvien-012").get("/api/home/brief").json() == {"payables": None, "transfers": None}
+    store = login("quanly-q1").get("/api/home/brief").json()
+    assert store["payables"] is None and store["transfers"]["open"] == 1

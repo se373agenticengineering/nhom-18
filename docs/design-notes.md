@@ -387,3 +387,11 @@ Chủ: phuocthuan123vt · UC-05
 - **Kiểm chứng:** `tests/api/test_uc05_sales.py` và bộ eval UC-05 (khách trùng, bảng giá, luồng duyệt, CRM tạm ngừng).
 - **Giới hạn:** Sheets và Mail được mô phỏng cục bộ, một deal hiện tại mỗi khách, cập nhật danh mục do người phụ trách dữ liệu.
 - **AI:** Codex hỗ trợ triển khai, đối chiếu quy ước repo và chạy lint, eval, test tích hợp.
+
+### Trang CRM, dữ liệu trình diễn và trang chủ
+
+- **Vấn đề:** trang Bán hàng bắt gõ mã khách, mã SKU; dữ liệu mẫu cố định ở 28/10/2026 nên các câu "tuần này" trả về rỗng; menu và câu gợi ý dẫn tới việc bị từ chối quyền.
+- **Cách làm:** `src/opsagent/sales/board.py` cấp dữ liệu đọc cho `web/crm.js` (danh sách, hồ sơ khách, bảng cơ hội, báo giá) qua `/api/sales/uc05/board/*`, kiểm quyền và phạm vi ở server. `scripts/seed.py --demo` (`scripts/demo_data.py`) sinh dữ liệu theo ngày thật, cùng ngày cho cùng kết quả; eval vẫn dùng bộ gốc với `OPSAGENT_TODAY=2026-10-28`. `/api/actions` trả thêm `askable` để giao diện ẩn gợi ý ngoài quyền. Khối ngữ cảnh gửi model có `not_permitted_actions` để model không tự chọn việc ngoài quyền; quyền vẫn do policy quyết định, danh sách này không cấp hay bớt quyền. `/api/home/brief` trả `null` cho nhóm số liệu người xem không có quyền.
+- **Lý do chọn:** tách dữ liệu trình diễn khỏi dữ liệu eval để không đổi đáp án khi chỉnh bản demo.
+- **Kiểm chứng:** `tests/test_sales_board.py`, `tests/test_demo_data.py`, `tests/policy/test_engine.py`.
+- **Giới hạn:** chưa sửa được liên hệ của khách đã có; mỗi khách một cơ hội; sau khi duyệt chiết khấu, nhân viên phải bấm "Lưu báo giá" để tạo tệp.

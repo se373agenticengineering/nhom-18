@@ -84,6 +84,9 @@
   const ROLE_LABEL = { driver: "Tài xế", staff: "Nhân viên", manager: "Quản lý", director: "Giám đốc", admin: "Quản trị" };
   const DEPT_LABEL = { ops: "Vận hành", hr: "Nhân sự", finance: "Kế toán", sales: "Bán hàng", marketing: "Marketing", cs: "CSKH" };
 
+  const BRANCH_LABEL = { hq: "Văn phòng", kho_go_vap: "Kho Gò Vấp", q1: "Quán Quận 1", q3: "Quán Quận 3", binh_thanh: "Quán Bình Thạnh", phu_nhuan: "Quán Phú Nhuận", thu_duc: "Quán Thủ Đức" };
+  const branchName = (b) => BRANCH_LABEL[b] || b || "—";
+
   function roleKey(id) {
     if (!id) return "anon";
     if (id.role === "driver") return "driver";
@@ -106,18 +109,18 @@
     { group: "Công việc", items: [
       { href: "/requests", label: "Yêu cầu của tôi", icon: "check", roles: ALL.filter((r) => r !== "admin") },
       { href: "/hr", label: "Nhân sự", icon: "users", roles: ALL.filter((r) => !["admin", "driver"].includes(r)) },
-      { href: "/transfers", label: "Chuyến chuyển hàng", icon: "box", roles: ["driver", "warehouse", "store_lead", "store_lead_wh", "director"] },
+      { href: "/transfers", label: "Chuyến hàng", icon: "box", roles: ["driver", "warehouse", "store_lead", "store_lead_wh", "director"] },
       { href: "/inventory", label: "Kho", icon: "box", action: "ops.list_below_min", roles: ["store_lead", "store_lead_wh", "director"] },
       { href: "/sales", label: "Bán hàng", icon: "chart", action: "sales.get_sales_summary", roles: ALL, when: (id) => id.department === "sales" || id.role === "director" },
       { href: "/cs", label: "CSKH & Hộp thư", icon: "mail", action: "cs.review_case", roles: ALL, when: (id) => id.department === "cs" || id.role === "director" },
-      { href: "/invoices", label: "Hoá đơn & thanh toán", icon: "receipt", roles: ["finance", "finance_lead", "director"] },
+      { href: "/invoices", label: "Hoá đơn", icon: "receipt", roles: ["finance", "finance_lead", "director"] },
       { href: "/marketing", label: "Lịch Marketing", icon: "clock", roles: ["marketing", "marketing_lead", "director"] },
       { href: "/approvals", label: "Phê duyệt", icon: "check", count: "approvals", roles: ALL, when: (id) => (id.department === "sales" && id.role === "manager") || ["store_lead", "store_lead_wh", "hr", "finance", "finance_lead", "marketing_lead", "director"].includes(roleKey(id)) },
       { href: "/jobs", label: "Báo cáo định kỳ", icon: "clock", roles: ALL, when: (id) => ["manager", "director", "admin"].includes(id.role) },
     ] },
     { group: "Tra cứu", items: [{ href: "/sop", label: "Quy định nội bộ", icon: "book", roles: ALL }] },
     { group: "Quản trị", items: [
-      { href: "/audit", label: "Nhật ký & trace", icon: "shield", roles: ["director", "admin"] },
+      { href: "/audit", label: "Nhật ký", icon: "shield", roles: ["director", "admin"] },
       { href: "/usage", label: "Sử dụng LLM", icon: "shield", roles: ["admin"] },
       { href: "/agents", label: "Đội agent", icon: "bot", roles: ["director", "admin"] },
       { href: "/evals", label: "Chất lượng", icon: "gauge", roles: ["director", "admin"] },
@@ -389,8 +392,10 @@
   }
 
   function initials(name) {
-    const parts = String(name || "?").trim().split(/\s+/);
-    return (parts.length > 1 ? parts[parts.length - 1][0] : parts[0][0] || "?").toUpperCase();
+    // Bỏ phần chung của tên hư cấu ("Nhân vật … Mộc", "(hư cấu)") để mỗi người một chữ khác nhau
+    const own = String(name || "").replace(/\(.*?\)/g, "").replace(/^\s*Nhân vật\s+/, "").replace(/\s+Mộc\s*$/, "").trim();
+    const parts = own.split(/\s+/);
+    return (parts[parts.length - 1][0] || "?").toUpperCase();
   }
 
   // ---------------------------------------------------------------- lịch sử một phiếu
@@ -563,7 +568,7 @@
         "div",
         { class: "ws-who" },
         el("strong", { text: (me && me.name) || "Khách" }),
-        el("p", { class: "ws-sub", text: id ? (ROLE_LABEL[id.role] || id.role) + " · " + (DEPT_LABEL[id.department] || id.department) + " · " + id.branch : "" })
+        el("p", { class: "ws-sub", text: id ? (ROLE_LABEL[id.role] || id.role) + " · " + (DEPT_LABEL[id.department] || id.department) + " · " + branchName(id.branch) : "" })
       ),
       el("button", { type: "button", role: "menuitem", text: "Liên kết Telegram", onclick: () => {
         menu.hidden = true;
@@ -606,9 +611,14 @@
     );
 
     const app = el("div", { class: "ws-app" }, el("aside", { class: "ws-sidebar" }, navTree(id)), main);
+    // Tiêu đề thẻ trùng tên trang: giữ cho trình đọc màn hình, không hiện hai lần
+    const firstHead = content.querySelector("h2");
+    if (firstHead && firstHead.textContent.trim() === title) firstHead.classList.add("ws-sr");
     document.body.replaceChildren(el("a", { class: "ws-skip", href: "#ws-main", text: "Bỏ qua đến nội dung" }), app, tabs, sheet);
     assistant.attach();
     syncSidebar();
+    const here = app.querySelector('.ws-sidebar [aria-current="page"]');
+    if (here) here.scrollIntoView({ block: "nearest" }); // menu dài: mục đang mở luôn nhìn thấy
     loadCounts();
     window.addEventListener("hashchange", () => {
       for (const a of document.querySelectorAll(".ws-item, .ws-tabbar a")) {
@@ -746,6 +756,39 @@
       ["Kết quả đối chiếu", p.reconciliation_status === "matched" ? "Khớp PO và phiếu nhập" : null],
       ["Lý do", p.reason],
     ].filter(([, value]) => value != null && value !== "");
+  }
+  const APPROVAL_KIND = { sales_quote: "Chiết khấu báo giá", leave_request: "Nghỉ phép", payment_request: "Đề nghị thanh toán", stock_request: "Yêu cầu chuyển hàng", scheduled_job: "Báo cáo định kỳ", supplier_bank_change: "Đổi tài khoản NCC", employee_request: "Hồ sơ nhân viên mới", marketing_content_plan: "Lịch Marketing" };
+  /** Tên phiếu đọc được ngay ai xin gì; phiếu cũ có tiêu đề kỹ thuật được dựng lại từ nội dung. */
+  function approvalTitle(a) {
+    const p = a.payload || {};
+    if (a.kind === "leave_request") return "Nghỉ phép: " + (p.employee_name || a.requested_by_name || a.requested_by || "nhân viên");
+    if (a.kind === "sales_quote" && p.customer_name) return "Chiết khấu " + p.discount + "% cho " + p.customer_name;
+    return a.title || APPROVAL_KIND[a.kind] || a.approval_id;
+  }
+  /** Vài con số cần để quyết định, hiện ngay trên thẻ: [nhãn, giá trị, có đáng lưu ý không]. */
+  function approvalFacts(a) {
+    const p = a.payload || {};
+    const days = (v) => (v == null || v === "" ? null : fmt.num(v) + " ngày");
+    let facts = [];
+    if (a.kind === "leave_request") {
+      const range = p.date_from ? fmt.date(p.date_from) + (p.date_to && p.date_to !== p.date_from ? " – " + fmt.date(p.date_to) : "") : null;
+      facts = [["Ngày nghỉ", range], ["Số ngày", days(p.requested_days)], p.balance_after != null
+        ? ["Phép còn sau khi duyệt", days(p.balance_after), Number(p.balance_after) < 0]
+        : ["Phép hiện còn", days(p.balance_before), Number(p.balance_before) < Number(p.requested_days || 0)],
+      ["Trợ lý đề xuất", p.recommendation === "recommend_reject" ? "Không nên duyệt" : null, true], ["Lý do", p.reason]];
+    } else if (a.kind === "payment_request") {
+      facts = paymentApprovalDetails(a).filter(([label]) => ["Số tiền đề nghị", "Số hoá đơn", "Mã PO"].includes(label));
+      if (p.supplier_name) facts.push(["Nhà cung cấp", p.supplier_name]);
+    } else if (a.kind === "stock_request") {
+      facts = [["Chuyển tới", p.branch ? branchName(p.branch) : null], ["Số lượng", p.quantity == null ? null : fmt.num(p.quantity)], ["Mức độ", p.emergency ? "Khẩn, duyệt sau" : null, true]];
+    } else if (a.kind === "sales_quote") {
+      facts = [["Tổng thanh toán", p.total == null ? null : fmt.money(p.total)], ["Chiết khấu", p.discount == null ? null : p.discount + "%", p.discount > 10], ["Mặt hàng", (p.lines || []).length ? p.lines.length + " loại" : null]];
+    }
+    return facts.filter(([, v]) => v != null && v !== "");
+  }
+  function approvalFactList(a) {
+    const facts = approvalFacts(a);
+    return facts.length ? el("dl", { class: "ws-facts" }, ...facts.map(([k, v, hot]) => el("div", { class: hot ? "is-hot" : "" }, el("dt", { text: k }), el("dd", { text: v })))) : null;
   }
   async function listApprovals(params) {
     const q = new URLSearchParams(params || {}).toString();
@@ -1810,10 +1853,16 @@
   function barChart(points, opts) {
     const o = opts || {};
     const ns = "http://www.w3.org/2000/svg";
-    const W = 420;
-    const H = 220;
+    const W = window.innerWidth < 640 ? 340 : 640; // chữ trên trục giữ cỡ gần 12px ở cả hai màn hình
+    const H = window.innerWidth < 640 ? 200 : 260;
     const pad = { l: 40, r: 10, t: 16, b: 28 };
-    const max = Math.max(1, ...points.map((p) => p.value));
+    // Trục chia 4 khoảng tròn số (1, 2, 2,5 hoặc 5 × 10ⁿ), không ra mốc lẻ như 3-5-8-11
+    const top = Math.max(1, ...points.map((p) => p.value));
+    const raw = top / 4;
+    const unit = 10 ** Math.floor(Math.log10(raw));
+    let tick = [1, 2, 2.5, 5, 10].map((k) => k * unit).find((k) => k >= raw - 1e-9);
+    if (points.every((p) => Number.isInteger(p.value)) && top < 1000) tick = Math.max(1, Math.ceil(tick));
+    const max = tick * 4;
     const svg = document.createElementNS(ns, "svg");
     svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
     svg.setAttribute("role", "img");
@@ -1832,27 +1881,28 @@
       const lab = document.createElementNS(ns, "text");
       lab.setAttribute("x", 0);
       lab.setAttribute("y", yy + 4);
-      lab.textContent = o.axis ? o.axis(max * (1 - i / 4)) : Math.round(max * (1 - i / 4));
+      lab.textContent = o.axis ? o.axis(max * (1 - i / 4)) : fmt.num(max * (1 - i / 4));
       svg.append(lab);
     }
     const step = (W - pad.l - pad.r) / Math.max(points.length, 1);
+    const bw = Math.min(44, step * 0.55);
     const hi = points.reduce((b, p, i) => (p.value > points[b].value ? i : b), 0);
     points.forEach((p, i) => {
       const h = ((H - pad.t - pad.b) * p.value) / max;
-      const x = pad.l + step * i + step / 2 - 4;
+      const x = pad.l + step * i + step / 2 - bw / 2;
       const r = document.createElementNS(ns, "rect");
       r.setAttribute("x", x);
       r.setAttribute("y", H - pad.b - h);
-      r.setAttribute("width", 8);
+      r.setAttribute("width", bw);
       r.setAttribute("height", Math.max(h, 1));
-      r.setAttribute("rx", 4);
+      r.setAttribute("rx", 6);
       r.setAttribute("class", "bar" + (i === hi ? " is-hi" : ""));
       const tt = document.createElementNS(ns, "title");
       tt.textContent = p.label + ": " + (o.fmt ? o.fmt(p.value) : p.value);
       r.append(tt);
       svg.append(r);
       const lab = document.createElementNS(ns, "text");
-      lab.setAttribute("x", x + 4);
+      lab.setAttribute("x", x + bw / 2);
       lab.setAttribute("y", H - 8);
       lab.setAttribute("text-anchor", "middle");
       lab.textContent = p.label;
@@ -1907,6 +1957,6 @@
     draftCard,
     el, icon, fmt, api, action, toast, confirm: confirmDialog, empty, errorBox, skeleton, badge, approvalBadge,
     historyToggle, mount, ready, state, can, roleKey, ROLE_LABEL, DEPT_LABEL, listApprovals, isPending, loadCounts, assistant,
-    suggestionsFor, vnDate, vnToday, vnShift, vnWeekday, miniCalendar, barChart, ApiError, messageFor, paymentApprovalDetails,
+    suggestionsFor, vnDate, vnToday, vnShift, vnWeekday, miniCalendar, barChart, branchName, APPROVAL_KIND, approvalTitle, approvalFacts, approvalFactList, ApiError, messageFor, paymentApprovalDetails,
   };
 })();

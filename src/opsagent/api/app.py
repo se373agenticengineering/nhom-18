@@ -438,9 +438,11 @@ def create_app(
             raise HTTPException(exc.status, {"code": "validation_failed", "message": str(exc)}) from exc
         return {"linked": False}
 
+    from opsagent.api.home_routes import home_router
     from opsagent.api.transfer_routes import transfer_router
 
     application.include_router(transfer_router(session, resolved_db_dir))
+    application.include_router(home_router(session, resolved_db_dir))
     from opsagent.api.notification_routes import notification_router
     from opsagent.api.request_routes import request_router
     from opsagent.api.search_routes import search_router

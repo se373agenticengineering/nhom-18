@@ -5,7 +5,7 @@
   --surface: #efeee8;
   --card: #ffffff;
   --ink: #1f1d36;
-  --muted: #7a7890;
+  --muted: #5f5d76;
   --line: rgba(31, 29, 54, 0.08);
   --line-strong: rgba(31, 29, 54, 0.16);
   --sidebar: #1f1d36;
@@ -2873,7 +2873,8 @@ button.ws-row:hover {
 }
 
 .ws-cal .d.out {
-  color: #c4c2d6;
+  color: var(--muted);
+  font-weight: 400;
 }
 
 /* Meter, toast, dialog */
@@ -3350,3 +3351,59 @@ button.ws-row:hover {
   .crm-line { grid-template-columns: minmax(0, 1fr) 80px 44px; }
   .crm-line select { grid-column: 1 / -1; }
 }
+
+/* ---------- Khung không tràn ngang, thanh menu gọn ---------- */
+.ws-page, .ws-content { grid-template-columns: minmax(0, 1fr); }
+.ws-content > *, .ws-page > * { min-width: 0; }
+.ws-content > .ws-btn { justify-self: start; }
+.ws-sidebar, .ws-sidebar * { scrollbar-width: none; }
+.ws-sidebar::-webkit-scrollbar, .ws-sidebar *::-webkit-scrollbar { display: none; }
+.ws-scroll-x { overflow-x: auto; }
+/* Đã có lối vào trợ lý ở thanh dưới (điện thoại) và menu, ô tìm (máy tính) */
+@media (max-width: 639px), (min-width: 1024px) { .ws-fab { display: none; } }
+
+/* Số liệu chính trên thẻ duyệt */
+.ws-facts { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 0; }
+.ws-facts > div { padding: 8px 12px; border-radius: 12px; background: var(--bg); min-width: 0; max-width: 100%; }
+.ws-facts dt { font-size: 12px; color: var(--muted); }
+.ws-facts dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.ws-facts .is-hot { background: var(--warn-bg); }
+.ws-facts .is-hot dt, .ws-facts .is-hot dd { color: var(--warn); }
+
+/* Tiến trình chuyến hàng */
+.ws-track { list-style: none; margin: 14px 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.ws-track li { position: relative; padding: 18px 6px 0 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.ws-track li::before { content: ""; position: absolute; left: 0; right: 0; top: 5px; height: 4px; background: var(--line-strong); }
+.ws-track li::after { content: ""; position: absolute; left: 0; top: 0; width: 14px; height: 14px; border-radius: 50%; background: var(--card); border: 2px solid var(--muted); box-sizing: border-box; }
+.ws-track .is-done { color: var(--ink); }
+.ws-track .is-done::before { background: var(--ok); }
+.ws-track .is-done::after { background: var(--ok); border-color: var(--ok); }
+.ws-track .is-now { color: var(--ink); font-weight: 700; }
+.ws-track .is-now::after { background: var(--lime); border-color: var(--ink); }
+.ws-track .ws-sub { display: block; font-weight: 400; font-size: 12px; }
+@media (max-width: 639px) {
+  .ws-track { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .ws-track li { padding: 0 0 0 24px; }
+  .ws-track li::before { display: none; }
+  .ws-track li::after { top: 2px; }
+}
+
+/* So sánh kỳ */
+.ws-seg { display: inline-flex; gap: 4px; padding: 4px; border-radius: 999px; background: var(--bg); }
+.ws-seg button { border: 0; border-radius: 999px; padding: 8px 14px; min-height: 36px; background: none; font: 600 13px var(--font); color: var(--muted); cursor: pointer; }
+.ws-seg [aria-pressed="true"] { background: var(--sidebar); color: var(--sidebar-ink); }
+.ws-delta { font-weight: 700; }
+.ws-delta.is-up { color: var(--ok); }
+.ws-delta.is-down { color: var(--bad); }
+.ws-badge code, .audit-more code { overflow-wrap: anywhere; }
+@media (max-width: 767px) { .ws-table td > * { min-width: 0; overflow-wrap: anywhere; text-align: right; } }
+article.ws-item p { margin: 6px 0; }
+.ws-toolbar + * > .ws-table, .ws-form-row + * > .ws-table { margin-top: 14px; }
+.ws-row { grid-template-columns: auto minmax(0, 1fr) auto; }
+.ws-row .ws-sub { white-space: normal; overflow-wrap: anywhere; }
+@media (min-width: 1024px) and (max-width: 1535px) { .ws-page.has-rail .ws-cols > * { grid-column: auto; } }
+/* Điện thoại: nền sáng như máy tính, chữ thanh dưới đủ tương phản */
+@media (max-width: 639px) { body.ws:not([data-public]) { background: var(--bg); } }
+.ws .ws-tabbar a, .ws .ws-tabbar button { color: var(--sidebar-ink); }
+.ws .ws-tabbar [aria-current="page"] { color: var(--ink); }
+@media (max-width: 767px) { .ws .usage-table { display: block; overflow-x: auto; max-width: 100%; } }

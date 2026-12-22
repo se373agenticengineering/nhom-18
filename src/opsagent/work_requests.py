@@ -178,6 +178,7 @@ class WorkRequests:
             "holder": holder,
             "approval_holder": extra_holder,
             "steps": steps,
+            "note": a.get("decision_note") or None,
             "mine": is_mine,
             "waiting_on_me": not is_mine,
             "href": "/transfers" if kind == "stock_request" else "/approvals",

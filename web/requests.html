@@ -63,6 +63,7 @@
           el("span", { class: "ws-badge " + (r.state === "done" ? "t-ok" : "t-warn"), text: r.status_label })),
         el("p", { class: "ws-sub", text: r.kind_label + " · gửi " + fmt.when(r.created_at) + (r.waiting_on_me ? " · đang chờ bạn duyệt" : "") }),
         who ? el("p", { text: who }) : null,
+        r.note ? el("p", { class: "ws-note", text: "Ghi chú của người duyệt: " + r.note }) : null,
         steps,
         el("div", { class: "ws-toolbar" },
           el("a", { class: "ws-btn is-ghost", href: r.href, text: r.href === "/transfers" ? "Mở chuyến giao" : "Mở phiếu duyệt" }),

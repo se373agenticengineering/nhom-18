@@ -51,7 +51,7 @@
   send.onchange = () => { submit.textContent = send.checked ? "Gửi quản lý duyệt" : "Kiểm tra đơn"; };
   const result = el("div", { "aria-live": "polite" });
   const examples = [
-    ["Phép năm 1 ngày (nhanvien-014)", "Em xin nghỉ phép năm cả ngày 31/12/2026 để giải quyết việc gia đình."],
+    ["Phép năm 1 ngày", "Em xin nghỉ phép năm cả ngày 31/12/2026 để giải quyết việc gia đình."],
     ["Nghỉ không lương buổi sáng", "Cho em xin nghỉ không lương buổi sáng ngày 31/12/2026 vì đi khám bệnh."],
     ["Thiếu loại phép & buổi", "Em xin nghỉ ngày 31/12/2026 vì có việc riêng."],
     ["Thiếu thông tin (mở form bổ sung)", "Em xin nghỉ vì có việc gia đình."],
@@ -137,9 +137,7 @@
       ["Buổi", SESSION[out.session] || "—"],
       ["Số ngày", out.requested_days != null ? out.requested_days + " ngày" : "—"],
       ["Phép còn lại", formatBalance(out)],
-      ["Mã đơn", out.request_id || "—"],
     ];
-    if (data.approval_id) rows.push(["Mã phiếu duyệt", data.approval_id]);
     box.append(el("dl", { class: "ws-kv" },
       ...rows.map(([k, v]) => el("div", {}, el("dt", { text: k }), el("dd", { text: v })))));
     if (Array.isArray(out.reasons) && out.reasons.length) box.append(el("ul", { class: "ws-bullets" }, ...out.reasons.map((r) => el("li", { text: r }))));
@@ -243,7 +241,7 @@
     queueCard.replaceChildren(head, list);
   }
 
-  const personLabel = (name, uid) => (name && uid && name !== uid ? name + " (" + uid + ")" : (name || uid || "—"));
+  const personLabel = (name, uid) => name || uid || "—";
 
   function queueItem(a) {
     const p = a.payload || {};
@@ -262,15 +260,13 @@
     const idParts = [
       balInfo,
       a.approver_user_id ? "Người duyệt: " + personLabel(a.approver_name, a.approver_user_id) : "",
-      a.approval_id ? "Mã phiếu: " + a.approval_id : "",
-      p.request_id ? "Mã đơn: " + p.request_id : "",
     ].filter(Boolean);
     const timeParts = [
       a.created_at ? "Tạo: " + fmt.when(a.created_at) : "",
       ws.isPending(a) && a.expires_at ? "Hạn duyệt: " + fmt.when(a.expires_at) : "",
       !ws.isPending(a) && a.decided_at ? "Quyết định: " + fmt.when(a.decided_at) : "",
     ].filter(Boolean);
-    const item = el("div", { class: "ws-item" },
+    const item = el("div", { class: "ws-item", title: p.request_id ? "Mã đơn: " + p.request_id : null },
       el("div", { class: "ws-item-head" }, el("strong", { text: a.title || "Đơn nghỉ phép" }), ws.badge(a.status)),
       el("div", { class: "ws-sub", text: metaParts.join(" · ") }),
       idParts.length ? el("div", { class: "ws-sub", text: idParts.join(" · ") }) : null,

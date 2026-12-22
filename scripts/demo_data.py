@@ -249,6 +249,61 @@ def _leave(data: dict, today: date) -> None:
         )
 
 
+def _transfers(data: dict, today: date) -> None:
+    """Ba chuyến chuyển hàng ở ba chặng (đang giao, chờ quán nhận, nhận thiếu) kèm phiếu duyệt đã duyệt."""
+
+    def at(back: int, clock: str) -> str:
+        return f"{(today - timedelta(days=back)).isoformat()}T{clock}:00+07:00"
+
+    trips = [
+        ("demo_1", "milk_dongxanh_1l", "q1", 40, "emp_011", 4, "received", 36, "Bốn hộp bị móp khi vận chuyển."),
+        ("demo_2", "coffee_beans_robusta", "q1", 10, "emp_011", 1, "delivered", None, None),
+        ("demo_3", "paper_cup_medium", "q3", 200, "emp_016", 1, "in_transit", None, None),
+    ]
+    names = {row["sku"]: row for row in data["items"]}
+    for key, sku, branch, quantity, owner, back, status, received, reason in trips:
+        done = status == "received"
+        row = {
+            "request_id": f"stk_{key}",
+            "sku": sku,
+            "branch": branch,
+            "quantity": quantity,
+            "status": status,
+            "approval_id": f"apr_stk_{key}",
+            "created_by": owner,
+            "created_at": at(back, "08:30"),
+            "approval_status": "approved",
+            "warehouse_user_id": "emp_010",
+            "driver_user_id": "emp_driver_001",
+            "assignment_id": f"asg_{key}",
+            "handed_over_at": at(back, "09:40"),
+            "picked_up_at": at(back, "10:05"),
+            "delivered_at": at(back, "11:20") if status != "in_transit" else None,
+            "received_at": at(back, "11:45") if done else None,
+            "received_by": owner if done else None,
+            "received_quantity": received,
+            "discrepancy_reason": reason,
+        }
+        data["stock_requests"].append(row)
+        payload = {k: row[k] for k in ("request_id", "sku", "branch", "quantity")} | {"emergency": 0}
+        item = names[sku]
+        data["approvals"].append(
+            {
+                "approval_id": row["approval_id"],
+                "run_id": f"run_{key}",
+                "kind": "stock_request",
+                "title": f"Yêu cầu chuyển hàng {item['name']} ({quantity} {item['unit']})",
+                "payload_json": json.dumps(payload, ensure_ascii=False),
+                "requested_by": owner,
+                "approver_user_id": "emp_009",
+                "status": "approved",
+                "created_at": at(back, "08:30"),
+                "decided_at": at(back, "09:10"),
+                "decision_note": None,
+            }
+        )
+
+
 def build(source: dict, today: date) -> tuple[dict, dict]:
     """`(dữ liệu theo bảng, phần thêm)`; phần thêm gồm deal và đáp án chấm công. Cùng ngày cho cùng kết quả."""
     data = copy.deepcopy(source)
@@ -281,6 +336,7 @@ def build(source: dict, today: date) -> tuple[dict, dict]:
     rename = {old: f"{new:%Y-%m}" for old, new in zip(known, months, strict=False)}
     data["payroll"] = [row | {"month": rename[row["month"]]} for row in data["payroll"] if row["month"] in rename]
 
+    _transfers(data, today)
     _purchases(data, today)
     _leave(data, today)
     deals = [

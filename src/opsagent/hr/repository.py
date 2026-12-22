@@ -842,7 +842,9 @@ class HRRepository:
         result = dict(row)
         result["payload"] = json.loads(result["payload"])
         result["kind"] = "leave_request"
-        result["title"] = "Đơn nghỉ phép cần quản lý xem xét"
+        payload = result["payload"]
+        days = ["/".join(reversed(str(payload[k]).split("-"))) for k in ("date_from", "date_to") if payload.get(k)]
+        result["title"] = " ".join(["Đơn nghỉ phép", " – ".join(dict.fromkeys(days))]).strip()
         return result
 
     def get_approval(self, approval_id):

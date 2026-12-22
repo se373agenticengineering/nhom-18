@@ -141,7 +141,7 @@ def _role_capabilities_vi(identity: Identity) -> str:
     if identity.role == "driver":
         return (
             "xem các chuyến chuyển hàng được giao cho mình, tra cứu quy định nội bộ "
-            "và xác nhận giao nhận tại trang Chuyến chuyển hàng"
+            "và xác nhận giao nhận tại trang Chuyến hàng"
         )
     if identity.role == "admin":
         return (

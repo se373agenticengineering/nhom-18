@@ -24,7 +24,7 @@ from mcp.server.mcpserver import MCPServer
 
 from opsagent.core.schemas import ErrorInfo, Identity, now_vn
 from opsagent.core.trace import Tracer
-from opsagent.finance.ledger import PAYMENT_APPROVAL_THRESHOLD_VND, find_open_payment
+from opsagent.finance.ledger import PAYMENT_APPROVAL_THRESHOLD_VND, find_open_payment, po_payment_overrun
 from opsagent.policy import audit
 
 from .client import MCPClient, stdio_params
@@ -35,7 +35,6 @@ READ_TOOLS = frozenset({"get_po", "get_receipt", "find_invoice", "get_supplier"}
 WRITE_TOOLS = frozenset({"create_entry", "create_payment_request"})
 TOOLS = tuple(sorted(READ_TOOLS | WRITE_TOOLS))
 OPS_TOOLS = frozenset({"get_supplier", "create_payment_request"})
-PO_VAT_ALLOWANCE = 0.10  # VAT tối đa cộng thêm vào giá trị PO
 
 
 class LedgerFailure(Exception):
@@ -305,28 +304,6 @@ class LedgerTools:
             raise LedgerFailure("validation_failed", f"PO {po_no} không thuộc nhà cung cấp {tax_code}.")
         if conn.execute("SELECT 1 FROM receipts WHERE po_no = ? LIMIT 1", (po_no,)).fetchone() is None:
             raise LedgerFailure("validation_failed", f"PO {po_no} chưa có phiếu nhập kho, chưa thể thanh toán.")
-        limit = int(po["total_amount"] * (1 + PO_VAT_ALLOWANCE))
-        committed = self._committed_amount(conn, po_no)
-        if committed + amount > limit:
-            raise LedgerFailure(
-                "validation_failed",
-                f"Tổng đề nghị cho PO {po_no} ({committed + amount:,} đồng) vượt giá trị PO kèm VAT ({limit:,} đồng).",
-            )
-
-    def _committed_amount(self, conn: sqlite3.Connection, po_no: str, exclude_request: str | None = None) -> int:
-        """Tổng tiền các đề nghị đang chờ duyệt hoặc đã duyệt của một PO."""
-        conn.execute("ATTACH DATABASE ? AS cap_db", (str(self.approvals_db),))
-        try:
-            row = conn.execute(
-                "SELECT COALESCE(SUM(p.amount), 0) AS total FROM payment_requests p "
-                "JOIN cap_db.approvals a ON a.approval_id = p.approval_id "
-                "WHERE p.po_no = ? AND a.status IN ('pending', 'pending_approval', 'approved') "
-                "AND p.request_id != ?",
-                (po_no, exclude_request or ""),
-            ).fetchone()
-        finally:
-            conn.execute("DETACH DATABASE cap_db")
-        return int(row["total"])
 
     def _create_payment_request(
         self,
@@ -412,6 +389,10 @@ class LedgerTools:
                 if not has_apr:
                     raise LedgerFailure("tool_error", "approvals table missing in approvals.db")
                 conn.execute("BEGIN IMMEDIATE")
+                # Kiểm tổng tiền theo PO trong cùng giao dịch ghi để hai phiếu lập cùng lúc không cùng lọt.
+                over = po_payment_overrun(conn, clean_po, clean_amount, approvals_schema="apr_db")
+                if over is not None:
+                    raise LedgerFailure("validation_failed", over)
                 conn.execute(
                     "INSERT INTO payment_requests "
                     "(request_id, approval_id, po_no, supplier_tax_code, "

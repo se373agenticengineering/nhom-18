@@ -398,6 +398,9 @@ class ApprovalService:
                 for schema in ("main", "inv_db"):
                     if conn.execute(f"PRAGMA {schema}.journal_mode=DELETE").fetchone()[0] != "delete":
                         raise ApprovalServiceError("tool_error", "Không thể mở giao dịch duyệt nguyên tử.", 503)
+            ledger_db = db_path.parent / "ledger.db"
+            if preliminary_kind == "payment_request" and decision == "approved" and ledger_db.is_file():
+                conn.execute("ATTACH DATABASE ? AS pay_ledger", (str(ledger_db),))
             if preliminary_kind == "sales_quote":
                 hr_db = db_path.parent / "hr.db"
                 if not hr_db.is_file():
@@ -514,6 +517,33 @@ class ApprovalService:
                     raise ApprovalServiceError(
                         "policy_denied", "Người gửi cần chuyển phiếu sang trưởng phòng Tiếp thị hiện tại.", 403
                     )
+
+            if kind == "payment_request" and decision == "approved" and ledger_db.is_file():
+                # C1: kiểm lại lúc duyệt, tổng các phiếu đã duyệt của PO cộng phiếu này không vượt giá trị PO.
+                from opsagent.finance.ledger import po_payment_overrun
+
+                pay = conn.execute(
+                    "SELECT po_no, amount FROM pay_ledger.payment_requests WHERE approval_id = ?", (approval_id,)
+                ).fetchone()
+                over = (
+                    po_payment_overrun(
+                        conn,
+                        pay["po_no"],
+                        pay["amount"],
+                        approvals_schema="main",
+                        ledger_schema="pay_ledger",
+                        statuses=("approved",),
+                        exclude_approval=approval_id,
+                    )
+                    if pay is not None
+                    else None
+                )
+                if over is not None:
+                    conn.rollback()
+                    self._audit(
+                        run_id=run_id, user_id=identity.user_id, kind=kind, decision="deny", reason="po_amount_exceeded"
+                    )
+                    raise ApprovalServiceError("validation_failed", over, 422)
 
             decided_at = now_vn().isoformat(timespec="seconds")
             if kind == "supplier_bank_change" and not note.strip():

@@ -25,6 +25,42 @@ from opsagent.finance.schemas import Invoice
 from opsagent.policy import audit
 
 PAYMENT_APPROVAL_THRESHOLD_VND = 20_000_000  # QT-FIN-02 §2.1, nguồn duy nhất cho hạn mức duyệt chi
+PO_VAT_ALLOWANCE = 0.10  # VAT tối đa cộng thêm vào giá trị PO khi giới hạn tổng tiền đề nghị thanh toán
+
+
+def po_payment_overrun(
+    conn: sqlite3.Connection,
+    po_no: str | None,
+    amount: int,
+    *,
+    approvals_schema: str,
+    ledger_schema: str = "main",
+    statuses: tuple[str, ...] = ("pending_approval", "approved"),
+    exclude_approval: str | None = None,
+) -> str | None:
+    """Trả lý do nếu tổng đề nghị thanh toán của PO (theo trạng thái phiếu duyệt) cộng `amount` vượt giá trị PO.
+
+    Gọi bên trong giao dịch `BEGIN IMMEDIATE` để kết quả không bị phiếu khác chen vào.
+    """
+    if not po_no:
+        return None
+    po = conn.execute(f"SELECT total_amount FROM {ledger_schema}.purchase_orders WHERE po_no = ?", (po_no,)).fetchone()
+    if po is None:
+        return f"Không tìm thấy đơn đặt hàng {po_no}."
+    marks = ",".join("?" for _ in statuses)
+    row = conn.execute(
+        f"SELECT COALESCE(SUM(p.amount), 0) FROM {ledger_schema}.payment_requests p "
+        f"JOIN {approvals_schema}.approvals a ON a.approval_id = p.approval_id "
+        f"WHERE p.po_no = ? AND a.status IN ({marks}) AND p.approval_id != ?",
+        (po_no, *statuses, exclude_approval or ""),
+    ).fetchone()
+    limit = int(po[0] * (1 + PO_VAT_ALLOWANCE))
+    total = int(row[0]) + int(amount)
+    if total > limit:
+        return f"Tổng đề nghị thanh toán cho PO {po_no} ({total:,} đồng) vượt giá trị PO kèm VAT ({limit:,} đồng)."
+    return None
+
+
 READ_TOOLS = frozenset({"get_po", "get_receipt", "find_invoice", "get_supplier"})
 WRITE_TOOLS = frozenset({"create_entry", "create_payment_request"})
 ALL_LEDGER_TOOLS = READ_TOOLS | WRITE_TOOLS

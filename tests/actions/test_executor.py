@@ -316,7 +316,9 @@ def test_payment_requests_cannot_exceed_po_value(env):
     ex, _ = env
     ledger = ex.services["ledger"]
     assert _pay(ledger, amount=3_000_000)["status"] == "pending_approval"
-    assert _pay(ledger, amount=3_000_000)["error"]["code"] == "validation_failed"
+    # PO 3,2 triệu, kèm VAT tối đa 3,52 triệu: thêm 500 nghìn vẫn được, thêm 100 nghìn nữa thì vượt
+    assert _pay(ledger, amount=500_000)["status"] == "pending_approval"
+    assert _pay(ledger, amount=100_000)["error"]["code"] == "validation_failed"
     assert _pay(ledger, amount=20_000_001)["error"]["code"] == "validation_failed"
 
 

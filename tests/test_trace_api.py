@@ -6,6 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from opsagent.api.app import create_app
+from opsagent.api.trace_routes import summarize_run
 from opsagent.core.trace import Tracer
 
 from .test_hr_api import DemoWorkflow
@@ -136,3 +137,14 @@ def test_assistant_run_writes_trace_readable_by_trace_api(tmp_path):
         assert "uc01.classify" in names
         assert any(n.startswith("agent:ops.list_approvals") for n in names)
         assert "uc01.route:single" in names
+
+
+def test_summarize_run_ignores_null_error():
+    """`SubtaskResult` thành công luôn có khoá `error: null`; chỉ đếm span có lỗi thật."""
+    ts = "2026-10-28T08:00:00+07:00"
+    done = {"ts": ts, "kind": "node", "output": {"status": "done", "error": None}}
+    denied = {"ts": ts, "kind": "node", "output": {"status": "failed", "error": {"code": "policy_denied"}}}
+    raised = {"ts": ts, "kind": "error", "output": None}
+
+    assert summarize_run("run_ok", [done, done, done])["errors"] == 0
+    assert summarize_run("run_mixed", [done, denied, raised])["errors"] == 2

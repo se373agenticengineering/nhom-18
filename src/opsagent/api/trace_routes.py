@@ -28,7 +28,7 @@ def _can_view(viewer: dict[str, Any], spans: list[dict[str, Any]]) -> bool:
 
 def summarize_run(run_id: str, spans: list[dict[str, Any]]) -> dict[str, Any]:
     errors = [
-        s for s in spans if s.get("kind") == "error" or (isinstance(s.get("output"), dict) and "error" in s["output"])
+        s for s in spans if s.get("kind") == "error" or (isinstance(s.get("output"), dict) and s["output"].get("error"))
     ]
     return {
         "run_id": run_id,

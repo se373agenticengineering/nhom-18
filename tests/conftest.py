@@ -9,6 +9,7 @@ import pytest
 # `core/llm.py` gọi `load_dotenv()` lúc import. Tắt hẳn trước khi import opsagent để test không đọc `.env` thật
 # (key, giá LLM, provider). Phải làm ở mức module vì fixture chạy sau khi module đã được import.
 os.environ["PYTHON_DOTENV_DISABLED"] = "1"
+os.environ.setdefault("OPSAGENT_WARMUP_RAG", "0")  # test không làm nóng retriever thật
 import dotenv  # noqa: E402
 
 dotenv.load_dotenv = lambda *args, **kwargs: False  # type: ignore[assignment]

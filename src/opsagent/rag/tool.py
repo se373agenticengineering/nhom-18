@@ -7,6 +7,7 @@ và audit, rồi bọc kết quả thành `ToolResult`. Lỗi được ném ra �
 
 import logging
 import re
+import threading
 from collections.abc import Callable
 from functools import lru_cache
 from typing import Annotated
@@ -81,9 +82,18 @@ def make_kb_search(get_retriever: Callable[[], HybridRetriever]) -> Callable[...
     return kb_search
 
 
+_RETRIEVER_LOCK = threading.Lock()
+
+
 @lru_cache(maxsize=1)
-def default_retriever() -> HybridRetriever:
+def _build_retriever() -> HybridRetriever:
     return HybridRetriever(get_kb_store(DEFAULT_STORE_DIR, get_embedder()), get_reranker())
+
+
+def default_retriever() -> HybridRetriever:
+    """Khởi tạo một lần, có khoá để nhiều luồng hỏi cùng lúc sau khi khởi động không tranh nhau mở Chroma."""
+    with _RETRIEVER_LOCK:
+        return _build_retriever()
 
 
 kb_search = make_kb_search(default_retriever)

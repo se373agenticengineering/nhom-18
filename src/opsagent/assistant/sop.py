@@ -14,6 +14,7 @@ from opsagent.core.schemas import Identity
 from opsagent.graph.classify import _sanitize_context_text
 from opsagent.rag.access import can_read
 from opsagent.rag.bm25 import Bm25, strip_accents
+from opsagent.rag.retriever import asks_history
 from opsagent.rag.chunker import chunk_document
 from opsagent.rag.loader import load_kb
 
@@ -30,7 +31,12 @@ def _bm25_sop_search(kb_dir: Path, identity: Identity, query: str, k: int = 3) -
     """Tra cứu KB bằng BM25 thuần Python có lọc quyền `can_read` (dùng khi chưa có Chroma/embedder)."""
     docs = load_kb(kb_dir)
     chunks = [chunk for doc in docs for chunk in chunk_document(doc)]
-    allowed = [c for c in chunks if can_read(identity, c.access_level, c.department)]
+    # Bản đã bị thay thế chỉ dùng khi người hỏi nhắc tới quy định cũ (giống đường vector).
+    allowed = [
+        c
+        for c in chunks
+        if can_read(identity, c.access_level, c.department) and (c.status == "active" or asks_history(query, c))
+    ]
     if not allowed:
         return []
     bm25 = Bm25([f"{c.doc_id} {c.section} {c.embed_text()}" for c in allowed])

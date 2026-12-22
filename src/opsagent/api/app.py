@@ -310,6 +310,22 @@ def create_app(
         finally:
             llm_startup.stop()
 
+    def _warm_up_retriever() -> None:
+        """Khởi tạo sẵn retriever UC-02 ở luồng nền để câu hỏi đầu tiên không phải chờ và không tranh nhau mở Chroma."""
+        if os.getenv("OPSAGENT_WARMUP_RAG", "1") == "0":
+            return
+        import threading
+
+        def _run() -> None:
+            try:
+                from opsagent.rag.tool import default_retriever
+
+                default_retriever()
+            except Exception as exc:  # noqa: BLE001 - lỗi ở đây chỉ làm mất bước làm nóng, không chặn app
+                logging.getLogger("opsagent.api").info("Không làm nóng được retriever UC-02: %s", exc)
+
+        threading.Thread(target=_run, name="rag-warmup", daemon=True).start()
+
     @asynccontextmanager
     async def _lifespan_body(application):
         if workflow_factory is not None:
@@ -321,6 +337,7 @@ def create_app(
                 data_dir, fixture_dir, llm=live_llm, company_db=resolved_db_dir / "hr.db"
             )
         directory.seed()
+        _warm_up_retriever()
         if schedule_factory is not None:
             application.state.schedule = schedule_factory(resolved_schedule_dir)
         else:

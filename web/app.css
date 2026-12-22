@@ -3407,3 +3407,10 @@ article.ws-item p { margin: 6px 0; }
 .ws .ws-tabbar a, .ws .ws-tabbar button { color: var(--sidebar-ink); }
 .ws .ws-tabbar [aria-current="page"] { color: var(--ink); }
 @media (max-width: 767px) { .ws .usage-table { display: block; overflow-x: auto; max-width: 100%; } }
+/* Mức tồn kho: đủ / sắp hết / hết */
+.ws-stock { display: grid; gap: 6px; justify-items: start; width: 120px; }
+.ws-stock .ws-meter { width: 100%; height: 6px; margin: 0; }
+.ws-stock .ws-meter.t-ok > span { background: #7fa32a; }
+.ws-stock .ws-meter.t-warn > span { background: #e0783a; }
+.ws-stock .ws-meter.t-bad { background: var(--bad-bg); }
+@media (max-width: 767px) { .ws-stock { justify-items: end; } }

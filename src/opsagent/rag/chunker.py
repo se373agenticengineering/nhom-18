@@ -11,7 +11,7 @@ SECTION_RE = re.compile(r"^### ((\d+\.\d+) .*)$")
 MAX_CHARS = 2400
 
 
-def _sections(doc: KbDocument) -> list[tuple[str, list[str], str]]:
+def document_sections(doc: KbDocument) -> list[tuple[str, list[str], str]]:
     """Tách thân tài liệu thành các mục, trả về (mã mục, heading_path, nội dung).
 
     Mỗi `### n.m` là một mục. Phần nằm giữa `## Điều n` và mục con đầu tiên
@@ -78,7 +78,7 @@ def chunk_document(doc: KbDocument, max_chars: int = MAX_CHARS) -> list[KbChunk]
     meta = doc.model_dump(
         include={"doc_id", "code", "department", "access_level", "effective_date", "version", "status"}
     )
-    for key, path, content in _sections(doc):
+    for key, path, content in document_sections(doc):
         parts = _split_long(content, max_chars)
         for i, part in enumerate(parts, start=1):
             suffix = f"-{i}" if len(parts) > 1 else ""

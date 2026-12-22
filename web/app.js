@@ -1029,11 +1029,42 @@
     return el("li", { class: "ws-step" }, el("details", {}, el("summary", { class: "ws-step-head" }, ...head), el("div", { class: "ws-step-detail" }, richText(String(detail)))));
   }
 
-  function richText(text) {
+  // Trích dẫn quy định dạng [doc_id §n.m] (UC-02): hiện số thứ tự, bấm vào mở đúng mục trong /sop.
+  const CITE_RE = /\[([A-Za-z0-9][A-Za-z0-9-]*) §\s*(\d+(?:\.\d+)*)\]/;
+  const citationKey = (doc, section) => doc.toLowerCase() + "/" + String(section).split(".").slice(0, 2).join(".");
+  const citationKeys = (text) => [...new Set([...String(text).matchAll(new RegExp(CITE_RE, "g"))].map((m) => citationKey(m[1], m[2])))];
+  const policyHref = (doc, section) => "/sop#" + (section ? citationKey(doc, section) : doc.toLowerCase());
+  const sectionLabel = (section, title) =>
+    title ? (title.startsWith("Điều") ? title : "Mục " + title) : (String(section).includes(".") ? "Mục " : "Điều ") + section;
+  const plainText = (md) => String(md).replace(/^\s*\|?[\s:|-]{3,}$/gm, "").replace(/\*\*|`|^>\s?/gm, "").replace(/\s*\|\s*/g, " · ").replace(/(\s·\s?)+(?=\n|$)|^\s·\s/gm, "").replace(/\s+/g, " ").trim();
+  let policyCatalog = null;
+  function policyTitles() {
+    policyCatalog = policyCatalog || api("/api/sop/documents").then((r) => new Map(r.items.map((d) => [d.doc_id, d])), () => { policyCatalog = null; return new Map(); });
+    return policyCatalog;
+  }
+  // Ngoài trang /sop thì mở tab mới để không mất đoạn chat đang xem.
+  const citeLink = (key, attrs) => el("a", { href: "/sop#" + key, ...(location.pathname === "/sop" ? {} : { target: "_blank", rel: "noopener" }), ...attrs });
+
+  /** `opts.sources === false`: bỏ danh sách nguồn cuối câu trả lời (trang /sop có thẻ nguồn riêng). */
+  function richText(text, opts) {
     const box = el("div", { class: "ws-rich" });
-    const inline = (line) => line.split(/(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^\s)]+\))/).map((part, i) => {
+    const cites = citationKeys(text);
+    const named = [];
+    const name = (key, node, apply) => { named.push([key, node, apply]); return node; };
+    const citeNumber = (raw) => {
+      const m = CITE_RE.exec(raw);
+      const key = citationKey(m[1], m[2]);
+      const n = cites.indexOf(key) + 1;
+      const label = sectionLabel(key.split("/")[1]);
+      return name(key, citeLink(key, { class: "cite-ref", text: n, title: label, "aria-label": "Nguồn " + n + ": " + label }), (node, title) => {
+        node.title = title + " · " + label;
+        node.setAttribute("aria-label", "Nguồn " + n + ": " + node.title);
+      });
+    };
+    const inline = (line) => line.split(/(\[[A-Za-z0-9][A-Za-z0-9-]* §\s*[\d.]*\d\]|\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^\s)]+\))/).map((part, i) => {
       if (i % 2 === 0) return document.createTextNode(part);
-      if (part.startsWith("**")) return el("strong", { text: part.slice(2, -2) });
+      if (CITE_RE.test(part) && part.startsWith("[")) return citeNumber(part);
+      if (part.startsWith("**")) return el("strong", {}, ...inline(part.slice(2, -2)));
       if (part.startsWith("*")) return el("em", { text: part.slice(1, -1) });
       if (part.startsWith("`")) return el("code", { text: part.slice(1, -1) });
       const link = /^\[([^\]]+)\]\((.+)\)$/.exec(part);
@@ -1079,6 +1110,18 @@
       else box.append(el("p", {}, ...inline(line)));
     }
     flushTable();
+    if (cites.length && !(opts && opts.sources === false)) {
+      box.append(el("div", { class: "cite-list" }, el("span", { class: "cite-list-h", text: "Nguồn" }), el("ol", {}, ...cites.map((key) => {
+        const label = sectionLabel(key.split("/")[1]);
+        return el("li", {}, name(key, citeLink(key, { text: label }), (node, title) => { node.textContent = title + " · " + label; }));
+      }))));
+    }
+    if (named.length) policyTitles().then((docs) => {
+      for (const [key, node, apply] of named) {
+        const doc = docs.get(key.split("/")[0]);
+        if (doc) apply(node, doc.title);
+      }
+    });
     return box;
   }
 
@@ -1961,6 +2004,7 @@
   window.ws = {
     draftCard,
     el, icon, fmt, api, action, toast, confirm: confirmDialog, empty, errorBox, skeleton, badge, approvalBadge,
+    richText, citationKey, citationKeys, policyHref, sectionLabel, plainText,
     historyToggle, mount, ready, state, can, canOpen, approvalHref, roleKey, ROLE_LABEL, DEPT_LABEL, listApprovals, isPending, loadCounts, assistant,
     suggestionsFor, vnDate, vnToday, vnShift, vnWeekday, miniCalendar, barChart, branchName, APPROVAL_KIND, approvalTitle, approvalFacts, approvalFactList, ApiError, messageFor, paymentApprovalDetails,
   };

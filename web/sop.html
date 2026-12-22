@@ -5,11 +5,6 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Quy định nội bộ · Gỗ Mộc</title>
 <link rel="stylesheet" href="/web/app.css">
-<style>
-  .answer { white-space: pre-wrap; line-height: 1.6; }
-  .cite-ref { background: var(--accent-soft); color: var(--accent); border-radius: 6px; padding: 0 4px; font-size: .9em; font-weight: 600; }
-  .cites { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); margin-top: 8px; }
-</style>
 </head>
 <body>
 <script src="/web/app.js"></script>
@@ -19,11 +14,18 @@
   const { el } = ws;
   await ws.ready;
   const DEPT = ws.DEPT_LABEL || {};
+  const plain = (t) => String(t).normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D").toLowerCase();
+  const day = (iso) => String(iso).slice(0, 10).split("-").reverse().join("/");
+  const statusBadge = (s) => el("span", { class: "ws-badge " + (s === "superseded" ? "t-warn" : "t-ok"), text: s === "superseded" ? "Hết hiệu lực" : "Đang hiệu lực" });
 
   const askCard = el("section", { class: "ws-card", "aria-labelledby": "t-ask" });
   const out = el("div", { class: "ws-content", "aria-live": "polite" });
-  ws.mount({ title: "Quy định nội bộ", content: el("div", { class: "ws-content" }, askCard, out) });
+  const library = el("section", { class: "ws-card", "aria-labelledby": "t-lib" });
+  const browse = el("div", { class: "ws-content" }, askCard, out, library);
+  const reader = el("div", { class: "ws-content", hidden: true });
+  ws.mount({ title: "Quy định nội bộ", content: el("div", { class: "ws-content" }, browse, reader) });
 
+  // ---------------------------------------------------------------- hỏi đáp
   const q = el("textarea", { id: "sop-q", placeholder: "Ví dụ: Nhân viên chính thức có bao nhiêu ngày phép năm?" });
   const go = el("button", { class: "ws-btn", type: "submit", text: "Tra cứu" });
   const examples = [
@@ -58,46 +60,162 @@
     }
   };
 
-  // Tô các mã trích dẫn dạng [DOC-ID §n] trong câu trả lời (chèn bằng text node, không dùng HTML).
-  function answerNode(text) {
-    const box = el("div", { class: "answer" });
-    const re = /\[[A-Za-z0-9_-]+\s+§[^\]]+\]/g;
-    let last = 0;
-    let m;
-    while ((m = re.exec(text)) !== null) {
-      if (m.index > last) box.append(document.createTextNode(text.slice(last, m.index)));
-      box.append(el("span", { class: "cite-ref", text: m[0] }));
-      last = m.index + m[0].length;
-    }
-    if (last < text.length) box.append(document.createTextNode(text.slice(last)));
-    return box;
+  // Thẻ nguồn: cả thẻ là một link mở đúng mục trong trang đọc; số thứ tự khớp số trong câu trả lời.
+  function sourceCard(c, number) {
+    return el("a", { class: "sop-source", href: ws.policyHref(c.doc_id, c.section) },
+      number ? el("span", { class: "cite-ref", "aria-hidden": "true", text: number }) : null,
+      el("span", { class: "sop-source-body" },
+        el("strong", { text: c.title || "Quy định nội bộ" }),
+        el("span", { class: "ws-sub", text: ws.sectionLabel(c.section, c.section_title) }),
+        c.excerpt ? el("span", { class: "sop-excerpt", text: ws.plainText(c.excerpt) }) : null,
+        el("span", { class: "sop-source-foot" }, c.status === "superseded" ? statusBadge(c.status) : null, el("span", { class: "sop-open", text: "Đọc mục này" }))));
   }
 
   function render(d) {
     const searchOnly = d.mode === "search_only";
     const [label, tone] = searchOnly ? ["Chỉ tìm kiếm", "t-warn"] : d.abstained ? ["Không có trong tài liệu", "t-warn"] : ["Có nguồn", "t-ok"];
     const card = el("section", { class: "ws-card", "aria-labelledby": "t-ans" },
-      el("div", { class: "ws-card-head" }, el("h2", { id: "t-ans", text: d.abstained ? "Chưa tìm thấy câu trả lời" : "Câu trả lời" }), el("span", { class: "ws-badge " + tone, text: label })));
+      el("div", { class: "ws-card-head" }, el("h2", { id: "t-ans", text: searchOnly && (d.hits || []).length ? "Đoạn quy định liên quan" : d.abstained ? "Chưa tìm thấy câu trả lời" : "Câu trả lời" }), el("span", { class: "ws-badge " + tone, text: label })));
+    const hits = searchOnly ? d.hits || [] : [];
     if (searchOnly) card.append(el("div", { class: "ws-note t-info", text: "Máy chủ chưa bật mô hình ngôn ngữ nên chỉ hiện các đoạn tài liệu liên quan." }));
     if (d.used_superseded) card.append(el("div", { class: "ws-note t-warn", text: "Có dùng tài liệu đã hết hiệu lực. Hãy đối chiếu bản mới nhất." }));
-    card.append(answerNode(d.answer || ""));
+    if (!hits.length) card.append(ws.richText(d.answer || "", { sources: false }));
     if (d.abstained && d.suggested_department) card.append(el("div", { class: "ws-note t-info", text: "Bạn có thể hỏi phòng " + (DEPT[d.suggested_department] || d.suggested_department) + "." }));
-    const cites = d.citations || [];
+    const order = ws.citationKeys(d.answer || "");
+    const cites = (hits.length ? hits.map((h) => ({ ...h, excerpt: h.text })) : d.citations || [])
+      .map((c) => ({ c, n: order.indexOf(ws.citationKey(c.doc_id, c.section)) + 1 }))
+      .sort((a, b) => (a.n || 99) - (b.n || 99));
     if (cites.length) {
-      card.append(el("h3", { text: "Nguồn (" + cites.length + ")" }));
-      const grid = el("div", { class: "cites" });
-      for (const c of cites) {
-        const old = c.status === "superseded";
-        grid.append(el("div", { class: "ws-item" },
-          el("div", { class: "ws-item-head" }, el("strong", { text: c.doc_id + " §" + (c.section || "?") }),
-            el("span", { class: "ws-badge " + (old ? "t-warn" : "t-ok"), text: old ? "Hết hiệu lực" : "Đang hiệu lực" })),
-          c.title ? el("span", { class: "ws-sub", text: c.title }) : null,
-          el("div", { class: "ws-quote", text: c.excerpt || c.quote || c.text || "" })));
-      }
-      card.append(grid);
+      card.append(el("h3", { class: "sop-sources-h", text: "Nguồn (" + cites.length + ")" }),
+        el("div", { class: "sop-sources" }, ...cites.map(({ c, n }) => sourceCard(c, n))));
     }
     out.replaceChildren(card);
   }
+
+  // ---------------------------------------------------------------- thư viện
+  const filter = { text: "", dept: "" };
+  const search = el("input", { type: "search", id: "sop-find", placeholder: "Tên hoặc mã quy định", "aria-label": "Tìm quy định theo tên hoặc mã" });
+  const chips = el("div", { class: "ws-chips", role: "group", "aria-label": "Lọc theo phòng ban" });
+  const list = el("div", { class: "sop-library", "aria-live": "polite" });
+  library.append(el("div", { class: "ws-card-head" }, el("h2", { id: "t-lib", text: "Tất cả quy định" })), el("div", { class: "ws-field" }, search), chips, list);
+  let docs = [];
+  search.oninput = () => { filter.text = search.value; drawList(); };
+
+  function drawList() {
+    const needle = plain(filter.text.trim());
+    const shown = docs.filter((d) => (!filter.dept || d.department === filter.dept) && (!needle || plain(d.title + " " + (d.code || "")).includes(needle)));
+    for (const b of chips.children) b.setAttribute("aria-pressed", String(b.dataset.dept === filter.dept));
+    const groups = [...new Set(shown.map((d) => d.department))];
+    list.replaceChildren(...(shown.length ? groups.map((g) => el("section", {},
+      el("h3", { text: DEPT[g] || g }),
+      el("ul", {}, ...shown.filter((d) => d.department === g).map((d) => el("li", {},
+        el("a", { class: "sop-doc", href: ws.policyHref(d.doc_id) },
+          el("span", {}, el("strong", { text: d.title }), el("span", { class: "ws-sub", text: [d.code, "Hiệu lực từ " + day(d.effective_date)].filter(Boolean).join(" · ") })),
+          d.access_level === "confidential" ? el("span", { class: "ws-badge t-info", text: "Bảo mật" }) : null,
+          d.status === "superseded" ? statusBadge(d.status) : null)))))) : [ws.empty("Không có quy định nào khớp. Thử từ khoá khác hoặc bỏ lọc phòng ban.")]));
+  }
+
+  async function loadLibrary() {
+    list.replaceChildren(ws.skeleton(4));
+    try {
+      docs = (await ws.api("/api/sop/documents")).items;
+    } catch (e) {
+      list.replaceChildren(ws.errorBox(e, loadLibrary));
+      return;
+    }
+    const depts = [...new Set(docs.map((d) => d.department))];
+    const chip = (dept, text) => el("button", { class: "ws-chip", type: "button", "data-dept": dept, text, onclick: () => { filter.dept = dept; drawList(); } });
+    chips.replaceChildren(chip("", "Tất cả (" + docs.length + ")"), ...depts.map((d) => chip(d, DEPT[d] || d)));
+    drawList();
+  }
+
+  // ---------------------------------------------------------------- trang đọc: /sop#<doc_id>/<mục>
+  let current = null;
+  let browseScroll = 0;
+  let seq = 0;
+
+  function parseHash() {
+    const m = /^#([a-z0-9][a-z0-9-]*)(?:\/(\d+(?:\.\d+)?))?$/i.exec(location.hash);
+    return m && { doc: m[1].toLowerCase(), section: m[2] || "" };
+  }
+
+  function drawDoc(d) {
+    const back = el("a", { class: "crm-back", href: "#", text: "← Tất cả quy định" });
+    back.onclick = (ev) => { ev.preventDefault(); location.hash = ""; };
+    const other = d.superseded_by || d.supersedes;
+    const body = el("article", { class: "ws-card sop-body", "aria-labelledby": "t-doc" },
+      el("div", { class: "ws-card-head" }, el("h2", { id: "t-doc", tabindex: "-1", text: d.title }), statusBadge(d.status)),
+      el("p", { class: "ws-sub", text: [d.code, "Phòng " + (DEPT[d.department] || d.department), "Hiệu lực từ " + day(d.effective_date), "Phiên bản " + d.version].filter(Boolean).join(" · ") }),
+      other ? el("div", { class: "ws-note " + (d.superseded_by ? "t-warn" : "t-info") },
+        d.superseded_by ? "Văn bản này đã hết hiệu lực. Bản đang áp dụng: " : "Thay thế bản cũ: ",
+        el("a", { href: ws.policyHref(other.doc_id), text: other.title })) : null,
+      ...d.articles.map((a) => el("section", { id: "muc-" + a.number, class: "sop-article" },
+        el("h3", { tabindex: "-1", text: a.title }),
+        a.text ? ws.richText(a.text) : null,
+        ...a.sections.map((s) => el("section", { id: "muc-" + s.number, class: "sop-section" }, el("h4", { tabindex: "-1", text: s.title }), ws.richText(s.text))))));
+    const toc = el("nav", { class: "ws-card sop-toc", "aria-label": "Mục lục" }, el("h3", { text: "Mục lục" }),
+      el("ul", {}, ...d.articles.flatMap((a) => [
+        el("li", {}, el("a", { href: ws.policyHref(d.doc_id, a.number), "data-muc": a.number, text: a.title })),
+        ...a.sections.map((s) => el("li", { class: "is-sub" }, el("a", { href: ws.policyHref(d.doc_id, s.number), "data-muc": s.number, text: s.title }))),
+      ])));
+    reader.replaceChildren(el("div", {}, back), el("div", { class: "sop-reader" }, toc, body));
+  }
+
+  function showSection(number) {
+    for (const n of reader.querySelectorAll(".is-target")) n.classList.remove("is-target");
+    for (const a of reader.querySelectorAll("[data-muc]")) a.toggleAttribute("aria-current", a.dataset.muc === number);
+    const target = number && document.getElementById("muc-" + number);
+    if (!target) {
+      if (number) ws.toast("Văn bản này không có mục " + number + ".", "bad");
+      scrollTo(0, 0);
+      reader.querySelector("#t-doc").focus({ preventScroll: true });
+      return;
+    }
+    target.classList.add("is-target");
+    target.scrollIntoView({ block: "start" });
+    target.querySelector("h3, h4").focus({ preventScroll: true });
+  }
+
+  async function route() {
+    const want = parseHash();
+    const mine = ++seq;
+    if (!want) {
+      if (reader.hidden) return;
+      reader.hidden = true;
+      browse.hidden = false;
+      scrollTo(0, browseScroll);
+      return;
+    }
+    if (reader.hidden) browseScroll = scrollY;
+    browse.hidden = true;
+    reader.hidden = false;
+    if (current !== want.doc) {
+      current = null;
+      reader.replaceChildren(el("section", { class: "ws-card" }, ws.skeleton(6)));
+      try {
+        const d = await ws.api("/api/sop/documents/" + encodeURIComponent(want.doc));
+        if (mine !== seq) return;
+        drawDoc(d);
+        current = want.doc;
+      } catch (e) {
+        if (mine !== seq) return;
+        const back = el("a", { class: "crm-back", href: "/sop", text: "← Tất cả quy định" });
+        reader.replaceChildren(el("div", {}, back), el("section", { class: "ws-card" }, ws.errorBox(e, route)));
+        return;
+      }
+    }
+    showSection(want.section);
+  }
+
+  addEventListener("hashchange", route);
+  // Bấm lại đúng trích dẫn đang mở thì hash không đổi, vẫn phải cuộn về mục đó.
+  document.addEventListener("click", (ev) => {
+    const a = ev.target.closest && ev.target.closest('a[href^="/sop#"]');
+    if (a && a.getAttribute("href") === "/sop" + location.hash) route();
+  });
+  history.scrollRestoration = "manual";
+  loadLibrary();
+  route();
 })();
 </script>
 </body>

@@ -3304,3 +3304,49 @@ button.ws-row:hover {
 .ws-rich-table table { border-collapse: collapse; font-size: 13px; min-width: 60%; }
 .ws-rich-table th, .ws-rich-table td { border: 1px solid var(--line); padding: 6px 10px; text-align: left; vertical-align: top; }
 .ws-rich-table th { background: var(--surface, var(--bg)); font-weight: 600; }
+
+/* ---------- CRM (web/crm.js) */
+.crm-name { color: var(--link); font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
+.crm-name:hover { text-decoration: underline; }
+.crm-block { display: block; overflow-wrap: anywhere; }
+.crm-back { color: var(--link); font-weight: 600; text-decoration: none; }
+.crm-pager { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
+.crm-pager .ws-sub { margin-right: auto; }
+.crm-profile { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+.crm-timeline { list-style: none; margin: 0; padding: 0 0 0 16px; border-left: 2px solid var(--line-strong); display: grid; gap: 14px; }
+.crm-timeline li { position: relative; display: grid; gap: 2px; overflow-wrap: anywhere; }
+.crm-timeline li::before { content: ""; position: absolute; left: -22px; top: 5px; width: 10px; height: 10px; border-radius: 50%; background: var(--muted); }
+.crm-timeline .is-deal::before { background: var(--link); }
+.crm-timeline .is-quote::before { background: var(--ok); }
+.crm-timeline .is-email::before { background: var(--warn); }
+.crm-board { display: grid; grid-template-columns: repeat(5, minmax(190px, 1fr)); gap: 12px; overflow-x: auto; padding-bottom: 6px; }
+.crm-col { background: var(--bg); border-radius: 16px; padding: 12px; display: grid; gap: 10px; align-content: start; border-top: 4px solid var(--line-strong); min-width: 0; }
+.crm-col.is-qualified { border-top-color: var(--info); }
+.crm-col.is-proposal { border-top-color: var(--warn); }
+.crm-col.is-won { border-top-color: var(--ok); }
+.crm-col.is-lost { border-top-color: var(--bad); }
+.crm-col h3 { margin: 0; font-size: 14px; }
+.crm-deal { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; display: grid; gap: 6px; font-size: 14px; }
+.crm-deal p { margin: 0; }
+.crm-deal select { width: 100%; font: inherit; font-size: 13px; border: 1px solid var(--line-strong); border-radius: 10px; padding: 6px 8px; background: var(--card); color: var(--ink); min-height: 40px; }
+.crm-deal-value { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.crm-link { font: inherit; border: 0; background: none; color: var(--link); font-weight: 600; cursor: pointer; padding: 6px; min-height: 32px; }
+.crm-picks { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.crm-buyer { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.crm-fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 10px; justify-items: start; }
+.crm-fieldset legend { font-weight: 600; margin-bottom: 8px; padding: 0; }
+.crm-lines { display: grid; gap: 8px; width: 100%; }
+.crm-line { display: grid; grid-template-columns: minmax(0, 1fr) 96px 130px 44px; gap: 8px; align-items: center; }
+.crm-line select, .crm-line input { font: inherit; width: 100%; min-width: 0; min-height: 44px; padding: 8px 12px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--card); color: var(--ink); }
+.crm-line-sum { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.crm-totals { background: var(--bg); border-radius: 14px; padding: 12px 16px; display: grid; gap: 6px; }
+.crm-totals > div { display: flex; justify-content: space-between; gap: 12px; font-variant-numeric: tabular-nums; }
+.crm-totals strong { font-size: 18px; }
+@media (max-width: 900px) {
+  .crm-profile { grid-template-columns: minmax(0, 1fr); }
+  .crm-board { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 560px) {
+  .crm-line { grid-template-columns: minmax(0, 1fr) 80px 44px; }
+  .crm-line select { grid-column: 1 / -1; }
+}

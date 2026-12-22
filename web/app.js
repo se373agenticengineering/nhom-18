@@ -852,7 +852,7 @@
       "Tóm tắt việc của tôi tuần này",
     ],
     hr: [
-      "Rà soát bất thường chấm công quán Q1 tuần này",
+      "Rà soát bất thường chấm công quán Q1 tuần trước",
       "Xem danh sách nhân viên công ty",
       "Có gì cần tôi duyệt không?",
       "Nhân viên chính thức có bao nhiêu ngày phép năm?",

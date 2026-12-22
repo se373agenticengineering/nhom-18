@@ -12,6 +12,7 @@ from opsagent.core.schemas import ErrorInfo, Identity
 from opsagent.mcp.crm_mcp import CrmTools
 from opsagent.mcp.server import build_server
 from opsagent.policy import audit, hooks
+from opsagent.sales.board import record_quote
 from opsagent.sales.crm import SalesError, customer
 from opsagent.sales.quote import QuoteForm, catalog, docx, prepare, save_file
 
@@ -87,6 +88,7 @@ def build_sheets_server(db_dir, *, audit_path=None):
         if should_save and quote["status"] == "ready":
             save_file(db_dir, quote["quote_id"] + ".owner", ident.user_id.encode())
             quote["filename"] = save_file(db_dir, quote["quote_id"] + ".docx", docx(quote))
+            record_quote(db_dir, quote, ident, save_file)
             quote["status"] = "saved"
         return quote
 

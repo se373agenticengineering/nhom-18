@@ -200,7 +200,10 @@ class CrmTools:
         if name == "create_customer":
             return create_customer(self._connect, CustomerForm.model_validate(kwargs["form"]))
         if name == "update_deal":
-            return update_deal(self._connect, kwargs["customer_id"], kwargs["stage"], kwargs["note"])
+            value = kwargs.get("value")
+            return update_deal(
+                self._connect, kwargs["customer_id"], kwargs["stage"], kwargs["note"], value=value, owner=ident.user_id
+            )
         if name == "get_sales_summary":
             return self._get_sales_summary(
                 ident, kwargs.get("date_from", ""), kwargs.get("date_to", ""), kwargs.get("branch")
@@ -295,9 +298,13 @@ def build_crm_server(tools: CrmTools) -> MCPServer:
         """Propose or create a fictional customer after duplicate checks."""
         return tools.call("create_customer", identity, run_id=run_id, form=form)
 
-    def update_deal(identity: dict, run_id: str, customer_id: str, stage: str, note: str) -> dict:
-        """Update the stage and note for the selected customer."""
-        return tools.call("update_deal", identity, run_id=run_id, customer_id=customer_id, stage=stage, note=note)
+    def update_deal(
+        identity: dict, run_id: str, customer_id: str, stage: str, note: str, value: int | None = None
+    ) -> dict:
+        """Update the stage, note and expected monthly value (VND) for the selected customer."""
+        return tools.call(
+            "update_deal", identity, run_id=run_id, customer_id=customer_id, stage=stage, note=note, value=value
+        )
 
     return build_server(
         SERVER,

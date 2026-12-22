@@ -69,19 +69,40 @@ def create_customer(connect, form):
     return {"status": "created", "customer_id": customer_id}
 
 
-def update_deal(connect, customer_id, stage, note):
+DEALS_SCHEMA = """CREATE TABLE IF NOT EXISTS sales_deals (
+    customer_id TEXT PRIMARY KEY, stage TEXT NOT NULL, note TEXT NOT NULL,
+    value INTEGER NOT NULL DEFAULT 0, owner TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT '')"""
+
+
+def ensure_deals(conn):
+    """Tạo bảng deal; DB cũ (chỉ có ba cột) được thêm cột, giữ nguyên dữ liệu."""
+    conn.execute(DEALS_SCHEMA)
+    known = {row[1] for row in conn.execute("PRAGMA table_info(sales_deals)")}
+    for column, kind in (
+        ("value", "INTEGER NOT NULL DEFAULT 0"),
+        ("owner", "TEXT NOT NULL DEFAULT ''"),
+        ("updated_at", "TEXT NOT NULL DEFAULT ''"),
+    ):
+        if column not in known:
+            conn.execute(f"ALTER TABLE sales_deals ADD COLUMN {column} {kind}")
+
+
+def update_deal(connect, customer_id, stage, note, *, value=None, owner=""):
+    """`value=None` giữ giá trị deal đang có; `owner` là người cập nhật cuối, lấy từ `Identity`."""
     if stage not in {"lead", "qualified", "proposal", "won", "lost"} or not 1 <= len(note.strip()) <= 2000:
         raise SalesError("validation_failed", "Giai đoạn hoặc ghi chú không hợp lệ.")
+    if value is not None and not 0 <= value <= 10_000_000_000:
+        raise SalesError("validation_failed", "Giá trị deal không hợp lệ.")
     with closing(connect()) as conn, conn:
-        conn.execute("""CREATE TABLE IF NOT EXISTS sales_deals (
-            customer_id TEXT PRIMARY KEY, stage TEXT NOT NULL, note TEXT NOT NULL)""")
+        ensure_deals(conn)
         conn.execute("BEGIN IMMEDIATE")
         if not conn.execute("SELECT 1 FROM customers WHERE customer_id=?", (customer_id,)).fetchone():
             raise SalesError("not_found", "Không tìm thấy mã khách hàng.")
         conn.execute(
-            "INSERT INTO sales_deals VALUES (?,?,?) ON CONFLICT(customer_id) DO UPDATE "
-            "SET stage=excluded.stage,note=excluded.note",
-            (customer_id, stage, note.strip()),
+            "INSERT INTO sales_deals (customer_id,stage,note,value,owner,updated_at) VALUES (?,?,?,?,?,?) "
+            "ON CONFLICT(customer_id) DO UPDATE SET stage=excluded.stage,note=excluded.note,owner=excluded.owner,"
+            "updated_at=excluded.updated_at,value=CASE WHEN ? IS NULL THEN sales_deals.value ELSE excluded.value END",
+            (customer_id, stage, note.strip(), value or 0, owner, datetime.now(UTC).isoformat(), value),
         )
     return {"status": "updated", "customer_id": customer_id, "stage": stage}
 

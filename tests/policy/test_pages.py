@@ -31,8 +31,8 @@ BASE = {"/home", "/assistant", "/sop", "/requests"}
 @pytest.mark.parametrize(
     ("employee_id", "extra"),
     [
-        ("emp_012", {"/hr"}),  # nhân viên quán: không Kho, không Phê duyệt, không Chuyến hàng
-        ("emp_010", {"/hr", "/transfers"}),  # nhân viên kho
+        ("emp_012", {"/hr", "/inventory"}),  # nhân viên quán: xem Kho, không Phê duyệt, không Chuyến hàng
+        ("emp_010", {"/hr", "/transfers", "/inventory"}),  # nhân viên kho
         ("emp_driver_001", {"/transfers"}),
         ("emp_003", {"/hr"}),
         ("emp_005", {"/hr", "/invoices"}),
@@ -63,7 +63,7 @@ def test_every_page_route_and_menu_link_is_declared():
 def test_visible_href_never_points_to_a_forbidden_page():
     engine, staff, manager = get_engine(), who("emp_012"), who("emp_011")
     assert engine.visible_href(staff, "/approvals#ap_1") == "/requests"
-    assert engine.visible_href(staff, "/inventory") is None
+    assert engine.visible_href(staff, "/transfers") is None
     assert engine.visible_href(manager, "/inventory#new") == "/inventory#new"
     assert engine.visible_href(None, "/home") is None
 

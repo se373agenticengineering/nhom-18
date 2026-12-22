@@ -209,7 +209,10 @@
     el("span", { class: "ws-ico" }, icon(ic)), el("span", {}, el("strong", { text: title }), el("span", { class: "ws-sub", text: sub })), icon("arrow")));
   if (canApprove && toMe.length) todo.append(row("check", "Duyệt " + toMe.length + " phiếu", "Đang chờ bạn quyết định", "#approvals"));
   if (below.status === "fulfilled" && below.value && below.value.status === "done" && below.value.output.count) {
-    todo.append(row("box", "Bổ sung " + below.value.output.count + " mặt hàng", "Dưới mức tồn tối thiểu", "/inventory"));
+    const n = below.value.output.count;
+    todo.append(ws.can("ops.create_stock_request")
+      ? row("box", "Bổ sung " + n + " mặt hàng", "Dưới mức tồn tối thiểu", "/inventory")
+      : row("box", n + " mặt hàng sắp hết", "Dưới mức tồn tối thiểu", "/inventory"));
   }
   if (ws.canOpen("/hr")) todo.append(row("users", "Nghỉ phép & lịch ca", "Gửi đơn, xem ca làm", "/hr"));
   todo.append(row("book", "Tra quy định nội bộ", "Hỏi đáp có trích dẫn", "/sop"));

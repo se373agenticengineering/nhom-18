@@ -149,15 +149,23 @@ def test_pages_outside_the_role_are_refused_and_never_linked(env):
     app, anon, _db = env
     staff, _identity = login(app, "nhanvien-012")
     pages = set(staff.get("/api/actions").json()["pages"])
-    assert "/inventory" not in pages and "/approvals" not in pages
+    assert "/inventory" in pages and "/approvals" not in pages and "/transfers" not in pages
     for path in get_engine().pages:
         for url in (path, path + "?x=1"):
             assert staff.get(url).status_code == (200 if path in pages else 403), url
-    denied = staff.get("/inventory").text
-    assert "không được mở trang này" in denied and "Tồn kho" not in denied
+    denied = staff.get("/transfers").text
+    assert "không được mở trang này" in denied and "Soạn hàng" not in denied
     assert staff.get("/approvals-inbox").status_code == 403
-    manager, _ = login(app, "quanly-q1")
+    # Nhân viên xem được tồn kho quán mình nhưng không tạo được phiếu, kể cả gọi thẳng API
+    seen = staff.post("/api/actions/ops.list_stock", json={"inputs": {}}).json()
+    assert seen["status"] == "done" and seen["output"]["items"]
+    assert {i["branch"] for i in seen["output"]["items"]} == {"q1"}
+    order = {"inputs": {"sku": SKU, "qty": 5, "branch": "q1"}}
+    made = staff.post("/api/actions/ops.create_stock_request", json=order).json()
+    assert made["status"] == "failed" and made["error"]["code"] == "policy_denied"
+    accountant, _ = login(app, "ketoan")
+    assert accountant.get("/inventory").status_code == 403
     query = {"q": "sữa"}
-    assert "items" in {g["key"] for g in manager.get("/api/search", params=query).json()["groups"]}
-    assert "items" not in {g["key"] for g in staff.get("/api/search", params=query).json()["groups"]}
+    assert "items" in {g["key"] for g in staff.get("/api/search", params=query).json()["groups"]}
+    assert "items" not in {g["key"] for g in accountant.get("/api/search", params=query).json()["groups"]}
     assert anon.get("/inventory").status_code == 200  # chưa đăng nhập: khung trống, tự chuyển tới /login

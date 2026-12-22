@@ -204,8 +204,8 @@ pages:
     - {departments: [ops], roles: [manager, driver]}
     - {departments: [ops], roles: [staff], branches: [kho_go_vap]}
     - {roles: [director]}
-  /inventory:
-    - {departments: [ops], roles: [manager]}
+  /inventory:   # nhân viên chỉ xem; tạo phiếu theo ops-inventory-request (quản lý)
+    - {departments: [ops], roles: [staff, manager]}
     - {roles: [director]}
   /sales:
     - {departments: [sales], roles: [staff, manager]}

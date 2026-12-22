@@ -994,7 +994,7 @@
   const SHOP_LABEL = { q1: "quán Q1", q3: "quán Q3", binh_thanh: "quán Bình Thạnh", phu_nhuan: "quán Phú Nhuận", thu_duc: "quán Thủ Đức", kho_go_vap: "kho Gò Vấp" };
 
   function suggestionsFor(path, id) {
-    const own = roleKey(id).startsWith("store_lead") && SHOP_LABEL[id.branch];
+    const own = id.department === "ops" && SHOP_LABEL[id.branch];
     const approves = canOpen("/approvals");
     const fits = (text) =>
       (id.role === "driver" || !/giao cho tôi|cần giao không/i.test(text)) && (approves || !/cần tôi duyệt/i.test(text));
@@ -1684,12 +1684,12 @@
       for (const g of navFor()) for (const i of g.items) entries.push({ label: "Mở: " + i.label, go: () => (location.href = i.href) });
       const quick = [
         { label: "Gửi đơn nghỉ phép", href: "/hr", need: "/hr" },
-        { label: "Tạo yêu cầu chuyển hàng", href: "/inventory#new", need: "/inventory" },
+        { label: "Tạo yêu cầu chuyển hàng", href: "/inventory#new", need: "/inventory", action: "ops.create_stock_request" },
         { label: "Đối chiếu hoá đơn", href: "/invoices", need: "/invoices" },
       ];
       const allowed = new Set(entries.map((e) => e.label.slice(5)));
       for (const q of quick) {
-        const ok = !q.need || canOpen(q.need);
+        const ok = canOpen(q.need) && (!q.action || can(q.action));
         if (ok) entries.push({ label: q.label, go: () => (location.href = q.href) });
       }
       void allowed;

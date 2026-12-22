@@ -24,7 +24,7 @@
   const lookupCard = el("section", { class: "ws-card ws-span-5", "aria-labelledby": "t-look" });
   const formCard = el("section", { class: "ws-card ws-span-7", id: "new", "aria-labelledby": "t-new", tabindex: "-1" });
   const content = el("div", { class: "ws-content" }, toolbarCard, allCard, el("div", { class: "ws-cols" }, formCard, lookupCard));
-  content.prepend(el("a", {href:"/transfers",class:"ws-btn is-ghost",text:"Hàng đang về / Soạn hàng"}));
+  if (ws.canOpen("/transfers")) content.prepend(el("a", {href:"/transfers",class:"ws-btn is-ghost",text:"Hàng đang về / Soạn hàng"}));
   formCard.hidden = !canCreate;
   ws.mount({ title: "Kho", content });
 
@@ -48,6 +48,8 @@
       el("button", { class: "ws-btn is-ghost", type: "button", onclick: () => load(), text: "Làm mới" }),
       el("button", { class: "ws-btn", type: "button", hidden: !canCreate, onclick: () => openForm(), text: "Tạo yêu cầu chuyển hàng" }))
   );
+
+  if (id.role === "staff") toolbarCard.append(el("p", { class: "ws-sub", style: "margin:12px 0 0", text: "Bạn chỉ xem được tồn kho. Cần thêm hàng thì báo quản lý để tạo yêu cầu." }));
 
   // ---------- tồn kho của chi nhánh: tải một lần, lọc ngay trên trình duyệt
   const search = el("input", { id: "f-q", type: "search", placeholder: "Tên hoặc mã mặt hàng", autocomplete: "off" });

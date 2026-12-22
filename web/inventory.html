@@ -238,10 +238,10 @@
       const trips = (await ws.api("/api/transfers")).items.filter(t=>!["received","rejected"].includes(t.status));
       if (!trips.length) incoming.append(ws.empty("Chưa có hàng đang về."));
       for (const t of trips) {
-        const row=el("div", {class:"ws-row"},el("p",{text:"Từ: Kho Gò Vấp → Đến: " + branchName(t.branch) + " · " + (t.item_name || t.sku) + " × " + t.quantity + (t.item_unit ? " " + t.item_unit : "") + " · " + (TRIP_STATUS[t.status] || t.status)}));
+        const row=el("div", {class:"ws-incoming"},el("p",{text:"Từ: Kho Gò Vấp → Đến: " + branchName(t.branch) + " · " + (t.item_name || t.sku) + " × " + t.quantity + (t.item_unit ? " " + t.item_unit : "") + " · " + (TRIP_STATUS[t.status] || t.status)}));
         if(t.status === "delivered") {
-          const actual=el("input",{type:"number",min:"0",max:String(t.quantity),step:"1",value:String(t.quantity),"aria-label":"Số lượng thực nhận"});
-          const reason=el("input",{placeholder:"Lý do nhận thiếu",maxlength:"1000","aria-label":"Lý do nhận thiếu"});
+          const actual=el("input",{type:"number",id:"in-q-"+t.request_id,min:"0",max:String(t.quantity),step:"1",value:String(t.quantity)});
+          const reason=el("input",{id:"in-r-"+t.request_id,placeholder:"Chỉ cần khi nhận thiếu",maxlength:"1000"});
           const error=el("p",{class:"ws-err",role:"alert"});
           const receive=el("button",{class:"ws-btn",text:"Đã nhận",type:"button"});
           receive.onclick=async()=>{
@@ -250,7 +250,9 @@
             try { await ws.api("/api/transfers/"+encodeURIComponent(t.request_id)+"/step",{body:{action:"receive",quantity:Number(actual.value),reason:reason.value}}); await loadIncoming(); await load(); }
             catch(e){error.textContent=e.message;receive.disabled=false;}
           };
-          row.append(actual,reason,receive,error);
+          row.append(el("div",{class:"ws-toolbar"},
+            el("div",{class:"ws-field"},el("label",{for:actual.id,text:"Số lượng thực nhận"}),actual),
+            el("div",{class:"ws-field"},el("label",{for:reason.id,text:"Lý do nhận thiếu"}),reason),receive),error);
         }
         incoming.append(row);
       }

@@ -102,6 +102,10 @@ def _sql_balance_num(value: Decimal) -> int | float:
     return int(value) if value == value.to_integral_value() else float(value)
 
 
+# QC-HR-03 §2.3: từ 15/12 đến hết Tết Nguyên đán (Tết 2027 rơi vào 06/02/2027)
+DEFAULT_PEAK_SEASONS = [{"from": "2026-12-15", "to": "2027-02-14"}]
+
+
 class HRRepository:
     def __init__(self, db_path, fixture_dir, *, company_db=None):
         self.db_path = Path(db_path)
@@ -972,11 +976,36 @@ class HRRepository:
                 raise HRFailure("validation_failed", "Approval expired")
             if decision == "approved":
                 self._reject_overlap(db, approval_id, approval)
+                self._reject_peak_season(db, approval_id, approval)
             db.execute(
                 "UPDATE approvals SET status=?,decided_at=?,decision_note=? WHERE approval_id=?",
                 (decision, datetime.now(UTC).isoformat(), note[:1000], approval_id),
             )
         return self.get_approval(approval_id)
+
+    def _reject_peak_season(self, db, approval_id, approval):
+        """QC-HR-03 §2.3: trong mùa cao điểm mỗi quán chỉ duyệt tối đa 1 người nghỉ cùng lúc."""
+        payload = approval["payload"]
+        seasons = self.policy.get("peak_seasons", DEFAULT_PEAK_SEASONS)
+        branch = self.employee(approval["requested_by"]).get("branch")
+        for season in seasons:
+            first, last = max(payload["date_from"], season["from"]), min(payload["date_to"], season["to"])
+            if first > last:
+                continue
+            for row in db.execute("SELECT approval_id, requested_by, payload FROM approvals WHERE status='approved'"):
+                if row["approval_id"] == approval_id or row["requested_by"] == approval["requested_by"]:
+                    continue
+                other = json.loads(row["payload"])
+                if max(first, other["date_from"]) > min(last, other["date_to"]):
+                    continue
+                if self.employee(row["requested_by"]).get("branch") != branch:
+                    continue
+                raise HRFailure(
+                    "validation_failed",
+                    f"Mùa cao điểm ({_vn_date(season['from'])} đến {_vn_date(season['to'])}): "
+                    f"quán {branch} đã có người nghỉ được duyệt trùng ngày ({row['approval_id']}), "
+                    "mỗi quán chỉ duyệt tối đa 1 người cùng lúc. Hãy từ chối hoặc đề nghị đổi ngày.",
+                )
 
     def _reject_overlap(self, db, approval_id, approval):
         """Chặn duyệt hoặc trừ phép lần hai cho ngày đã có đơn khác được duyệt."""

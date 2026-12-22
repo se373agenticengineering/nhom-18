@@ -731,3 +731,18 @@ def test_approved_leave_is_visible_in_company_leave_requests(tmp_path):
         assert rows == [("emp_017", "2026-10-26", "2026-10-26", "approved")]
     finally:
         wf.close()
+
+
+def test_peak_season_allows_only_one_approved_leave_per_branch_per_day(workflow):
+    """T1: 15/12 đến hết Tết, mỗi quán chỉ duyệt 1 người nghỉ cùng ngày (QC-HR-03 §2.3)."""
+    first_staff, second_staff = identity("emp_014"), identity("emp_015")
+    message = "Em xin nghỉ phép năm ngày 01/01/2027."
+    first = workflow.review(first_staff, message, SUBMITTED, request_approval=True)
+    second = workflow.review(second_staff, message, SUBMITTED, request_approval=True)
+    assert first["status"] == second["status"] == "waiting_approval"
+    assert workflow.resume(MANAGER, first["approval_id"], "approved")["status"] != "failed"
+    blocked = workflow.resume(MANAGER, second["approval_id"], "approved")
+    assert blocked["status"] == "failed" and "cao điểm" in blocked["error"]["message"]
+    assert workflow.repository.get_approval(second["approval_id"])["status"] == "pending_approval"
+    # quản lý vẫn từ chối được đơn thứ hai
+    assert workflow.resume(MANAGER, second["approval_id"], "rejected", "Đã có người nghỉ")["status"] != "failed"

@@ -385,15 +385,6 @@
         nav.append(a);
       }
     }
-    nav.append(
-      el(
-        "div",
-        { class: "ws-cta" },
-        el("p", { text: "Việc lặp lại? Nhờ trợ lý làm thay, trong đúng quyền của bạn." }),
-        el("button", { class: "ws-btn is-dark", type: "button", onclick: () => assistant.open(), text: "Hỏi trợ lý" })
-      )
-    );
-    if (inSheet) nav.querySelector(".ws-cta").style.display = "block";
     return nav;
   }
 

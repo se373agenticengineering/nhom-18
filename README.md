@@ -42,6 +42,7 @@ python -m venv .venv
 pip install -e ".[dev]"          # hoặc pip install -e ".[dev,rag]" để cài sentence-transformers cho BAAI/bge-m3 (UC-02)
 Copy-Item .env.example .env      # điền LLM_API_KEY (hoặc đặt LLM_PROVIDER=fake & EMBEDDING_MODEL=hash)
 python scripts/seed.py           # tạo var/hr.db, ledger.db, inventory.db, crm.db, approvals.db
+python scripts/seed.py --demo    # hoặc: bộ trình diễn 8 tuần tính tới hôm nay (để trống OPSAGENT_TODAY)
 ```
 
 Với **UC-02 (hỏi đáp SOP/quy định có trích dẫn)** khi dùng embedding `BAAI/bge-m3` trên máy:

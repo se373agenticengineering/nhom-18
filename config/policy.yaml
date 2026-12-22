@@ -143,7 +143,7 @@ rules:
     resource: kb.document
     actions: [read]                   # kb_search tự lọc access_level theo identity
     allow:
-      - {roles: [staff, manager, director, admin]}
+      - {roles: [staff, manager, director, admin, driver]}
   - id: orchestrator-chat-use
     resource: orchestrator.chat
     actions: [use]                    # tool delegate / propose_schedule của orchestrator; quyền từng việc kiểm ở tầng 1 và tại tool
@@ -164,6 +164,11 @@ rules:
     actions: [read, create]
     allow:
       - {departments: [marketing], roles: [staff, manager]}
+  - id: marketing-content-plan-director-read
+    resource: marketing.content_plan
+    actions: [read]
+    allow:
+      - {roles: [director]}
   - id: marketing-content-plan-request
     resource: marketing.content_plan
     actions: [request]
@@ -276,7 +281,7 @@ report_metrics:
     top_items: {roles: [manager, director, admin]}
     stock_below_min: {roles: [staff, manager, director, admin]}
     staff_on_leave: {roles: [manager, director, admin]}
-    payables_due: {roles: [director, admin], dept_roles: {finance: [manager]}}
+    payables_due: {roles: [director, admin], dept_roles: {finance: [staff, manager]}}
 
 # UC-09: nguồn sự thật duy nhất cho phạm vi chi nhánh và quyền đọc tổng quỹ lương (`scope="summary"`).
 # Dùng chung bởi PolicyEngine, hr_mcp, inventory_mcp, crm_mcp và scheduler/metrics.py.

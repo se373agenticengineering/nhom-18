@@ -753,7 +753,58 @@ class HRRepository:
         with self.connect() as db:
             rows = db.execute(query + " ORDER BY work_date,employee_id", args).fetchall()
             observed = json.loads(db.execute("SELECT value FROM metadata WHERE key='observed_at'").fetchone()[0])
-        return {"observed_at": observed, "records": [json.loads(r[0]) for r in rows]}
+        records = [json.loads(r[0]) for r in rows]
+        extra = self._company_attendance(branch, date_from, date_to, employee_id, records)
+        live = bool(extra) or self._company_has_attendance(branch)
+        if live:
+            from opsagent.graph.classify import current_time
+
+            # Dữ liệu công ty chạy theo ngày thực, không theo mốc `observed_at` cố định của fixture
+            observed = max(observed, current_time().isoformat(timespec="seconds"), key=datetime.fromisoformat)
+        return {"observed_at": observed, "records": records + extra, "live": live}
+
+    def _company_has_attendance(self, branch):
+        if not self._company_table_exists("attendance"):
+            return False
+        with closing(sqlite3.connect(self.company_db, timeout=10)) as cdb:
+            return cdb.execute("SELECT 1 FROM attendance WHERE branch=? LIMIT 1", (branch,)).fetchone() is not None
+
+    def _company_attendance(self, branch, date_from, date_to, employee_id, known):
+        """Chấm công từ `hr.db` của công ty, gắn với ca cùng người cùng ngày; bản ghi của fixture được ưu tiên."""
+        if not self._company_table_exists("attendance"):
+            return []
+        query = (
+            "SELECT attendance_id, employee_id, branch, work_date, check_in, check_out FROM attendance "
+            "WHERE branch=? AND work_date BETWEEN ? AND ?"
+        )
+        args = [branch, date_from, date_to]
+        if employee_id:
+            query += " AND employee_id=?"
+            args.append(employee_id)
+        with closing(sqlite3.connect(self.company_db, timeout=10)) as cdb:
+            cdb.row_factory = sqlite3.Row
+            rows = cdb.execute(query + " ORDER BY work_date, employee_id", args).fetchall()
+        if not rows:
+            return []
+        shifts = {}
+        for shift in self.shifts(branch, date_from, date_to, employee_id):
+            shifts.setdefault((shift["employee_id"], shift["work_date"]), shift)
+        seen = {(r["employee_id"], r["work_date"]) for r in known}
+        records = []
+        for row in rows:
+            key = (row["employee_id"], row["work_date"])
+            if key in seen or key not in shifts:
+                continue
+            start = datetime.fromisoformat(shifts[key]["starts_at"])
+            stamps = {}
+            for name in ("check_in", "check_out"):
+                clock = row[name]
+                stamp = datetime.fromisoformat(f"{row['work_date']}T{clock}+07:00") if clock else None
+                if name == "check_out" and stamp is not None and stamp < start:
+                    stamp += timedelta(days=1)  # tan ca sau nửa đêm
+                stamps[name] = stamp.isoformat() if stamp else None
+            records.append(dict(row) | {"shift_id": shifts[key]["shift_id"]} | stamps)
+        return records
 
     def context_version(
         self,

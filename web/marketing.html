@@ -16,7 +16,8 @@
   const selected = new URLSearchParams(location.search).get("plan");
   const content = el("div", { class: "ws-content" });
   ws.mount({ title: "Lịch Marketing", content });
-  if (identity.department !== "marketing" || !["staff", "manager"].includes(identity.role)) {
+  const readOnly = identity.role === "director"; // giám đốc chỉ xem, không soạn và không duyệt thay trưởng phòng
+  if (!readOnly && (identity.department !== "marketing" || !["staff", "manager"].includes(identity.role))) {
     content.append(ws.empty("Trang này dành cho phòng Tiếp thị."));
     return;
   }
@@ -47,7 +48,7 @@
     el("div", { class: "ws-field" }, el("label", { for: "mkt-brief", text: "Yêu cầu nội dung" }), brief),
     el("div", { class: "ws-toolbar" }, generate), feedback);
   if (selected) content.append(el("a", { href: "/marketing", text: "Xem tất cả lịch Marketing" }));
-  else content.append(el("section", { class: "ws-card" }, el("h2", { text: "Soạn lịch nội dung" }), form));
+  else if (!readOnly) content.append(el("section", { class: "ws-card" }, el("h2", { text: "Soạn lịch nội dung" }), form));
   content.append(plans);
 
   form.onsubmit = async (event) => {

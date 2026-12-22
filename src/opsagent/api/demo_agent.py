@@ -42,7 +42,7 @@ from opsagent.assistant.sop import make_sop_handler as _default_sop_handler
 from opsagent.core.checkpointer import open_checkpointer
 from opsagent.core.context import llm_summarizer
 from opsagent.core.llm import BaseLLMClient, LLMRefusalError, LLMTruncatedError
-from opsagent.core.schemas import ErrorInfo, Identity, Message, OpsRequest, Subtask, SubtaskResult, now_vn
+from opsagent.core.schemas import ErrorInfo, Identity, Message, OpsRequest, Subtask, SubtaskResult
 from opsagent.core.structured import generate_structured
 from opsagent.core.trace import Tracer
 from opsagent.finance.workflow import FinanceWorkflow
@@ -184,7 +184,7 @@ def _default_sales_handler(
 
         branch = str(subtask.inputs.get("branch") or identity.branch)
         date_from = str(subtask.inputs.get("date_from") or "2000-01-01").strip()
-        date_to = str(subtask.inputs.get("date_to") or now_vn().date().isoformat()).strip()
+        date_to = str(subtask.inputs.get("date_to") or current_time().date().isoformat()).strip()
         # `hq` không bán hàng: hỏi theo `hq` nghĩa là toàn chuỗi (branch=None)
         req_branch = None if branch == "hq" else branch
         res = tools.call(
@@ -404,7 +404,7 @@ def _default_cs_handler(
             branch_hint=inputs.get("branch"),
             subject=str(inputs.get("subject") or "Yêu cầu CSKH qua trợ lý"),
             body=body_text,
-            received_at=now_vn().isoformat(),
+            received_at=current_time().isoformat(),
         )
         res = workflow.process_email(
             identity,
@@ -579,7 +579,7 @@ def _default_finance_handler(
 
         if subtask.action == "list_payables_due":
             sources = SqliteSources(db_dir)
-            section = sources.collect("payables_due", identity, now_vn(), "week")
+            section = sources.collect("payables_due", identity, current_time(), "week")
             if section.status == "denied":
                 return SubtaskResult(
                     subtask_id=subtask.id,
@@ -1659,8 +1659,8 @@ def _default_hr_handler(
             res = hr_workflow.attendance(
                 identity.model_dump(),
                 str(subtask.inputs.get("branch") or identity.branch),
-                str(subtask.inputs.get("date_from") or now_vn().date().isoformat()),
-                str(subtask.inputs.get("date_to") or now_vn().date().isoformat()),
+                str(subtask.inputs.get("date_from") or current_time().date().isoformat()),
+                str(subtask.inputs.get("date_to") or current_time().date().isoformat()),
             )
             anomalies = (res.get("output") or {}).get("anomalies") or []
             return SubtaskResult(

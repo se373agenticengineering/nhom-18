@@ -37,6 +37,7 @@ from opsagent.assistant.llm_startup import LLMStartup
 from opsagent.core.schemas import Identity
 from opsagent.gateway.telegram import TelegramGateway
 from opsagent.gateway.telegram_links import LINK_TTL, LinkError, TelegramLinks
+from opsagent.graph.classify import current_date
 from opsagent.hr.schemas import HRFailure
 from opsagent.policy import audit, hooks
 from opsagent.policy.messages import denial_message
@@ -838,7 +839,9 @@ def create_app(
 
     @application.get("/api/me")
     def me(current: Annotated[dict, Depends(session)]):
-        return {k: v for k, v in current.items() if k != "credential_revision"} | {"mode": app_mode()}
+        shown = {k: v for k, v in current.items() if k != "credential_revision"}
+        # `today` là ngày nghiệp vụ mà trợ lý đang dùng; giao diện lấy theo để hai bên không lệch ngày
+        return shown | {"mode": app_mode(), "today": current_date().isoformat()}
 
     @application.post("/api/logout")
     def logout(request: Request, response: Response, current: Annotated[dict, Depends(session)]):

@@ -110,10 +110,10 @@
       { href: "/inventory", label: "Kho", icon: "box", action: "ops.list_below_min", roles: ["store_lead", "store_lead_wh", "director"] },
       { href: "/sales", label: "Bán hàng", icon: "chart", action: "sales.get_sales_summary", roles: ALL, when: (id) => id.department === "sales" || id.role === "director" },
       { href: "/cs", label: "CSKH & Hộp thư", icon: "mail", action: "cs.review_case", roles: ALL, when: (id) => id.department === "cs" || id.role === "director" },
-      { href: "/invoices", label: "Hoá đơn & thanh toán", icon: "receipt", roles: ["store_lead", "store_lead_wh", "finance", "finance_lead", "director"] },
-      { href: "/marketing", label: "Lịch Marketing", icon: "clock", roles: ["marketing", "marketing_lead"] },
+      { href: "/invoices", label: "Hoá đơn & thanh toán", icon: "receipt", roles: ["finance", "finance_lead", "director"] },
+      { href: "/marketing", label: "Lịch Marketing", icon: "clock", roles: ["marketing", "marketing_lead", "director"] },
       { href: "/approvals", label: "Phê duyệt", icon: "check", count: "approvals", roles: ALL, when: (id) => (id.department === "sales" && id.role === "manager") || ["store_lead", "store_lead_wh", "hr", "finance", "finance_lead", "marketing_lead", "director"].includes(roleKey(id)) },
-      { href: "/jobs", label: "Báo cáo định kỳ", icon: "clock", roles: ALL.filter((r) => !["staff", "driver", "warehouse", "marketing"].includes(r)) },
+      { href: "/jobs", label: "Báo cáo định kỳ", icon: "clock", roles: ALL, when: (id) => ["manager", "director", "admin"].includes(id.role) },
     ] },
     { group: "Tra cứu", items: [{ href: "/sop", label: "Quy định nội bộ", icon: "book", roles: ALL }] },
     { group: "Quản trị", items: [
@@ -140,7 +140,7 @@
   }
 
   // ---------------------------------------------------------------- API
-  const state = { me: null, info: null, counts: {}, actions: new Set() };
+  const state = { me: null, info: null, counts: {}, actions: new Set(), askable: new Set() };
   const can = (name) => state.actions.has(name);
 
   const ERR = {
@@ -633,6 +633,9 @@
     if (["driver", "warehouse"].includes(rk)) return "/transfers";
     if (["store_lead", "store_lead_wh"].includes(rk)) return "/inventory";
     if (["finance", "finance_lead"].includes(rk)) return "/invoices";
+    if (rk === "admin") return "/audit";
+    if (rk.startsWith("marketing")) return "/marketing";
+    if (rk === "staff" && ["sales", "cs"].includes(id.department)) return "/" + id.department;
     return "/hr";
   }
 
@@ -775,8 +778,9 @@
       "Nhân viên chính thức có bao nhiêu ngày phép năm?",
     ],
     "/transfers": [
+      "Xem danh sách chuyến chuyển hàng hiện có",
       "Xem danh sách chuyến chuyển hàng được giao cho tôi",
-      "Hiện tại tôi đang cần giao những đơn hàng nào?",
+      "Tôi còn chuyến chuyển hàng nào cần giao không?",
       "Quy trình nhận hàng tại kho thế nào?",
     ],
     "/inventory": [
@@ -824,7 +828,7 @@
   const ROLE_SUGGEST = {
     driver: [
       "Xem danh sách chuyến chuyển hàng được giao cho tôi",
-      "Hiện tại tôi đang cần giao những đơn hàng nào?",
+      "Tôi còn chuyến chuyển hàng nào cần giao không?",
       "Quy trình nhận hàng tại kho thế nào?",
       "Quy định đi trễ thế nào?",
       "Bạn giúp được gì cho tôi?",
@@ -925,7 +929,30 @@
     ],
   };
 
+  // Gợi ý chỉ hiện khi người dùng thật sự được làm việc đó (đối chiếu /api/actions).
+  const SUGGEST_NEEDS = [
+    [/doanh thu/i, "sales.get_sales_summary"], [/tồn kho dưới mức|báo cáo tồn kho/i, "ops.list_below_min"], [/^Gửi báo cáo/i, "scheduler.job.create"],
+    [/yêu cầu chuyển|đặt thêm/i, "ops.create_stock_request"], [/danh sách chuyến|chuyến chuyển hàng nào/i, "ops.list_stock_transfers"],
+    [/trong CRM/i, "sales.search_customer"], [/hộp thư CSKH/i, "cs.triage_inbox"],
+    [/^Khách (báo|đặt)/i, "cs.handle_email"], [/công nợ/i, "finance.list_payables_due"],
+    [/tra cứu nhà cung cấp/i, "finance.get_supplier_info"], [/^Đối chiếu/i, "finance.reconcile_invoice"],
+    [/kế toán chuẩn bị thanh toán/i, "finance.prepare_payment"], [/chấm công/i, "hr.review_attendance"],
+    [/danh sách nhân viên/i, "hr.list_employees"], [/lên lịch đăng/i, "marketing.generate_content_plan"],
+    [/^Tôi còn bao nhiêu ngày phép/i, "hr.get_leave_balance"], [/nghỉ phép năm thứ/i, "hr.review_leave"],
+    [/lịch ca/i, "hr.get_shift_schedule"], [/cần tôi duyệt/i, "ops.list_approvals"],
+  ];
+  const canAsk = (text) => SUGGEST_NEEDS.every(([re, action]) => !re.test(text) || state.askable.has(action));
+  const SHOP_LABEL = { q1: "quán Q1", q3: "quán Q3", binh_thanh: "quán Bình Thạnh", phu_nhuan: "quán Phú Nhuận", thu_duc: "quán Thủ Đức", kho_go_vap: "kho Gò Vấp" };
+
   function suggestionsFor(path, id) {
+    const own = roleKey(id).startsWith("store_lead") && SHOP_LABEL[id.branch];
+    const approves = navFor(id).some((g) => g.items.some((i) => i.href === "/approvals"));
+    const fits = (text) =>
+      (id.role === "driver" || !/giao cho tôi|cần giao không/i.test(text)) && (approves || !/cần tôi duyệt/i.test(text));
+    return rawSuggestions(path, id).map((text) => (own ? text.replace("quán Q1", own) : text)).filter((text) => canAsk(text) && fits(text));
+  }
+
+  function rawSuggestions(path, id) {
     const rk = roleKey(id);
     if (rk === "driver" || rk === "admin") return ROLE_SUGGEST[rk];
     let key = rk;
@@ -1609,7 +1636,7 @@
       const entries = [];
       for (const g of navFor(id)) for (const i of g.items) entries.push({ label: "Mở: " + i.label, go: () => (location.href = i.href) });
       const quick = [
-        { label: "Gửi đơn nghỉ phép", href: "/hr" },
+        { label: "Gửi đơn nghỉ phép", href: "/hr", need: "/hr" },
         { label: "Tạo yêu cầu chuyển hàng", href: "/inventory#new", need: "/inventory" },
         { label: "Đối chiếu hoá đơn", href: "/invoices", need: "/invoices" },
       ];
@@ -1706,7 +1733,13 @@
     const d = v instanceof Date ? v : new Date(v);
     return Number.isNaN(d.getTime()) ? "" : VN_DAY.format(d);
   }
-  const vnToday = () => vnDate(new Date());
+  // Ngày nghiệp vụ theo server (`/api/me`.today): trùng ngày thật khi chạy demo, trùng mốc dữ liệu khi ghim OPSAGENT_TODAY.
+  let dayOffset = 0;
+  const vnToday = () => vnShift(vnDate(new Date()), dayOffset);
+  function syncToday(day) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day || "")) return;
+    dayOffset = Math.round((Date.parse(day) - Date.parse(vnDate(new Date()))) / 864e5);
+  }
   // Cộng/trừ ngày trên chuỗi yyyy-mm-dd (tính ở UTC nên không lệch ngày); weekday: 0 = Chủ nhật.
   function vnShift(day, n) {
     const [y, m, d] = day.split("-").map(Number);
@@ -1843,6 +1876,7 @@
     }
     try {
       state.me = await api("/api/me", { allow401: true });
+      syncToday(state.me && state.me.today);
     } catch (err) {
       state.me = null;
       if (document.body.dataset.public === undefined) {
@@ -1852,7 +1886,9 @@
     }
     if (state.me) {
       try {
-        state.actions = new Set(((await api("/api/actions", { allow401: true })) || {}).actions || []);
+        const allowed = (await api("/api/actions", { allow401: true })) || {};
+        state.actions = new Set(allowed.actions || []);
+        state.askable = new Set(allowed.askable || []);
       } catch (_e) {
         state.actions = new Set();
       }
@@ -1871,6 +1907,6 @@
     draftCard,
     el, icon, fmt, api, action, toast, confirm: confirmDialog, empty, errorBox, skeleton, badge, approvalBadge,
     historyToggle, mount, ready, state, can, roleKey, ROLE_LABEL, DEPT_LABEL, listApprovals, isPending, loadCounts, assistant,
-    vnDate, vnToday, vnShift, vnWeekday, miniCalendar, barChart, ApiError, messageFor, paymentApprovalDetails,
+    suggestionsFor, vnDate, vnToday, vnShift, vnWeekday, miniCalendar, barChart, ApiError, messageFor, paymentApprovalDetails,
   };
 })();

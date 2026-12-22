@@ -34,9 +34,7 @@
   const askCard = el("section", { class: "ws-card ws-dark", "aria-labelledby": "c-ask" },
     el("h2", { class: "ws-h2", id: "c-ask", style: "margin-bottom:14px", text: "Nhờ trợ lý" }));
   const askChips = el("div", { class: "ws-chips" });
-  for (const s of isLead
-    ? ["Lập yêu cầu chuyển hàng cho hàng dưới mức", "Có gì cần tôi duyệt không?", "Doanh thu các quán tuần này"]
-    : ["Em xin nghỉ phép thứ 6 tuần này", "Tôi còn bao nhiêu ngày phép?", "Quy định đi trễ thế nào?"]) {
+  for (const s of ws.suggestionsFor("/home", id).slice(0, 3)) {
     askChips.append(el("button", { class: "ws-chip", type: "button", onclick: () => ws.assistant.open(s), text: s }));
   }
   askCard.append(askChips, el("button", { class: "ws-btn is-pill", type: "button", style: "margin-top:16px", onclick: () => ws.assistant.open(), text: "Mở trợ lý" }));

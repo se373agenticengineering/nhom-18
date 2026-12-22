@@ -524,7 +524,13 @@ class HRAgent:
             anomalies = []
             incomplete = []
             covered_shifts = {record["shift_id"] for record in source["records"]}
-            incomplete.extend("attendance:" + shift_id for shift_id in by_shift if shift_id not in covered_shifts)
+            # Dữ liệu chạy theo ngày thật: ca chưa kết thúc và ngày chưa tới chưa phải là thiếu nguồn
+            live = bool(source.get("live"))
+            incomplete.extend(
+                "attendance:" + shift_id
+                for shift_id, shift in by_shift.items()
+                if shift_id not in covered_shifts and not (live and _parse_vn_dt(shift["ends_at"]) > observed)
+            )
             start_date, end_date = (
                 date.fromisoformat(date_from),
                 date.fromisoformat(date_to),
@@ -544,6 +550,7 @@ class HRAgent:
                     day.weekday() in policy["working_weekdays"]
                     and str(day) not in policy.get("holidays", [])
                     and str(day) not in shift_dates
+                    and not (live and day > observed.date())
                 ):
                     incomplete.append("shift_schedule:" + str(day))
             for record in source["records"]:

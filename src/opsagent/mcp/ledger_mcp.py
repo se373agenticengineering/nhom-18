@@ -36,6 +36,7 @@ WRITE_TOOLS = frozenset({"create_entry", "create_payment_request"})
 TOOLS = tuple(sorted(READ_TOOLS | WRITE_TOOLS))
 OPS_TOOLS = frozenset({"get_supplier", "create_payment_request"})
 PAYMENT_APPROVAL_THRESHOLD_VND = 20_000_000
+PO_VAT_ALLOWANCE = 0.10  # VAT tối đa cộng thêm vào giá trị PO
 
 
 class LedgerFailure(Exception):
@@ -290,6 +291,44 @@ class LedgerTools:
             conn.commit()
         return {"created": created, "count": len(created), "status": "draft"}
 
+    def _check_po_for_payment(self, conn: sqlite3.Connection, po_no: str | None, tax_code: str, amount: int) -> None:
+        """Đối chiếu PO trước khi lập đề nghị thanh toán (QT-FIN-02 §1.1, §1.2)."""
+        if not po_no:
+            raise LedgerFailure(
+                "validation_failed", "Thiếu số PO: không lập đề nghị thanh toán khi chưa có đơn đặt hàng."
+            )
+        po = conn.execute(
+            "SELECT supplier_tax_code, total_amount FROM purchase_orders WHERE po_no = ?", (po_no,)
+        ).fetchone()
+        if po is None:
+            raise LedgerFailure("not_found", f"Không tìm thấy đơn đặt hàng {po_no}.")
+        if po["supplier_tax_code"] != str(tax_code):
+            raise LedgerFailure("validation_failed", f"PO {po_no} không thuộc nhà cung cấp {tax_code}.")
+        if conn.execute("SELECT 1 FROM receipts WHERE po_no = ? LIMIT 1", (po_no,)).fetchone() is None:
+            raise LedgerFailure("validation_failed", f"PO {po_no} chưa có phiếu nhập kho, chưa thể thanh toán.")
+        limit = int(po["total_amount"] * (1 + PO_VAT_ALLOWANCE))
+        committed = self._committed_amount(conn, po_no)
+        if committed + amount > limit:
+            raise LedgerFailure(
+                "validation_failed",
+                f"Tổng đề nghị cho PO {po_no} ({committed + amount:,} đồng) vượt giá trị PO kèm VAT ({limit:,} đồng).",
+            )
+
+    def _committed_amount(self, conn: sqlite3.Connection, po_no: str, exclude_request: str | None = None) -> int:
+        """Tổng tiền các đề nghị đang chờ duyệt hoặc đã duyệt của một PO."""
+        conn.execute("ATTACH DATABASE ? AS cap_db", (str(self.approvals_db),))
+        try:
+            row = conn.execute(
+                "SELECT COALESCE(SUM(p.amount), 0) AS total FROM payment_requests p "
+                "JOIN cap_db.approvals a ON a.approval_id = p.approval_id "
+                "WHERE p.po_no = ? AND a.status IN ('pending', 'pending_approval', 'approved') "
+                "AND p.request_id != ?",
+                (po_no, exclude_request or ""),
+            ).fetchone()
+        finally:
+            conn.execute("DETACH DATABASE cap_db")
+        return int(row["total"])
+
     def _create_payment_request(
         self,
         identity: Identity,
@@ -317,6 +356,7 @@ class LedgerTools:
             if sup is None:
                 raise LedgerFailure("not_found", f"Supplier {tc} not found")
             supplier_name = sup["name"]
+            self._check_po_for_payment(conn, clean_po, tc, clean_amount)
             if clean_po:
                 existing = conn.execute(
                     "SELECT request_id, approval_id, status, created_by, created_at FROM payment_requests "

@@ -38,7 +38,9 @@ Always reply to the user in Vietnamese. Return only one JSON object conforming t
 Use the requested month and produce at least the minimum number of posts, spread across the whole month and across
 every requested channel. Use Vietnam local time to the minute.
 Do not assign two posts to the same channel, date and time. Use only product IDs and prices from the provided catalog.
-Follow the brand voice and CTA rules. Preserve the date, time and location of each cited event.
+Follow the brand voice and CTA rules. Preserve the date, time and location of each cited event; in a post about an
+event, write "tại" only before the exact venue from the calendar. The cta field must be copied verbatim from the
+allowed CTAs. State the promotional price, branch and purchase method together in one sentence.
 For each promotional assertion in a key message or draft, add an entry to promotion_claims with the corresponding
 promotion_id, claim and exact KB citation from Available promotions. Use only promotions valid on the publication date
 and for the named products. Preserve the stated terms, including applicable locations. Never combine separate offers.

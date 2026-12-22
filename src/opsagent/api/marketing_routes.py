@@ -80,7 +80,7 @@ def marketing_handler(db_dir: Path, llm, retriever=None):
         plan_id = result["plan_id"]
         ready = result["review"]["status"] == "ready_for_approval"
         summary = (
-            "Đã soạn lịch Marketing, bạn có thể gửi trưởng phòng duyệt."
+            "Đã soạn bản nháp lịch Marketing, chưa gửi duyệt. Bạn mở lịch và bấm Gửi trưởng phòng duyệt."
             if ready
             else "Bản nháp Marketing còn lỗi cần rà soát."
         )

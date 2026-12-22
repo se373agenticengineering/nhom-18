@@ -1713,6 +1713,9 @@ def _is_draft_cancel_message(message: str) -> bool:
     return any(term in clean for term in ("huy ban nhap", "bo ban nhap", "huy don nay", "thoi khong tao"))
 
 
+SHOP_BRANCHES = frozenset({"q1", "q3", "binh_thanh", "phu_nhuan", "thu_duc"})
+
+
 def _known_sku(db_dir: Path, raw: str) -> str:
     """SKU có thật trong kho, hoặc rỗng để form bắt người dùng chọn; chưa có kho dữ liệu thì giữ nguyên."""
     if not raw:
@@ -2058,6 +2061,14 @@ def _confirm_writes(agents: dict[str, AgentHandler], db_dir: Path) -> dict[str, 
     return {dept: wrap(dept, handler) for dept, handler in agents.items()}
 
 
+def _option_hint(draft: dict[str, Any]) -> str:
+    """Câu gợi ý mặt hàng gần đúng khi bản nháp chưa có mã; danh sách lấy từ kho, không để model tự nghĩ."""
+    if "sku" not in (draft.get("missing") or []):
+        return ""
+    near = [o["label"] for o in (draft.get("options") or {}).get("sku", []) if o.get("suggested")][:4]
+    return f"\n\nMặt hàng gần với yêu cầu: {'; '.join(near)}. Bạn chọn ngay trên bản nháp nhé." if near else ""
+
+
 def _draft_missing(action: str, inputs: dict[str, Any]) -> list[str]:
     required = _DRAFT_REQUIRED[action]
     return [
@@ -2371,6 +2382,8 @@ class DemoOpsAgent:
                 merged = _merge_draft_inputs(action, old_inputs, accepted, update_fields=set(accepted))
                 if merged != old_inputs:
                     updated = {**draft, "inputs": merged, "missing": _draft_missing(action, merged), "status": "active"}
+                    if raw_updates.get("sku"):
+                        updated["options"] = _draft_options(action, raw_updates, self.db_dir)
                     expected_revision = int(draft.get("revision") or 0)
                     revision = self.threads.save_active_draft(
                         identity.user_id,
@@ -2457,7 +2470,9 @@ class DemoOpsAgent:
             if decision and decision.reply.strip()
             else _fallback_draft_reply(draft, self._draft_action_metadata(str(draft.get("action") or "")), initial=True)
         )
-        return _localize_draft_reply(answer, self._draft_action_metadata(str(draft.get("action") or "")))
+        answer = _localize_draft_reply(answer, self._draft_action_metadata(str(draft.get("action") or "")))
+        near = [o["label"] for o in (draft.get("options") or {}).get("sku", []) if o.get("suggested")]
+        return answer if near and all(label in answer for label in near[:4]) else answer + _option_hint(draft)
 
     def list_threads(self, identity: Identity, limit: int = 30) -> list[dict[str, Any]]:
         return self.threads.list_threads(identity.user_id, limit=limit)
@@ -3083,12 +3098,16 @@ class DemoOpsAgent:
                         supported_updates,
                         update_fields=set(supported_updates),
                     )
+                    own_shop = identity.role == "manager" and identity.branch in SHOP_BRANCHES
+                    if incoming["action"] == "ops.create_stock_request" and own_shop and not inputs.get("branch"):
+                        inputs["branch"] = identity.branch  # quản lý quán chỉ được xin hàng cho quán mình
                 draft = {
                     "draft_id": current_draft.get("draft_id") if same_draft else uuid.uuid4().hex,
                     "action": incoming["action"],
                     "title": incoming.get("title") or _DRAFT_TITLES.get(incoming["action"], "Yêu cầu"),
                     "inputs": inputs,
                     "missing": _draft_missing(incoming["action"], inputs),
+                    "options": incoming.get("options") or {},
                     "status": "active",
                 }
                 self.threads.ensure_thread(thread_id, identity.user_id, title=message)

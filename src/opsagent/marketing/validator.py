@@ -119,7 +119,10 @@ def _event_issues(text: str, post: ContentPost, knowledge: _Knowledge) -> list[C
             not location.startswith(expected_venue) and _BRANCH.match(location) is None for location in locations
         ):
             issues.append(
-                ContentIssue(code="incorrect_event_location", message="Use the event venue from the calendar.")
+                ContentIssue(
+                    code="incorrect_event_location",
+                    message=f"After “tại”, write exactly the event venue “{venue}”; do not name any other place.",
+                )
             )
     return issues
 
@@ -177,9 +180,17 @@ def _statement_issue(
     offer_prices = amounts if has_offer and "gia niem yet" not in plain else off_list_prices
     if not has_offer and not off_list_prices:
         return None
+    if (
+        extracted_offer
+        and amounts
+        and not off_list_prices
+        and not (_OFFER.search(plain) or _UNSUPPORTED_OFFER.search(plain) or _OUT_OF_SCOPE.search(plain))
+    ):
+        return None  # model chấm nhầm giá niêm yết là ưu đãi; giá đã khớp danh mục
     if not offers and (has_offer or off_list_prices & known_offer_prices):
         return ContentIssue(
-            code="missing_promotion_citation", message="Declare the promotion and cite its exact KB section."
+            code="missing_promotion_citation",
+            message=f"Declare the promotion and cite its exact KB section, or remove this offer: “{statement[:160]}”.",
         )
     if offer_prices - {promotion.price_vnd for promotion in offers}:
         return ContentIssue(code="incorrect_price", message="Use only prices from the catalog or the cited promotion.")

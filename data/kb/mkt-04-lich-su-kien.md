@@ -30,4 +30,4 @@ Giới thiệu hương vị Cà phê đen và Cà phê sữa. Khách có thể n
 |---|---|---|---|
 | `EVENT-NOV-TEACHER` | 2026-11-20 | 08:00–21:00 | Quán Gỗ Mộc Q1 |
 
-Khách viết thiệp cảm ơn thầy cô tại góc nhỏ trong quán. Bài giới thiệu nhắc Cà phê muối là món mới của tháng. Chương trình này không có giảm giá.
+Khách viết thiệp cảm ơn thầy cô khi ghé quán. Bài giới thiệu nhắc Cà phê muối là món mới của tháng. Chương trình này không có giảm giá.

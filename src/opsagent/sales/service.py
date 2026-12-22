@@ -94,7 +94,7 @@ class SalesService:
             )
         prices = catalog()["prices"]
         for item in items:
-            label = str(item.get("sku") or item.get("name") or "").strip()
+            label = next((str(item[k]).strip() for k in ("sku", "name", "product", "item") if item.get(k)), "")
             sku, near = pick_product(prices, label)
             if sku is None:
                 shown = [{"sku": code, "name": prices[code]["name"]} for code in near]

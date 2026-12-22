@@ -15,6 +15,7 @@ from opsagent.graph.classify import _sanitize_context_text
 from opsagent.rag.access import can_read
 from opsagent.rag.bm25 import Bm25, strip_accents
 from opsagent.rag.chunker import chunk_document
+from opsagent.rag.citations import validate_answer
 from opsagent.rag.loader import load_kb
 from opsagent.rag.retriever import asks_history
 
@@ -27,7 +28,7 @@ ACTIVE_CONVERSATION_CONTEXT: contextvars.ContextVar[tuple[str, list[dict[str, st
 )
 
 
-def _bm25_sop_search(kb_dir: Path, identity: Identity, query: str, k: int = 3) -> list[dict[str, str]]:
+def _bm25_sop_search(kb_dir: Path, identity: Identity, query: str, k: int = 3) -> list[dict[str, Any]]:
     """Tra cứu KB bằng BM25 thuần Python có lọc quyền `can_read` (dùng khi chưa có Chroma/embedder)."""
     docs = load_kb(kb_dir)
     chunks = [chunk for doc in docs for chunk in chunk_document(doc)]
@@ -44,7 +45,13 @@ def _bm25_sop_search(kb_dir: Path, identity: Identity, query: str, k: int = 3) -
     hits = [chunk for score, chunk in ranked if score > 0][:k]
     if not hits:
         return []
-    return [{"citation": h.citation(), "version": h.version, "text": h.text[:350]} for h in hits]
+    return [{"citation": h.citation(), "version": h.version, "text": h.text[:350], "chunk": h} for h in hits]
+
+
+def _extractive_answer(snippets_list: list[dict[str, Any]]) -> str:
+    """Trả nguyên văn đoạn quy định liên quan nhất kèm nguồn, không để model diễn giải."""
+    top = snippets_list[0]
+    return f"Theo quy định hiện hành {top['citation']}:\n{top['text'].strip()}"
 
 
 def _contextualize_sop_query(message: str, history: list[dict[str, str]]) -> str:
@@ -125,12 +132,17 @@ def make_sop_handler(
             except ImportError:
                 pass
 
-        snippets_list: list[dict[str, str]] = []
+        snippets_list: list[dict[str, Any]] = []
         if active_retriever is not None:
             try:
                 hits = active_retriever.search(identity, effective_query, k=3)
                 snippets_list = [
-                    {"citation": h.chunk.citation(), "version": h.chunk.version, "text": h.chunk.text[:400]}
+                    {
+                        "citation": h.chunk.citation(),
+                        "version": h.chunk.version,
+                        "text": h.chunk.text[:400],
+                        "chunk": h.chunk,
+                    }
                     for h in hits
                 ]
             except Exception as exc:  # noqa: BLE001
@@ -171,7 +183,13 @@ def make_sop_handler(
             ]
             reply = (llm.generate(prompt, temperature=0.0).content or "").strip()
             if reply:
-                return reply
+                chunks = [s["chunk"] for s in snippets_list if s.get("chunk") is not None]
+                errors = validate_answer(reply, chunks) if chunks else []
+                if not errors:
+                    return reply
+                # Câu trả lời không bám đoạn trích (sai số, thiếu nguồn, trộn bản cũ): trả nguyên văn đoạn trích.
+                log.info("Câu trả lời UC-02 dự phòng không qua kiểm tra nguồn: %s", errors[:3])
+                return _extractive_answer(snippets_list)
 
         return "Mình chưa tổng hợp được câu trả lời từ tài liệu lúc này. Bạn thử hỏi lại sau ít phút nhé."
 

@@ -672,7 +672,8 @@ def test_sop_followup_wraps_prior_topic_inside_untrusted_data(tmp_path, monkeypa
     finally:
         _ACTIVE_CONVERSATION_CONTEXT.reset(tok)
 
-    assert "12 ngày" in reply
+    # C5: câu trả lời giả có nguồn không có thật nên không qua kiểm tra, trả nguyên văn đoạn trích có nguồn
+    assert reply.startswith("Theo quy định hiện hành [") and "12 ngày" not in reply
     assert seen_prompts
     user_prompt = seen_prompts[-1][-1]["content"]
     assert "<conversation_context>\n<untrusted_data>\nPrior topic:" in user_prompt

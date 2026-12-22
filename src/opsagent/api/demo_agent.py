@@ -174,12 +174,14 @@ def _default_sales_handler(
                     error=ErrorInfo(**err),
                 )
             customers = res.get("customers") or []
+            # Đúng một khách: đưa mã ra ngoài để việc sau lấy được bằng `from:t1`; nhiều khách thì phải hỏi lại
+            only = {"customer_id": customers[0]["customer_id"]} if len(customers) == 1 else {}
             return SubtaskResult(
                 subtask_id=subtask.id,
                 department="sales",
                 status="done",
                 summary=f"Tìm thấy {len(customers)} khách hàng phù hợp.",
-                output={"customers": customers, "count": len(customers)},
+                output={"customers": customers, "count": len(customers)} | only,
             )
 
         branch = str(subtask.inputs.get("branch") or identity.branch)

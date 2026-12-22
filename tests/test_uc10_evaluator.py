@@ -151,7 +151,8 @@ def test_invalid_judge_result_never_marks_plan_ready(retrieval, post):
     malformed = '{"voice":"true","clarity":true,"cta":true,"feedback":"Pass"}'
     result, writer, judge = _review(retrieval, [_plan(post)], [malformed])
     assert result.status == "needs_review"
-    assert result.rewrite_rounds == 0 and len(writer.calls) == len(judge.calls) == 1
+    assert result.rewrite_rounds == 0 and len(writer.calls) == 1
+    assert len(judge.calls) == 2  # chấm lại đúng một lần, vẫn hỏng thì giữ needs_review
     assert result.reviews[0].issues[0].code == "judge_unavailable"
 
 

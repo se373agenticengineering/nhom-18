@@ -113,6 +113,18 @@ def test_ops_and_sales_handlers_enforce_mcp_branch_scope_and_stock_request(tmp_p
     )
     assert s_ok.status == "done" and "q1" in s_ok.summary.lower()
 
+    # Đúng một khách thì có `customer_id` cho việc sau lấy bằng `from:`; nhiều khách thì không tự chọn
+    def find(query):
+        return sales_handler(
+            Subtask(id="c1", department="sales", action="search_customer", inputs={"query": query}),
+            _ident("emp_005", "sales", "manager", "hq"),
+        ).output
+
+    many = find("cus")
+    assert many["count"] > 1 and "customer_id" not in many
+    one = find(many["customers"][0]["phone"])
+    assert one["count"] == 1 and one["customer_id"] == many["customers"][0]["customer_id"]
+
     s_denied = sales_handler(
         Subtask(
             id="s2",

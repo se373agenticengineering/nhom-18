@@ -114,7 +114,7 @@ def _review_post(
             },
         ],
         _PostAssessment,
-        max_retries=0,
+        max_retries=1,  # lượt chấm chỉ đọc: sai định dạng một lần thì chấm lại
         channel=identity.channel,
     )
     usage.add(checked.total_usage)

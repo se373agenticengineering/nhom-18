@@ -16,6 +16,9 @@ from opsagent.finance.schemas import (
 )
 
 
+PRICE_TOLERANCE = Decimal("0.02")  # HD-FIN-03 §2.1
+
+
 def _normalize_tokens(text: str) -> set[str]:
     cleaned = re.sub(r"[^\w\s]", " ", text.lower())
     return {tok for tok in cleaned.split() if tok}
@@ -249,7 +252,9 @@ def reconcile_invoice(
         used_po_indices.add(po_idx)
         sku = str(po_item.get("sku") or "")
         po_price = int(po_item.get("price", 0))
-        if inv_item.unit_price != po_price:
+        # HD-FIN-03 §2.1: cho lệch đơn giá tối đa 2% so với PO
+        price_gap = abs(Decimal(inv_item.unit_price) - Decimal(po_price))
+        if price_gap > Decimal(po_price) * PRICE_TOLERANCE or (po_price == 0 and price_gap > 0):
             issues.append(
                 MatchIssue(
                     issue_type="price_mismatch",
@@ -261,7 +266,8 @@ def reconcile_invoice(
             )
 
         rc_qty = rc_qty_by_sku.get(sku, Decimal("0"))
-        if inv_item.quantity != rc_qty:
+        # HD-FIN-03: hoá đơn chỉ cần không vượt số thực nhập (nhập thừa chưa xuất hoá đơn là bình thường)
+        if inv_item.quantity > rc_qty:
             issues.append(
                 MatchIssue(
                     issue_type="quantity_mismatch",
@@ -271,7 +277,7 @@ def reconcile_invoice(
                     description=f"Số lượng hoá đơn ({inv_item.quantity}) khác số lượng thực nhập kho ({rc_qty}).",
                 )
             )
-        expected_subtotal += Decimal(po_price) * rc_qty
+        expected_subtotal += Decimal(inv_item.unit_price) * Decimal(inv_item.quantity)
 
     if not issues and abs(round(expected_subtotal) - invoice.subtotal) > 1:
         issues.append(
@@ -280,7 +286,7 @@ def reconcile_invoice(
                 item_name="Cộng tiền hàng",
                 expected_value=round(expected_subtotal),
                 actual_value=invoice.subtotal,
-                description="Cộng tiền hàng không khớp tổng (đơn giá PO x số lượng thực nhập).",
+                description="Cộng tiền hàng không khớp tổng (đơn giá x số lượng trên hoá đơn).",
             )
         )
 

@@ -14,9 +14,9 @@ from opsagent.core.schemas import Identity
 from opsagent.graph.classify import _sanitize_context_text
 from opsagent.rag.access import can_read
 from opsagent.rag.bm25 import Bm25, strip_accents
-from opsagent.rag.retriever import asks_history
 from opsagent.rag.chunker import chunk_document
 from opsagent.rag.loader import load_kb
+from opsagent.rag.retriever import asks_history
 
 log = logging.getLogger(__name__)
 

@@ -318,3 +318,25 @@ def test_payment_requests_cannot_exceed_po_value(env):
     assert _pay(ledger, amount=3_000_000)["status"] == "pending_approval"
     assert _pay(ledger, amount=3_000_000)["error"]["code"] == "validation_failed"
     assert _pay(ledger, amount=20_000_001)["error"]["code"] == "validation_failed"
+
+
+def test_stock_transfers_summary_lists_items():
+    """T13: tóm tắt chuyến hàng nêu mặt hàng, số lượng, nơi nhận, trạng thái."""
+    from opsagent.actions.registry import _transfers_summary
+
+    out = {
+        "count": 1,
+        "items": [
+            {
+                "item_name": "Siro vani",
+                "sku": "syrup",
+                "quantity": 20,
+                "item_unit": "chai",
+                "branch": "q1",
+                "status": "ready",
+            }
+        ],
+    }
+    text = _transfers_summary(out)
+    assert "Siro vani: 20 chai → q1 (sẵn sàng bàn giao)" in text
+    assert _transfers_summary({"count": 0, "items": []}) == "Không có yêu cầu chuyển hàng nào."

@@ -92,6 +92,32 @@ def _leave_summary(out: dict[str, Any]) -> str:
     return "Đã gửi đơn nghỉ phép, chờ quản lý duyệt."
 
 
+_TRANSFER_STATUS = {
+    "pending_approval": "chờ duyệt",
+    "approved": "đã duyệt",
+    "rejected": "bị từ chối",
+    "ready": "sẵn sàng bàn giao",
+    "handed_over": "đã giao cho tài xế",
+    "in_transit": "đang vận chuyển",
+    "delivered": "đã tới nơi, chờ nhận",
+    "received": "đã nhận",
+}
+
+
+def _transfers_summary(out: dict[str, Any]) -> str:
+    """Liệt kê từng yêu cầu: mặt hàng, số lượng, nơi nhận, trạng thái (tài xế cần biết giao gì)."""
+    items = out.get("items") or []
+    if not items:
+        return "Không có yêu cầu chuyển hàng nào."
+    lines = [
+        f"• {it.get('item_name') or it.get('sku')}: {it.get('quantity')} {it.get('item_unit') or ''}".rstrip()
+        + f" → {it.get('branch')} ({_TRANSFER_STATUS.get(str(it.get('status')), str(it.get('status')))})"
+        for it in items[:10]
+    ]
+    more = f"\n… và {len(items) - 10} yêu cầu khác." if len(items) > 10 else ""
+    return f"Có {out.get('count', len(items))} yêu cầu chuyển hàng:\n" + "\n".join(lines) + more
+
+
 _SPECS = [
     ActionSpec(
         "ops.get_stock",
@@ -120,7 +146,7 @@ _SPECS = [
         "inventory",
         "list_stock_transfers",
         map_inputs=lambda d: {},
-        summarize=lambda out: f"Có {out.get('count', 0)} yêu cầu chuyển hàng.",
+        summarize=lambda out: _transfers_summary(out),
     ),
     ActionSpec(
         "ops.create_stock_request",

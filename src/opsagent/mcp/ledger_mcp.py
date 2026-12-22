@@ -216,7 +216,7 @@ class LedgerTools:
         except (TypeError, ValueError) as exc:
             raise LedgerFailure("validation_failed", f"{field_name} must be an integer") from exc
         if parsed <= 0:
-            raise LedgerFailure("validation_failed", f"{field_name} must be positive")
+            raise LedgerFailure("validation_failed", f"{field_name} phải lớn hơn 0.")
         return parsed
 
     def _create_entry(self, entries: list[dict[str, Any]], entry_date: str | None = None) -> dict[str, Any]:

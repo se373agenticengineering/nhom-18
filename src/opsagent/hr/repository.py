@@ -221,7 +221,7 @@ class HRRepository:
         with self.connect() as db:
             row = db.execute("SELECT value FROM metadata WHERE key='policy'").fetchone()
         if row is None:
-            raise HRFailure("not_found", "HR policy unavailable")
+            raise HRFailure("not_found", "Chưa có quy chế nhân sự.")
         return json.loads(row[0])
 
     def _company_table_exists(self, table_name: str) -> bool:
@@ -250,10 +250,10 @@ class HRRepository:
                     (employee_id,),
                 ).fetchone()
             if crow is None:
-                raise HRFailure("not_found", "Employee not found")
+                raise HRFailure("not_found", "Không tìm thấy nhân viên.")
             result = dict(crow)
         else:
-            raise HRFailure("not_found", "Employee not found")
+            raise HRFailure("not_found", "Không tìm thấy nhân viên.")
         return {k: v for k, v in result.items() if k not in {"salary", "payroll"}}
 
     def verify_identity(self, identity):
@@ -261,9 +261,9 @@ class HRRepository:
         try:
             employee = self.employee(who["user_id"])
         except HRFailure as exc:
-            raise HRFailure("policy_denied", "Unknown trusted identity") from exc
+            raise HRFailure("policy_denied", "Không xác định được danh tính người dùng.") from exc
         if employee["status"] != "active" or any(who[k] != employee[k] for k in ["department", "role", "branch"]):
-            raise HRFailure("policy_denied", "Identity does not match the trusted employee record")
+            raise HRFailure("policy_denied", "Danh tính không khớp hồ sơ nhân viên.")
         return who
 
     @staticmethod
@@ -278,7 +278,7 @@ class HRRepository:
             and not self.hr_admin(who)
             and not (who["role"] == "manager" and target.get("manager_id") == who["user_id"])
         ):
-            raise HRFailure("policy_denied", "Employee scope denied")
+            raise HRFailure("policy_denied", "Bạn không có quyền xem nhân viên này.")
         return who
 
     def authorize_branch(self, identity, branch):
@@ -287,7 +287,7 @@ class HRRepository:
             return who
         if who["role"] in get_engine().branch_scoped_roles and who["branch"] == branch:
             return who
-        raise HRFailure("policy_denied", "Branch scope denied")
+        raise HRFailure("policy_denied", "Bạn không có quyền với chi nhánh này.")
 
     # ------------------------------------------------------------------ danh bạ nhân viên
     DEPARTMENTS = ("sales", "marketing", "hr", "finance", "cs", "ops")
@@ -337,18 +337,18 @@ class HRRepository:
         """Thêm hồ sơ nhân viên mới (dữ liệu hư cấu). Chỉ quản lý nhân sự hoặc giám đốc."""
         who = self.verify_identity(identity)
         if not self.hr_admin(who):
-            raise HRFailure("policy_denied", "Only HR managers or directors can create employees")
+            raise HRFailure("policy_denied", "Chỉ trưởng phòng Nhân sự hoặc giám đốc được tạo nhân viên.")
         name = " ".join(str(name or "").split())
         if not 2 <= len(name) <= 80:
-            raise HRFailure("validation_failed", "Employee name must be 2-80 characters")
+            raise HRFailure("validation_failed", "Tên nhân viên phải từ 2 đến 80 ký tự.")
         if department not in self.DEPARTMENTS:
-            raise HRFailure("validation_failed", "Unknown department")
+            raise HRFailure("validation_failed", "Phòng ban không tồn tại.")
         if role not in self.ROLES:
-            raise HRFailure("validation_failed", "Role must be staff, manager or driver")
+            raise HRFailure("validation_failed", "Vai trò phải là nhân viên, quản lý hoặc tài xế.")
         if role == "driver" and (department != "ops" or branch != "kho_go_vap"):
-            raise HRFailure("validation_failed", "Drivers must belong to ops at kho_go_vap")
+            raise HRFailure("validation_failed", "Tài xế phải thuộc phòng Vận hành ở kho Gò Vấp.")
         if branch not in self.BRANCHES:
-            raise HRFailure("validation_failed", "Unknown branch")
+            raise HRFailure("validation_failed", "Chi nhánh không tồn tại.")
         try:
             joined = date.fromisoformat(joined_date) if joined_date else datetime.now(UTC).date()
         except (TypeError, ValueError) as exc:
@@ -382,7 +382,7 @@ class HRRepository:
                 for emp in existing_rows.values()
             )
             if duplicate:
-                raise HRFailure("validation_failed", "An employee with this name already exists in that branch")
+                raise HRFailure("validation_failed", "Chi nhánh này đã có nhân viên trùng tên.")
             approver = self._hr_approver(db, who["user_id"], existing_rows)
             request: dict[str, Any] = {
                 "name": name,
@@ -439,7 +439,7 @@ class HRRepository:
             emp = merged_employees[emp_id]
             if emp.get("role") == "director" and emp.get("status") == "active" and emp_id != requester_id:
                 return emp_id
-        raise HRFailure("validation_failed", "No active director is available to approve this request")
+        raise HRFailure("validation_failed", "Không có giám đốc đang làm việc để duyệt yêu cầu này.")
 
     def employee_requests(self, identity, status="pending_approval"):
         """Yêu cầu tạo nhân viên liên quan người gọi (là người duyệt hoặc người gửi)."""
@@ -487,7 +487,7 @@ class HRRepository:
         """Giám đốc duyệt/từ chối yêu cầu tạo nhân viên. Chỉ khi duyệt mới ghi hồ sơ và số dư phép."""
         who = self.verify_identity(identity)
         if decision not in {"approved", "rejected"}:
-            raise HRFailure("validation_failed", "Unsupported decision")
+            raise HRFailure("validation_failed", "Quyết định không hợp lệ.")
         has_company_emp = self._company_table_exists("employees")
         has_company_bal = self._company_table_exists("leave_balance")
         with self.connect() as db:
@@ -496,13 +496,13 @@ class HRRepository:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute("SELECT * FROM employee_requests WHERE request_id=?", (request_id,)).fetchone()
             if row is None:
-                raise HRFailure("not_found", "Employee request not found")
+                raise HRFailure("not_found", "Không tìm thấy yêu cầu tạo nhân viên.")
             if who["role"] != "director" or row["approver_user_id"] != who["user_id"]:
-                raise HRFailure("policy_denied", "Only the designated director can decide")
+                raise HRFailure("policy_denied", "Chỉ giám đốc được chỉ định mới được quyết định yêu cầu này.")
             if row["status"] != "pending_approval":
                 if row["status"] == decision:
                     return {"request_id": request_id, "status": row["status"]}
-                raise HRFailure("validation_failed", "Request has already been decided")
+                raise HRFailure("validation_failed", "Yêu cầu đã được quyết định trước đó.")
             has_pending_accounts = self._has_table(db, "pending_employee_accounts")
             if decision == "rejected":
                 db.execute(
@@ -568,7 +568,7 @@ class HRRepository:
             and emp.get("branch") == fields["branch"]
             for emp in merged_rows.values()
         ):
-            raise HRFailure("validation_failed", "An employee with this name already exists in that branch")
+            raise HRFailure("validation_failed", "Chi nhánh này đã có nhân viên trùng tên.")
         joined = date.fromisoformat(fields["joined_date"])
         numbers = [int(eid[4:]) for eid in merged_rows if eid.startswith("emp_") and eid[4:].isdigit()]
         number = max(numbers, default=0) + 1
@@ -673,7 +673,7 @@ class HRRepository:
             ).fetchone()
         if row is not None:
             return dict(row)
-        raise HRFailure("not_found", "Leave balance unavailable for that year")
+        raise HRFailure("not_found", "Chưa có số dư phép của năm này.")
 
     @staticmethod
     def validate_dates(date_from, date_to):
@@ -682,7 +682,7 @@ class HRRepository:
             if start > end:
                 raise ValueError
         except (TypeError, ValueError) as exc:
-            raise HRFailure("validation_failed", "Invalid date range") from exc
+            raise HRFailure("validation_failed", "Khoảng ngày không hợp lệ.") from exc
 
     def shifts(self, branch, date_from, date_to, employee_id=None):
         self.validate_dates(date_from, date_to)
@@ -860,7 +860,7 @@ class HRRepository:
     @staticmethod
     def approval_row(row):
         if row is None:
-            raise HRFailure("not_found", "Approval not found")
+            raise HRFailure("not_found", "Không tìm thấy phiếu duyệt.")
         result = dict(row)
         result["payload"] = json.loads(result["payload"])
         result["kind"] = "leave_request"
@@ -877,11 +877,11 @@ class HRRepository:
     def create_approval(self, run_id, identity, decision):
         who = self.authorize_employee(identity, decision["employee_id"])
         if who["user_id"] != decision["employee_id"]:
-            raise HRFailure("policy_denied", "Only the employee may submit their own leave request")
+            raise HRFailure("policy_denied", "Chỉ chính nhân viên được gửi đơn nghỉ của mình.")
         if decision["recommendation"] == "needs_info":
             raise HRFailure(
                 "validation_failed",
-                "Missing information cannot be submitted for approval",
+                "Đơn còn thiếu thông tin nên chưa gửi duyệt được.",
             )
         manager = self.employee(who["user_id"]).get("manager_id")
         if not manager:
@@ -898,7 +898,7 @@ class HRRepository:
         now = datetime.now(UTC)
         ttl_hours = self.policy.get("approval_ttl_hours")
         if isinstance(ttl_hours, bool) or not isinstance(ttl_hours, int) or ttl_hours <= 0:
-            raise HRFailure("validation_failed", "Approval lifetime is not configured")
+            raise HRFailure("validation_failed", "Chưa cấu hình thời hạn phiếu duyệt.")
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
             existing = db.execute("SELECT * FROM approvals WHERE run_id=?", (run_id,)).fetchone()
@@ -906,7 +906,7 @@ class HRRepository:
                 if existing["payload_hash"] != digest(payload) or existing["requested_by"] != who["user_id"]:
                     raise HRFailure(
                         "validation_failed",
-                        "Run already has a different approval payload",
+                        "Lượt chạy này đã gắn với một phiếu duyệt khác.",
                     )
                 return self.approval_row(existing)
             conflicts = self.leave_conflicts(
@@ -948,23 +948,25 @@ class HRRepository:
     def decide_approval(self, approval_id, identity, decision, note=""):
         who = self.verify_identity(identity)
         if decision not in {"approved", "rejected"}:
-            raise HRFailure("validation_failed", "Unsupported approval decision")
+            raise HRFailure("validation_failed", "Quyết định duyệt không hợp lệ.")
+        if decision == "rejected" and not (note or "").strip():
+            raise HRFailure("validation_failed", "Hãy ghi lý do từ chối đơn để nhân viên biết.")
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute("SELECT * FROM approvals WHERE approval_id=?", (approval_id,)).fetchone()
             approval = self.approval_row(row)
             if approval["approver_user_id"] != who["user_id"]:
-                raise HRFailure("policy_denied", "Only the designated direct manager can decide")
+                raise HRFailure("policy_denied", "Chỉ quản lý trực tiếp được chỉ định mới được quyết định đơn này.")
             if who["role"] not in ("manager", "director"):
-                raise HRFailure("policy_denied", "Approver no longer holds manager or director role")
+                raise HRFailure("policy_denied", "Người duyệt không còn giữ vai trò quản lý hoặc giám đốc.")
             if self.employee(approval["requested_by"]).get("manager_id") != who["user_id"]:
-                raise HRFailure("policy_denied", "The designated manager is no longer responsible")
+                raise HRFailure("policy_denied", "Quản lý được chỉ định không còn phụ trách nhân viên này.")
             if approval["payload_hash"] != digest(approval["payload"]):
-                raise HRFailure("validation_failed", "Approval payload was changed")
+                raise HRFailure("validation_failed", "Nội dung phiếu duyệt đã bị thay đổi.")
             if approval["status"] != "pending_approval":
                 if approval["status"] == decision:
                     return approval
-                raise HRFailure("validation_failed", "Approval has already been decided")
+                raise HRFailure("validation_failed", "Phiếu duyệt đã được quyết định trước đó.")
             if datetime.fromisoformat(approval["expires_at"]) < datetime.now(UTC):
                 db.execute(
                     "UPDATE approvals SET status='expired',decided_at=? WHERE approval_id=?",
@@ -973,7 +975,7 @@ class HRRepository:
                 # Persist this terminal state before returning the guarded error;
                 # rollback on the error must not turn expired back into pending.
                 db.commit()
-                raise HRFailure("validation_failed", "Approval expired")
+                raise HRFailure("validation_failed", "Phiếu duyệt đã hết hạn.")
             if decision == "approved":
                 self._reject_overlap(db, approval_id, approval)
                 self._reject_peak_season(db, approval_id, approval)
@@ -1041,11 +1043,11 @@ class HRRepository:
                 approval["requested_by"],
                 approval["approver_user_id"],
             }:
-                raise HRFailure("policy_denied", "Leave update scope denied")
+                raise HRFailure("policy_denied", "Bạn không có quyền cập nhật đơn nghỉ này.")
             if approval["status"] != "approved":
-                raise HRFailure("policy_denied", "A manager must approve before any HR update")
+                raise HRFailure("policy_denied", "Cần quản lý duyệt trước khi cập nhật dữ liệu nhân sự.")
             if approval["payload_hash"] != digest(payload):
-                raise HRFailure("validation_failed", "Approval payload was changed")
+                raise HRFailure("validation_failed", "Nội dung phiếu duyệt đã bị thay đổi.")
             existing = db.execute("SELECT * FROM leave_updates WHERE approval_id=?", (approval_id,)).fetchone()
             if existing:
                 return {
@@ -1064,7 +1066,7 @@ class HRRepository:
             ):
                 raise HRFailure(
                     "policy_denied",
-                    "Manager assignment changed; request approval again",
+                    "Quản lý trực tiếp đã thay đổi, hãy gửi lại đơn.",
                 )
             expected_versions = {
                 self.context_version(payload["employee_id"], payload["date_from"], payload["date_to"]),
@@ -1089,12 +1091,12 @@ class HRRepository:
             if payload.get("context_version") not in expected_versions:
                 raise HRFailure(
                     "validation_failed",
-                    "HR data changed; a new review and approval is required",
+                    "Dữ liệu nhân sự đã thay đổi, cần gửi lại đơn để xét và duyệt lại.",
                 )
             if payload["recommendation"] != "recommend_approve":
                 raise HRFailure(
                     "validation_failed",
-                    "This proposal is not eligible for an HR update",
+                    "Đơn này không đủ điều kiện để cập nhật dữ liệu nhân sự.",
                 )
             # Recalculate from trusted shifts rather than trusting LLM quantities.
             policy = self.policy
@@ -1107,7 +1109,7 @@ class HRRepository:
             if not yearly or sum(yearly.values()) != Decimal(payload["requested_days"]):
                 raise HRFailure(
                     "validation_failed",
-                    "Requested days do not match trusted shift data",
+                    "Số ngày nghỉ không khớp lịch ca.",
                 )
             if policy["leave_types"][payload["leave_type"]]["deduct_balance"]:
                 for year, amount in yearly.items():
@@ -1129,7 +1131,7 @@ class HRRepository:
                         if remaining < amount:
                             raise HRFailure(
                                 "validation_failed",
-                                "Leave balance changed or is insufficient",
+                                "Số dư phép đã thay đổi hoặc không đủ.",
                             )
                         new_used = Decimal(str(crow["annual_leave_used"])) + amount
                         new_remaining = remaining - amount
@@ -1155,7 +1157,7 @@ class HRRepository:
                         if Decimal(row[0]) < amount:
                             raise HRFailure(
                                 "validation_failed",
-                                "Leave balance changed or is insufficient",
+                                "Số dư phép đã thay đổi hoặc không đủ.",
                             )
                         db.execute(
                             "UPDATE balances SET annual_days=?,version=version+1 WHERE employee_id=? AND year=?",
@@ -1164,7 +1166,7 @@ class HRRepository:
                         continue
                     raise HRFailure(
                         "validation_failed",
-                        "Leave balance changed or is insufficient",
+                        "Số dư phép đã thay đổi hoặc không đủ.",
                     )
             record_id = "leave_" + uuid4().hex
             try:
@@ -1179,7 +1181,7 @@ class HRRepository:
                     ),
                 )
             except sqlite3.IntegrityError as exc:
-                raise HRFailure("validation_failed", "This leave request was already applied") from exc
+                raise HRFailure("validation_failed", "Đơn nghỉ này đã được cập nhật trước đó.") from exc
             if has_company_leave:
                 # Đồng bộ sang bảng đơn nghỉ của công ty để UC-01 ("ai nghỉ") và báo cáo UC-06 thấy đơn đã duyệt.
                 db.execute(

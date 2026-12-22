@@ -27,6 +27,31 @@ _NOT_WRITTEN_CODES = {"policy_denied", "validation_failed", "not_found"}
 INVOICE_DIR = Path(__file__).resolve().parents[3] / "data" / "invoices"
 
 
+# Tên trường người dùng đọc khi thiếu dữ liệu (N1)
+_FIELD_LABELS = {
+    "amount": "số tiền",
+    "branch": "chi nhánh",
+    "case_id": "mã case",
+    "customer_id": "khách hàng",
+    "date_from": "ngày bắt đầu",
+    "date_to": "ngày kết thúc",
+    "department": "phòng ban",
+    "file": "tệp hoá đơn",
+    "invoice_no": "số hoá đơn",
+    "items": "danh sách mặt hàng",
+    "leave_type": "loại phép",
+    "message": "nội dung",
+    "name": "tên",
+    "qty": "số lượng",
+    "query": "từ khoá tìm kiếm",
+    "reason": "lý do",
+    "role": "vai trò",
+    "session": "buổi nghỉ",
+    "sku": "mặt hàng",
+    "supplier_id": "nhà cung cấp",
+}
+
+
 def _leave_form_error(inputs: dict[str, Any]) -> tuple[str, str] | None:
     """Ô form sai thì báo đúng ô đó; không được để lớp HR đoán lại từ câu chữ trong lý do."""
     dates = {}
@@ -132,7 +157,13 @@ class ActionExecutor:
         for key in spec.required:
             if inputs.get(key) in (None, ""):
                 return self._fail(
-                    action, rid, via, "validation_failed", f"Thiếu {key}.", field=key, outcome="not_written"
+                    action,
+                    rid,
+                    via,
+                    "validation_failed",
+                    f"Thiếu {_FIELD_LABELS.get(key, key)}.",
+                    field=key,
+                    outcome="not_written",
                 )
 
         if action == "hr.review_leave" and (problem := _leave_form_error(inputs)):

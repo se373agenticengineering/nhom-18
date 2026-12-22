@@ -152,7 +152,7 @@ def _parse_positive_int(raw: Any, field: str) -> int:
     except (ValueError, TypeError) as exc:
         raise LedgerFailure("validation_failed", f"{field} must be a positive integer") from exc
     if val <= 0:
-        raise LedgerFailure("validation_failed", f"{field} must be positive")
+        raise LedgerFailure("validation_failed", f"{field} phải lớn hơn 0.")
     return val
 
 

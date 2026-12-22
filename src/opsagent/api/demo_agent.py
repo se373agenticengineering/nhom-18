@@ -1296,7 +1296,7 @@ def _default_hr_handler(
                 department="hr",
                 status="failed",
                 summary="Khoảng ngày không hợp lệ (cần định dạng YYYY-MM-DD và từ ngày <= đến ngày).",
-                error=ErrorInfo(code="validation_failed", message="Invalid date range", retryable=False),
+                error=ErrorInfo(code="validation_failed", message="Khoảng ngày không hợp lệ.", retryable=False),
             )
         start_d, end_d = parsed_range
 
@@ -1325,7 +1325,7 @@ def _default_hr_handler(
                 info = ErrorInfo(**err) if isinstance(err, dict) else ErrorInfo(code="tool_error", message=str(err))
                 # Nhân sự ngoài fixture UC-03 (7 người) sẽ fallback sang `var/hr.db` (35 người) + RBAC tầng 2.
                 fallback_uc03 = info.code == "not_found" or (
-                    info.code == "policy_denied" and info.message == "Unknown trusted identity"
+                    info.code == "policy_denied" and info.message == "Không xác định được danh tính người dùng."
                 )
                 if not fallback_uc03:
                     msg = (
@@ -1496,7 +1496,7 @@ def _default_hr_handler(
                 department="hr",
                 status="failed",
                 summary="Khoảng ngày tra cứu nghỉ phép không hợp lệ.",
-                error=ErrorInfo(code="validation_failed", message="Invalid date range", retryable=False),
+                error=ErrorInfo(code="validation_failed", message="Khoảng ngày không hợp lệ.", retryable=False),
             )
 
         leaves: list[dict[str, Any]] = []

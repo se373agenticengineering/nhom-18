@@ -177,7 +177,7 @@
             el("span", { text: message + (pending ? " Người duyệt: " + approver + ". " : " ") }),
             apr.status ? ws.badge(apr.status) : null,
             el("span", { text: " " }),
-            el("a", { href: "/approvals#mine", text: "Xem đề nghị đã gửi" })));
+            el("a", { href: "/requests", text: "Xem đề nghị đã gửi" })));
         }
       }
       cards.push(c);

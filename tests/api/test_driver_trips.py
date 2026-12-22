@@ -6,7 +6,6 @@ Luồng phía server đúng; phần thiếu là báo cho tài xế, nên các te
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
 
 import pytest
@@ -140,4 +139,25 @@ def test_mobile_tab_labels_have_diacritics(env):
     _app, anon, _db = env
     js = anon.get("/web/app.js").text
     assert "Ph? duy?t" not in js and "Duy?t" not in js
-    assert re.search(r'"Phê duyệt" : "Duyệt"', js)
+    assert 'tab("/approvals", "Duyệt"' in js and 'tab("/requests", "Yêu cầu"' in js
+
+
+def test_pages_outside_the_role_are_refused_and_never_linked(env):
+    """Gõ thẳng đường dẫn cũng bị chặn; tìm kiếm không trả link tới trang ngoài quyền."""
+    from opsagent.policy.engine import get_engine
+
+    app, anon, _db = env
+    staff, _identity = login(app, "nhanvien-012")
+    pages = set(staff.get("/api/actions").json()["pages"])
+    assert "/inventory" not in pages and "/approvals" not in pages
+    for path in get_engine().pages:
+        for url in (path, path + "?x=1"):
+            assert staff.get(url).status_code == (200 if path in pages else 403), url
+    denied = staff.get("/inventory").text
+    assert "không được mở trang này" in denied and "Tồn kho" not in denied
+    assert staff.get("/approvals-inbox").status_code == 403
+    manager, _ = login(app, "quanly-q1")
+    query = {"q": "sữa"}
+    assert "items" in {g["key"] for g in manager.get("/api/search", params=query).json()["groups"]}
+    assert "items" not in {g["key"] for g in staff.get("/api/search", params=query).json()["groups"]}
+    assert anon.get("/inventory").status_code == 200  # chưa đăng nhập: khung trống, tự chuyển tới /login

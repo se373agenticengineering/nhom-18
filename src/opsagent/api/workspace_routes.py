@@ -133,7 +133,11 @@ def workspace_router(
         askable = [n for n, rule in engine.actions.items() if engine.check(viewer, rule.resource, rule.action).allowed]
         if engine.check(viewer, "scheduler.job", "create").allowed:
             askable.append("scheduler.job.create")
-        return {"actions": executor().allowed_actions(viewer), "askable": sorted(askable)}
+        return {
+            "actions": executor().allowed_actions(viewer),
+            "askable": sorted(askable),
+            "pages": engine.allowed_pages(viewer),
+        }
 
     @router.post("/api/actions/{name}")
     def run_action(name: str, body: ActionBody, current: Annotated[dict, Depends(session)]) -> dict[str, Any]:

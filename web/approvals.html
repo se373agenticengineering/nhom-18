@@ -30,7 +30,7 @@
   ws.mount({ title: "Phê duyệt", content: el("div", { class: "ws-content" }, card) });
 
   const TAB = { toMe: "Chờ tôi duyệt", mine: "Tôi đã gửi", done: "Đã xử lý" };
-  let current = location.hash === "#mine" || ws.roleKey(id) === "finance" ? "mine" : "toMe";
+  let current = location.hash === "#mine" ? "mine" : "toMe";
   let targetId = null;
   let items = [];
   const counts = {};

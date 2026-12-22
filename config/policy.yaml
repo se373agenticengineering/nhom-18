@@ -190,6 +190,41 @@ rules:
     allow:
       - {roles: [admin]}
 
+# Trang web: ai mở được trang nào. Nguồn duy nhất cho menu, link và server: `GET <trang>` ngoài quyền trả 403,
+# `GET /api/actions` trả danh sách `pages` để giao diện ẩn mọi lối vào. Dữ liệu trong trang vẫn kiểm riêng theo `rules`.
+# `branches` chỉ dùng ở mục này. Thêm trang mới phải khai ở đây (tests/policy/test_pages.py kiểm).
+pages:
+  /home: [{roles: [staff, manager, director, admin, driver]}]
+  /assistant: [{roles: [staff, manager, director, admin, driver]}]
+  /sop: [{roles: [staff, manager, director, admin, driver]}]
+  /requests: [{roles: [staff, manager, director, driver]}]
+  /hr: [{roles: [staff, manager, director]}]
+  /approvals: [{roles: [manager, director]}]   # người duyệt; nhân viên theo dõi phiếu đã gửi ở /requests
+  /transfers:
+    - {departments: [ops], roles: [manager, driver]}
+    - {departments: [ops], roles: [staff], branches: [kho_go_vap]}
+    - {roles: [director]}
+  /inventory:
+    - {departments: [ops], roles: [manager]}
+    - {roles: [director]}
+  /sales:
+    - {departments: [sales], roles: [staff, manager]}
+    - {roles: [director]}
+  /cs:
+    - {departments: [cs], roles: [staff, manager]}
+    - {roles: [director]}
+  /invoices:
+    - {departments: [finance], roles: [staff, manager]}
+    - {roles: [director]}
+  /marketing:
+    - {departments: [marketing], roles: [staff, manager]}
+    - {roles: [director]}
+  /jobs: [{roles: [manager, director, admin]}]
+  /audit: [{roles: [director, admin]}]
+  /agents: [{roles: [director, admin]}]
+  /evals: [{roles: [director, admin]}]
+  /usage: [{roles: [admin]}]
+
 # Tầng 1: action trong Subtask (<department>.<action>) → tài nguyên + hành động.
 # Tên action lấy đúng mục `actions` của agents/<dept>/agent.yaml; tests/policy/test_engine.py kiểm hai bên khớp.
 actions:

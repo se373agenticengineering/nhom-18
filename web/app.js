@@ -100,38 +100,37 @@
     return "staff";
   }
 
-  const ALL = ["driver", "warehouse", "staff", "store_lead", "store_lead_wh", "hr", "finance", "finance_lead", "marketing", "marketing_lead", "director", "admin"];
+  // Ai thấy mục nào do server quyết (`pages` trong config/policy.yaml, trả qua /api/actions); ở đây chỉ có nhãn và thứ tự.
   const NAV_RULES = [
     { group: null, items: [
-      { href: "/home", label: "Tổng quan", icon: "home", roles: ALL },
-      { href: "/assistant", label: "Trợ lý", icon: "spark", roles: ALL },
+      { href: "/home", label: "Tổng quan", icon: "home" },
+      { href: "/assistant", label: "Trợ lý", icon: "spark" },
     ] },
     { group: "Công việc", items: [
-      { href: "/requests", label: "Yêu cầu của tôi", icon: "check", roles: ALL.filter((r) => r !== "admin") },
-      { href: "/hr", label: "Nhân sự", icon: "users", roles: ALL.filter((r) => !["admin", "driver"].includes(r)) },
-      { href: "/transfers", label: "Chuyến hàng", icon: "box", roles: ["driver", "warehouse", "store_lead", "store_lead_wh", "director"] },
-      { href: "/inventory", label: "Kho", icon: "box", action: "ops.list_below_min", roles: ["store_lead", "store_lead_wh", "director"] },
-      { href: "/sales", label: "Bán hàng", icon: "chart", action: "sales.get_sales_summary", roles: ALL, when: (id) => id.department === "sales" || id.role === "director" },
-      { href: "/cs", label: "CSKH & Hộp thư", icon: "mail", action: "cs.review_case", roles: ALL, when: (id) => id.department === "cs" || id.role === "director" },
-      { href: "/invoices", label: "Hoá đơn", icon: "receipt", roles: ["finance", "finance_lead", "director"] },
-      { href: "/marketing", label: "Lịch Marketing", icon: "clock", roles: ["marketing", "marketing_lead", "director"] },
-      { href: "/approvals", label: "Phê duyệt", icon: "check", count: "approvals", roles: ALL, when: (id) => (id.department === "sales" && id.role === "manager") || ["store_lead", "store_lead_wh", "hr", "finance", "finance_lead", "marketing_lead", "director"].includes(roleKey(id)) },
-      { href: "/jobs", label: "Báo cáo định kỳ", icon: "clock", roles: ALL, when: (id) => ["manager", "director", "admin"].includes(id.role) },
+      { href: "/requests", label: "Yêu cầu của tôi", icon: "check" },
+      { href: "/hr", label: "Nhân sự", icon: "users" },
+      { href: "/transfers", label: "Chuyến hàng", icon: "box" },
+      { href: "/inventory", label: "Kho", icon: "box" },
+      { href: "/sales", label: "Bán hàng", icon: "chart" },
+      { href: "/cs", label: "CSKH & Hộp thư", icon: "mail" },
+      { href: "/invoices", label: "Hoá đơn", icon: "receipt" },
+      { href: "/marketing", label: "Lịch Marketing", icon: "clock" },
+      { href: "/approvals", label: "Phê duyệt", icon: "check", count: "approvals" },
+      { href: "/jobs", label: "Báo cáo định kỳ", icon: "clock" },
     ] },
-    { group: "Tra cứu", items: [{ href: "/sop", label: "Quy định nội bộ", icon: "book", roles: ALL }] },
+    { group: "Tra cứu", items: [{ href: "/sop", label: "Quy định nội bộ", icon: "book" }] },
     { group: "Quản trị", items: [
-      { href: "/audit", label: "Nhật ký", icon: "shield", roles: ["director", "admin"] },
-      { href: "/usage", label: "Sử dụng LLM", icon: "shield", roles: ["admin"] },
-      { href: "/agents", label: "Đội agent", icon: "bot", roles: ["director", "admin"] },
-      { href: "/evals", label: "Chất lượng", icon: "gauge", roles: ["director", "admin"] },
+      { href: "/audit", label: "Nhật ký", icon: "shield" },
+      { href: "/usage", label: "Sử dụng LLM", icon: "shield" },
+      { href: "/agents", label: "Đội agent", icon: "bot" },
+      { href: "/evals", label: "Chất lượng", icon: "gauge" },
     ] },
   ];
 
-  function navFor(id) {
-    const rk = roleKey(id);
+  function navFor() {
     return NAV_RULES.map((g) => ({
       group: g.group,
-      items: g.items.filter((i) => i.roles.includes(rk) && (!i.action || can(i.action)) && (!i.when || i.when(id))),
+      items: g.items.filter((i) => canOpen(i.href)),
     })).filter(
       (g) => g.items.length
     );
@@ -143,8 +142,15 @@
   }
 
   // ---------------------------------------------------------------- API
-  const state = { me: null, info: null, counts: {}, actions: new Set(), askable: new Set() };
+  const state = { me: null, info: null, counts: {}, actions: new Set(), askable: new Set(), pages: new Set(["/home"]) };
   const can = (name) => state.actions.has(name);
+  /** Vai trò này mở được trang không. Mọi link nội bộ phải qua đây: không mở được thì không hiện link. */
+  const canOpen = (href) => href.startsWith("#") || state.pages.has(href.split(/[?#]/)[0]);
+  /** Nơi xem một phiếu: người duyệt vào Phê duyệt, người gửi vào Yêu cầu của tôi. Không có trang nào thì trả null. */
+  const approvalHref = (aid) => {
+    const page = ["/approvals", "/requests"].find(canOpen);
+    return page ? page + (aid ? "#" + encodeURIComponent(aid) : "") : null;
+  };
 
   const ERR = {
     401: "Phiên đăng nhập đã hết. Vui lòng đăng nhập lại.",
@@ -370,7 +376,7 @@
   function navTree(id, inSheet) {
     const nav = el("nav", { class: "ws-nav", "aria-label": "Điều hướng chính" }, brand());
     if (!inSheet) nav.append(sidebarToggle());
-    for (const g of navFor(id)) {
+    for (const g of navFor()) {
       if (g.group) nav.append(el("div", { class: "ws-group", text: g.group }));
       for (const item of g.items) {
         const a = el("a", { class: "ws-item", href: item.href, title: item.label }, icon(item.icon), el("span", { class: "ws-label", text: item.label }));
@@ -468,7 +474,8 @@
           } catch (_e) {
             /* vẫn mở trang đích; lần sau sẽ đánh dấu lại */
           }
-          location.href = i.href;
+          if (i.href) location.href = i.href;
+          else row.classList.remove("is-unread");
         };
         return el("li", {}, row);
       }));
@@ -558,7 +565,6 @@
     const title = o.title || document.title.split("·")[0].trim();
     document.title = title + " · Gỗ Mộc";
     const hello = el("h1", { class: "ws-title", text: o.greeting || title });
-    const showApprovalShortcuts = roleKey(id) !== "marketing";
     const bell = notificationBell();
     const avatar = el("button", { class: "ws-avatar", type: "button", "aria-haspopup": "true", "aria-expanded": "false", "aria-label": "Tài khoản" }, initials(me && me.name));
     const menu = el(
@@ -606,7 +612,7 @@
       tab("/home", "Tổng quan", "home"),
       tab(firstWork(id), "Việc", "box"),
       el("button", { type: "button", onclick: () => assistant.open() }, icon("spark"), "Trợ lý"),
-      showApprovalShortcuts ? tab("/approvals", roleKey(id) === "finance" ? "Phê duyệt" : "Duyệt", "check") : null,
+      canOpen("/approvals") ? tab("/approvals", "Duyệt", "check") : canOpen("/requests") ? tab("/requests", "Yêu cầu", "check") : null,
       el("button", { type: "button", "aria-label": "Mở toàn bộ menu", onclick: () => (sheet.hidden = false) }, icon("menu"), "Thêm")
     );
 
@@ -984,12 +990,12 @@
     [/^Tôi còn bao nhiêu ngày phép/i, "hr.get_leave_balance"], [/nghỉ phép năm thứ/i, "hr.review_leave"],
     [/lịch ca/i, "hr.get_shift_schedule"], [/cần tôi duyệt/i, "ops.list_approvals"],
   ];
-  const canAsk = (text) => SUGGEST_NEEDS.every(([re, action]) => !re.test(text) || state.askable.has(action));
+  const canAsk = (text) => (canOpen("/inventory") || !/tồn kho/i.test(text)) && SUGGEST_NEEDS.every(([re, action]) => !re.test(text) || state.askable.has(action));
   const SHOP_LABEL = { q1: "quán Q1", q3: "quán Q3", binh_thanh: "quán Bình Thạnh", phu_nhuan: "quán Phú Nhuận", thu_duc: "quán Thủ Đức", kho_go_vap: "kho Gò Vấp" };
 
   function suggestionsFor(path, id) {
     const own = roleKey(id).startsWith("store_lead") && SHOP_LABEL[id.branch];
-    const approves = navFor(id).some((g) => g.items.some((i) => i.href === "/approvals"));
+    const approves = canOpen("/approvals");
     const fits = (text) =>
       (id.role === "driver" || !/giao cho tôi|cần giao không/i.test(text)) && (approves || !/cần tôi duyệt/i.test(text));
     return rawSuggestions(path, id).map((text) => (own ? text.replace("quán Q1", own) : text)).filter((text) => canAsk(text) && fits(text));
@@ -1463,10 +1469,10 @@
             reply.replaceChildren(el("span", { text: (res && res.message) || (accept ? "Đã lưu lịch báo cáo." : "Đã huỷ, không lưu lịch này.") }));
             const nextActs = el("div", { class: "ws-acts" });
             if (accept && res && (res.outcome === "saved" || res.outcome === "pending_approval")) {
-              nextActs.append(el("a", { class: "ws-btn is-ghost", href: "/jobs", text: "Mở Báo cáo định kỳ" }));
+              if (canOpen("/jobs")) nextActs.append(el("a", { class: "ws-btn is-ghost", href: "/jobs", text: "Mở Báo cáo định kỳ" }));
             }
-            if (res && res.approval_id) {
-              nextActs.append(el("a", { class: "ws-btn is-ghost", href: "/approvals", "data-approval": res.approval_id, text: "Xem phiếu duyệt " + res.approval_id }));
+            if (res && res.approval_id && approvalHref()) {
+              nextActs.append(el("a", { class: "ws-btn is-ghost", href: approvalHref(res.approval_id), "data-approval": res.approval_id, text: "Xem phiếu duyệt " + res.approval_id }));
             }
             if (nextActs.childNodes.length) reply.append(nextActs);
             loadCounts();
@@ -1486,9 +1492,8 @@
         const nextThread = r.thread_id || this.threadId || runId || null;
         this.saveThread(nextThread);
       }
-      for (const aid of ids) acts.append(el("a", { class: "ws-btn is-ghost", href: "/approvals#" + encodeURIComponent(aid), "data-approval": aid, text: "Xem phiếu duyệt " + aid }));
-      const rk = roleKey(state.me && state.me.identity);
-      if (runId && (rk === "director" || rk === "admin")) acts.append(el("a", { class: "ws-btn is-ghost", href: "/audit?run_id=" + encodeURIComponent(runId), text: "Xem trace" }));
+      if (approvalHref()) for (const aid of ids) acts.append(el("a", { class: "ws-btn is-ghost", href: approvalHref(aid), "data-approval": aid, text: "Xem phiếu duyệt " + aid }));
+      if (runId && canOpen("/audit")) acts.append(el("a", { class: "ws-btn is-ghost", href: "/audit?run_id=" + encodeURIComponent(runId), text: "Xem trace" }));
       if (acts.childNodes.length) bot.append(acts);
       this.chat.scrollTop = this.chat.scrollHeight;
     },
@@ -1626,11 +1631,10 @@
         tag.textContent = r.approval_id ? "Chờ duyệt" : "Đã tạo";
         tag.hidden = false;
         status.replaceChildren(el("span", { text: r.summary + " " }));
-        if (r.approval_id) {
-          const approvalHref = "/approvals#" + encodeURIComponent(r.approval_id);
+        if (r.approval_id && approvalHref()) {
           const detailLabel = draft.action === "hr.review_leave" ? "Mở chi tiết đơn nghỉ phép" : "Mở chi tiết phiếu duyệt";
           const notice = el("div", { class: "ws-msg bot" }, richText(r.summary));
-          notice.append(el("p", { class: "ws-acts" }, el("a", { class: "ws-btn is-ghost", href: approvalHref, text: detailLabel })));
+          notice.append(el("p", { class: "ws-acts" }, el("a", { class: "ws-btn is-ghost", href: approvalHref(r.approval_id), text: detailLabel })));
           if (viewing) {
             assistant.chat.append(notice);
             assistant.chat.scrollTop = assistant.chat.scrollHeight;
@@ -1677,7 +1681,7 @@
     open() {
       const id = state.me && state.me.identity;
       const entries = [];
-      for (const g of navFor(id)) for (const i of g.items) entries.push({ label: "Mở: " + i.label, go: () => (location.href = i.href) });
+      for (const g of navFor()) for (const i of g.items) entries.push({ label: "Mở: " + i.label, go: () => (location.href = i.href) });
       const quick = [
         { label: "Gửi đơn nghỉ phép", href: "/hr", need: "/hr" },
         { label: "Tạo yêu cầu chuyển hàng", href: "/inventory#new", need: "/inventory" },
@@ -1685,7 +1689,7 @@
       ];
       const allowed = new Set(entries.map((e) => e.label.slice(5)));
       for (const q of quick) {
-        const ok = !q.need || navFor(id).some((g) => g.items.some((i) => i.href === q.need));
+        const ok = !q.need || canOpen(q.need);
         if (ok) entries.push({ label: q.label, go: () => (location.href = q.href) });
       }
       void allowed;
@@ -1939,6 +1943,7 @@
         const allowed = (await api("/api/actions", { allow401: true })) || {};
         state.actions = new Set(allowed.actions || []);
         state.askable = new Set(allowed.askable || []);
+        state.pages = new Set(allowed.pages || ["/home"]);
       } catch (_e) {
         state.actions = new Set();
       }
@@ -1956,7 +1961,7 @@
   window.ws = {
     draftCard,
     el, icon, fmt, api, action, toast, confirm: confirmDialog, empty, errorBox, skeleton, badge, approvalBadge,
-    historyToggle, mount, ready, state, can, roleKey, ROLE_LABEL, DEPT_LABEL, listApprovals, isPending, loadCounts, assistant,
+    historyToggle, mount, ready, state, can, canOpen, approvalHref, roleKey, ROLE_LABEL, DEPT_LABEL, listApprovals, isPending, loadCounts, assistant,
     suggestionsFor, vnDate, vnToday, vnShift, vnWeekday, miniCalendar, barChart, branchName, APPROVAL_KIND, approvalTitle, approvalFacts, approvalFactList, ApiError, messageFor, paymentApprovalDetails,
   };
 })();

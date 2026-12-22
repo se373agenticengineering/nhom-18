@@ -15,7 +15,8 @@
   await ws.ready;
 
   const STATUS = { all: "Tất cả", open: "Đang xử lý", done: "Đã xong" };
-  let status = "open";
+  const target = decodeURIComponent(location.hash.slice(1)); // mở từ link của một phiếu
+  let status = target ? "all" : "open";
   let kind = "";
   let items = [];
 
@@ -57,7 +58,7 @@
           el("span", { class: "ws-sub", text: s.at ? " · " + fmt.when(s.at) : "" }))));
       const who = holderText(r);
       const hist = ws.historyToggle(r.id);
-      return el("li", { class: "ws-req", style: "padding:12px 0;border-top:1px solid var(--line)" },
+      return el("li", { class: "ws-req", id: r.id, style: "padding:12px 0;border-top:1px solid var(--line)" },
         el("div", { class: "ws-card-head" },
           el("strong", { text: r.title }),
           el("span", { class: "ws-badge " + (r.state === "done" ? "t-ok" : "t-warn"), text: r.status_label })),
@@ -66,7 +67,7 @@
         r.note ? el("p", { class: "ws-note", text: "Ghi chú của người duyệt: " + r.note }) : null,
         steps,
         el("div", { class: "ws-toolbar" },
-          el("a", { class: "ws-btn is-ghost", href: r.href, text: r.href === "/transfers" ? "Mở chuyến giao" : "Mở phiếu duyệt" }),
+          r.href ? el("a", { class: "ws-btn is-ghost", href: r.href, text: r.href === "/transfers" ? "Mở chuyến giao" : "Mở phiếu duyệt" }) : null,
           hist.button),
         hist.panel);
     })));
@@ -93,6 +94,7 @@
   }
   kindSel.onchange = () => { kind = kindSel.value; render(); };
   await load();
+  if (target) document.getElementById(target)?.scrollIntoView({ block: "center" });
 })();
 </script>
 </body>

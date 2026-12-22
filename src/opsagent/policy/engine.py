@@ -20,6 +20,7 @@ import yaml
 
 DEPARTMENTS = frozenset({"sales", "marketing", "hr", "finance", "cs", "ops"})
 ROLES = frozenset({"staff", "manager", "director", "admin", "driver"})
+BRANCHES = frozenset({"hq", "kho_go_vap", "q1", "q3", "binh_thanh", "phu_nhuan", "thu_duc"})
 AGENTS = DEPARTMENTS | {"orchestrator"}
 
 DEFAULT_POLICY_PATH = Path(__file__).resolve().parents[3] / "config" / "policy.yaml"
@@ -55,10 +56,13 @@ def deny(reason: str) -> Decision:
 class _Grant:
     roles: frozenset[str] | None
     departments: frozenset[str] | None
+    branches: frozenset[str] | None = None  # chỉ mục `pages` dùng
 
     def matches(self, identity: IdentityLike) -> bool:
-        return (self.roles is None or identity.role in self.roles) and (
-            self.departments is None or identity.department in self.departments
+        return (
+            (self.roles is None or identity.role in self.roles)
+            and (self.departments is None or identity.department in self.departments)
+            and (self.branches is None or getattr(identity, "branch", None) in self.branches)
         )
 
 
@@ -99,20 +103,21 @@ def _names(raw: Any, allowed: frozenset[str], where: str) -> frozenset[str] | No
 _GRANT_KEYS = frozenset({"roles", "departments"})
 
 
-def _grant(raw: Any, rid: str) -> _Grant:
+def _grant(raw: Any, rid: str, keys: frozenset[str] = _GRANT_KEYS) -> _Grant:
     """Một mục `allow`. Khoá lạ hoặc mục rỗng làm mất điều kiện giới hạn nên bị từ chối ngay."""
     where = f"luật {rid}"
     if not isinstance(raw, dict) or not raw:
         raise PolicyError(f"{where}: mục allow phải là mapping có roles hoặc departments")
-    unknown = set(raw) - _GRANT_KEYS
+    unknown = set(raw) - keys
     if unknown:
         raise PolicyError(f"{where}: khoá lạ trong allow: {sorted(unknown)}")
-    for key in _GRANT_KEYS & set(raw):
+    for key in keys & set(raw):
         if not raw[key]:
             raise PolicyError(f"{where}: allow.{key} không được để trống")
     return _Grant(
         roles=_names(raw.get("roles"), ROLES, where),
         departments=_names(raw.get("departments"), DEPARTMENTS, where),
+        branches=_names(raw.get("branches"), BRANCHES, where),
     )
 
 
@@ -134,6 +139,10 @@ class PolicyEngine:
             self._rules.setdefault(rule.resource, []).append(rule)
         self.actions = {k: self._mapping(k, v) for k, v in (raw.get("actions") or {}).items()}
         self.tools = {k: self._mapping(k, v) for k, v in (raw.get("tools") or {}).items()}
+        self.pages = {
+            path: tuple(_grant(g, f"pages {path}", _GRANT_KEYS | {"branches"}) for g in grants or [])
+            for path, grants in (raw.get("pages") or {}).items()
+        }
         scope_cfg = raw.get("scope_rules") or {}
         report_cfg = raw.get("report_metrics") or {}
         raw_scoped_roles = scope_cfg.get("branch_scoped_roles")
@@ -167,6 +176,23 @@ class PolicyEngine:
             if action in rule.actions and any(g.matches(identity) for g in rule.grants):
                 return Decision(True, f"rule:{rule.id}", rule.id)
         return deny("default_deny")
+
+    def can_open(self, identity: IdentityLike | None, path: str) -> bool:
+        """Người này mở được trang web `path` không. Trang không khai trong `pages` là không."""
+        return _valid_identity(identity) and any(g.matches(identity) for g in self.pages.get(path, ()))
+
+    def allowed_pages(self, identity: IdentityLike | None) -> list[str]:
+        return [path for path in self.pages if self.can_open(identity, path)]
+
+    def visible_href(self, identity: IdentityLike | None, href: str | None) -> str | None:
+        """Link gửi cho người dùng: đổi sang trang họ mở được, hoặc `None` để giao diện không hiện link."""
+        if not href:
+            return None
+        if self.can_open(identity, href.split("?")[0].split("#")[0]):
+            return href
+        if href.startswith("/approvals") and self.can_open(identity, "/requests"):
+            return "/requests"
+        return None
 
     def is_branch_scoped(self, identity: IdentityLike | None, *, allow_central_branches: bool = True) -> bool:
         """True nếu danh tính bị giới hạn chỉ xem/thao tác dữ liệu chi nhánh của mình."""

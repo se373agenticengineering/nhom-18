@@ -116,7 +116,9 @@
     err.hidden = true;
     try {
       await window.ws.api("/api/login", { body, allow401: true });
-      location.href = next();
+      // Trang định mở có thể không thuộc quyền của tài khoản vừa đăng nhập: khi đó về Tổng quan.
+      const { pages } = await window.ws.api("/api/actions", { allow401: true });
+      location.href = (pages || []).includes(next().split(/[?#]/)[0]) ? next() : "/home";
     } catch (e) {
       fail(e.status === 401 ? "Tên đăng nhập hoặc mật khẩu không đúng." : "Không đăng nhập được: " + e.message);
       busyEl.removeAttribute("aria-busy");

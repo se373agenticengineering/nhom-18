@@ -383,7 +383,30 @@ def create_app(
                 return Response("Origin không hợp lệ.", status_code=403)
             if parsed.scheme != request.url.scheme or parsed.netloc != request.url.netloc:
                 return Response("Origin không hợp lệ.", status_code=403)
+        if page_denied(request):
+            page = (ROOT / "web/denied.html").read_text(encoding="utf-8")
+            return HTMLResponse(page, status_code=403, headers={"Cache-Control": "no-store"})
         return await call_next(request)
+
+    def page_denied(request: Request) -> bool:
+        """Đã đăng nhập nhưng vai trò không được mở trang này (`pages` trong policy.yaml).
+
+        Chưa đăng nhập thì trả khung trang như cũ: khung không có dữ liệu và tự chuyển tới /login.
+        """
+        from opsagent.policy.engine import get_engine
+
+        engine = get_engine()
+        path = request.url.path.rstrip("/")
+        if request.method not in {"GET", "HEAD"} or path not in engine.pages:
+            return False
+        current = application.state.sessions.get(request.cookies.get(COOKIE, ""))
+        if current is None:
+            return False
+        try:
+            directory.validate_session(current)
+        except HTTPException:
+            return False
+        return not engine.can_open(Identity(**current["identity"]), path)
 
     def session(request: Request):
         current = application.state.sessions.get(request.cookies.get(COOKIE, ""))

@@ -260,6 +260,7 @@ Cùng làm: truongto1110 (Telegram Gateway), huynhhoangtuvan-ops (MCP servers), 
 - **Liên kết Telegram:** Web cấp mã một lần gắn với phiên đăng nhập và hồ sơ đang hoạt động. Sau khi bot nhận mã trong chat riêng, Gateway ghi ID Telegram vào danh bạ công ty và hủy mã trong cùng giao dịch. Cơ sở dữ liệu chỉ lưu hàm băm của mã.
 - **Lý do chọn:** phòng thủ chiều sâu (defense in depth) — kể cả khi lớp phân loại LLM bị đánh lừa, tầng 2 phía server vẫn từ chối.
 - **Nguồn:** slide buổi 10 "Security, Permissions & Observability"; OWASP LLM Top 10 (LLM01, LLM06, LLM08).
+- **Quyền mở trang:** mục `pages` trong `config/policy.yaml` là nguồn duy nhất cho menu, link và chặn ở server (`PolicyEngine.can_open`, `visible_href`); trước đây menu khai riêng trong `web/app.js` nên trang bị ẩn vẫn mở được khi gõ đường dẫn.
 - **Kiểm chứng:** `tests/policy/`, `tests/test_attack_suite.py`, `tests/scheduler/test_approval_and_recipient_rbac.py`, 16/16 case `UC-09` và 28/28 case tấn công.
 - **Giới hạn:** đăng nhập demo bằng mã trên cổng `8000` chỉ dùng cho kiểm thử cục bộ trên localhost, chưa tích hợp SSO/OIDC production.
 

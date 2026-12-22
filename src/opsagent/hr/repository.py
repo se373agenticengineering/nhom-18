@@ -736,6 +736,24 @@ class HRRepository:
             )
         return found
 
+    def unpaid_days_in_year(self, employee_id, year):
+        """Tổng ngày nghỉ không lương đã gửi (chờ duyệt, chưa hết hạn) hoặc đã duyệt trong năm."""
+        now = datetime.now(UTC)
+        total = Decimal(0)
+        with self.connect() as db:
+            rows = db.execute(
+                "SELECT status, payload, expires_at FROM approvals WHERE requested_by=?", (employee_id,)
+            ).fetchall()
+        for row in rows:
+            if row["status"] not in ("pending_approval", "approved"):
+                continue
+            if row["status"] == "pending_approval" and datetime.fromisoformat(row["expires_at"]) < now:
+                continue
+            old = json.loads(row["payload"])
+            if old.get("leave_type") == "unpaid" and str(old.get("date_from", ""))[:4] == str(year):
+                total += Decimal(old.get("requested_days") or 0)
+        return total
+
     @staticmethod
     def leave_conflict_text(conflict):
         first, last = _vn_date(conflict["date_from"]), _vn_date(conflict["date_to"])
@@ -863,8 +881,12 @@ class HRRepository:
             )
         manager = self.employee(who["user_id"]).get("manager_id")
         if not manager:
-            raise HRFailure("not_found", "No direct manager configured")
+            raise HRFailure("not_found", "Chưa cấu hình quản lý trực tiếp cho nhân viên này.")
         self.employee(manager)
+        if decision.get("leave_type") == "unpaid":
+            # QC-HR-03 §4.2: nghỉ không lương do giám đốc duyệt
+            with self.connect() as db:
+                manager = self._hr_approver(db, who["user_id"])
         payload = dict(decision)
         payload["context_version"] = payload.get("context_version") or self.context_version(
             who["user_id"], payload["date_from"], payload["date_to"]

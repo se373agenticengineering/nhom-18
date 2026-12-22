@@ -431,13 +431,22 @@ class HRAgent:
             insufficient = deduct and any(
                 amount > Decimal(balances[year]["annual_days"]) for year, amount in yearly.items()
             )
-            recommendation = "recommend_reject" if not days or insufficient else "recommend_approve"
+            unpaid_limit = policy.get("unpaid_max_days_per_year", 10)  # QC-HR-03 §4.2
+            unpaid_over = False
+            if extracted["leave_type"] == "unpaid" and unpaid_limit:
+                unpaid_over = any(
+                    self.repository.unpaid_days_in_year(identity["user_id"], year) + amount > Decimal(unpaid_limit)
+                    for year, amount in yearly.items()
+                )
+            recommendation = "recommend_reject" if not days or insufficient or unpaid_over else "recommend_approve"
             before = sum((Decimal(b["annual_days"]) for b in balances.values()), Decimal(0))
             reason = (
                 "Không có ca cần nghỉ."
                 if not days
                 else "Không đủ số dư phép năm."
                 if insufficient
+                else f"Vượt tối đa {unpaid_limit} ngày nghỉ không lương mỗi năm."
+                if unpaid_over
                 else "Đủ điều kiện theo quy chế giả lập; cần quản lý quyết định."
             )
             result.update(

@@ -10,6 +10,7 @@
       "deduct_balance": false
     }
   },
+  "unpaid_max_days_per_year": 10,
   "working_weekdays": [
     0,
     1,

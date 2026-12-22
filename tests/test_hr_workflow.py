@@ -684,3 +684,25 @@ def test_legacy_context_version_pending_approval_still_applies_after_deploy(tmp_
         assert stale["error"]["code"] == "validation_failed"
     finally:
         wf.close()
+
+
+UNPAID = "Em xin nghỉ không lương từ ngày 02/11/2026 đến 03/11/2026."
+
+
+def test_unpaid_leave_goes_to_director(workflow):
+    """C7: nghỉ không lương do giám đốc duyệt (QC-HR-03 §4.2)."""
+    result = workflow.review(STAFF, UNPAID, SUBMITTED, request_approval=True)
+    assert result["status"] == "waiting_approval", result
+    approval = workflow.repository.get_approval(result["approval_id"])
+    assert approval["approver_user_id"] == "emp_001"
+
+
+def test_unpaid_leave_over_yearly_limit_is_rejected(workflow):
+    """C7: vượt tối đa số ngày nghỉ không lương mỗi năm thì không tạo phiếu."""
+    policy = {**workflow.repository.policy, "unpaid_max_days_per_year": 1}
+    with workflow.repository.connect() as db:
+        db.execute("UPDATE metadata SET value=? WHERE key='policy'", (json.dumps(policy),))
+    result = workflow.review(STAFF, UNPAID, SUBMITTED, request_approval=True)
+    assert result["status"] != "waiting_approval" and result["approval_id"] is None
+    assert result["output"]["recommendation"] == "recommend_reject"
+    assert "không lương" in result["output"]["reasons"][0]

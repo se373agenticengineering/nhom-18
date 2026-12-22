@@ -138,7 +138,7 @@ def test_history_of_real_leave_request_and_assistant_source(web):
     r = staff.post(
         "/api/leave",
         json={
-            "message": "Xin nghỉ phép năm ngày 2/11/2026",
+            "message": "Xin nghỉ phép năm ngày 1/1/2027",
             "request_approval": True,
             "submitted_at": "2026-10-31T09:00:00+07:00",
         },

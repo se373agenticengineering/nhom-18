@@ -22,7 +22,7 @@ from opsagent.cs.policy_catalog import to_email_message
 from opsagent.cs.schemas import CommitmentItem, EmailMessage
 from opsagent.cs.state import CSCaseStore
 from opsagent.cs.validator import validate_reply_draft
-from opsagent.cs.workflow import CSWorkflow
+from opsagent.cs.workflow import CSWorkflow, format_deadline_vn
 from scripts import seed as company_seed
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -251,7 +251,9 @@ def _score_multi_turn(
         final_state.compaction_checkpoint if (final_state and has_compact_span) else "",
     )
     deadline_in_reply = (
-        first_deadline[:16].replace("T", " ") in res_last.draft.body or first_deadline[:10] in res_last.draft.body
+        first_deadline[:16].replace("T", " ") in res_last.draft.body
+        or first_deadline[:10] in res_last.draft.body
+        or format_deadline_vn(first_deadline) in res_last.draft.body  # T12: hạn ghi theo kiểu Việt Nam
     )
     deadline_ok = bool(final_state and final_state.response_deadline == first_deadline and deadline_in_reply)
 

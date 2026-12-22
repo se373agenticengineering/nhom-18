@@ -21,7 +21,7 @@ from opsagent.cs.policy_catalog import load_commitment_catalog, load_inbox_items
 from opsagent.cs.schemas import CommitmentItem, EmailMessage
 from opsagent.cs.state import CSCaseStore
 from opsagent.cs.validator import validate_reply_draft
-from opsagent.cs.workflow import CSWorkflow
+from opsagent.cs.workflow import CSWorkflow, format_deadline_vn
 from opsagent.rag.chunker import chunk_document
 from opsagent.rag.loader import load_kb
 from scripts.seed import seed
@@ -268,7 +268,27 @@ def test_persistence_across_restart_and_3day_followup(tmp_path: Path, seeded_db:
     )
     assert r2.response_deadline == r1.response_deadline
     assert len(r2.prior_commitments_recalled) >= len(r1.draft.commitments)
-    assert r1.response_deadline[:16].replace("T", " ") in r2.draft.body
+    # T12: hạn ghi theo kiểu Việt Nam, không lộ hồ sơ CRM nội bộ
+    assert format_deadline_vn(r1.response_deadline) in r2.draft.body
+    assert "Hồ sơ CRM" not in r2.draft.body
+
+
+def test_followup_after_missed_deadline_apologizes_and_sets_new_deadline(tmp_path: Path, seeded_db: Path) -> None:
+    """T12: khách nhắn lại khi hạn đã qua thì bản nháp xin lỗi và hẹn hạn mới, hồ sơ vẫn giữ hạn gốc."""
+    from datetime import datetime, timedelta
+
+    wf = CSWorkflow(
+        data_dir=tmp_path / "uc11", db_dir=seeded_db, kb_dir=ROOT / "data" / "kb", trace_root=tmp_path / "traces"
+    )
+    items = {x["email_id"]: x for x in wf.read_inbox()}
+    r1 = wf.process_email(_director(), to_email_message(items["mail_001"]))
+    late = (datetime.fromisoformat(r1.response_deadline) + timedelta(days=1)).isoformat()
+    r2 = wf.reply_followup(_cs_manager(), r1.case_id, "Sao mãi chưa thấy shop phản hồi vậy?", received_at=late)
+    assert r2.response_deadline == r1.response_deadline
+    body = r2.draft.body
+    assert "xin lỗi" in body and format_deadline_vn(r1.response_deadline) in body
+    renewed = body.split("sẽ phản hồi bạn trước ", 1)[1]
+    assert not renewed.startswith(format_deadline_vn(r1.response_deadline))
 
 
 def test_eight_turn_compaction_preserves_commitments_and_deadline(tmp_path: Path, seeded_db: Path) -> None:
@@ -396,8 +416,36 @@ def test_web_cs_routes_and_rbac(tmp_path: Path, seeded_db: Path, monkeypatch: py
         assert cases_res.status_code == 200
         assert any(c["case_id"] == case_id for c in cases_res.json()["cases"])
 
-        # Nhân viên chỉnh sửa bản nháp và xác nhận đã gửi (thủ công) -> lưu bền + ghi audit via=manual
-        edited_text = "Chào bạn, CSKH đã rà soát và gửi báo giá sỉ kèm lịch giao dự kiến qua email."
+        # Nhân viên sửa nháp nhưng xóa mất trích dẫn quy định -> bị chặn 422
+        missing_cite_res = client.post(
+            f"/api/cs/cases/{case_id}/mark-sent",
+            json={"content": "Chào bạn, CSKH đã nhận yêu cầu đặt sỉ và sẽ báo lại sớm."},
+            headers=csrf,
+        )
+        assert missing_cite_res.status_code == 422, missing_cite_res.text
+        missing_detail = missing_cite_res.json()["detail"]
+        assert missing_detail["code"] == "validation_failed"
+        assert "sales-03-ban-hang-doanh-nghiep" in missing_detail["message"]
+
+        # Nhân viên sửa nháp vượt ngưỡng chiết khấu (> 15%) hoặc hứa chuyển khoản ngay -> bị chặn 422
+        over_policy_res = client.post(
+            f"/api/cs/cases/{case_id}/mark-sent",
+            json={
+                "content": (
+                    "Quán giảm 25% và chuyển khoản ngay tiền hỗ trợ cho bạn "
+                    "[sales-03-ban-hang-doanh-nghiep §1.1] [sales-03-ban-hang-doanh-nghiep §2.1]."
+                )
+            },
+            headers=csrf,
+        )
+        assert over_policy_res.status_code == 422, over_policy_res.text
+        assert over_policy_res.json()["detail"]["code"] == "validation_failed"
+
+        # Nhân viên sửa nháp hợp lệ (giữ đủ trích dẫn) và xác nhận đã gửi (thủ công) -> lưu bền + audit via=manual
+        edited_text = (
+            "Chào bạn, CSKH đã rà soát và chuyển Kinh doanh gửi báo giá sỉ [sales-03-ban-hang-doanh-nghiep §1.1] "
+            "kèm thông tin giao hàng miễn phí bán kính 5 km [sales-03-ban-hang-doanh-nghiep §2.1]."
+        )
         sent_res = client.post(
             f"/api/cs/cases/{case_id}/mark-sent",
             json={"content": edited_text},

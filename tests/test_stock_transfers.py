@@ -176,10 +176,10 @@ def test_self_approval_denied(system):
 
 
 def test_reservations_concurrent_handover_and_no_negative_stock(system):
-    set_stock(system, "kho_go_vap", 25)
     rows = [system.create(MANAGER, "r", SKU, "q1", q) for q in [20, 21]]
     for row in rows:
         decide(system, row)
+    set_stock(system, "kho_go_vap", 25)  # tồn giảm sau khi đã duyệt (ví dụ kiểm kê), chỉ một chuyến bàn giao được
 
     def attempt(row):
         try:
@@ -427,3 +427,17 @@ def test_stale_pickup_after_reset_and_reassign_same_driver_is_rejected(system):
     with pytest.raises(TransferError, match="Lần phân công đã thay đổi"):
         system.transition(DRIVER, row["request_id"], "pickup", assignment_id=first["assignment_id"])
     assert stock(system, "kho_go_vap") == 200
+
+
+def test_approval_reserves_stock_for_approved_but_undelivered_requests(system):
+    """T6: kho còn 150, hai quán cùng xin 150 thì phiếu thứ hai bị chặn ngay lúc duyệt."""
+    set_stock(system, "kho_go_vap", 150)
+    first = system.create(MANAGER, "r1", SKU, "q1", 150)
+    second = system.create(identity("emp_016", "manager", "q3"), "r2", SKU, "q3", 150)
+    decide(system, first)
+    with pytest.raises(ApprovalServiceError, match="khả dụng"):
+        decide(system, second)
+    with closing(sqlite3.connect(system.data_dir / "approvals.db")) as conn:
+        status = conn.execute("SELECT status FROM approvals WHERE approval_id=?", (second["approval_id"],)).fetchone()
+    assert status[0] == "pending_approval"
+    decide(system, second, "rejected")

@@ -97,6 +97,28 @@
     system: "Cảnh báo hệ thống",
   };
 
+  function hasSentLatestDraft(cs) {
+    const turns = cs && Array.isArray(cs.history) ? cs.history : [];
+    let lastDraftIdx = -1;
+    let lastSentIdx = -1;
+    turns.forEach((t, idx) => {
+      if (t.direction === "outbound_draft") lastDraftIdx = idx;
+      if (t.direction === "outbound_sent") lastSentIdx = idx;
+    });
+    return lastSentIdx >= 0 && lastSentIdx > lastDraftIdx;
+  }
+
+  function displayCaseStatus(cs) {
+    if (!cs) return ["—", ""];
+    if (cs.status === "waiting_customer" && !hasSentLatestDraft(cs)) {
+      return ["Chờ nhân viên gửi nháp", "t-warn"];
+    }
+    if (cs.status === "waiting_department" && !hasSentLatestDraft(cs)) {
+      return ["Đã chuyển phòng ban · Chờ gửi nháp", "t-info"];
+    }
+    return STATUS_MAP[cs.status] || [cs.status, ""];
+  }
+
   /** Làm sạch thẻ <untrusted_data> và phần header kỹ thuật chỉ để hiển thị dễ đọc trên UI (backend vẫn giữ nguyên). */
   function cleanTurnDisplay(raw) {
     let text = String(raw || "").trim();
@@ -153,8 +175,8 @@
       stepsCard,
       el("div", { class: "ws-cols" }, inboxCard, composeCard),
       resultCard,
-      casesCard,
-      detailCard
+      detailCard,
+      casesCard
     ),
   });
 
@@ -238,7 +260,13 @@
     const cls = data.classification || {};
     const draft = data.draft || {};
     const val = draft.validation || {};
-    const [stText, stTone] = STATUS_MAP[data.case_status] || [data.case_status, ""];
+    const [stText, stTone] =
+      data.case_status === "waiting_customer"
+        ? ["Chờ nhân viên gửi nháp", "t-warn"]
+        : data.case_status === "waiting_department"
+          ? ["Đã chuyển phòng ban · Chờ gửi nháp", "t-info"]
+          : STATUS_MAP[data.case_status] || [data.case_status, ""];
+    const statusBadge = el("span", { class: "ws-badge " + stTone, text: stText });
     const draftBadge = el("span", { class: "ws-badge", text: draft.status === "blocked" ? "Bị chặn" : "Bản nháp AI · Chưa gửi" });
     setStep(draft.status === "blocked" ? STEP.COMPOSE_DRAFT : STEP.REVIEW_AND_SEND);
     const items = [];
@@ -249,7 +277,7 @@
           el("p", { class: "ws-sub", text: "Phân loại: " + (CAT[cls.category] || cls.category) + " · Mức ưu tiên: " + (SEV[cls.severity] || cls.severity) + " · Hạn phản hồi: " + fmt.when(data.response_deadline) })),
         el("div", { class: "tags" },
           data.injection_blocked ? el("span", { class: "ws-badge t-bad", text: "CHẶN INJECTION" }) : null,
-          el("span", { class: "ws-badge " + stTone, text: stText }),
+          statusBadge,
           draftBadge))
     );
 
@@ -279,6 +307,8 @@
         rows: 6,
       });
       draftEdit.value = draft.body || "";
+      const sendError = el("div", { class: "ws-note t-bad", role: "alert", hidden: true });
+      draftEdit.oninput = () => { sendError.hidden = true; };
 
       const copyBtn = el("button", {
         class: "ws-btn is-ghost",
@@ -328,10 +358,14 @@
           if (!ok) return;
           markSentBtn.disabled = true;
           markSentBtn.setAttribute("aria-busy", "true");
+          sendError.hidden = true;
           try {
-            await ws.api("/api/cs/cases/" + encodeURIComponent(data.case_id) + "/mark-sent", {
+            const sentResp = await ws.api("/api/cs/cases/" + encodeURIComponent(data.case_id) + "/mark-sent", {
               body: { content: editedBody },
             });
+            const [nextStText, nextStTone] = STATUS_MAP[sentResp.case && sentResp.case.status] || ["Chờ khách phản hồi", "t-warn"];
+            statusBadge.textContent = nextStText;
+            statusBadge.className = "ws-badge " + nextStTone;
             draftBadge.textContent = "Đã lưu xác nhận gửi (thủ công)";
             draftBadge.className = "ws-badge t-ok";
             markSentBtn.textContent = "Đã xác nhận gửi";
@@ -340,6 +374,8 @@
             ws.toast("Đã lưu nội dung phản hồi vào hồ sơ và ghi audit (thủ công).");
           } catch (e) {
             markSentBtn.disabled = false;
+            sendError.textContent = e.message;
+            sendError.hidden = false;
             ws.toast(e.message, { tone: "bad" });
           } finally {
             markSentBtn.removeAttribute("aria-busy");
@@ -347,10 +383,17 @@
         },
       });
 
+      if (draft.needs_approval) {
+        items.push(
+          el("div", { class: "ws-note t-warn", text: "Lưu ý phê duyệt: Hồ sơ có cam kết cần phê duyệt theo quy định (không tự ý xác nhận chi tiền khi chưa được duyệt)." })
+        );
+      }
+
       items.push(
         el("div", { class: "ws-field" },
-          el("label", { for: "cs-draft-edit", text: (draft.subject || "Nội dung bản nháp") + " — Bạn có thể chỉnh sửa trước khi gửi" }),
+          el("label", { for: "cs-draft-edit", text: (draft.subject || "Nội dung bản nháp") + " — Bạn có thể chỉnh sửa câu chữ nhưng giữ đủ mã trích dẫn [doc_id §n.m]" }),
           draftEdit),
+        sendError,
         el("div", { class: "ws-actions" }, copyBtn, markSentBtn)
       );
     }
@@ -428,7 +471,8 @@
     detailCard.replaceChildren(el("div", { class: "ws-card-head" }, el("h2", { id: "cs-det-h", text: "Đang tải hồ sơ…" })), ws.skeleton(3));
     try {
       const { case: cs } = await ws.api("/api/cs/cases/" + encodeURIComponent(caseId));
-      const [stText, stTone] = STATUS_MAP[cs.status] || [cs.status, ""];
+      const [stText, stTone] = displayCaseStatus(cs);
+      const sentLatest = hasSentLatestDraft(cs);
       const custName = (cs.customer && (cs.customer.name || cs.customer.email)) || "Khách hàng";
 
       const fuMsg = el("textarea", {
@@ -486,13 +530,15 @@
         }
       };
 
-      // 1. Cam kết với khách (ngôn ngữ đời thường)
+      // 1. Cam kết với khách (ngôn ngữ đời thường + gắn cờ Cần duyệt nếu requires_approval)
       const commitsEl = (cs.commitments || []).length
         ? el("ul", { class: "ws-list" }, ...cs.commitments.map((c) =>
             el("li", { class: "ws-item" },
               el("div", { class: "ws-item-head" },
                 el("strong", { text: c.description || c.code }),
-                el("span", { class: "ws-badge t-ok", text: c.policy_ref || "Theo quy định" })))))
+                el("div", { class: "tags" },
+                  c.status === "needs_approval" ? el("span", { class: "ws-badge t-warn", text: "Cần duyệt" }) : null,
+                  el("span", { class: "ws-badge t-ok", text: c.policy_ref || "Theo quy định" }))))))
         : el("p", { class: "ws-sub", text: "Chưa có cam kết nào với khách." });
 
       // 2. Lịch sử trao đổi (lọc sạch thẻ <untrusted_data>, thu gọn nếu dài > 6 lượt)
@@ -562,7 +608,10 @@
               el("h2", { id: "cs-det-h", text: "Hồ sơ: " + custName }),
               el("p", { class: "ws-sub", text: (CAT[cs.category] || cs.category) + " · Hạn phản hồi: " + fmt.when(cs.response_deadline) })),
             el("span", { class: "ws-badge " + stTone, text: stText })),
-          el("h3", { class: "cs-sec-title", text: "Đã hứa với khách (" + (cs.commitments || []).length + ")" }),
+          el("h3", {
+            class: "cs-sec-title",
+            text: (sentLatest ? "Đã hứa với khách (" : "Cam kết dự kiến trong bản nháp (") + (cs.commitments || []).length + ")",
+          }),
           commitsEl,
           el("h3", { class: "cs-sec-title", text: "Lịch sử trao đổi (" + allTurns.length + " tin)" }),
           moreTurnsBtn,
@@ -615,7 +664,7 @@
         return;
       }
       const ul = el("ul", { class: "ws-list" }, ...list.map((c) => {
-        const [stText, stTone] = STATUS_MAP[c.status] || [c.status, ""];
+        const [stText, stTone] = displayCaseStatus(c);
         const custName = (c.customer && (c.customer.name || c.customer.email)) || "Khách hàng";
         const isCurrent = c.case_id === activeCaseId;
         return el("li", { class: "ws-item case-row" + (isCurrent ? " is-active" : "") },

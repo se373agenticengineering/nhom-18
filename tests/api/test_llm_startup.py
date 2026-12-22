@@ -6,18 +6,19 @@ import asyncio
 import time
 from pathlib import Path
 
-import anthropic
 import httpx
-import openai
 import pytest
-from fastapi.testclient import TestClient
 
-from opsagent.api.app import create_app
-from opsagent.api.runs_app import create_app as create_runs_app
-from opsagent.assistant import llm_startup
-from opsagent.assistant.llm_startup import LLMConfigError, LLMStartup, classify_probe_error
-from opsagent.core.llm import BaseLLMClient
-from opsagent.core.schemas import LLMResponse, Usage
+anthropic = pytest.importorskip("anthropic")
+openai = pytest.importorskip("openai")
+from fastapi.testclient import TestClient  # noqa: E402
+
+from opsagent.api.app import create_app  # noqa: E402
+from opsagent.api.runs_app import create_app as create_runs_app  # noqa: E402
+from opsagent.assistant import llm_startup  # noqa: E402
+from opsagent.assistant.llm_startup import LLMConfigError, LLMStartup, classify_probe_error  # noqa: E402
+from opsagent.core.llm import BaseLLMClient  # noqa: E402
+from opsagent.core.schemas import LLMResponse, Usage  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 REQ = httpx.Request("POST", "https://llm.invalid/v1/messages")

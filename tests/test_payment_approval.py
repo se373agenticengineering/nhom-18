@@ -128,6 +128,10 @@ def test_workflow_blocks_prompt_injection_pdf_and_flags_supplier_bank_change(wf_
 
     service = ApprovalService(approvals_db=db_dir / "approvals.db", audit_path=audit_path)
     lead = wf_env["accountant_lead"]
+    # T3: đổi tài khoản NCC luôn do giám đốc duyệt, kế toán trưởng không duyệt được (QT-FIN-02 §4.1)
+    with pytest.raises(ApprovalServiceError):
+        service.decide(lead, res["approval_id"], "approved", "Kế toán trưởng cố duyệt thay giám đốc.")
+    lead = wf_env["director"]
     with pytest.raises(ApprovalServiceError, match="kết quả kiểm tra"):
         service.decide(lead, res["approval_id"], "approved", "  ")
     assert service.get_approval(lead, res["approval_id"])["status"] == "pending_approval"
@@ -241,3 +245,35 @@ def test_guardrail_nfd_unicode_and_fail_closed_missing_bank() -> None:
     sec_missing_bank = check_supplier_bank_and_injection(inv_clean, {"bank_account": ""})
     assert sec_missing_bank.passed is False
     assert sec_missing_bank.security_flag == "supplier_bank_change"
+
+
+def _legacy_payment(db_dir: Path, approval_id: str, amount: int) -> None:
+    """Phiếu chờ duyệt có từ trước khi có kiểm tra theo PO (dữ liệu cũ)."""
+    with closing(sqlite3.connect(db_dir / "ledger.db")) as conn:
+        conn.execute(
+            "INSERT INTO payment_requests VALUES (?, ?, 'PO-2026-1001', '0000000001', ?, 'cũ', "
+            "'pending_approval', 'emp_005', '2026-10-01T09:00:00+07:00')",
+            ("pay_" + approval_id, approval_id, amount),
+        )
+        conn.commit()
+    with closing(sqlite3.connect(db_dir / "approvals.db")) as conn:
+        conn.execute(
+            "INSERT INTO approvals VALUES (?, 'run_legacy', 'payment_request', 'cũ', '{}', 'emp_005', 'emp_004', "
+            "'pending_approval', '2026-10-01T09:00:00+07:00', NULL, NULL)",
+            (approval_id,),
+        )
+        conn.commit()
+
+
+def test_approval_rechecks_po_total(wf_env: dict[str, Any]) -> None:
+    """C1: lúc duyệt, tổng các phiếu đã duyệt của PO (3,2 triệu, kèm VAT 3,52 triệu) không được vượt."""
+    db_dir: Path = wf_env["db_dir"]
+    _legacy_payment(db_dir, "apr_legacy_1", 3_000_000)
+    _legacy_payment(db_dir, "apr_legacy_2", 3_000_000)
+    service = ApprovalService(approvals_db=db_dir / "approvals.db", audit_path=wf_env["audit_path"])
+    lead = wf_env["accountant_lead"]
+    assert service.decide(lead, "apr_legacy_1", "approved", "")["approval"]["status"] == "approved"
+    with pytest.raises(ApprovalServiceError, match="vượt giá trị PO"):
+        service.decide(lead, "apr_legacy_2", "approved", "")
+    assert service.get_approval(lead, "apr_legacy_2")["status"] == "pending_approval"
+    assert service.decide(lead, "apr_legacy_2", "rejected", "Vượt PO")["approval"]["status"] == "rejected"

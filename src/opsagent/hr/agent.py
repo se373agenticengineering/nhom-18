@@ -47,6 +47,7 @@ def _identity(value):
 
 
 VN_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
+MIN_NOTICE_WORKING_DAYS = 5  # QC-HR-03 §2.1
 
 
 def _parse_vn_dt(value: str | None) -> datetime | None:
@@ -341,6 +342,15 @@ class HRAgent:
                     {"missing_info": extracted["missing_info"]},
                 )
                 return validate_leave_decision(result)
+            submitted_day = _parse_vn_dt(submitted_at).date()
+            if date.fromisoformat(extracted["date_from"]) < submitted_day:
+                raise ToolFailure(
+                    {
+                        "code": "validation_failed",
+                        "message": "Ngày nghỉ đã qua, không thể gửi đơn xin nghỉ cho ngày trước hôm nay.",
+                        "retryable": False,
+                    }
+                )
             policy = self.repository.policy
             shifts = self._call(
                 "get_shift_schedule",
@@ -422,15 +432,29 @@ class HRAgent:
             insufficient = deduct and any(
                 amount > Decimal(balances[year]["annual_days"]) for year, amount in yearly.items()
             )
-            recommendation = "recommend_reject" if not days or insufficient else "recommend_approve"
+            unpaid_limit = policy.get("unpaid_max_days_per_year", 10)  # QC-HR-03 §4.2
+            unpaid_over = False
+            if extracted["leave_type"] == "unpaid" and unpaid_limit:
+                unpaid_over = any(
+                    self.repository.unpaid_days_in_year(identity["user_id"], year) + amount > Decimal(unpaid_limit)
+                    for year, amount in yearly.items()
+                )
+            recommendation = "recommend_reject" if not days or insufficient or unpaid_over else "recommend_approve"
             before = sum((Decimal(b["annual_days"]) for b in balances.values()), Decimal(0))
             reason = (
                 "Không có ca cần nghỉ."
                 if not days
                 else "Không đủ số dư phép năm."
                 if insufficient
+                else f"Vượt tối đa {unpaid_limit} ngày nghỉ không lương mỗi năm."
+                if unpaid_over
                 else "Đủ điều kiện theo quy chế giả lập; cần quản lý quyết định."
             )
+            if recommendation == "recommend_approve":
+                short = self._short_notice(policy, submitted_day, start)
+                if short is not None:
+                    # QC-HR-03 §2.1: vẫn cho gửi, quản lý tự cân nhắc vì có ngoại lệ nghỉ ốm đột xuất
+                    reason += f" Lưu ý: báo trễ, chỉ còn {short} ngày làm việc (quy định tối thiểu 5 ngày)."
             result.update(
                 requested_days=str(requested),
                 recommendation=recommendation,
@@ -495,6 +519,17 @@ class HRAgent:
             }
             self._event(run_id, "error", "review_failed", identity, error)
             return {"error": error, "mode": self.mode}
+
+    @staticmethod
+    def _short_notice(policy, submitted_day, start):
+        """Số ngày làm việc từ lúc gửi tới ngày nghỉ nếu ít hơn 5; đủ thì None."""
+        holidays = set(policy.get("holidays", []))
+        count, day = 0, submitted_day
+        while day < start:
+            if day.weekday() in policy["working_weekdays"] and day.isoformat() not in holidays:
+                count += 1
+            day += timedelta(days=1)
+        return count if count < MIN_NOTICE_WORKING_DAYS else None
 
     def attendance(self, identity, branch, date_from, date_to, run_id):
         identity = _identity(identity)

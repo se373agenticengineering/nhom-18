@@ -16,7 +16,7 @@
     "approval_id": "apr_leave_0001",
     "run_id": "run_01JABC777LEAVE",
     "kind": "leave_request",
-    "title": "Leave request: Nhân vật Xuân Mộc",
+    "title": "Đơn nghỉ phép: Nhân vật Xuân Mộc",
     "payload_json": "{\"request_id\": \"lr_0001\", \"employee_id\": \"emp_017\", \"employee_name\": \"Nhân vật Xuân Mộc\", \"date_from\": \"2026-10-30\", \"date_to\": \"2026-10-31\", \"reason\": \"Nghỉ giải quyết việc gia đình\"}",
     "requested_by": "emp_017",
     "approver_user_id": "emp_016",

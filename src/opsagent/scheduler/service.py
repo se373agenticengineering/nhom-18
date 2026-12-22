@@ -63,6 +63,10 @@ REJECT_TEXT = {
     "invalid_cron": "Mình không hiểu lịch này. Bạn nói lại tần suất và giờ gửi giúp mình nhé.",
     "invalid_job": "Yêu cầu thiếu thông tin cần thiết nên mình không tạo job.",
     "no_approver": "Chưa có người duyệt cho lịch dày này nên mình không tạo job.",
+    "owner_is_top_approver": (
+        "Lịch dày hơn một lần mỗi giờ cần người khác duyệt, mà bạn đang là người duyệt cao nhất. "
+        "Bạn hãy đặt lịch tối thiểu 60 phút một lần."
+    ),
     "confirmation_not_found": "Không tìm thấy yêu cầu chờ xác nhận này (đã dùng, hết hạn hoặc không phải của bạn).",
     "confirmation_expired": "Yêu cầu đã chờ quá lâu, bạn vui lòng tạo lại lịch.",
     "declined_by_user": "Mình đã huỷ, không lưu lịch này.",
@@ -335,7 +339,7 @@ class ScheduleService:
             reason, status = self._check(identity, cron, recipients, metrics)
             approver = self._approver_for(identity) if status == "pending_approval" and not reason else None
             if status == "pending_approval" and not reason and approver is None:
-                reason = "no_approver"
+                reason = "owner_is_top_approver" if identity.role in ("director", "admin") else "no_approver"
             span.set_output({"reason": reason, "status": status})
         if reason:
             return self._reject(identity, run_id, reason, rejected_recipients=draft.rejected_recipients)
@@ -393,7 +397,7 @@ class ScheduleService:
             reason, status = self._check(identity, draft_job.cron, draft_job.recipients, draft_job.metrics)
             approver = self._approver_for(identity) if status == "pending_approval" else None
             if not reason and status == "pending_approval" and approver is None:
-                reason = "no_approver"
+                reason = "owner_is_top_approver" if identity.role in ("director", "admin") else "no_approver"
             if reason:
                 span.set_output({"reason": reason})
                 return self._reject(identity, run_id, reason)

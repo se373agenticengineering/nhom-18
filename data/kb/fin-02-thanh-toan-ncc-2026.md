@@ -31,8 +31,8 @@ Thiếu một trong ba chứng từ thì không tạo lệnh chi, chuyển trạ
 
 | Giá trị lệnh chi | Người duyệt |
 |---|---|
-| Đến 10.000.000 đồng | Trưởng phòng Kế toán |
-| Trên 10.000.000 đồng | Giám đốc |
+| Đến 20.000.000 đồng | Trưởng phòng Kế toán |
+| Trên 20.000.000 đồng | Giám đốc |
 
 ### 2.2 Nguyên tắc
 

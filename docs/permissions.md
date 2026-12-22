@@ -19,6 +19,7 @@ Tài liệu cho người vận hành và reviewer. Nguồn sự thật là `conf
 | `manager` | Trưởng phòng / quản lý chi nhánh | Thêm quyền đọc nhân sự, chấm công, báo cáo; duyệt nghỉ phép; tạo job |
 | `director` | Giám đốc | Đọc mọi dữ liệu nghiệp vụ, duyệt chi, đọc audit; không ghi sổ |
 | `admin` | Quản trị hệ thống | Chỉ đọc audit; **không** có quyền dữ liệu nghiệp vụ |
+| `driver` | Tài xế (ops, kho Gò Vấp) | Chỉ xem chuyến hàng được giao cho mình (`list_stock_transfers`) và trang `/requests`; không xem tồn kho, bán hàng, lương, hoá đơn |
 
 ## 3. Agent: interface và quyền
 
@@ -196,3 +197,21 @@ SKU, lượng, nơi xuất/nhận và người thực hiện. Không tự retry 
 
 DB đã seed: sao lưu rồi chạy `python -m scripts.upgrade_stock_transfers --data-dir var`.
 Tài khoản demo: nhanvien-kho (emp_010), taixe (emp_driver_001); dữ liệu hoàn toàn hư cấu.
+
+
+## Phân quyền trang web
+
+Nguồn duy nhất là mục `pages:` trong `config/policy.yaml`. `GET <trang>` ngoài quyền trả 403 và `GET /api/actions` trả danh sách `pages` để giao diện ẩn mọi lối vào; dữ liệu trong trang vẫn kiểm riêng theo `rules`. Thêm trang mới phải khai ở mục này (`tests/policy/test_pages.py` kiểm).
+
+| Trang | Ai mở được |
+|---|---|
+| `/home`, `/assistant`, `/sop` | Mọi vai trò (staff, manager, director, admin, driver) |
+| `/requests` | staff, manager, director, driver |
+| `/hr` | staff, manager, director |
+| `/approvals` | manager, director (người duyệt; nhân viên theo dõi phiếu đã gửi ở `/requests`) |
+| `/transfers` | manager và driver của ops; staff ops ở kho Gò Vấp; director |
+| `/inventory` | staff, manager của ops; director |
+| `/sales`, `/cs`, `/invoices`, `/marketing` | staff, manager của phòng tương ứng; director |
+| `/jobs` | manager, director, admin |
+| `/audit`, `/agents`, `/evals` | director, admin |
+| `/usage` | admin |

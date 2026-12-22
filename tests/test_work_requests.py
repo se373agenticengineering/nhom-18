@@ -143,7 +143,7 @@ def test_real_hr_leave_request_flows_into_requests_and_notifications(web):
     r = staff.post(
         "/api/leave",
         json={
-            "message": "Xin nghỉ phép năm ngày 2/11/2026",
+            "message": "Xin nghỉ phép năm ngày 1/1/2027",
             "request_approval": True,
             "submitted_at": "2026-10-31T09:00:00+07:00",
         },
@@ -179,7 +179,7 @@ def test_expired_leave_request_timeline_says_expired_not_rejected(web):
     r = staff.post(
         "/api/leave",
         json={
-            "message": "Xin nghỉ phép năm ngày 2/11/2026",
+            "message": "Xin nghỉ phép năm ngày 1/1/2027",
             "request_approval": True,
             "submitted_at": "2026-10-31T09:00:00+07:00",
         },
@@ -204,3 +204,42 @@ def test_requests_api_validates_status_and_needs_login(web):
     page = TestClient(app, base_url="http://localhost").get("/requests")
     assert page.status_code == 200 and "innerHTML" not in page.text
     assert NotificationFeed  # đã import để dùng chung kiểu dữ liệu với phần thông báo
+
+
+def test_leave_without_balance_creates_no_pending_request(web):
+    """C3: đơn hết phép bị từ chối ngay, không sinh phiếu chờ duyệt."""
+    _app, login, _db = web
+    staff, approver = login("nhanvien-012"), login("quanly-q1")
+    r = staff.post(
+        "/api/leave",
+        json={
+            "message": "Xin nghỉ phép năm ngày 2/11/2026",
+            "request_approval": True,
+            "submitted_at": "2026-10-31T09:00:00+07:00",
+        },
+    )
+    assert r.status_code == 200 and r.json()["status"] != "waiting_approval"
+    assert r.json()["approval_id"] is None
+    assert staff.get("/api/requests").json()["items"] == []
+    assert approver.get("/api/requests").json()["items"] == []
+
+
+def test_leave_for_past_date_is_rejected(web):
+    """C2: ngày nghỉ trước ngày gửi bị từ chối, hôm nay và ngày mai được nhận."""
+    _app, login, _db = web
+    staff = login("nhanvien-012")
+
+    def send(day):
+        return staff.post(
+            "/api/leave",
+            json={
+                "message": f"Xin nghỉ phép năm ngày {day}",
+                "request_approval": False,
+                "submitted_at": "2026-11-02T09:00:00+07:00",
+            },
+        )
+
+    past = send("1/11/2026")
+    assert past.status_code >= 400 and "đã qua" in str(past.json())
+    assert send("2/11/2026").status_code == 200
+    assert send("3/11/2026").status_code == 200

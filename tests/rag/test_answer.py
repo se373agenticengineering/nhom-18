@@ -100,7 +100,7 @@ def test_superseded_needs_warning(retriever):
 
 def test_article_citation_maps_to_its_sections(retriever):
     chunks = [c for c in retriever.store.all_chunks() if c.doc_id == "fin-02-thanh-toan-ncc-2026"]
-    answer = "Lệnh chi trên 10.000.000 đồng do Giám đốc duyệt [fin-02-thanh-toan-ncc-2026 §2]."
+    answer = "Lệnh chi trên 20.000.000 đồng do Giám đốc duyệt [fin-02-thanh-toan-ncc-2026 §2]."
     assert validate_answer(answer, chunks) == []
     assert resolve(("fin-02-thanh-toan-ncc-2026", "2"), chunks)[0].section.startswith("2")
 

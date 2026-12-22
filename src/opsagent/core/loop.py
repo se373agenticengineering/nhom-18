@@ -36,6 +36,7 @@ from opsagent.core.schemas import (
     Usage,
 )
 from opsagent.core.stop import Budget, LoopDetector, StallDetector, StopReason, fingerprint
+from opsagent.core.usage import CURRENT_AGENT
 
 # ---------------------------------------------------------------------------
 # Interface (Protocol) — khớp chữ ký thật của core/llm.py (#14) và core/tools.py (#17)
@@ -456,7 +457,11 @@ class AgentLoop:
                 self._compact(state, span)
                 thinking = f"{self.cfg.agent}:{state.step}"
                 self._progress(thinking, "Đang suy nghĩ", "running")
-                turn = self._generate(state)
+                agent_token = CURRENT_AGENT.set(self.cfg.agent)
+                try:
+                    turn = self._generate(state)
+                finally:
+                    CURRENT_AGENT.reset(agent_token)
                 note = turn.content if turn.tool_calls else ""
                 self._progress(thinking, "Suy luận" if note else "Đã nghĩ xong", "done", note or "")
                 state.usage = state.usage.add(turn.usage)

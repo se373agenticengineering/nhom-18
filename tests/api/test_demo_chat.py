@@ -672,7 +672,8 @@ def test_sop_followup_wraps_prior_topic_inside_untrusted_data(tmp_path, monkeypa
     finally:
         _ACTIVE_CONVERSATION_CONTEXT.reset(tok)
 
-    assert "12 ngày" in reply
+    # C5: câu trả lời giả có nguồn không có thật nên không qua kiểm tra, trả nguyên văn đoạn trích có nguồn
+    assert reply.startswith("Theo quy định hiện hành [") and "12 ngày" not in reply
     assert seen_prompts
     user_prompt = seen_prompts[-1][-1]["content"]
     assert "<conversation_context>\n<untrusted_data>\nPrior topic:" in user_prompt
@@ -834,3 +835,37 @@ def test_classify_prompt_mentions_list_stock_transfers() -> None:
     from opsagent.core.prompts import load_prompt
 
     assert "ops.list_stock_transfers" in load_prompt("orchestrator", "router.md")
+
+
+def test_leave_approved_in_uc03_is_listed_by_who_is_on_leave(tmp_path):
+    """C4: đơn duyệt qua HRWorkflow (UC-03) hiện trong câu hỏi "ai nghỉ" (UC-01)."""
+    from opsagent.api.demo_agent import _default_hr_handler
+    from opsagent.core.schemas import Subtask
+    from opsagent.hr.workflow import HRWorkflow
+
+    seed(output=tmp_path)
+    fixtures = Path(__file__).resolve().parents[2] / "data" / "hr"
+    wf = HRWorkflow(tmp_path / "uc03", fixtures, company_db=tmp_path / "hr.db")
+    try:
+        staff = dict(who("emp_012"), user_id="emp_014")
+        manager = who("emp_011")
+        req = wf.review(
+            staff, "Em xin nghỉ phép năm ngày 01/01/2027.", "2026-10-31T09:00:00+07:00", request_approval=True
+        )
+        assert req["status"] == "waiting_approval", req
+        assert wf.resume(manager, req["approval_id"], "approved")["status"] != "failed"
+    finally:
+        wf.close()
+
+    handle = _default_hr_handler(None, db_dir=tmp_path, audit_path=tmp_path / "audit.jsonl")
+    leaves = handle(
+        Subtask(
+            id="t1",
+            department="hr",
+            action="list_approved_leave",
+            inputs={"branch": "q1", "date_from": "2027-01-01", "date_to": "2027-01-01"},
+        ),
+        Identity(**who("emp_001")),
+    )
+    assert leaves.status == "done", leaves
+    assert any(it["employee_id"] == "emp_014" for it in leaves.output["leaves"]), leaves.summary

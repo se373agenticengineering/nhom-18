@@ -245,7 +245,8 @@ def test_rejected_approval_removes_the_job_and_frees_quota(service):
 def test_director_cannot_approve_their_own_fast_schedule(service):
     """Không có ai khác để duyệt (không có admin) thì từ chối, không để chủ job tự duyệt."""
     result = service.request(DIRECTOR, "Mỗi 10 phút gửi báo cáo tồn kho thấp cho tôi")
-    assert (result.outcome, result.reason) == ("rejected", "no_approver")
+    assert (result.outcome, result.reason) == ("rejected", "owner_is_top_approver")
+    assert "60 phút" in result.message  # N5: nói rõ giới hạn thay vì "chưa có người duyệt"
 
 
 def test_two_hourly_schedule_needs_no_approval(service):

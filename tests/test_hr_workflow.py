@@ -706,3 +706,28 @@ def test_unpaid_leave_over_yearly_limit_is_rejected(workflow):
     assert result["status"] != "waiting_approval" and result["approval_id"] is None
     assert result["output"]["recommendation"] == "recommend_reject"
     assert "không lương" in result["output"]["reasons"][0]
+
+
+def test_approved_leave_is_visible_in_company_leave_requests(tmp_path):
+    """C4: đơn đã duyệt được ghi sang leave_requests của company_db; duyệt lại không bị trùng dòng."""
+    from scripts.seed import seed
+
+    company_dir = tmp_path / "company"
+    seed(output=company_dir)
+    company_db = company_dir / "hr.db"
+    wf = HRWorkflow(tmp_path / "uc03", FIXTURES, company_db=company_db)
+    try:
+        staff = identity("emp_017", "staff", "ops", "q3")
+        manager = identity("emp_016", "manager", "ops", "q3")
+        req = wf.review(staff, "Em xin nghỉ phép năm ngày 26/10/2026.", EARLIER, request_approval=True)
+        assert req["status"] == "waiting_approval", req
+        wf.resume(manager, req["approval_id"], "approved")
+        wf.resume(manager, req["approval_id"], "approved")
+        with sqlite3.connect(company_db) as db:
+            rows = db.execute(
+                "SELECT employee_id, date_from, date_to, status FROM leave_requests WHERE approval_id=?",
+                (req["approval_id"],),
+            ).fetchall()
+        assert rows == [("emp_017", "2026-10-26", "2026-10-26", "approved")]
+    finally:
+        wf.close()

@@ -999,8 +999,9 @@ class HRRepository:
     def apply_leave(self, approval_id, identity):
         who = self.verify_identity(identity)
         has_company_balances = self._company_table_exists("leave_balance")
+        has_company_leave = self._company_table_exists("leave_requests")
         with self.connect() as db:
-            if has_company_balances:
+            if has_company_balances or has_company_leave:
                 db.execute("ATTACH DATABASE ? AS company", (str(self.company_db),))
             db.execute("BEGIN IMMEDIATE")
             approval = self.approval_row(
@@ -1150,6 +1151,25 @@ class HRRepository:
                 )
             except sqlite3.IntegrityError as exc:
                 raise HRFailure("validation_failed", "This leave request was already applied") from exc
+            if has_company_leave:
+                # Đồng bộ sang bảng đơn nghỉ của công ty để UC-01 ("ai nghỉ") và báo cáo UC-06 thấy đơn đã duyệt.
+                db.execute(
+                    """INSERT INTO company.leave_requests
+                       (request_id, employee_id, date_from, date_to, reason, status, approval_id, created_at)
+                       VALUES (?,?,?,?,?,'approved',?,?)
+                       ON CONFLICT(request_id) DO UPDATE SET
+                       date_from=excluded.date_from, date_to=excluded.date_to,
+                       status='approved', approval_id=excluded.approval_id""",
+                    (
+                        payload["request_id"],
+                        payload["employee_id"],
+                        payload["date_from"],
+                        payload["date_to"],
+                        "Đơn nghỉ đã duyệt qua trợ lý HR",
+                        approval_id,
+                        datetime.now(UTC).isoformat(),
+                    ),
+                )
         return {
             "request_id": payload["request_id"],
             "approval_id": approval_id,

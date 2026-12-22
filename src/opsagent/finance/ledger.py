@@ -24,7 +24,7 @@ from opsagent.core.schemas import ErrorInfo, Identity, now_vn
 from opsagent.finance.schemas import Invoice
 from opsagent.policy import audit
 
-PAYMENT_APPROVAL_THRESHOLD_VND = 20_000_000
+PAYMENT_APPROVAL_THRESHOLD_VND = 20_000_000  # QT-FIN-02 §2.1, nguồn duy nhất cho hạn mức duyệt chi
 READ_TOOLS = frozenset({"get_po", "get_receipt", "find_invoice", "get_supplier"})
 WRITE_TOOLS = frozenset({"create_entry", "create_payment_request"})
 ALL_LEDGER_TOOLS = READ_TOOLS | WRITE_TOOLS

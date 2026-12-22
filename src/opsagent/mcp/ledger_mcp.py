@@ -24,7 +24,7 @@ from mcp.server.mcpserver import MCPServer
 
 from opsagent.core.schemas import ErrorInfo, Identity, now_vn
 from opsagent.core.trace import Tracer
-from opsagent.finance.ledger import find_open_payment
+from opsagent.finance.ledger import PAYMENT_APPROVAL_THRESHOLD_VND, find_open_payment
 from opsagent.policy import audit
 
 from .client import MCPClient, stdio_params
@@ -35,7 +35,6 @@ READ_TOOLS = frozenset({"get_po", "get_receipt", "find_invoice", "get_supplier"}
 WRITE_TOOLS = frozenset({"create_entry", "create_payment_request"})
 TOOLS = tuple(sorted(READ_TOOLS | WRITE_TOOLS))
 OPS_TOOLS = frozenset({"get_supplier", "create_payment_request"})
-PAYMENT_APPROVAL_THRESHOLD_VND = 20_000_000
 PO_VAT_ALLOWANCE = 0.10  # VAT tối đa cộng thêm vào giá trị PO
 
 

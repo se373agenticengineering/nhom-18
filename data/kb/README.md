@@ -76,7 +76,7 @@ Tổng: 27 tài liệu.
 | Bản cũ → bản mới | Điểm mâu thuẫn |
 |---|---|
 | QC-HR-02 → QC-HR-03 | Phép năm 12 → 14 ngày; báo trước 3 → 5 ngày; chuyển tối đa 5 ngày phép → không chuyển phép |
-| QT-FIN-01 → QT-FIN-02 | Hạn mức trưởng phòng Kế toán 20 → 10 triệu đồng; PO + hoá đơn → đủ 3 chứng từ; 30 → 15 ngày |
+| QT-FIN-01 → QT-FIN-02 | PO + hoá đơn → đủ 3 chứng từ; 30 → 15 ngày (hạn mức trưởng phòng Kế toán giữ 20 triệu đồng) |
 | CT-SALES-01 → CT-SALES-02 | 10.000 → 20.000 đồng/điểm; thêm hạng Kim cương; hạn điểm 6 → 12 tháng |
 
 **Câu hỏi cần ghép hai tài liệu**: hồ sơ thanh toán (QT-FIN-02 Điều 1 + QT-OPS-05 Điều 2); mức tồn và công thức nguyên liệu (QĐ-OPS-03 + SOP-OPS-01).

@@ -744,6 +744,7 @@ class HRRepository:
         """Tổng ngày nghỉ không lương đã gửi (chờ duyệt, chưa hết hạn) hoặc đã duyệt trong năm."""
         now = datetime.now(UTC)
         total = Decimal(0)
+        target_year = int(year)
         with self.connect() as db:
             rows = db.execute(
                 "SELECT status, payload, expires_at FROM approvals WHERE requested_by=?", (employee_id,)
@@ -754,8 +755,22 @@ class HRRepository:
             if row["status"] == "pending_approval" and datetime.fromisoformat(row["expires_at"]) < now:
                 continue
             old = json.loads(row["payload"])
-            if old.get("leave_type") == "unpaid" and str(old.get("date_from", ""))[:4] == str(year):
-                total += Decimal(old.get("requested_days") or 0)
+            if old.get("leave_type") != "unpaid":
+                continue
+            d_from = str(old.get("date_from") or "")
+            d_to = str(old.get("date_to") or d_from)
+            if not d_from:
+                continue
+            if d_from[:4] == d_to[:4]:
+                if d_from[:4] == str(target_year):
+                    total += Decimal(old.get("requested_days") or 0)
+            elif d_from[:4] <= str(target_year) <= d_to[:4]:
+                days = self.leave_work_days(self.employee(employee_id), d_from, d_to)
+                fraction = Decimal(self.policy["sessions"][old.get("session") or "full_day"])
+                total += sum(
+                    (fraction for d in {s["work_date"] for s in days} if date.fromisoformat(d).year == target_year),
+                    Decimal(0),
+                )
         return total
 
     @staticmethod
@@ -955,12 +970,22 @@ class HRRepository:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute("SELECT * FROM approvals WHERE approval_id=?", (approval_id,)).fetchone()
             approval = self.approval_row(row)
+            is_unpaid = approval["payload"].get("leave_type") == "unpaid"
             if approval["approver_user_id"] != who["user_id"]:
-                raise HRFailure("policy_denied", "Chỉ quản lý trực tiếp được chỉ định mới được quyết định đơn này.")
-            if who["role"] not in ("manager", "director"):
-                raise HRFailure("policy_denied", "Người duyệt không còn giữ vai trò quản lý hoặc giám đốc.")
-            if self.employee(approval["requested_by"]).get("manager_id") != who["user_id"]:
-                raise HRFailure("policy_denied", "Quản lý được chỉ định không còn phụ trách nhân viên này.")
+                raise HRFailure(
+                    "policy_denied",
+                    "Chỉ giám đốc được chỉ định mới được quyết định đơn nghỉ không lương này."
+                    if is_unpaid
+                    else "Chỉ quản lý trực tiếp được chỉ định mới được quyết định đơn này.",
+                )
+            if is_unpaid:
+                if who["role"] != "director":
+                    raise HRFailure("policy_denied", "Chỉ giám đốc được quyết định đơn nghỉ không lương.")
+            else:
+                if who["role"] not in ("manager", "director"):
+                    raise HRFailure("policy_denied", "Người duyệt không còn giữ vai trò quản lý hoặc giám đốc.")
+                if self.employee(approval["requested_by"]).get("manager_id") != who["user_id"]:
+                    raise HRFailure("policy_denied", "Quản lý được chỉ định không còn phụ trách nhân viên này.")
             if approval["payload_hash"] != digest(approval["payload"]):
                 raise HRFailure("validation_failed", "Nội dung phiếu duyệt đã bị thay đổi.")
             if approval["status"] != "pending_approval":
@@ -1058,15 +1083,22 @@ class HRRepository:
                     "record_id": existing["record_id"],
                 }
             self._reject_overlap(db, approval_id, approval)
+            is_unpaid = payload.get("leave_type") == "unpaid"
             approver_emp = self.employee(approval["approver_user_id"])
-            if (
-                approver_emp.get("status") != "active"
-                or approver_emp.get("role") not in ("manager", "director")
-                or self.employee(approval["requested_by"]).get("manager_id") != approval["approver_user_id"]
-            ):
+            approver_valid = (
+                approver_emp.get("role") == "director"
+                if is_unpaid
+                else (
+                    approver_emp.get("role") in ("manager", "director")
+                    and self.employee(approval["requested_by"]).get("manager_id") == approval["approver_user_id"]
+                )
+            )
+            if approver_emp.get("status") != "active" or not approver_valid:
                 raise HRFailure(
                     "policy_denied",
-                    "Quản lý trực tiếp đã thay đổi, hãy gửi lại đơn.",
+                    "Người duyệt không còn đủ thẩm quyền, hãy gửi lại đơn."
+                    if is_unpaid
+                    else "Quản lý trực tiếp đã thay đổi, hãy gửi lại đơn.",
                 )
             expected_versions = {
                 self.context_version(payload["employee_id"], payload["date_from"], payload["date_to"]),

@@ -690,11 +690,29 @@ UNPAID = "Em xin nghỉ không lương từ ngày 02/11/2026 đến 03/11/2026."
 
 
 def test_unpaid_leave_goes_to_director(workflow):
-    """C7: nghỉ không lương do giám đốc duyệt (QC-HR-03 §4.2)."""
+    """C7: nghỉ không lương do giám đốc duyệt/từ chối, quản lý trực tiếp không duyệt thay được (QC-HR-03 §4.2)."""
+    director = identity("emp_001", "director", "ops", "hq")
     result = workflow.review(STAFF, UNPAID, SUBMITTED, request_approval=True)
     assert result["status"] == "waiting_approval", result
     approval = workflow.repository.get_approval(result["approval_id"])
     assert approval["approver_user_id"] == "emp_001"
+    # Quản lý trực tiếp (emp_011) không được duyệt đơn nghỉ không lương
+    denied = workflow.resume(MANAGER, result["approval_id"], "approved")
+    assert denied["status"] == "failed" and denied["error"]["code"] == "policy_denied"
+    # Giám đốc duyệt và áp dụng thành công mà không trừ phép năm
+    approved = workflow.resume(director, result["approval_id"], "approved")
+    assert approved["status"] == "done", approved
+    assert approved["output"]["approval_status"] == "approved"
+    assert approved["output"]["update_result"]["applied"] is True
+    # Kiểm thêm nhánh giám đốc từ chối đơn nghỉ không lương
+    second = workflow.review(
+        identity("emp_014"), "Em xin nghỉ không lương ngày 01/01/2027.", SUBMITTED, request_approval=True
+    )
+    assert second["status"] == "waiting_approval", second
+    rejected = workflow.resume(director, second["approval_id"], "rejected", "Không bố trí được ca thay")
+    assert rejected["status"] == "done", rejected
+    assert rejected["output"]["approval_status"] == "rejected"
+    assert rejected["output"]["update_result"]["applied"] is False
 
 
 def test_unpaid_leave_over_yearly_limit_is_rejected(workflow):

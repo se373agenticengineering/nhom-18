@@ -289,7 +289,7 @@ class LedgerTools:
             conn.commit()
         return {"created": created, "count": len(created), "status": "draft"}
 
-    def _check_po_for_payment(self, conn: sqlite3.Connection, po_no: str | None, tax_code: str, amount: int) -> None:
+    def _check_po_for_payment(self, conn: sqlite3.Connection, po_no: str | None, tax_code: str) -> None:
         """Đối chiếu PO trước khi lập đề nghị thanh toán (QT-FIN-02 §1.1, §1.2)."""
         if not po_no:
             raise LedgerFailure(
@@ -332,7 +332,7 @@ class LedgerTools:
             if sup is None:
                 raise LedgerFailure("not_found", f"Supplier {tc} not found")
             supplier_name = sup["name"]
-            self._check_po_for_payment(conn, clean_po, tc, clean_amount)
+            self._check_po_for_payment(conn, clean_po, tc)
             if clean_po:
                 existing = conn.execute(
                     "SELECT request_id, approval_id, status, created_by, created_at FROM payment_requests "

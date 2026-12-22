@@ -2939,36 +2939,38 @@ class DemoOpsAgent:
             res = self.schedule_service.confirm(
                 identity, str(pending_schedule["confirmation_id"]), accept=schedule_reply
             )
-            sr_dump = res.model_dump(mode="json")
-            pending = [res.approval_id] if res.approval_id else []
-            self.threads.record_turn(
-                thread_id=thread_id,
-                user_id=identity.user_id,
-                run_id=run_id,
-                user_message=message,
-                assistant_answer=res.message,
-                route="schedule",
-                intent="schedule_confirm",
-                meta={
+            # Nếu đã bấm nút Xác nhận/Huỷ trên UI (confirmation_id đã dùng) thì không chặn câu gõ sau.
+            if not (res.outcome == "rejected" and res.reason == "confirmation_not_found"):
+                sr_dump = res.model_dump(mode="json")
+                pending = [res.approval_id] if res.approval_id else []
+                self.threads.record_turn(
+                    thread_id=thread_id,
+                    user_id=identity.user_id,
+                    run_id=run_id,
+                    user_message=message,
+                    assistant_answer=res.message,
+                    route="schedule",
+                    intent="schedule_confirm",
+                    meta={
+                        "status": "done",
+                        "approval_id": res.approval_id,
+                        "pending_approvals": pending,
+                        "schedule_result": sr_dump,
+                    },
+                )
+                return {
+                    "run_id": run_id,
                     "status": "done",
+                    "route": "schedule",
+                    "thread_id": thread_id,
+                    "answer": res.message,
                     "approval_id": res.approval_id,
                     "pending_approvals": pending,
+                    "results": {},
+                    "errors": [],
                     "schedule_result": sr_dump,
-                },
-            )
-            return {
-                "run_id": run_id,
-                "status": "done",
-                "route": "schedule",
-                "thread_id": thread_id,
-                "answer": res.message,
-                "approval_id": res.approval_id,
-                "pending_approvals": pending,
-                "results": {},
-                "errors": [],
-                "schedule_result": sr_dump,
-                "active_draft": None,
-            }
+                    "active_draft": None,
+                }
 
         agent_mode = self.orchestrator is not None
         personal_week_summary = not attached and is_personal_week_summary(message)

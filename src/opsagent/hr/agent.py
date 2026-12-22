@@ -341,6 +341,15 @@ class HRAgent:
                     {"missing_info": extracted["missing_info"]},
                 )
                 return validate_leave_decision(result)
+            submitted_day = _parse_vn_dt(submitted_at).date()
+            if date.fromisoformat(extracted["date_from"]) < submitted_day:
+                raise ToolFailure(
+                    {
+                        "code": "validation_failed",
+                        "message": "Ngày nghỉ đã qua, không thể gửi đơn xin nghỉ cho ngày trước hôm nay.",
+                        "retryable": False,
+                    }
+                )
             policy = self.repository.policy
             shifts = self._call(
                 "get_shift_schedule",

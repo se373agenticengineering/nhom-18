@@ -20,6 +20,7 @@ from opsagent.hr.workflow import HRWorkflow
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "data/hr"
 SUBMITTED = "2026-10-31T09:00:00+07:00"
+EARLIER = "2026-10-20T09:00:00+07:00"  # gửi trước ngày nghỉ 26/10 (không được xin cho ngày đã qua)
 MESSAGE = "Cho em nghỉ phép năm ngày 02/11/2026."
 
 
@@ -137,14 +138,14 @@ def test_leave_for_company_shift_can_be_submitted_and_approved(tmp_path):
 
     wf = HRWorkflow(tmp_path / "uc03", FIXTURES, company_db=company_db)
     try:
-        result = wf.review(STAFF, "Cho tôi xin nghỉ ngày 26/10/2026, dùng phép năm", SUBMITTED, request_approval=True)
+        result = wf.review(STAFF, "Cho tôi xin nghỉ ngày 26/10/2026, dùng phép năm", EARLIER, request_approval=True)
         assert result["status"] == "waiting_approval"
         assert count_updates(wf) == 0
         approved = wf.resume(MANAGER, result["approval_id"], "approved")
         assert approved["output"]["update_result"]["applied"] is True
         assert wf.repository.balances("emp_012", 2026)["annual_days"] == "4"
 
-        missing = wf.review(STAFF, "Cho tôi xin nghỉ phép năm ngày 27/10/2026", SUBMITTED)
+        missing = wf.review(STAFF, "Cho tôi xin nghỉ phép năm ngày 27/10/2026", EARLIER)
         assert missing["output"]["missing_info"] == ["shift_schedule"]
     finally:
         wf.close()
@@ -510,7 +511,7 @@ def test_company_employees_and_leave_balances_work_end_to_end(tmp_path):
         req = wf.review(
             mgr_q1,
             "Em xin nghỉ phép năm ngày 26/10/2026 để giải quyết việc riêng.",
-            SUBMITTED,
+            EARLIER,
             request_approval=True,
         )
         assert req["status"] == "waiting_approval", req
@@ -530,9 +531,7 @@ def test_company_employees_and_leave_balances_work_end_to_end(tmp_path):
         # 2. emp_017 (chỉ tồn tại ở company_db, chưa có trong uc03/hr.db) vẫn gửi và duyệt được
         staff_q3 = identity("emp_017", "staff", "ops", "q3")
         mgr_q3 = identity("emp_016", "manager", "ops", "q3")
-        req_q3 = wf.review(
-            staff_q3, "Em xin nghỉ phép năm buổi sáng ngày 26/10/2026.", SUBMITTED, request_approval=True
-        )
+        req_q3 = wf.review(staff_q3, "Em xin nghỉ phép năm buổi sáng ngày 26/10/2026.", EARLIER, request_approval=True)
         assert req_q3["status"] == "waiting_approval", req_q3
         assert req_q3["output"]["balance_before"] == "12"
         assert req_q3["output"]["balance_after"] == "11.5"
@@ -541,7 +540,7 @@ def test_company_employees_and_leave_balances_work_end_to_end(tmp_path):
         assert wf.repository.balances("emp_017", 2026)["annual_days"] == "11.5"
 
         # 3. Số dư bên company_db thay đổi sau khi tạo đơn -> duyệt bị chặn do context_version lệch
-        stale = wf.review(mgr_q1, "Em xin nghỉ phép năm ngày 28/10/2026.", SUBMITTED, request_approval=True)
+        stale = wf.review(mgr_q1, "Em xin nghỉ phép năm ngày 28/10/2026.", EARLIER, request_approval=True)
         assert stale["status"] == "waiting_approval"
         with sqlite3.connect(company_db) as cdb:
             cdb.execute("UPDATE leave_balance SET annual_leave_remaining=0 WHERE employee_id='emp_011' AND year=2026")

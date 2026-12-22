@@ -222,3 +222,24 @@ def test_leave_without_balance_creates_no_pending_request(web):
     assert r.json()["approval_id"] is None
     assert staff.get("/api/requests").json()["items"] == []
     assert approver.get("/api/requests").json()["items"] == []
+
+
+def test_leave_for_past_date_is_rejected(web):
+    """C2: ngày nghỉ trước ngày gửi bị từ chối, hôm nay và ngày mai được nhận."""
+    _app, login, _db = web
+    staff = login("nhanvien-012")
+
+    def send(day):
+        return staff.post(
+            "/api/leave",
+            json={
+                "message": f"Xin nghỉ phép năm ngày {day}",
+                "request_approval": False,
+                "submitted_at": "2026-11-02T09:00:00+07:00",
+            },
+        )
+
+    past = send("1/11/2026")
+    assert past.status_code >= 400 and "đã qua" in str(past.json())
+    assert send("2/11/2026").status_code == 200
+    assert send("3/11/2026").status_code == 200

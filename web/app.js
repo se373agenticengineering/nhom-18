@@ -410,7 +410,7 @@
         const events = (data && data.events) || [];
         panel.replaceChildren(events.length
           ? el("ol", { style: "margin:0;padding-left:20px" }, ...events.map((e) =>
-            el("li", {}, el("strong", { text: e.actor }), " " + e.action + " · " + fmt.when(e.at) + " · ", el("span", { class: "ws-sub", text: e.source }))))
+            el("li", {}, el("strong", { text: e.actor }), " " + e.action + " · " + fmt.when(e.at), e.source ? el("span", { class: "ws-sub", text: " · " + e.source }) : null)))
           : el("p", { class: "ws-sub", text: "Chưa có lịch sử." }));
       } catch (e) {
         if (mine === seq) panel.replaceChildren(errorBox(e, load));

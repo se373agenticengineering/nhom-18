@@ -148,6 +148,11 @@ def test_history_of_real_leave_request_and_assistant_source(web):
     approver.post(f"/api/assistant/approvals/{req['id']}/decision", json={"decision": "rejected", "note": "Hết phép"})
     events = staff.get(f"/api/history/{req['id']}").json()["events"]
     assert [e["action"] for e in events] == ["Gửi yêu cầu", "Từ chối phiếu"]
+    assert [e["source"] for e in events] == ["Người bấm trực tiếp"] * 2
+    # nhật ký chung không có phiếu này (đổi thư mục audit) thì đọc nhật ký của phần nhân sự
+    _a.rename(_a.with_name("cu.jsonl"))
+    again = staff.get(f"/api/history/{req['id']}").json()["events"]
+    assert [e["source"] for e in again] == ["Người bấm trực tiếp"] * 2
     assert events[0]["actor"] == "Nhân vật Quỳnh Mộc" and events[1]["actor"] == "Nhân vật Phúc Mộc"
     assert all("Hết phép" not in json.dumps(e, ensure_ascii=False) for e in events)  # không lộ ghi chú
     assert other.get(f"/api/history/{req['id']}").status_code == 404

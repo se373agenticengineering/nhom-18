@@ -44,6 +44,12 @@
     return t;
   }
 
+  // Màu theo kết quả, không theo việc phiếu đã đóng: bị từ chối là đỏ, hết hạn hoặc huỷ là xám.
+  const isBad = (label) => /bị từ chối|cần giải trình/i.test(label);
+  const isVoid = (label) => /hết hạn|đã huỷ/i.test(label);
+  const tone = (r) => (isBad(r.status_label) ? "t-bad" : isVoid(r.status_label) ? "" : r.state === "done" ? "t-ok" : "t-warn");
+  const mark = (s) => (!s.done ? "○ " : isBad(s.label) || isVoid(s.label) ? "✕ " : "✓ ");
+
   function render() {
     renderTabs();
     const shown = items.filter((r) => !kind || r.kind === kind);
@@ -54,17 +60,17 @@
     body.replaceChildren(el("ul", { class: "ws-list" }, ...shown.map((r) => {
       const steps = el("ol", { class: "ws-steps-list", style: "margin:8px 0;padding-left:4px;list-style:none" }, ...r.steps.map((s) =>
         el("li", { class: s.done ? "is-done" : "is-todo" },
-          el("span", { text: (s.done ? "✓ " : "○ ") + s.label }),
+          el("span", { text: mark(s) + s.label }),
           el("span", { class: "ws-sub", text: s.at ? " · " + fmt.when(s.at) : "" }))));
       const who = holderText(r);
       const hist = ws.historyToggle(r.id);
       return el("li", { class: "ws-req", id: r.id, style: "padding:12px 0;border-top:1px solid var(--line)" },
         el("div", { class: "ws-card-head" },
           el("strong", { text: r.title }),
-          el("span", { class: "ws-badge " + (r.state === "done" ? "t-ok" : "t-warn"), text: r.status_label })),
+          el("span", { class: "ws-badge " + tone(r), text: r.status_label })),
         el("p", { class: "ws-sub", text: r.kind_label + " · gửi " + fmt.when(r.created_at) + (r.waiting_on_me ? " · đang chờ bạn duyệt" : "") }),
         who ? el("p", { text: who }) : null,
-        r.note ? el("p", { class: "ws-note", text: "Ghi chú của người duyệt: " + r.note }) : null,
+        r.note ? el("p", { class: "ws-note" + (isBad(r.status_label) ? " t-bad" : ""), text: "Ghi chú của người duyệt: " + r.note }) : null,
         steps,
         el("div", { class: "ws-toolbar" },
           r.href ? el("a", { class: "ws-btn is-ghost", href: r.href, text: r.href === "/transfers" ? "Mở chuyến giao" : "Mở phiếu duyệt" }) : null,

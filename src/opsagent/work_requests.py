@@ -269,9 +269,9 @@ TRANSFER_ACTIONS = {
 }
 
 
-def _source(record: dict[str, Any] | None) -> str:
-    via = (record or {}).get("via")
-    return SOURCE_LABELS.get(via, "Không rõ")
+def _source(record: dict[str, Any] | None) -> str | None:
+    """Nhãn cách thao tác; `None` khi nhật ký không ghi, để giao diện bỏ qua thay vì hiện chữ khó hiểu."""
+    return SOURCE_LABELS.get((record or {}).get("via"))
 
 
 class History:
@@ -311,9 +311,16 @@ class History:
                         }
                     )
         else:
-            records = audit.query(run_id=approval.get("run_id"), path=self.audit_path) if approval.get("run_id") else []
+            run_id = approval.get("run_id")
+            records = audit.query(run_id=run_id, path=self.audit_path) if run_id else []
+            hr_trace = getattr(getattr(service, "hr_workflow", None), "trace", None)
+            if run_id and not records and hr_trace is not None:
+                # Phần nhân sự có nhật ký riêng; dùng khi nhật ký chung không có phiếu này (ví dụ đã đổi thư mục audit).
+                records = audit.query(run_id=run_id, path=hr_trace.root_dir / "audit.jsonl")
+            # Mọi dòng của người gửi trong cùng run đều có chung cách thao tác.
             made = next(
-                (r for r in records if r.get("resource") == "hr.approval" and r.get("action") == "create"), None
+                (r for r in records if r.get("user_id") == approval.get("requested_by") and _source(r)),
+                None,
             )
             events.append(
                 {
@@ -329,7 +336,7 @@ class History:
                 for r in records:
                     when = _parse(r.get("ts"))
                     if (
-                        str(r.get("tool", "")).startswith("approval:")
+                        r.get("action") == "decide"  # `approval:<kind>` hoặc `decide_approval` của phần nhân sự
                         and r.get("decision") == "allow"
                         and r.get("user_id") == approval.get("approver_user_id")
                         and when

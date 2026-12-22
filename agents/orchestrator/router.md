@@ -29,7 +29,7 @@ How to fill inputs:
 - The requester means themselves by "em", "anh", "tôi", "mình": their employee_id is the user_id in the session context message.
 - Work out dates (YYYY-MM-DD) from today's date in the session context message; weeks start on Monday. Do not ask for a date that the
   message implies ("hôm nay", "tuần này", "tháng 10"). An overview with no period means this week.
-- branch is one of: {branches}. If no branch is named, use the requester's own branch from the session context message.
+- branch is one of: {branches}. If no branch is named, use the requester's own branch from the session context message. A branch named once applies to every part of the message (e.g. "doanh thu, ca làm và hàng sắp hết ở Q1" is q1 for all three) unless another part names its own.
   hq means the whole chain.
 - Products, suppliers and people: copy the name from the message into the id field; the department looks it up.
 - For a value that another subtask will produce, write "from:<subtask id>" and add it to depends_on.

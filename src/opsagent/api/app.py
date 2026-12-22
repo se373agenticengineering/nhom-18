@@ -381,7 +381,15 @@ def create_app(
                 application.state.report_wf = None
             application.state.workflow.close()
 
-    application = FastAPI(title="Cà phê Gỗ Mộc · UC-03 demo", lifespan=lifespan)
+    # Ngoài chế độ dev không công khai tài liệu API (T9).
+    expose_docs = os.getenv("OPSAGENT_DEV") == "1"
+    application = FastAPI(
+        title="Cà phê Gỗ Mộc · UC-03 demo",
+        lifespan=lifespan,
+        docs_url="/docs" if expose_docs else None,
+        redoc_url="/redoc" if expose_docs else None,
+        openapi_url="/openapi.json" if expose_docs else None,
+    )
     application.state.sessions = {}
 
     @application.exception_handler(HRFailure)

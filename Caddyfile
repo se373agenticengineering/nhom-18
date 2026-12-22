@@ -1,4 +1,12 @@
 # SITE_ADDRESS mặc định ":80" (HTTP theo IP). Đặt tên miền trong .env để Caddy tự cấp HTTPS.
 {$SITE_ADDRESS::80} {
+	header {
+		# HSTS chỉ có hiệu lực khi trình duyệt truy cập qua HTTPS (có tên miền)
+		Strict-Transport-Security "max-age=31536000"
+		X-Frame-Options "SAMEORIGIN"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Content-Security-Policy "frame-ancestors 'self'; base-uri 'self'; object-src 'none'"
+	}
 	reverse_proxy app:8000
 }

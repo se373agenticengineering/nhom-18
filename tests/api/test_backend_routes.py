@@ -429,3 +429,15 @@ def test_sop_library_lists_and_opens_only_readable_documents(env) -> None:
 
     _login(client, "giamdoc")
     assert {d["doc_id"] for d in client.get("/api/sop/documents").json()["items"]} == set(kb)
+
+
+def test_api_docs_are_not_exposed_outside_dev(monkeypatch):
+    """T9: /docs, /redoc, /openapi.json trả 404 khi không ở chế độ dev."""
+    from fastapi.testclient import TestClient
+
+    from opsagent.api.app import create_app
+
+    monkeypatch.delenv("OPSAGENT_DEV", raising=False)
+    client = TestClient(create_app(), base_url="http://localhost")
+    for path in ("/docs", "/redoc", "/openapi.json"):
+        assert client.get(path).status_code == 404, path

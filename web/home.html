@@ -20,6 +20,24 @@
   const canSales = ws.canOpen("/sales") && ws.can("sales.get_sales_summary");
   const canApprove = ws.canOpen("/approvals");
 
+  // ---------- "Đang xử lý" của từng vai trò: tên khối, giải thích, nguồn việc và câu khi trống
+  const WORK = {
+    staff: { title: "Đơn của tôi đang chờ duyệt", hint: "Đơn bạn đã gửi, quản lý chưa quyết định.", empty: "Bạn không có đơn nào đang chờ duyệt.", from: ["requests"] },
+    store_lead: { title: "Hàng đang về quán và phiếu tôi gửi", hint: "Chuyến hàng từ kho chưa nhận xong và phiếu của bạn chưa được duyệt.", empty: "Không có chuyến hàng hay phiếu nào đang chạy.", from: ["trips", "requests"], href: "/transfers", more: "Xem Chuyến hàng" },
+    warehouse: { title: "Chuyến hàng kho đang xử lý", hint: "Từ lúc quán xin hàng tới khi quán xác nhận đã nhận.", empty: "Kho không có chuyến nào đang chạy.", from: ["trips", "requests"], href: "/transfers", more: "Xem Chuyến hàng" },
+    hr: { title: "Hồ sơ nhân sự tôi gửi đang chờ duyệt", hint: "Hồ sơ nhân viên và đơn của bạn chưa được duyệt.", empty: "Bạn không có hồ sơ nào đang chờ duyệt.", from: ["requests"] },
+    finance: { title: "Đề nghị thanh toán đang chờ duyệt", hint: "Phiếu bạn đã lập, người duyệt chưa quyết định; kèm hoá đơn sắp đến hạn.", empty: "Không có đề nghị thanh toán nào đang chờ.", from: ["requests", "payables"] },
+    finance_lead: { title: "Công nợ sắp đến hạn và phiếu tôi gửi", hint: "Phiếu chờ bạn duyệt nằm ở khối Phê duyệt.", empty: "Không có công nợ đến hạn trong 7 ngày.", from: ["payables", "requests"] },
+    sales: { title: "Cơ hội bán hàng tôi đang theo", hint: "Khách chưa chốt và báo giá đang chờ duyệt chiết khấu.", empty: "Bạn chưa theo cơ hội nào.", from: ["requests", "deals"], href: "/sales#co-hoi", more: "Xem Cơ hội" },
+    sales_lead: { title: "Cơ hội bán hàng cả phòng đang theo", hint: "Khách chưa chốt, giá trị lớn xếp trước.", empty: "Phòng chưa có cơ hội nào đang theo.", from: ["requests", "deals"], href: "/sales#co-hoi", more: "Xem Cơ hội" },
+    cs: { title: "Khách hàng đang chờ xử lý", hint: "Thư chưa mở hồ sơ và hồ sơ chưa đóng.", empty: "Không có thư hay hồ sơ nào đang chờ.", from: ["cases", "requests"], href: "/cs", more: "Mở hộp thư" },
+    marketing: { title: "Lịch nội dung tôi đang làm", hint: "Bản nháp chưa gửi và lịch đang chờ trưởng phòng duyệt.", empty: "Chưa có lịch nội dung nào đang làm.", from: ["plans", "requests"], href: "/marketing", more: "Mở Marketing" },
+    marketing_lead: { title: "Lịch nội dung của phòng", hint: "Bản nháp và lịch chưa duyệt xong.", empty: "Phòng chưa có lịch nội dung nào đang làm.", from: ["plans", "requests"], href: "/marketing", more: "Mở Marketing" },
+    director: { title: "Chuyến hàng đang chạy của cả chuỗi", hint: "Từ kho Gò Vấp tới các quán, kèm nơi đang giữ hàng.", empty: "Không có chuyến hàng nào đang chạy.", from: ["trips", "requests"], href: "/transfers", more: "Xem Chuyến hàng" },
+  }[["sales", "cs"].includes(id.department) && id.role !== "director" ? (id.department === "sales" && id.role === "manager" ? "sales_lead" : id.department) : rk === "store_lead_wh" ? "warehouse" : rk === "driver" ? "staff" : rk];
+  const tripsChart = id.role === "driver" || rk === "warehouse";
+  const hasChart = canSales || tripsChart || ws.canOpen("/requests");
+
   // ---------- khung
   const h = new Date().getHours();
   const greet = (h < 11 ? "Chào buổi sáng" : h < 18 ? "Chào buổi chiều" : "Chào buổi tối") + ", " + me.name.replace(/^Nhân vật\s+/, "");
@@ -30,18 +48,11 @@
   const approvals = el("section", { class: "ws-card", id: "approvals", "aria-labelledby": "c-apr", tabindex: "-1" });
   // Tài xế không có phiếu duyệt nào để xem; thẻ này báo chuyến đang chờ nhận hàng từ kho.
   const tripCard = el("section", { class: "ws-card", "aria-labelledby": "c-trips", "aria-live": "polite" });
-  const content = el("div", { class: "ws-content" }, id.role === "driver" ? tripCard : null, stats, el("div", { class: "ws-cols" }, chartCard, todayCard), canApprove ? approvals : null, ws.canOpen("/requests") ? mineCard : null);
+  const content = el("div", { class: "ws-content" }, id.role === "driver" ? tripCard : null, stats, el("div", { class: "ws-cols" }, hasChart ? chartCard : null, todayCard), canApprove ? approvals : null, WORK && (WORK.href || ws.canOpen("/requests")) ? mineCard : null);
 
-  const askCard = el("section", { class: "ws-card ws-dark", "aria-labelledby": "c-ask" },
-    el("h2", { class: "ws-h2", id: "c-ask", style: "margin-bottom:14px", text: "Nhờ trợ lý" }));
-  const askChips = el("div", { class: "ws-chips" });
-  for (const s of ws.suggestionsFor("/home", id).slice(0, 3)) {
-    askChips.append(el("button", { class: "ws-chip", type: "button", onclick: () => ws.assistant.open(s), text: s }));
-  }
-  askCard.append(askChips, el("button", { class: "ws-btn is-pill", type: "button", style: "margin-top:16px", onclick: () => ws.assistant.open(), text: "Mở trợ lý" }));
   const calCard = el("section", { class: "ws-card", "aria-label": "Lịch" });
   const waitCard = el("section", { class: "ws-card", "aria-labelledby": "c-wait" });
-  const rail = el("aside", { class: "ws-rail", "aria-label": "Thông tin bên" }, askCard, calCard, canApprove ? waitCard : null);
+  const rail = el("aside", { class: "ws-rail", "aria-label": "Thông tin bên" }, calCard, canApprove ? waitCard : null);
   ws.mount({ greeting: greet, title: "Tổng quan", content, rail });
 
   function stat(ic, tone, label, value, note, href) {
@@ -98,6 +109,7 @@
         ? waiting + " chuyến đang chờ bạn nhận hàng từ kho."
         : moving ? "Bạn đang giao " + moving + " chuyến." : "Chưa có chuyến nào được giao cho bạn.";
       tripCard.append(el("p", { class: waiting ? "ws-num" : "ws-sub", text: line }),
+        el("ul", { class: "ws-list", style: "margin-bottom:12px" }, ...tripRows(trips).map(workRow)),
         el("a", { class: "ws-btn", href: "/transfers", text: waiting ? "Mở chuyến để nhận hàng" : "Mở chuyến giao" }));
     } catch (e) {
       tripCard.append(ws.errorBox(e, loadTrips));
@@ -119,6 +131,7 @@
   // ---------- biểu đồ (bấm một ngày trên lịch để xem riêng ngày đó)
   const salesOk = canSales && sales.status === "fulfilled" && sales.value && sales.value.status === "done";
   const BR = { q1: "Q1", q3: "Q3", binh_thanh: "B.Thạnh", phu_nhuan: "P.Nhuận", thu_duc: "T.Đức" };
+  const SHOP_COLOR = { q1: "#5b47c9", q3: "#e0783a", binh_thanh: "#1f9e8a", phu_nhuan: "#d9a400", thu_duc: "#c2417c" };
   let pickedDay = null;
   let chartSeq = 0;
   const dayLabel = (d) => d.split("-").reverse().join("/");
@@ -129,6 +142,8 @@
     return head;
   }
 
+  const TONE = { wait: "#e0783a", done: "#1f9e8a", bad: "#b3261e", move: "#5b47c9" };
+  const chartTitle = salesOk ? "Doanh thu theo quán" : tripsChart ? "Chuyến hàng theo trạng thái" : canApprove ? "Phiếu tôi gửi và phiếu gửi tới tôi" : "Phiếu tôi đã gửi";
   function statusChart(day) {
     const list = day ? all.filter((a) => ws.vnDate(a.created_at || "") === day) : all;
     const counts = { pending: 0, approved: 0, rejected: 0 };
@@ -137,8 +152,15 @@
       counts[k] = (counts[k] || 0) + 1;
     }
     return list.length && (counts.pending || counts.approved || counts.rejected)
-      ? ws.barChart([{ label: "Chờ duyệt", value: counts.pending }, { label: "Đã duyệt", value: counts.approved }, { label: "Từ chối", value: counts.rejected }], { title: "Phiếu theo trạng thái" })
+      ? ws.chartViews([{ label: "Chờ duyệt", value: counts.pending, color: TONE.wait }, { label: "Đã duyệt", value: counts.approved, color: TONE.done }, { label: "Từ chối", value: counts.rejected, color: TONE.bad }], { key: "tickets", view: "number", title: chartTitle })
       : ws.empty(day ? "Không có phiếu nào trong ngày " + dayLabel(day) + "." : "Chưa có phiếu nào liên quan tới bạn.");
+  }
+  async function tripChart(day) {
+    const trips = (await ws.api("/api/transfers")).items.filter((t) => !day || ws.vnDate(t.created_at || "") === day);
+    const count = (...st) => trips.filter((t) => st.includes(t.status)).length;
+    return trips.length
+      ? ws.chartViews([{ label: "Chờ duyệt, chờ soạn", value: count("pending_approval", "ready"), color: TONE.wait }, { label: "Đang vận chuyển", value: count("handed_over", "in_transit", "delivered"), color: TONE.move }, { label: "Quán đã nhận", value: count("received"), color: TONE.done }], { key: "trips", view: "number", title: chartTitle })
+      : ws.empty(day ? "Không có chuyến nào tạo trong ngày " + dayLabel(day) + "." : "Chưa có chuyến hàng nào.");
   }
 
   function salesChart(s, day, prev) {
@@ -153,19 +175,27 @@
     return el("div", {},
       el("p", { style: "margin:0 0 8px" }, el("strong", { class: "ws-num", style: "font-size:22px", text: fmt.money(s.total_revenue) }), el("span", { class: "ws-sub", text: " · " + fmt.num(s.order_count) + " đơn" })),
       delta,
-      ws.barChart((s.by_branch || []).map((b) => ({ label: BR[b.branch] || b.branch, value: b.revenue })), {
-        title: "Doanh thu theo quán", fmt: fmt.money, axis: (v) => fmt.num(Math.round(v / 1e5) / 10) + "tr",
+      ws.chartViews((s.by_branch || []).map((b) => ({ label: BR[b.branch] || b.branch, value: b.revenue, color: SHOP_COLOR[b.branch] || "#5f5d76" })), {
+        key: "revenue", view: "bar", title: "Doanh thu theo quán", fmt: fmt.money, axis: (v) => fmt.num(Math.round(v / 1e5) / 10) + "tr",
       }));
   }
 
   async function drawChart() {
     const seq = ++chartSeq;
     const day = pickedDay;
-    const title = salesOk ? "Doanh thu theo quán" : "Phiếu theo trạng thái";
+    const title = chartTitle;
     const sub = day ? "Ngày " + dayLabel(day) : salesOk ? periodRange(period).now.map(dayLabel).join(" – ") : "";
     chartCard.replaceChildren(chartHead(title, sub));
     if (!salesOk) {
-      chartCard.append(statusChart(day));
+      const slot = el("div", {}, tripsChart ? ws.skeleton(3) : statusChart(day));
+      chartCard.append(slot);
+      if (!tripsChart) return;
+      try {
+        const node = await tripChart(day);
+        if (seq === chartSeq) slot.replaceChildren(node);
+      } catch (e) {
+        if (seq === chartSeq) slot.replaceChildren(ws.errorBox(e, drawChart));
+      }
       return;
     }
     if (!day) {
@@ -200,7 +230,7 @@
     drawChart();
   }
   const cal = ws.miniCalendar(null, { onSelect: pickDay });
-  drawChart();
+  if (hasChart) drawChart();
 
   // ---------- việc hôm nay
   todayCard.append(el("div", { class: "ws-card-head" }, el("h2", { id: "c-today", text: "Việc hôm nay" })));
@@ -282,25 +312,74 @@
     approvals.append(ul);
   }
 
-  function renderMine(items) {
-    mineCard.replaceChildren(el("div", { class: "ws-card-head", id: "mine" }, el("h2", { id: "c-mine", text: "Đang xử lý" }), el("a", { href: "/requests", text: "Xem Yêu cầu của tôi" })));
-    const m = items.filter((a) => a.requested_by === id.user_id);
-    if (!m.length) {
-      mineCard.append(ws.empty("Bạn chưa gửi phiếu nào.", ws.canOpen("/hr") ? el("a", { class: "ws-btn is-ghost", href: "/hr", text: "Gửi đơn nghỉ phép" }) : null));
-      return;
-    }
-    const t = el("table", { class: "ws-table" }, el("thead", {}, el("tr", {}, ...["Phiếu", "Loại", "Người duyệt", "Ngày tạo", "Trạng thái"].map((x) => el("th", { scope: "col", text: x })))));
-    const tb = el("tbody");
-    for (const a of m) {
-      tb.append(el("tr", {},
-        el("td", { "data-label": "Phiếu", text: ws.approvalTitle(a) }),
-        el("td", { "data-label": "Loại", text: KIND[a.kind] || a.kind }),
-        el("td", { "data-label": "Người duyệt", text: personLabel(a.approver_name, a.approver_user_id) }),
-        el("td", { "data-label": "Ngày tạo", text: fmt.when(a.created_at) }),
-        el("td", { "data-label": "Trạng thái" }, ws.approvalBadge(a))));
-    }
-    t.append(tb);
-    mineCard.append(t);
+  // Mỗi dòng: việc gì, đang ở bước nào, ai giữ; `turn` là việc chính người xem phải làm tiếp.
+  function workRow(w) {
+    return el("li", {}, el("a", { class: "ws-row ws-work", href: w.href },
+      el("span", { class: "ws-ico" }, icon(w.icon)),
+      el("span", {}, el("strong", { text: w.title }), el("span", { class: "ws-sub", text: w.note })),
+      el("span", { class: "ws-badge " + (w.turn ? "t-warn" : "t-info"), text: w.turn ? "Đến lượt bạn" : w.state })));
+  }
+  function tripRows(trips) {
+    const atWarehouse = id.department === "ops" && id.branch === "kho_go_vap" && id.role !== "driver";
+    const STEP = {
+      pending_approval: ["Chờ duyệt", "quản lý kho duyệt", atWarehouse && id.role === "manager"],
+      ready: ["Chờ soạn", "kho soạn hàng và giao tài xế", atWarehouse],
+      handed_over: ["Chờ lấy hàng", "tài xế nhận hàng từ kho", id.role === "driver"],
+      in_transit: ["Đang giao", "tài xế giao tới quán", id.role === "driver"],
+      delivered: ["Chờ quán nhận", "quản lý quán xác nhận đã nhận", id.role === "manager" && !atWarehouse],
+    };
+    return trips.filter((t) => STEP[t.status]).map((t) => {
+      const [state, next, turn] = STEP[t.status];
+      const at = t.delivered_at || t.picked_up_at || t.handed_over_at || t.created_at;
+      return { icon: "box", href: "/transfers", state, turn: Boolean(turn), title: (t.item_name || t.sku) + " × " + fmt.num(t.quantity) + (t.item_unit ? " " + t.item_unit : ""), note: "Tới " + ws.branchName(t.branch) + " · đang chờ " + next + " · từ " + fmt.when(at) };
+    });
+  }
+  const STAGE = { lead: "Tiềm năng", qualified: "Đủ điều kiện", proposal: "Đã báo giá" };
+  const SOURCES = {
+    // Phiếu chờ chính người xem duyệt đã có khối Phê duyệt riêng; phiếu chuyển hàng đã có trong danh sách chuyến.
+    requests: async () => (await ws.api("/api/requests?status=open")).items
+      .filter((r) => r.mine && !(r.kind === "stock_request" && WORK.from.includes("trips")))
+      .map((r) => ({ icon: "check", href: "/requests#" + encodeURIComponent(r.id), title: r.title.startsWith("Leave request") ? "Đơn " + r.kind_label.toLowerCase() : r.title, note: r.kind_label + " · gửi " + fmt.when(r.created_at) + (r.holder ? " · đang chờ " + r.holder.label : ""), state: r.status_label })),
+    trips: async () => tripRows((await ws.api("/api/transfers")).items),
+    payables: async () => {
+      const pay = (await ws.api("/api/home/brief")).payables;
+      return pay && pay.count ? [{ icon: "receipt", href: "/invoices", title: pay.count + " hoá đơn đến hạn trong 7 ngày", note: "Tổng " + fmt.money(pay.total) + (pay.next ? " · gần nhất " + fmt.date(pay.next) : ""), state: "Chưa thanh toán" }] : [];
+    },
+    deals: async () => (await ws.api("/api/sales/uc05/board/deals")).columns.filter((c) => STAGE[c.stage]).flatMap((c) => c.deals)
+      .filter((d) => id.role === "manager" || d.owner === id.user_id).sort((a, b) => b.value - a.value)
+      .map((d) => ({ icon: "chart", href: "/sales#khach=" + encodeURIComponent(d.customer_id), title: d.customer_name, note: fmt.money(d.value) + (id.role === "manager" && d.owner_name ? " · " + d.owner_name + " phụ trách" : "") + (d.note ? " · " + d.note : ""), state: STAGE[d.stage] })),
+    cases: async () => {
+      const [inbox, cases] = await Promise.all([ws.api("/api/cs/inbox"), ws.api("/api/cs/cases")]);
+      const seen = new Set(cases.cases.map((c) => c.thread_id));
+      const fresh = [...new Set(inbox.items.map((m) => m.thread_id))].filter((t) => !seen.has(t)).length;
+      const CASE = { open: "Đang mở", waiting_customer: "Chờ khách phản hồi", waiting_department: "Chờ phòng khác", flagged_injection: "Cần kiểm tra" };
+      return [...(fresh ? [{ icon: "mail", href: "/cs", title: fresh + " cuộc trao đổi chưa mở hồ sơ", note: "Thư khách gửi, chưa ai xử lý", turn: true }] : []),
+        ...cases.cases.filter((c) => CASE[c.status]).map((c) => ({ icon: "mail", href: "/cs", title: (c.customer && c.customer.name) || "Khách hàng", note: "Hạn phản hồi " + fmt.when(c.response_deadline), state: CASE[c.status] }))];
+    },
+    plans: async () => (await ws.api("/api/marketing/plans")).items.filter((p) => !["approved", "rejected"].includes(p.approval_status))
+      .map((p) => ({ icon: "clock", href: "/marketing?plan=" + encodeURIComponent(p.plan_id), title: "Lịch nội dung tháng " + p.review.draft.month.split("-").reverse().join("/"), note: p.review.draft.posts.length + " bài", state: p.approval_status ? "Chờ trưởng phòng duyệt" : p.review.status === "ready_for_approval" ? "Chưa gửi duyệt" : "Cần rà soát" })),
+  };
+
+  let workSeq = 0;
+  async function renderMine(items) {
+    if (!WORK) return;
+    const seq = ++workSeq;
+    const head = el("div", { class: "ws-card-head", id: "mine" }, el("div", {}, el("h2", { id: "c-mine", text: WORK.title }), WORK.hint ? el("p", { class: "ws-sub", text: WORK.hint }) : null),
+      el("a", { href: WORK.href || "/requests", text: WORK.more || "Xem Yêu cầu của tôi" }));
+    mineCard.replaceChildren(head, ws.skeleton(2));
+    const got = await Promise.allSettled(WORK.from.map((k) => SOURCES[k]()));
+    if (seq !== workSeq) return;
+    const work = got.flatMap((r) => (r.status === "fulfilled" ? r.value : [])).sort((a, b) => Number(Boolean(b.turn)) - Number(Boolean(a.turn)));
+    const failed = got.find((r) => r.status === "rejected");
+    const LIMIT = 6;
+    mineCard.replaceChildren(head);
+    if (failed) mineCard.append(ws.errorBox(failed.reason, () => renderMine(items)));
+    if (work.length) mineCard.append(el("ul", { class: "ws-list" }, ...work.slice(0, LIMIT).map(workRow)));
+    else if (!failed) mineCard.append(ws.empty(WORK.empty));
+    if (work.length > LIMIT) mineCard.append(el("p", { class: "ws-sub", text: "Còn " + (work.length - LIMIT) + " việc khác." }));
+    // Phiếu vừa có kết quả không còn "đang xử lý" nhưng người gửi vẫn cần biết.
+    const last = items.filter((a) => a.requested_by === id.user_id && !ws.isPending(a) && a.kind !== "stock_request").sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
+    if (last && ws.canOpen("/requests")) mineCard.append(el("p", { class: "ws-sub ws-last" }, "Kết quả gần nhất: " + ws.approvalTitle(last) + " ", ws.approvalBadge(last)));
   }
 
   function renderWait(items) {

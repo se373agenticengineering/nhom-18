@@ -364,20 +364,6 @@ body.ws {
   stroke-linejoin: round;
 }
 
-.ws-cta {
-  margin-top: 24px;
-  padding: 18px;
-  border-radius: 20px;
-  background: var(--pill);
-  color: var(--ink);
-}
-
-.ws-cta p {
-  margin: 0 0 12px;
-  font-weight: 600;
-  line-height: 1.35;
-}
-
 /* ---------- Thẻ & thành phần ---------- */
 .ws-card {
   background: var(--card);
@@ -581,11 +567,6 @@ button.ws-row {
   background: var(--card);
   color: var(--ink);
   border-color: var(--line-strong);
-}
-
-.ws .ws-btn.is-dark {
-  background: var(--sidebar);
-  color: var(--sidebar-ink);
 }
 
 .ws .ws-btn.is-pill {
@@ -846,24 +827,6 @@ button.ws-row {
 }
 
 /* Thẻ tối (trợ lý trên rail) */
-.ws-dark {
-  background: var(--sidebar);
-  color: var(--sidebar-ink);
-}
-
-.ws-dark .ws-sub {
-  color: var(--sidebar-muted);
-}
-
-.ws-dark .ws-chip {
-  background: transparent;
-  color: var(--sidebar-ink);
-  border-color: rgba(243, 236, 228, 0.25);
-}
-
-.ws-dark .ws-chip:hover {
-  background: rgba(243, 236, 228, 0.08);
-}
 
 /* Toast */
 .ws-toasts {
@@ -1248,12 +1211,10 @@ button.ws-row {
 
   .ws-sidebar .ws-label,
   .ws-sidebar .ws-group,
-  .ws-sidebar .ws-cta,
   .ws-sidebar .ws-brand span,
   .ws-sidebar .ws-count {
     display: none;
   }
-
   .ws-sidebar a.ws-item {
     justify-content: center;
     padding: 12px;
@@ -1286,10 +1247,6 @@ button.ws-row {
   .ws-sidebar .ws-brand span,
   .ws-sidebar .ws-count {
     display: initial;
-  }
-
-  .ws-sidebar .ws-cta {
-    display: block;
   }
 
   .ws-sidebar a.ws-item {
@@ -1567,20 +1524,6 @@ button.ws-row {
   stroke-linejoin: round;
 }
 
-.ws-cta {
-  margin-top: 24px;
-  padding: 18px;
-  border-radius: 20px;
-  background: var(--pill);
-  color: var(--ink);
-}
-
-.ws-cta p {
-  margin: 0 0 12px;
-  font-weight: 600;
-  line-height: 1.35;
-}
-
 /* ---------- Thẻ & thành phần ---------- */
 .ws-card {
   background: var(--card);
@@ -1784,11 +1727,6 @@ button.ws-row {
   background: var(--card);
   color: var(--ink);
   border-color: var(--line-strong);
-}
-
-.ws .ws-btn.is-dark {
-  background: var(--sidebar);
-  color: var(--sidebar-ink);
 }
 
 .ws .ws-btn.is-pill {
@@ -2049,24 +1987,6 @@ button.ws-row {
 }
 
 /* Thẻ tối (trợ lý trên rail) */
-.ws-dark {
-  background: var(--sidebar);
-  color: var(--sidebar-ink);
-}
-
-.ws-dark .ws-sub {
-  color: var(--sidebar-muted);
-}
-
-.ws-dark .ws-chip {
-  background: transparent;
-  color: var(--sidebar-ink);
-  border-color: rgba(243, 236, 228, 0.25);
-}
-
-.ws-dark .ws-chip:hover {
-  background: rgba(243, 236, 228, 0.08);
-}
 
 /* Toast */
 .ws-toasts {
@@ -2344,12 +2264,10 @@ button.ws-row {
 
   .ws-sidebar .ws-label,
   .ws-sidebar .ws-group,
-  .ws-sidebar .ws-cta,
   .ws-sidebar .ws-brand span,
   .ws-sidebar .ws-count {
     display: none;
   }
-
   .ws-sidebar a.ws-item {
     justify-content: center;
     padding: 12px;
@@ -2382,10 +2300,6 @@ button.ws-row {
   .ws-sidebar .ws-brand span,
   .ws-sidebar .ws-count {
     display: initial;
-  }
-
-  .ws-sidebar .ws-cta {
-    display: block;
   }
 
   .ws-sidebar a.ws-item {
@@ -2642,11 +2556,6 @@ body.ws {
   color: var(--ink);
 }
 
-.ws-cta {
-  background: var(--lime);
-  border-radius: 24px;
-}
-
 .ws-tabbar [aria-current="page"] {
   background: var(--lime);
   color: var(--ink);
@@ -2677,11 +2586,6 @@ body.ws {
 
 .ws .ws-btn.is-ghost:hover {
   background: var(--surface);
-}
-
-.ws .ws-btn.is-dark {
-  background: var(--sidebar);
-  color: var(--sidebar-ink);
 }
 
 .ws .ws-btn.is-pill {
@@ -2852,19 +2756,6 @@ button.ws-row:hover {
 }
 
 /* Thẻ tối (trợ lý) giống banner "Go Premium" */
-.ws-dark {
-  background: var(--sidebar);
-  color: var(--sidebar-ink);
-  border-radius: 24px;
-}
-
-.ws-dark .ws-chip {
-  border-color: rgba(244, 243, 250, 0.25);
-}
-
-.ws-dark .ws-chip:hover {
-  background: rgba(244, 243, 250, 0.1);
-}
 
 /* Lịch nhỏ */
 .ws-cal .d.today {
@@ -2933,37 +2824,6 @@ button.ws-row:hover {
 
 .ws-page.has-rail .ws-stats {
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-}
-
-.ws-rail .ws-dark {
-  padding: 16px;
-  border-radius: 20px;
-}
-
-.ws-rail .ws-dark .ws-h2 {
-  font-size: 16px;
-}
-
-.ws-rail .ws-dark .ws-sub {
-  font-size: 12px;
-  margin-bottom: 10px !important;
-}
-
-.ws-rail .ws-dark .ws-chips {
-  gap: 6px;
-}
-
-.ws-rail .ws-dark .ws-chip {
-  min-height: 30px;
-  padding: 4px 12px;
-  font-size: 12px;
-}
-
-.ws-rail .ws-dark .ws-btn {
-  min-height: 38px;
-  margin-top: 12px !important;
-  padding: 8px 16px;
-  font-size: 13px;
 }
 
 .ws-dl {
@@ -3042,10 +2902,6 @@ button.ws-row:hover {
     display: initial;
   }
 
-  .ws-app.is-open .ws-sidebar .ws-cta {
-    display: block;
-  }
-
   .ws-app.is-open .ws-sidebar a.ws-item {
     justify-content: flex-start;
     padding: 8px 14px;
@@ -3063,23 +2919,16 @@ button.ws-row:hover {
     font-size: 18px;
   }
 
-  .ws-app.is-open .ws-sidebar .ws-cta {
-    padding: 14px;
-    font-size: 13px;
-  }
-
   .ws-app.is-closed {
     grid-template-columns: 76px 1fr;
   }
 
   .ws-app.is-closed .ws-sidebar .ws-label,
   .ws-app.is-closed .ws-sidebar .ws-group,
-  .ws-app.is-closed .ws-sidebar .ws-cta,
   .ws-app.is-closed .ws-sidebar .ws-brand span,
   .ws-app.is-closed .ws-sidebar .ws-count {
     display: none;
   }
-
   .ws-app.is-closed .ws-sidebar a.ws-item {
     justify-content: center;
     padding: 10px;
@@ -3406,7 +3255,7 @@ article.ws-item p { margin: 6px 0; }
 @media (max-width: 639px) { body.ws:not([data-public]) { background: var(--bg); } }
 .ws .ws-tabbar a, .ws .ws-tabbar button { color: var(--sidebar-ink); }
 .ws .ws-tabbar [aria-current="page"] { color: var(--ink); }
-@media (max-width: 767px) { .ws .usage-table { display: block; overflow-x: auto; max-width: 100%; } }
+@media (max-width: 1023px) { .ws .usage-table { display: block; overflow-x: auto; max-width: 100%; } }
 /* Mức tồn kho: đủ / sắp hết / hết */
 .ws-stock { display: grid; gap: 6px; justify-items: start; width: 120px; }
 .ws-stock .ws-meter { width: 100%; height: 6px; margin: 0; }
@@ -3474,4 +3323,53 @@ a.cite-ref:hover { background: var(--info); color: #fff; }
 @media (max-width: 900px) {
   .sop-reader { grid-template-columns: minmax(0, 1fr); }
   .sop-toc { position: static; max-height: 240px; }
+}
+
+/* ---------- Bảng theo bề rộng khung chứa ----------
+   Menu trái mở hay thu làm khung hẹp đi dù cửa sổ vẫn rộng, nên không thể chỉ dựa vào @media.
+   Bảng từ 5 cột trở lên chuyển thành thẻ khi khung hẹp; bảng khác vẫn rộng hơn khung thì kéo ngang. */
+.ws-card { container: card / inline-size; }
+.ws-card:has(> .ws-table), .ws-card :has(> .ws-table) { overflow-x: auto; }
+@container card (max-width: 620px) {
+  .ws-table:has(thead th:nth-child(5)) {
+    &, & tbody, & tr, & td { display: block; width: 100%; }
+    & thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    & tr { padding: 12px 0; border-bottom: 1px solid var(--line); }
+    & td { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; border: 0; }
+    & td::before { content: attr(data-label); flex: none; color: var(--muted); font-size: 13px; }
+    & td > * { min-width: 0; overflow-wrap: anywhere; text-align: right; }
+    & .ws-stock { justify-items: end; }
+  }
+}
+@container card (max-width: 780px) {
+  .ws-table:has(thead th:nth-child(6)) {
+    &, & tbody, & tr, & td { display: block; width: 100%; }
+    & thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    & tr { padding: 12px 0; border-bottom: 1px solid var(--line); }
+    & td { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; border: 0; }
+    & td::before { content: attr(data-label); flex: none; color: var(--muted); font-size: 13px; }
+    & td > * { min-width: 0; overflow-wrap: anywhere; text-align: right; }
+    & .ws-stock { justify-items: end; }
+  }
+}
+.ws-incoming + .ws-incoming { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+.ws-incoming > p { margin: 8px 0; }
+@media (min-width: 640px) and (max-width: 900px) { .ws-stats { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); } }
+
+/* ---------- Tổng quan: nhiều kiểu xem số liệu, việc đang xử lý ---------- */
+.ws-dot { display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 3px; margin-right: 8px; }
+.ws-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin: 0; }
+.ws-tiles > div { padding: 14px; border-radius: var(--radius-md); background: var(--bg); }
+.ws-tiles dt { font-size: 13px; color: var(--muted); }
+.ws-tiles dd { margin: 4px 0 0; font-size: 26px; font-weight: 700; overflow-wrap: anywhere; }
+.ws-share { display: flex; gap: 2px; height: 36px; border-radius: 8px; overflow: hidden; }
+.ws-share > span { min-width: 4px; }
+.ws-legend { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 8px; }
+.ws-legend li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto 52px; align-items: center; }
+.ws-legend li > .ws-sub { text-align: right; }
+.ws-work strong { overflow-wrap: anywhere; }
+.ws-last { margin: 12px 0 0; padding-top: 12px; border-top: 1px solid var(--line); }
+@container card (max-width: 420px) {
+  .ws-work { grid-template-columns: auto minmax(0, 1fr); }
+  .ws-work > .ws-badge { grid-column: 2; justify-self: start; }
 }

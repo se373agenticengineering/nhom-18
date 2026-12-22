@@ -70,7 +70,11 @@ def test_create_stock_request_waits_for_approval(env):
 
 def test_ops_manager_may_prepare_payment(env):
     ex, _ = env
-    res = ex.run(OPS_MANAGER, "finance.prepare_payment", {"supplier_id": "0000000001", "amount": 3_000_000})
+    res = ex.run(
+        OPS_MANAGER,
+        "finance.prepare_payment",
+        {"supplier_id": "0000000001", "amount": 3_000_000, "ref": "PO-2026-1001"},
+    )
     assert res.status == "waiting_approval"
     assert res.output["approver_user_id"] != OPS_MANAGER.user_id
 
@@ -214,7 +218,7 @@ def test_ledger_tier2_matches_policy_for_ops(env):
     """Gọi thẳng tool (bỏ qua tầng 1): ops manager lập được đề nghị, ops staff và việc ghi sổ vẫn bị chặn."""
     ex, _ = env
     ledger = ex.services["ledger"]
-    args = {"supplier_tax_code": "0000000001", "amount": 1_000_000, "reason": "test"}
+    args = {"supplier_tax_code": "0000000001", "amount": 1_000_000, "reason": "test", "po_no": "PO-2026-1001"}
     assert ledger.call("create_payment_request", OPS_MANAGER, **args)["status"] == "pending_approval"
     assert ledger.call("create_payment_request", OPS_STAFF, **args)["error"]["code"] == "policy_denied"
     entry = [{"debit_account": "152", "credit_account": "331", "amount": 1, "description": "x"}]
@@ -286,3 +290,55 @@ def test_invalid_leave_form_value_creates_no_ticket(tmp_path: Path, field, value
 
     assert result.status == "failed" and result.error.code == "validation_failed", result.summary
     assert result.field == field and result.approval_id is None
+
+
+def _pay(ledger, **over):
+    args = {"supplier_tax_code": "0000000001", "amount": 1_000_000, "reason": "test", "po_no": "PO-2026-1001"}
+    args.update(over)
+    return ledger.call("create_payment_request", OPS_MANAGER, **args)
+
+
+def test_payment_request_requires_matching_po(env):
+    """C1: thiếu PO, PO không tồn tại, PO của NCC khác, PO chưa nhập kho đều bị từ chối."""
+    ex, _ = env
+    ledger = ex.services["ledger"]
+    for over in (
+        {"po_no": None},
+        {"po_no": "PO-KHONG-CO"},
+        {"po_no": "PO-2026-1002"},  # PO của nhà cung cấp khác
+    ):
+        assert _pay(ledger, **over)["error"]["code"] in {"validation_failed", "not_found"}, over
+    assert _pay(ledger, supplier_tax_code="0000000003", po_no="PO-2026-1003")["error"]["code"] == "validation_failed"
+
+
+def test_payment_requests_cannot_exceed_po_value(env):
+    """C1: tổng các đề nghị trên một PO không vượt giá trị PO (kèm VAT)."""
+    ex, _ = env
+    ledger = ex.services["ledger"]
+    assert _pay(ledger, amount=3_000_000)["status"] == "pending_approval"
+    # PO 3,2 triệu, kèm VAT tối đa 3,52 triệu: thêm 500 nghìn vẫn được, thêm 100 nghìn nữa thì vượt
+    assert _pay(ledger, amount=500_000)["status"] == "pending_approval"
+    assert _pay(ledger, amount=100_000)["error"]["code"] == "validation_failed"
+    assert _pay(ledger, amount=20_000_001)["error"]["code"] == "validation_failed"
+
+
+def test_stock_transfers_summary_lists_items():
+    """T13: tóm tắt chuyến hàng nêu mặt hàng, số lượng, nơi nhận, trạng thái."""
+    from opsagent.actions.registry import _transfers_summary
+
+    out = {
+        "count": 1,
+        "items": [
+            {
+                "item_name": "Siro vani",
+                "sku": "syrup",
+                "quantity": 20,
+                "item_unit": "chai",
+                "branch": "q1",
+                "status": "ready",
+            }
+        ],
+    }
+    text = _transfers_summary(out)
+    assert "Siro vani: 20 chai → q1 (sẵn sàng bàn giao)" in text
+    assert _transfers_summary({"count": 0, "items": []}) == "Không có yêu cầu chuyển hàng nào."

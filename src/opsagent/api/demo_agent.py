@@ -76,6 +76,23 @@ log = logging.getLogger(__name__)
 ROOT = Path(__file__).resolve().parents[3]
 
 
+_SCHEDULE_YES = {"dong y", "xac nhan", "ok", "oke", "co", "luu", "luu di", "dong y luu", "xac nhan luu", "duoc", "yes"}
+_SCHEDULE_NO = {"khong", "huy", "thoi", "khong luu", "huy lich", "khong dong y", "no"}
+_SCHEDULE_FILLERS = {"nhe", "nha", "a", "ban", "minh", "em", "anh", "chi", "vay"}
+
+
+def _schedule_confirmation_reply(message: str) -> bool | None:
+    """Câu trả lời ngắn cho câu hỏi xác nhận lưu lịch: True đồng ý, False từ chối, None nếu không phải."""
+    plain = strip_accents(message).lower().replace("đ", "d")
+    words = [w.strip(" .!?,") for w in plain.split()]
+    plain = " ".join(w for w in words if w and w not in _SCHEDULE_FILLERS)
+    if plain in _SCHEDULE_YES:
+        return True
+    if plain in _SCHEDULE_NO:
+        return False
+    return None
+
+
 class DraftAssistantTurn(BaseModel):
     """Safe conversational decision for a pending form; this schema cannot dispatch actions."""
 
@@ -1279,7 +1296,7 @@ def _default_hr_handler(
                 department="hr",
                 status="failed",
                 summary="Khoảng ngày không hợp lệ (cần định dạng YYYY-MM-DD và từ ngày <= đến ngày).",
-                error=ErrorInfo(code="validation_failed", message="Invalid date range", retryable=False),
+                error=ErrorInfo(code="validation_failed", message="Khoảng ngày không hợp lệ.", retryable=False),
             )
         start_d, end_d = parsed_range
 
@@ -1308,7 +1325,7 @@ def _default_hr_handler(
                 info = ErrorInfo(**err) if isinstance(err, dict) else ErrorInfo(code="tool_error", message=str(err))
                 # Nhân sự ngoài fixture UC-03 (7 người) sẽ fallback sang `var/hr.db` (35 người) + RBAC tầng 2.
                 fallback_uc03 = info.code == "not_found" or (
-                    info.code == "policy_denied" and info.message == "Unknown trusted identity"
+                    info.code == "policy_denied" and info.message == "Không xác định được danh tính người dùng."
                 )
                 if not fallback_uc03:
                     msg = (
@@ -1479,7 +1496,7 @@ def _default_hr_handler(
                 department="hr",
                 status="failed",
                 summary="Khoảng ngày tra cứu nghỉ phép không hợp lệ.",
-                error=ErrorInfo(code="validation_failed", message="Invalid date range", retryable=False),
+                error=ErrorInfo(code="validation_failed", message="Khoảng ngày không hợp lệ.", retryable=False),
             )
 
         leaves: list[dict[str, Any]] = []
@@ -2909,6 +2926,51 @@ class DemoOpsAgent:
                     decision=draft_turn_decision,
                     referenced_date=referenced_date,
                 )
+
+        # T5: Trợ lý vừa hỏi "Bạn xác nhận lưu lịch này chứ?" và người dùng gõ đồng ý hoặc không đồng ý
+        pending_schedule = ((last_turn or {}).get("meta") or {}).get("schedule_result") or {}
+        schedule_reply = _schedule_confirmation_reply(message)
+        if (
+            not active_draft
+            and schedule_reply is not None
+            and pending_schedule.get("outcome") == "needs_confirmation"
+            and pending_schedule.get("confirmation_id")
+        ):
+            res = self.schedule_service.confirm(
+                identity, str(pending_schedule["confirmation_id"]), accept=schedule_reply
+            )
+            # Nếu đã bấm nút Xác nhận/Huỷ trên UI (confirmation_id đã dùng) thì không chặn câu gõ sau.
+            if not (res.outcome == "rejected" and res.reason == "confirmation_not_found"):
+                sr_dump = res.model_dump(mode="json")
+                pending = [res.approval_id] if res.approval_id else []
+                self.threads.record_turn(
+                    thread_id=thread_id,
+                    user_id=identity.user_id,
+                    run_id=run_id,
+                    user_message=message,
+                    assistant_answer=res.message,
+                    route="schedule",
+                    intent="schedule_confirm",
+                    meta={
+                        "status": "done",
+                        "approval_id": res.approval_id,
+                        "pending_approvals": pending,
+                        "schedule_result": sr_dump,
+                    },
+                )
+                return {
+                    "run_id": run_id,
+                    "status": "done",
+                    "route": "schedule",
+                    "thread_id": thread_id,
+                    "answer": res.message,
+                    "approval_id": res.approval_id,
+                    "pending_approvals": pending,
+                    "results": {},
+                    "errors": [],
+                    "schedule_result": sr_dump,
+                    "active_draft": None,
+                }
 
         agent_mode = self.orchestrator is not None
         personal_week_summary = not attached and is_personal_week_summary(message)

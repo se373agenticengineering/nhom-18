@@ -319,3 +319,49 @@ def test_functional_three_way_match_pdf_eval_invoices(ledger_env: dict[str, Any]
 
     assert correct_status / len(gt_list) >= 0.85
     assert duplicate_total == 2 and duplicate_detected == duplicate_total
+
+
+def _milk_invoice(qty: int, price: int):
+    from opsagent.finance.schemas import Invoice, InvoiceItem
+
+    sub = qty * price
+    vat = round(sub * 0.1)
+    return Invoice(
+        invoice_no="HD-T4",
+        invoice_date="2026-10-20",
+        supplier_name="Công ty Cổ phần Sữa Đồng Xanh",
+        supplier_tax_code="0000000001",
+        items=[
+            InvoiceItem(
+                item_name="Sữa tươi Đồng Xanh không đường 1L",
+                sku="milk_dongxanh_1l",
+                unit="hộp",
+                quantity=qty,
+                unit_price=price,
+                amount=sub,
+            )
+        ],
+        subtotal=sub,
+        vat_rate="0.10",
+        vat_amount=vat,
+        total_amount=sub + vat,
+        bank_account_no="9999000111",
+        po_no="PO-2026-1001",
+    )
+
+
+def _issue_types(ledger_env: dict[str, Any], qty: int, price: int) -> set[str]:
+    rec = reconcile_invoice(ledger_env["finance"], _milk_invoice(qty, price), ledger_env["tools"], po_no="PO-2026-1001")
+    return {i.issue_type for i in rec.issues}
+
+
+def test_reconcile_price_tolerance_two_percent(ledger_env: dict[str, Any]) -> None:
+    """T4: lệch đơn giá trong 2% so với PO (32.000đ) được chấp nhận, quá 2% thì báo."""
+    assert "price_mismatch" not in _issue_types(ledger_env, 100, 32_500)
+    assert "price_mismatch" in _issue_types(ledger_env, 100, 33_000)
+
+
+def test_reconcile_invoice_qty_only_must_not_exceed_received(ledger_env: dict[str, Any]) -> None:
+    """T4: hoá đơn ít hơn số thực nhập (100) là hợp lệ, nhiều hơn thì báo."""
+    assert _issue_types(ledger_env, 90, 32_000) == set()
+    assert "quantity_mismatch" in _issue_types(ledger_env, 101, 32_000)

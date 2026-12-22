@@ -83,7 +83,14 @@ def create_app(
                 llm_startup.stop()
             svc.close()
 
-    app = FastAPI(title="Gỗ Mộc Ops Agent", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(
+        title="Gỗ Mộc Ops Agent",
+        version="0.1.0",
+        lifespan=lifespan,
+        docs_url="/docs" if dev else None,  # T9: ngoài dev không công khai tài liệu API
+        redoc_url="/redoc" if dev else None,
+        openapi_url="/openapi.json" if dev else None,
+    )
     app.state.service = svc
     app.state.approvals = apr_svc
 

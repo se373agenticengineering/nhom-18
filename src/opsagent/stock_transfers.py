@@ -83,6 +83,21 @@ def apply_decision(conn, approval_id, decision, user_id, schema="main"):
     status = row["status"]
     explanation = row["needs_explanation"]
     if decision == "approved" and status == "pending_approval":
+        # T6: hàng đã duyệt nhưng chưa xuất kho (ready, handed_over) đã được giữ chỗ; báo thiếu ngay cho người duyệt.
+        reserved = conn.execute(
+            f"SELECT COALESCE(SUM(quantity),0) FROM {table} WHERE sku=? AND source_branch=? "
+            "AND status IN ('ready','handed_over') AND request_id<>?",
+            (row["sku"], row["source_branch"], row["request_id"]),
+        ).fetchone()[0]
+        stock = conn.execute(
+            f"SELECT quantity FROM {schema}.stocks WHERE sku=? AND branch=?", (row["sku"], row["source_branch"])
+        ).fetchone()
+        available = (stock[0] if stock else 0) - reserved
+        if available < row["quantity"]:
+            raise TransferError(
+                f"Kho chỉ còn {max(available, 0)} khả dụng sau khi giữ hàng cho các phiếu đã duyệt, "
+                f"không đủ {row['quantity']} theo yêu cầu. Hãy từ chối hoặc chờ nhập thêm hàng."
+            )
         status = "ready"
     if decision == "rejected":
         if status in {"pending_approval", "ready", "handed_over"}:

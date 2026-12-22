@@ -220,7 +220,7 @@ class InventoryTools:
         except (TypeError, ValueError) as exc:
             raise InventoryFailure("validation_failed", f"{field_name} must be an integer") from exc
         if parsed <= 0:
-            raise InventoryFailure("validation_failed", f"{field_name} must be positive")
+            raise InventoryFailure("validation_failed", f"{field_name} phải lớn hơn 0.")
         return parsed
 
     def _resolve_ops_approver(self) -> str:

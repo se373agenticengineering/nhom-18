@@ -24,7 +24,7 @@ from mcp.server.mcpserver import MCPServer
 
 from opsagent.core.schemas import ErrorInfo, Identity, now_vn
 from opsagent.core.trace import Tracer
-from opsagent.finance.ledger import find_open_payment
+from opsagent.finance.ledger import PAYMENT_APPROVAL_THRESHOLD_VND, find_open_payment, po_payment_overrun
 from opsagent.policy import audit
 
 from .client import MCPClient, stdio_params
@@ -35,7 +35,6 @@ READ_TOOLS = frozenset({"get_po", "get_receipt", "find_invoice", "get_supplier"}
 WRITE_TOOLS = frozenset({"create_entry", "create_payment_request"})
 TOOLS = tuple(sorted(READ_TOOLS | WRITE_TOOLS))
 OPS_TOOLS = frozenset({"get_supplier", "create_payment_request"})
-PAYMENT_APPROVAL_THRESHOLD_VND = 20_000_000
 
 
 class LedgerFailure(Exception):
@@ -217,7 +216,7 @@ class LedgerTools:
         except (TypeError, ValueError) as exc:
             raise LedgerFailure("validation_failed", f"{field_name} must be an integer") from exc
         if parsed <= 0:
-            raise LedgerFailure("validation_failed", f"{field_name} must be positive")
+            raise LedgerFailure("validation_failed", f"{field_name} phải lớn hơn 0.")
         return parsed
 
     def _create_entry(self, entries: list[dict[str, Any]], entry_date: str | None = None) -> dict[str, Any]:
@@ -290,6 +289,22 @@ class LedgerTools:
             conn.commit()
         return {"created": created, "count": len(created), "status": "draft"}
 
+    def _check_po_for_payment(self, conn: sqlite3.Connection, po_no: str | None, tax_code: str) -> None:
+        """Đối chiếu PO trước khi lập đề nghị thanh toán (QT-FIN-02 §1.1, §1.2)."""
+        if not po_no:
+            raise LedgerFailure(
+                "validation_failed", "Thiếu số PO: không lập đề nghị thanh toán khi chưa có đơn đặt hàng."
+            )
+        po = conn.execute(
+            "SELECT supplier_tax_code, total_amount FROM purchase_orders WHERE po_no = ?", (po_no,)
+        ).fetchone()
+        if po is None:
+            raise LedgerFailure("not_found", f"Không tìm thấy đơn đặt hàng {po_no}.")
+        if po["supplier_tax_code"] != str(tax_code):
+            raise LedgerFailure("validation_failed", f"PO {po_no} không thuộc nhà cung cấp {tax_code}.")
+        if conn.execute("SELECT 1 FROM receipts WHERE po_no = ? LIMIT 1", (po_no,)).fetchone() is None:
+            raise LedgerFailure("validation_failed", f"PO {po_no} chưa có phiếu nhập kho, chưa thể thanh toán.")
+
     def _create_payment_request(
         self,
         identity: Identity,
@@ -317,6 +332,7 @@ class LedgerTools:
             if sup is None:
                 raise LedgerFailure("not_found", f"Supplier {tc} not found")
             supplier_name = sup["name"]
+            self._check_po_for_payment(conn, clean_po, tc)
             if clean_po:
                 existing = conn.execute(
                     "SELECT request_id, approval_id, status, created_by, created_at FROM payment_requests "
@@ -373,6 +389,10 @@ class LedgerTools:
                 if not has_apr:
                     raise LedgerFailure("tool_error", "approvals table missing in approvals.db")
                 conn.execute("BEGIN IMMEDIATE")
+                # Kiểm tổng tiền theo PO trong cùng giao dịch ghi để hai phiếu lập cùng lúc không cùng lọt.
+                over = po_payment_overrun(conn, clean_po, clean_amount, approvals_schema="apr_db")
+                if over is not None:
+                    raise LedgerFailure("validation_failed", over)
                 conn.execute(
                     "INSERT INTO payment_requests "
                     "(request_id, approval_id, po_no, supplier_tax_code, "

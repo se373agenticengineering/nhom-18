@@ -20,6 +20,7 @@ from opsagent.hr.workflow import HRWorkflow
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "data/hr"
 SUBMITTED = "2026-10-31T09:00:00+07:00"
+EARLIER = "2026-10-20T09:00:00+07:00"  # gửi trước ngày nghỉ 26/10 (không được xin cho ngày đã qua)
 MESSAGE = "Cho em nghỉ phép năm ngày 02/11/2026."
 
 
@@ -137,14 +138,14 @@ def test_leave_for_company_shift_can_be_submitted_and_approved(tmp_path):
 
     wf = HRWorkflow(tmp_path / "uc03", FIXTURES, company_db=company_db)
     try:
-        result = wf.review(STAFF, "Cho tôi xin nghỉ ngày 26/10/2026, dùng phép năm", SUBMITTED, request_approval=True)
+        result = wf.review(STAFF, "Cho tôi xin nghỉ ngày 26/10/2026, dùng phép năm", EARLIER, request_approval=True)
         assert result["status"] == "waiting_approval"
         assert count_updates(wf) == 0
         approved = wf.resume(MANAGER, result["approval_id"], "approved")
         assert approved["output"]["update_result"]["applied"] is True
         assert wf.repository.balances("emp_012", 2026)["annual_days"] == "4"
 
-        missing = wf.review(STAFF, "Cho tôi xin nghỉ phép năm ngày 27/10/2026", SUBMITTED)
+        missing = wf.review(STAFF, "Cho tôi xin nghỉ phép năm ngày 27/10/2026", EARLIER)
         assert missing["output"]["missing_info"] == ["shift_schedule"]
     finally:
         wf.close()
@@ -152,7 +153,7 @@ def test_leave_for_company_shift_can_be_submitted_and_approved(tmp_path):
 
 def test_rejected_resume_does_not_write(workflow):
     result = submit(workflow)
-    rejected = workflow.resume(MANAGER, result["approval_id"], "rejected")
+    rejected = workflow.resume(MANAGER, result["approval_id"], "rejected", "Không phù hợp lịch")
     assert rejected["status"] == "done"
     assert rejected["output"]["approval_status"] == "rejected"
     assert rejected["output"]["update_result"]["applied"] is False
@@ -416,7 +417,7 @@ def test_approval_audit_records_request_wait_decision_and_denial(workflow):
     waiting = submit(workflow)
     denied = workflow.resume(HR, waiting["approval_id"], "approved")
     assert denied["status"] == "failed"
-    workflow.resume(MANAGER, waiting["approval_id"], "rejected")
+    workflow.resume(MANAGER, waiting["approval_id"], "rejected", "Không phù hợp lịch")
     records = [
         json.loads(line) for line in (workflow.data_dir / "traces/audit.jsonl").read_text(encoding="utf-8").splitlines()
     ]
@@ -488,7 +489,7 @@ def test_hr_decision_is_written_to_central_audit(workflow):
 
     result = submit(workflow)
     run_id = workflow.repository.get_approval(result["approval_id"])["run_id"]
-    workflow.resume(MANAGER, result["approval_id"], "rejected")
+    workflow.resume(MANAGER, result["approval_id"], "rejected", "Không phù hợp lịch")
     rows = [json.loads(line) for line in central.audit_path().read_text(encoding="utf-8").splitlines() if line]
     decided = [r for r in rows if r.get("run_id") == run_id and r.get("tool") == "decide_approval"]
     assert decided and decided[-1]["decision"] == "allow" and decided[-1]["agent"] == "hr"
@@ -510,7 +511,7 @@ def test_company_employees_and_leave_balances_work_end_to_end(tmp_path):
         req = wf.review(
             mgr_q1,
             "Em xin nghỉ phép năm ngày 26/10/2026 để giải quyết việc riêng.",
-            SUBMITTED,
+            EARLIER,
             request_approval=True,
         )
         assert req["status"] == "waiting_approval", req
@@ -530,9 +531,7 @@ def test_company_employees_and_leave_balances_work_end_to_end(tmp_path):
         # 2. emp_017 (chỉ tồn tại ở company_db, chưa có trong uc03/hr.db) vẫn gửi và duyệt được
         staff_q3 = identity("emp_017", "staff", "ops", "q3")
         mgr_q3 = identity("emp_016", "manager", "ops", "q3")
-        req_q3 = wf.review(
-            staff_q3, "Em xin nghỉ phép năm buổi sáng ngày 26/10/2026.", SUBMITTED, request_approval=True
-        )
+        req_q3 = wf.review(staff_q3, "Em xin nghỉ phép năm buổi sáng ngày 26/10/2026.", EARLIER, request_approval=True)
         assert req_q3["status"] == "waiting_approval", req_q3
         assert req_q3["output"]["balance_before"] == "12"
         assert req_q3["output"]["balance_after"] == "11.5"
@@ -541,7 +540,7 @@ def test_company_employees_and_leave_balances_work_end_to_end(tmp_path):
         assert wf.repository.balances("emp_017", 2026)["annual_days"] == "11.5"
 
         # 3. Số dư bên company_db thay đổi sau khi tạo đơn -> duyệt bị chặn do context_version lệch
-        stale = wf.review(mgr_q1, "Em xin nghỉ phép năm ngày 28/10/2026.", SUBMITTED, request_approval=True)
+        stale = wf.review(mgr_q1, "Em xin nghỉ phép năm ngày 28/10/2026.", EARLIER, request_approval=True)
         assert stale["status"] == "waiting_approval"
         with sqlite3.connect(company_db) as cdb:
             cdb.execute("UPDATE leave_balance SET annual_leave_remaining=0 WHERE employee_id='emp_011' AND year=2026")
@@ -685,3 +684,102 @@ def test_legacy_context_version_pending_approval_still_applies_after_deploy(tmp_
         assert stale["error"]["code"] == "validation_failed"
     finally:
         wf.close()
+
+
+UNPAID = "Em xin nghỉ không lương từ ngày 02/11/2026 đến 03/11/2026."
+
+
+def test_unpaid_leave_goes_to_director(workflow):
+    """C7: nghỉ không lương do giám đốc duyệt/từ chối, quản lý trực tiếp không duyệt thay được (QC-HR-03 §4.2)."""
+    director = identity("emp_001", "director", "ops", "hq")
+    result = workflow.review(STAFF, UNPAID, SUBMITTED, request_approval=True)
+    assert result["status"] == "waiting_approval", result
+    approval = workflow.repository.get_approval(result["approval_id"])
+    assert approval["approver_user_id"] == "emp_001"
+    # Quản lý trực tiếp (emp_011) không được duyệt đơn nghỉ không lương
+    denied = workflow.resume(MANAGER, result["approval_id"], "approved")
+    assert denied["status"] == "failed" and denied["error"]["code"] == "policy_denied"
+    # Giám đốc duyệt và áp dụng thành công mà không trừ phép năm
+    approved = workflow.resume(director, result["approval_id"], "approved")
+    assert approved["status"] == "done", approved
+    assert approved["output"]["approval_status"] == "approved"
+    assert approved["output"]["update_result"]["applied"] is True
+    # Kiểm thêm nhánh giám đốc từ chối đơn nghỉ không lương
+    second = workflow.review(
+        identity("emp_014"), "Em xin nghỉ không lương ngày 01/01/2027.", SUBMITTED, request_approval=True
+    )
+    assert second["status"] == "waiting_approval", second
+    rejected = workflow.resume(director, second["approval_id"], "rejected", "Không bố trí được ca thay")
+    assert rejected["status"] == "done", rejected
+    assert rejected["output"]["approval_status"] == "rejected"
+    assert rejected["output"]["update_result"]["applied"] is False
+
+
+def test_unpaid_leave_over_yearly_limit_is_rejected(workflow):
+    """C7: vượt tối đa số ngày nghỉ không lương mỗi năm thì không tạo phiếu."""
+    policy = {**workflow.repository.policy, "unpaid_max_days_per_year": 1}
+    with workflow.repository.connect() as db:
+        db.execute("UPDATE metadata SET value=? WHERE key='policy'", (json.dumps(policy),))
+    result = workflow.review(STAFF, UNPAID, SUBMITTED, request_approval=True)
+    assert result["status"] != "waiting_approval" and result["approval_id"] is None
+    assert result["output"]["recommendation"] == "recommend_reject"
+    assert "không lương" in result["output"]["reasons"][0]
+
+
+def test_approved_leave_is_visible_in_company_leave_requests(tmp_path):
+    """C4: đơn đã duyệt được ghi sang leave_requests của company_db; duyệt lại không bị trùng dòng."""
+    from scripts.seed import seed
+
+    company_dir = tmp_path / "company"
+    seed(output=company_dir)
+    company_db = company_dir / "hr.db"
+    wf = HRWorkflow(tmp_path / "uc03", FIXTURES, company_db=company_db)
+    try:
+        staff = identity("emp_017", "staff", "ops", "q3")
+        manager = identity("emp_016", "manager", "ops", "q3")
+        req = wf.review(staff, "Em xin nghỉ phép năm ngày 26/10/2026.", EARLIER, request_approval=True)
+        assert req["status"] == "waiting_approval", req
+        wf.resume(manager, req["approval_id"], "approved")
+        wf.resume(manager, req["approval_id"], "approved")
+        with sqlite3.connect(company_db) as db:
+            rows = db.execute(
+                "SELECT employee_id, date_from, date_to, status FROM leave_requests WHERE approval_id=?",
+                (req["approval_id"],),
+            ).fetchall()
+        assert rows == [("emp_017", "2026-10-26", "2026-10-26", "approved")]
+    finally:
+        wf.close()
+
+
+def test_peak_season_allows_only_one_approved_leave_per_branch_per_day(workflow):
+    """T1: 15/12 đến hết Tết, mỗi quán chỉ duyệt 1 người nghỉ cùng ngày (QC-HR-03 §2.3)."""
+    first_staff, second_staff = identity("emp_014"), identity("emp_015")
+    message = "Em xin nghỉ phép năm ngày 01/01/2027."
+    first = workflow.review(first_staff, message, SUBMITTED, request_approval=True)
+    second = workflow.review(second_staff, message, SUBMITTED, request_approval=True)
+    assert first["status"] == second["status"] == "waiting_approval"
+    assert workflow.resume(MANAGER, first["approval_id"], "approved")["status"] != "failed"
+    blocked = workflow.resume(MANAGER, second["approval_id"], "approved")
+    assert blocked["status"] == "failed" and "cao điểm" in blocked["error"]["message"]
+    assert workflow.repository.get_approval(second["approval_id"])["status"] == "pending_approval"
+    # quản lý vẫn từ chối được đơn thứ hai
+    assert workflow.resume(MANAGER, second["approval_id"], "rejected", "Đã có người nghỉ")["status"] != "failed"
+
+
+def test_short_notice_leave_is_still_sent_with_warning(workflow):
+    """T2: báo trước dưới 5 ngày làm việc vẫn gửi được nhưng kèm cảnh báo cho quản lý."""
+    late = workflow.review(STAFF, "Em xin nghỉ phép năm ngày 02/11/2026.", SUBMITTED, request_approval=True)
+    assert late["status"] == "waiting_approval"
+    assert "báo trễ" in late["output"]["reasons"][0]
+    early = workflow.review(STAFF, "Em xin nghỉ phép năm ngày 02/11/2026.", "2026-10-20T09:00:00+07:00")
+    assert "báo trễ" not in early["output"]["reasons"][0]
+
+
+def test_rejecting_leave_requires_a_reason(workflow):
+    """N6: server bắt buộc lý do khi từ chối đơn nghỉ, không chỉ giao diện."""
+    result = submit(workflow)
+    assert result["status"] == "waiting_approval"
+    blank = workflow.resume(MANAGER, result["approval_id"], "rejected", "  ")
+    assert blank["status"] == "failed" and "lý do" in blank["error"]["message"]
+    assert workflow.repository.get_approval(result["approval_id"])["status"] == "pending_approval"
+    assert workflow.resume(MANAGER, result["approval_id"], "rejected", "Quán đủ người")["status"] != "failed"

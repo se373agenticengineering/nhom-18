@@ -424,3 +424,29 @@ def test_demo_agent_schedule_propose_and_ask_user_multiturn_with_suggestions(tmp
         assert "schedule_result" not in sched_deny
     finally:
         agent.close()
+
+
+@pytest.mark.parametrize(("reply", "saved"), [("Đồng ý", True), ("Xác nhận nhé", True), ("Không", False)])
+def test_typed_reply_confirms_or_declines_schedule(tmp_path: Path, reply: str, saved: bool) -> None:
+    """T5: gõ đồng ý hoặc không sau câu "Bạn xác nhận lưu lịch này chứ?" cũng lưu hoặc huỷ như bấm nút."""
+    db_dir = tmp_path / "var"
+    seed(output=db_dir)
+    agent = DemoOpsAgent(llm=FakeLLMClient(responses=[]), db_dir=db_dir, audit_path=tmp_path / "audit.jsonl")
+    try:
+        mgr = _ident("emp_011", "ops", "manager", "q1")
+        tracer = Tracer("run_t5", root=tmp_path / "traces")
+        first = agent.run(
+            "Mỗi sáng thứ Hai 8 giờ gửi báo cáo tuần cho tôi",
+            identity=mgr,
+            run_id="run_t5_a",
+            tracer=tracer,
+            inputs={"thread_id": "thr_t5"},
+        )
+        assert first["schedule_result"]["outcome"] == "needs_confirmation"
+        second = agent.run(reply, identity=mgr, run_id="run_t5_b", tracer=tracer, inputs={"thread_id": "thr_t5"})
+        assert second["route"] == "schedule"
+        outcome = second["schedule_result"]["outcome"]
+        assert (outcome in {"saved", "pending_approval"}) is saved, second
+        assert (agent.schedule_service.list_jobs(mgr) != []) is saved
+    finally:
+        agent.close()

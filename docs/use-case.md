@@ -385,7 +385,7 @@ Các schema dùng chung đặt tại `src/opsagent/core/schemas.py` và đặc t
 
 ### Ma trận phủ K1–K8
 
-Hệ thống sử dụng trực tiếp mã UC theo danh mục Đề tài 07 (`UC-01`, `UC-02`, `UC-03`, `UC-04`, `UC-06`, `UC-09`; không chọn các mã `05, 07, 08, 10`).
+Hệ thống sử dụng trực tiếp mã UC theo danh mục Đề tài 07 (`UC-01`, `UC-02`, `UC-03`, `UC-04`, `UC-06`, `UC-09`). Các UC làm thêm ngoài danh mục: `UC-05` (báo giá và CRM, `agents/sales/`), `UC-10` (lịch Marketing, `src/opsagent/marketing/`) và `UC-11` (CSKH qua email, `agents/cs/`); mã `07, 08` không chọn.
 
 | UC dự án (Đề tài 07) | Chủ UC | Reviewer (`plan.md`) | Mảng K được tính | Evidence cần hoàn tất đến Phase 3 |
 |---|---|---|---|---|

@@ -128,14 +128,14 @@ def test_approval_required_designated_manager_and_write_once(repo):
 def test_rejected_and_stale_approvals_never_update(repo):
     identity = who(repo)
     rejected = repo.create_approval("run_rejected", identity, proposal(repo, "request-rejected"))
-    repo.decide_approval(rejected["approval_id"], who(repo, "emp_011"), "rejected")
+    repo.decide_approval(rejected["approval_id"], who(repo, "emp_011"), "rejected", "Không phù hợp lịch")
     with pytest.raises(HRFailure):
         repo.apply_leave(rejected["approval_id"], identity)
     approved = repo.create_approval("run_stale", identity, proposal(repo, "request-stale"))
     repo.decide_approval(approved["approval_id"], who(repo, "emp_011"), "approved")
     with repo.connect() as db:
         db.execute("UPDATE balances SET annual_days='3',version=version+1 WHERE employee_id='emp_012' AND year=2026")
-    with pytest.raises(HRFailure, match="changed"):
+    with pytest.raises(HRFailure, match="thay đổi"):
         repo.apply_leave(approved["approval_id"], identity)
     assert repo.balances("emp_012", 2026)["annual_days"] == "3"
     with repo.connect() as db:
@@ -152,7 +152,7 @@ def test_payload_tampering_denied(repo):
                 approval["approval_id"],
             ),
         )
-    with pytest.raises(HRFailure, match="changed"):
+    with pytest.raises(HRFailure, match="thay đổi"):
         repo.decide_approval(approval["approval_id"], who(repo, "emp_011"), "approved")
 
 
@@ -169,7 +169,7 @@ def test_expired_approval_persists_terminal_state_without_hr_write(repo):
                 approval["approval_id"],
             ),
         )
-    with pytest.raises(HRFailure, match="expired"):
+    with pytest.raises(HRFailure, match="hết hạn"):
         repo.decide_approval(approval["approval_id"], who(repo, "emp_011"), "approved")
     assert repo.get_approval(approval["approval_id"])["status"] == "expired"
     with pytest.raises(HRFailure):

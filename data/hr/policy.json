@@ -10,6 +10,8 @@
       "deduct_balance": false
     }
   },
+  "unpaid_max_days_per_year": 10,
+  "peak_seasons": [{"from": "2026-12-15", "to": "2027-02-14"}],
   "working_weekdays": [
     0,
     1,

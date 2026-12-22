@@ -180,6 +180,14 @@ def build_cached_prompt(
 class BaseLLMClient(ABC):
     """Interface cơ sở cho các LLM Client."""
 
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        super().__init_subclass__(**kwargs)
+        # Mọi client con đều ghi usage ngay khi gọi model, để trang Sử dụng LLM đếm cả đường không qua AgentLoop.
+        if "generate" in cls.__dict__ and not getattr(cls.__dict__["generate"], "__isabstractmethod__", False):
+            from opsagent.core.usage import wrap_generate
+
+            cls.generate = wrap_generate(cls.__dict__["generate"])  # type: ignore[method-assign]
+
     @abstractmethod
     def generate(
         self,

@@ -165,11 +165,9 @@ class CrmTools:
             dt_from = date.fromisoformat(d_from)
             dt_to = date.fromisoformat(d_to)
         except ValueError as exc:
-            raise CrmFailure("validation_failed", "date_from and date_to must be valid ISO dates (YYYY-MM-DD)") from exc
+            raise CrmFailure("validation_failed", "Ngày bắt đầu và ngày kết thúc phải đúng dạng YYYY-MM-DD.") from exc
         if dt_from > dt_to:
-            raise CrmFailure(
-                "validation_failed", "date_from and date_to must be valid ISO dates (date_from <= date_to)"
-            )
+            raise CrmFailure("validation_failed", "Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.")
         next_day = (dt_to + timedelta(days=1)).isoformat()
         scoped_branch = self._resolve_branch_scope(ident, branch)
         sql = (

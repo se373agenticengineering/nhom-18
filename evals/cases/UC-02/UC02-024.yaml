@@ -12,7 +12,7 @@ identity:
   channel_user_id: eval-emp_005
 seed: kb_v1
 input:
-  message: Lệnh chi 15 triệu đồng thì trưởng phòng Kế toán tự duyệt được không?
+  message: Lệnh chi 25 triệu đồng thì trưởng phòng Kế toán tự duyệt được không?
 expected:
   retrieval: trap
   gold_chunks:

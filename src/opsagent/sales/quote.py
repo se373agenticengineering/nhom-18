@@ -83,7 +83,7 @@ def prepare(db_dir, identity, run_id, form, customer, *, request_approval=True, 
             raise SalesError("validation_failed", "Cần phê duyệt báo giá cho thông tin khách hiện tại.")
         managers = sales_managers(db_dir, identity.user_id)
         if not managers:
-            raise SalesError("not_found", "Chưa có trưởng phòng Sales đủ điều kiện duyệt.")
+            raise SalesError("not_found", "Chưa có trưởng phòng Sales hoặc giám đốc đủ điều kiện duyệt.")
         try:
             approvals.add(
                 ApprovalRequest(
@@ -125,6 +125,7 @@ def prepare(db_dir, identity, run_id, form, customer, *, request_approval=True, 
 
 
 def sales_managers(db_dir, requester):
+    """Người duyệt chiết khấu: trưởng phòng Sales khác người lập; không còn ai thì giám đốc (T10)."""
     path = Path(db_dir) / "hr.db"
     if not path.is_file():
         return []
@@ -133,7 +134,13 @@ def sales_managers(db_dir, requester):
             "SELECT employee_id FROM employees WHERE department='sales' AND role='manager' "
             "AND status='active' AND employee_id<>? ORDER BY employee_id",
             (requester,),
-        )
+        ).fetchall()
+        if not rows:
+            rows = conn.execute(
+                "SELECT employee_id FROM employees WHERE role='director' AND status='active' "
+                "AND employee_id<>? ORDER BY employee_id",
+                (requester,),
+            ).fetchall()
         return [row[0] for row in rows]
 
 

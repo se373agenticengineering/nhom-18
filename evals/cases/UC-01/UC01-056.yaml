@@ -1,0 +1,22 @@
+id: UC01-056
+uc: UC-01
+title: Chi nhánh chỉ gắn với vế có nhắc tới, không lan sang vế có khoảng ngày riêng
+tags: [edge, regression]
+identity: {user_id: emp_001, department: ops, role: director, branch: hq, channel: eval, channel_user_id: eval_emp_001}
+seed: default
+input: {message: 'Doanh thu từ 26/10 đến 01/11 và hàng dưới mức tồn tối thiểu ở quán Quận 1'}
+expected:
+  route: multi
+  departments: [sales, ops]
+  subtasks:
+  - id: t1
+    department: sales
+    action: get_sales_summary
+    depends_on: []
+    inputs: {branch: hq, date_from: '2026-10-26', date_to: '2026-11-01'}
+  - id: t2
+    department: ops
+    action: list_below_min
+    depends_on: []
+    inputs: {branch: q1}
+metrics: [routing_accuracy, subtask_match]

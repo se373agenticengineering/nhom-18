@@ -110,7 +110,8 @@ class HRWorkflow:
             "approval"
             if state["request_approval"]
             and not state["decision"].get("error")
-            and state["decision"]["recommendation"] != "needs_info"
+            # Đơn needs_info hoặc recommend_reject không đủ điều kiện nên không tạo phiếu chờ duyệt.
+            and state["decision"]["recommendation"] == "recommend_approve"
             else "end"
         )
 

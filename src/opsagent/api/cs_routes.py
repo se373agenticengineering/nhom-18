@@ -12,7 +12,7 @@ from opsagent.core.schemas import ErrorInfo, Identity, Subtask, SubtaskResult, n
 from opsagent.cs.policy_catalog import load_inbox_items, to_email_message
 from opsagent.cs.schemas import EmailMessage
 from opsagent.cs.state import CaseVersionConflictError
-from opsagent.cs.workflow import CSWorkflow
+from opsagent.cs.workflow import CSWorkflow, DraftValidationError
 from opsagent.mcp.crm_mcp import CrmTools
 from opsagent.mcp.inventory_mcp import InventoryTools
 from opsagent.policy import audit, hooks
@@ -286,6 +286,15 @@ def cs_router(
                 )
             except KeyError as exc:
                 raise HTTPException(404, {"code": "not_found", "message": str(exc)}) from exc
+            except DraftValidationError as exc:
+                raise HTTPException(
+                    422,
+                    {
+                        "code": "validation_failed",
+                        "message": str(exc),
+                        "validation": exc.validation.model_dump(),
+                    },
+                ) from exc
             except ValueError as exc:
                 raise HTTPException(400, {"code": "invalid_state", "message": str(exc)}) from exc
             except CaseVersionConflictError as exc:

@@ -51,6 +51,34 @@ ROOT = Path(__file__).resolve().parents[3]
 HandoffDispatcher = Callable[[Subtask, Identity], SubtaskResult]
 
 
+class DraftValidationError(ValueError):
+    """Lỗi kiểm chứng nội dung phản hồi nhân viên chỉnh sửa trước khi xác nhận gửi."""
+
+    def __init__(self, message: str, validation: DraftValidationResult) -> None:
+        super().__init__(message)
+        self.validation = validation
+
+
+def _format_validation_error(val: DraftValidationResult) -> str:
+    parts: list[str] = list(val.violations)
+    if val.missing_citations:
+        refs = list(
+            dict.fromkeys(
+                m.split(":", 1)[1] if ":" in m else m for m in val.missing_citations if m != "missing_policy_citation"
+            )
+        )
+        if refs:
+            parts.append(
+                f"Nội dung bạn sửa đang thiếu trích dẫn quy định so với cam kết áp dụng: {', '.join(refs)}. "
+                "Vui lòng bổ sung trước khi xác nhận gửi."
+            )
+        else:
+            parts.append("Nội dung phản hồi cần kèm trích dẫn quy định [doc_id §n.m] trước khi xác nhận gửi.")
+    if val.unknown_citations:
+        parts.append(f"Trích dẫn không tồn tại trong kho quy định được phép xem: {', '.join(val.unknown_citations)}.")
+    return " ".join(parts) or val.suggested_fix or "Nội dung phản hồi chưa đáp ứng kiểm tra chính sách."
+
+
 def _parse_iso_dt(raw: str) -> datetime:
     try:
         dt = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
@@ -908,6 +936,22 @@ class CSWorkflow:
             state, ver = loaded
             if state.status in {"flagged_injection", "closed_spam"}:
                 raise ValueError("Không thể đánh dấu đã gửi cho hồ sơ bị chặn an toàn hoặc spam.")
+            allowed_chunks = [
+                chunk
+                for doc in load_kb(self.kb_dir)
+                for chunk in chunk_document(doc)
+                if can_read(ident, chunk.access_level, chunk.department)
+            ]
+            validation = validate_reply_draft(
+                body,
+                state.commitments,
+                allowed_chunks,
+                self.catalog,
+                category=state.category,
+                injection_detected=False,
+            )
+            if not validation.passed:
+                raise DraftValidationError(_format_validation_error(validation), validation)
             now_str = now_vn().isoformat()
             next_turn = max((t.turn_no for t in state.history), default=0) + 1
             state.history.append(

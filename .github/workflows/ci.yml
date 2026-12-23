@@ -19,10 +19,10 @@ env:
   RUFF_VERSION: "0.17.3"
 
 jobs:
-  # Repo chỉ có 1 runner nên các job nhẹ gộp chung để checkout và cài Python một lần.
+  # Các job nhẹ gộp chung để checkout và cài Python một lần.
   checks:
     name: ruff, SKILL.md, eval smoke
-    runs-on: [self-hosted, Linux, X64, nhom-18]
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -38,8 +38,8 @@ jobs:
 
   test:
     name: pytest
-    runs-on: [self-hosted, Linux, X64, nhom-18]
-    timeout-minutes: 25 # lần đầu cài chromadb, langgraph trên máy 1 GiB RAM khá chậm
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -52,7 +52,7 @@ jobs:
 
   secrets:
     name: gitleaks
-    runs-on: [self-hosted, Linux, X64, nhom-18]
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
